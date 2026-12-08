@@ -1,0 +1,187 @@
+package com.nlsound.core.audio
+
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.sqrt
+
+enum class PipelineNodeStage {
+    SOURCE,
+    AUDIO_FLINGER,
+    DSP_EFFECTS,
+    HAL_ALSA,
+    OUTPUT,
+}
+
+enum class PipelineNodeHealth {
+    OPTIMAL,
+    ACTIVE,
+    WARNING,
+    IDLE,
+}
+
+data class AudioPipelineNode(
+    val stage: PipelineNodeStage,
+    val primaryMetric: String,
+    val secondaryMetric: String,
+    val health: PipelineNodeHealth,
+)
+
+data class AudioPipelineSnapshot(
+    val nodes: List<AudioPipelineNode>,
+    val isPlaying: Boolean,
+    val isBitPerfectClean: Boolean,
+    val isResampling: Boolean,
+    val outputDevice: AudioOutputDeviceType,
+)
+
+/**
+ * Pure DSP math & telemetry builders powering live infographics across Overview, Tuning, and Diagnostics.
+ */
+object InfographicMath {
+
+    /**
+     * 2nd-order Butterworth High-Pass Filter magnitude response (dB) at [freqHz] for cutoff [cutoffHz].
+     * Used to render real mathematical HPF 25 Hz (stock) vs 4 Hz (patched) response curves.
+     */
+    fun butterworthHpfDb(freqHz: Float, cutoffHz: Float): Float {
+        if (freqHz <= 0f || cutoffHz <= 0f) return -36f
+        val ratio = cutoffHz / freqHz
+        val mag = 1.0 / sqrt(1.0 + ratio.toDouble().pow(4.0))
+        return (20.0 * log10(mag.coerceAtLeast(1e-4))).toFloat().coerceAtLeast(-24f)
+    }
+
+    /**
+     * Generates logarithmic frequency sample points (2 Hz .. 200 Hz) for HPF response visualization.
+     */
+    fun generateHpfCurve(cutoffHz: Float, samples: Int = 48): List<Pair<Float, Float>> {
+        val fMin = 2f
+        val fMax = 200f
+        val lnMin = ln(fMin)
+        val lnMax = ln(fMax)
+        return List(samples) { i ->
+            val t = i.toFloat() / (samples - 1).toFloat()
+            val f = kotlin.math.exp(lnMin + t * (lnMax - lnMin))
+            f to butterworthHpfDb(f, cutoffHz)
+        }
+    }
+
+    /**
+     * Computes simulated patched volume curve from stock points when Volume Steps tweak is active.
+     */
+    fun computePatchedVolumeCurve(
+        stockPoints: List<VolumeCurvePoint>,
+        maxIndex: Int,
+        isSpeaker: Boolean,
+    ): List<VolumeCurvePoint> {
+        if (stockPoints.isEmpty()) return emptyList()
+        return if (maxIndex == 160) {
+            stockPoints.map { pt ->
+                if (pt.stepIndex == 160 && pt.attenuationMillibels < 0) pt.copy(attenuationMillibels = 0)
+                else pt
+            }
+        } else {
+            val overrides = if (isSpeaker) {
+                mapOf(1 to -5800, 20 to -4000, 60 to -1700, 100 to 0)
+            } else {
+                mapOf(1 to -6400, 33 to -3800, 66 to -1800, 100 to 0)
+            }
+            stockPoints.map { pt ->
+                overrides[pt.stepIndex]?.let { pt.copy(attenuationMillibels = it) } ?: pt
+            }
+        }
+    }
+
+    fun buildAudioPipeline(
+        diag: DiagnosticsSnapshot,
+        dolbyDetected: Boolean,
+        dolbyEnabled: Boolean,
+        dolbyProfileLabel: String,
+    ): AudioPipelineSnapshot {
+        val af = diag.audioFlinger
+        val primary = af.primaryThread
+        val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
+        val hwStream = diag.streams.firstOrNull { it.source != "AudioFlinger" }
+
+        val srcRate = activeTrack?.sampleRateHz?.let { AudioFlingerParser.formatHz(it) } ?: "—"
+        val srcFmt = activeTrack?.formatLabel?.takeIf { it != "—" } ?: "PCM"
+        val srcHealth = if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE
+
+        val afMode = primary?.rawType?.ifBlank { "MIXER" } ?: "—"
+        val afHealth = when {
+            !af.isAvailable -> PipelineNodeHealth.IDLE
+            af.isResampling -> PipelineNodeHealth.WARNING
+            primary?.threadType in setOf(OutputThreadType.DIRECT, OutputThreadType.OFFLOAD, OutputThreadType.MMAP) ->
+                PipelineNodeHealth.OPTIMAL
+            else -> PipelineNodeHealth.ACTIVE
+        }
+        val afSecondary = when {
+            af.isResampling && af.resampledFromHz != null && af.resampledToHz != null ->
+                "${AudioFlingerParser.formatHz(af.resampledFromHz)} → ${AudioFlingerParser.formatHz(af.resampledToHz)}"
+            primary?.latencyMs != null -> "${primary.latencyMs} ms"
+            else -> if (primary?.fastMixerActive == true) "FastMixer" else "—"
+        }
+
+        val dspPrimary = when {
+            dolbyDetected && dolbyEnabled -> "Dolby Atmos"
+            af.coloringEffects.isNotEmpty() -> af.coloringEffects.first().brandLabel
+            else -> "Direct / Flat"
+        }
+        val dspSecondary = when {
+            dolbyDetected && dolbyEnabled -> dolbyProfileLabel.ifBlank { "DAX3" }
+            dolbyDetected && !dolbyEnabled -> "Bypass"
+            af.coloringEffects.size > 1 -> "+${af.coloringEffects.size - 1}"
+            else -> "0 DSP"
+        }
+        val dspHealth = when {
+            af.coloringEffects.isEmpty() && (!dolbyDetected || !dolbyEnabled) -> PipelineNodeHealth.OPTIMAL
+            dolbyDetected && dolbyEnabled -> PipelineNodeHealth.ACTIVE
+            else -> PipelineNodeHealth.WARNING
+        }
+
+        val halRate = hwStream?.sampleRate?.takeIf { it != "-" }
+            ?: primary?.halSampleRateHz?.let { AudioFlingerParser.formatHz(it) }
+            ?: "—"
+        val halFmt = hwStream?.format?.takeIf { it != "-" }
+            ?: primary?.halFormatLabel
+            ?: "—"
+        val halHealth = if (hwStream != null || primary?.halSampleRateHz != null) {
+            PipelineNodeHealth.OPTIMAL
+        } else {
+            PipelineNodeHealth.IDLE
+        }
+
+        val outDevice = when {
+            diag.bluetooth.isConnected -> AudioOutputDeviceType.BLUETOOTH_A2DP
+            hwStream?.source == "USB DAC" -> AudioOutputDeviceType.USB_DAC
+            else -> primary?.outputDevice ?: AudioOutputDeviceType.SPEAKER
+        }
+        val outPrimary = when {
+            diag.bluetooth.isConnected -> diag.bluetooth.codecName.ifBlank { "A2DP" }
+            hwStream != null -> hwStream.cardName
+            else -> outDevice.name
+        }
+        val outSecondary = when {
+            diag.bluetooth.isConnected -> listOf(diag.bluetooth.sampleRate, diag.bluetooth.bitsPerSample)
+                .filter { it.isNotBlank() && it != "-" }.joinToString(" · ").ifBlank { "BT" }
+            primary?.channelCount != null -> "${primary.channelCount} ch"
+            else -> "—"
+        }
+
+        val isClean = af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty()
+
+        return AudioPipelineSnapshot(
+            nodes = listOf(
+                AudioPipelineNode(PipelineNodeStage.SOURCE, srcRate, srcFmt, srcHealth),
+                AudioPipelineNode(PipelineNodeStage.AUDIO_FLINGER, afMode, afSecondary, afHealth),
+                AudioPipelineNode(PipelineNodeStage.DSP_EFFECTS, dspPrimary, dspSecondary, dspHealth),
+                AudioPipelineNode(PipelineNodeStage.HAL_ALSA, halRate, halFmt, halHealth),
+                AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE),
+            ),
+            isPlaying = af.isPlaybackActive,
+            isBitPerfectClean = isClean,
+            isResampling = af.isResampling,
+            outputDevice = outDevice,
+        )
+    }
+}

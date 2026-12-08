@@ -22,4 +22,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "NLSound"
+include(":core:dax-model")
+include(":core:audio-engine")
+include(":core:root-engine")
 include(":app")

@@ -1,0 +1,166 @@
+package com.nlsound.core.audio
+
+data class PatchPlan(
+    val previousConfig: TweakConfig,
+    val targetConfig: TweakConfig,
+    val targetState: SynthesizedState,
+    val fileChanges: List<FileChangeRecord>,
+    val removedOverlayPaths: List<String>,
+    val propChanges: List<PropChangeRecord>,
+    val alsaChanges: List<AlsaChangeRecord>,
+    val sysfsChanges: List<SysfsChangeRecord>,
+    val packageChanges: List<PackageChangeRecord>,
+    val requiresReboot: Boolean,
+    val warnings: List<String>,
+) {
+    val totalChanges: Int
+        get() = fileChanges.size + propChanges.size + alsaChanges.size + sysfsChanges.size + packageChanges.size
+
+    val isEmpty: Boolean get() = totalChanges == 0 && previousConfig == targetConfig
+}
+
+class PatchPlanner(
+    private val synthesizer: OverlaySynthesizer = OverlaySynthesizer(),
+) {
+
+    suspend fun buildPlan(
+        hw: DeviceHardwareProfile,
+        previousConfig: TweakConfig,
+        targetConfig: TweakConfig,
+        baselineMeta: BaselineSnapshotMeta,
+        expertMode: Boolean = true,
+        prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
+        stockReader: suspend (String) -> ByteArray?,
+    ): PatchPlan {
+        val prevState = synthesizer.synthesize(previousConfig, hw, expertMode, stockReader)
+        val nextState = synthesizer.synthesize(targetConfig, hw, expertMode, stockReader, prePatchedAcdbFiles)
+
+        val fileRecords = mutableListOf<FileChangeRecord>()
+        val removedOverlays = mutableListOf<String>()
+
+        for ((origPath, nextFile) in nextState.files) {
+            val prevFile = prevState.files[origPath]
+            if (prevFile != null && prevFile.newSha256 == nextFile.newSha256) continue
+
+            val diff = if (!nextFile.isBinary) {
+                val baseText = (prevFile?.patchedBytes ?: nextFile.originalBytes).toString(Charsets.UTF_8)
+                val newText = nextFile.patchedBytes.toString(Charsets.UTF_8)
+                UnifiedDiffGenerator.generate(baseText, newText, origPath)
+            } else {
+                ""
+            }
+
+            fileRecords += FileChangeRecord(
+                originalPath = origPath,
+                overlayPath = nextFile.overlayRelPath,
+                isExtraPartition = nextFile.isExtraPartition,
+                action = nextFile.action,
+                stockSha256 = nextFile.stockSha256,
+                newSha256 = nextFile.newSha256,
+                unifiedDiff = diff,
+                xmlValidated = nextFile.xmlValidated,
+                warning = nextFile.warning,
+            )
+        }
+
+        for ((origPath, prevFile) in prevState.files) {
+            if (!nextState.files.containsKey(origPath)) {
+                removedOverlays += origPath
+                val diff = if (!prevFile.isBinary) {
+                    UnifiedDiffGenerator.generate(
+                        prevFile.patchedBytes.toString(Charsets.UTF_8),
+                        prevFile.originalBytes.toString(Charsets.UTF_8),
+                        origPath,
+                    )
+                } else {
+                    ""
+                }
+                fileRecords += FileChangeRecord(
+                    originalPath = origPath,
+                    overlayPath = prevFile.overlayRelPath,
+                    isExtraPartition = prevFile.isExtraPartition,
+                    action = "REMOVED_OVERLAY",
+                    stockSha256 = prevFile.stockSha256,
+                    newSha256 = prevFile.originalBytes.sha256Hex(),
+                    unifiedDiff = diff,
+                    xmlValidated = true,
+                )
+            }
+        }
+
+        val allPropKeys = (prevState.systemProps.keys + nextState.systemProps.keys).toCollection(LinkedHashSet())
+        val propRecords = mutableListOf<PropChangeRecord>()
+        for (key in allPropKeys) {
+            val before = prevState.systemProps[key] ?: baselineMeta.originalProps[key]
+            val after = nextState.systemProps[key]
+            if (before == after) continue
+            val isPersist = key.startsWith("persist.")
+            val requiresReboot = key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.")
+            propRecords += PropChangeRecord(
+                key = key,
+                beforeValue = before,
+                afterValue = after,
+                isPersist = isPersist,
+                requiresReboot = requiresReboot,
+            )
+        }
+
+        val prevAlsa = prevState.tinymixRules.associate { it.control to it.value }
+        val nextAlsa = nextState.tinymixRules.associate { it.control to it.value }
+        val allAlsaKeys = (prevAlsa.keys + nextAlsa.keys).toCollection(LinkedHashSet())
+        val alsaRecords = mutableListOf<AlsaChangeRecord>()
+        for (ctrl in allAlsaKeys) {
+            val before = prevAlsa[ctrl] ?: baselineMeta.originalAlsa[ctrl]
+            val after = nextAlsa[ctrl]
+            if (before == after) continue
+            alsaRecords += AlsaChangeRecord(control = ctrl, beforeValue = before, afterValue = after)
+        }
+
+        val allSysfsKeys = (prevState.sysfsWrites.keys + nextState.sysfsWrites.keys).toCollection(LinkedHashSet())
+        val sysfsRecords = mutableListOf<SysfsChangeRecord>()
+        for (path in allSysfsKeys) {
+            val before = prevState.sysfsWrites[path] ?: baselineMeta.originalSysfs[path]
+            val after = nextState.sysfsWrites[path]
+            if (before == after) continue
+            sysfsRecords += SysfsChangeRecord(path = path, beforeValue = before, afterValue = after)
+        }
+
+        val allPkgs = (prevState.packagesToDisable + nextState.packagesToDisable).toCollection(LinkedHashSet())
+        val pkgRecords = mutableListOf<PackageChangeRecord>()
+        for (pkg in allPkgs) {
+            val wasDisabled = pkg in prevState.packagesToDisable
+            val willDisable = pkg in nextState.packagesToDisable
+            if (wasDisabled == willDisable) continue
+            pkgRecords += PackageChangeRecord(
+                packageName = pkg,
+                wasEnabledBefore = !wasDisabled,
+                disabledAfter = willDisable,
+            )
+        }
+
+        val requiresReboot = propRecords.any { it.requiresReboot } ||
+            fileRecords.any {
+                it.originalPath.contains("permissions/") ||
+                    it.originalPath.contains("DeviceFeatures") ||
+                    it.originalPath.endsWith(".acdb") ||
+                    it.originalPath.endsWith(".cnt") ||
+                    it.originalPath.contains("volume_tables") ||
+                    it.originalPath.contains("audio_policy_volumes") ||
+                    it.isExtraPartition
+            }
+
+        return PatchPlan(
+            previousConfig = previousConfig,
+            targetConfig = nextState.config,
+            targetState = nextState,
+            fileChanges = fileRecords,
+            removedOverlayPaths = removedOverlays,
+            propChanges = propRecords,
+            alsaChanges = alsaRecords,
+            sysfsChanges = sysfsRecords,
+            packageChanges = pkgRecords,
+            requiresReboot = requiresReboot,
+            warnings = nextState.warnings,
+        )
+    }
+}
