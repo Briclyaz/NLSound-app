@@ -34,14 +34,18 @@ val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() 
 
 android {
     namespace = "com.nlsound.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.nlsound.app"
-        minSdk = 33
+        minSdk = 31
         targetSdk = 36
-        versionCode = ciVersionCode ?: 1
-        versionName = ciVersionName ?: "1.0.0"
+        versionCode = ciVersionCode ?: 200
+        versionName = ciVersionName ?: "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -101,7 +105,14 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/DEPENDENCIES",
+                "META-INF/*.version",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/kotlin-project-structure-metadata.json",
+                "DebugProbesKt.bin",
+            )
         }
     }
 }
@@ -117,6 +128,10 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":core:dax-model"))
+    implementation(project(":core:audio-engine"))
+    implementation(project(":core:root-engine"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -128,7 +143,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.compose.foundation)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
@@ -136,10 +151,6 @@ dependencies {
 
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-
-    implementation(libs.libsu.core)
-    implementation(libs.libsu.service)
-    implementation(libs.libsu.nio)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
