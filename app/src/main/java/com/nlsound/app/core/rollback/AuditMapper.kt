@@ -1,5 +1,13 @@
 package com.nlsound.app.core.rollback
 
+import com.nlsound.core.audio.AlsaChangeRecord
+import com.nlsound.core.audio.AuditTransactionDetail
+import com.nlsound.core.audio.FileChangeRecord
+import com.nlsound.core.audio.PackageChangeRecord
+import com.nlsound.core.audio.PropChangeRecord
+import com.nlsound.core.audio.SysfsChangeRecord
+import com.nlsound.core.audio.TransactionTrigger
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -30,25 +38,23 @@ object AuditMapper {
         )
     }
 
-    fun toEntity(detail: AuditTransactionDetail): AuditTransactionEntity {
-        return AuditTransactionEntity(
-            id = detail.id,
-            timestampMillis = detail.timestampMillis,
-            trigger = detail.trigger.name,
-            summary = detail.summary,
-            previousConfigJson = detail.previousConfigJson,
-            appliedConfigJson = detail.appliedConfigJson,
-            requiresReboot = detail.requiresReboot,
-            fileChangesJson = json.encodeToString(ListSerializer(FileChangeRecord.serializer()), detail.fileChanges),
-            propChangesJson = json.encodeToString(ListSerializer(PropChangeRecord.serializer()), detail.propChanges),
-            alsaChangesJson = json.encodeToString(ListSerializer(AlsaChangeRecord.serializer()), detail.alsaChanges),
-            sysfsChangesJson = json.encodeToString(ListSerializer(SysfsChangeRecord.serializer()), detail.sysfsChanges),
-            packageChangesJson = json.encodeToString(ListSerializer(PackageChangeRecord.serializer()), detail.packageChanges),
-            warningsJson = json.encodeToString(ListSerializer(String.serializer()), detail.warnings),
-        )
-    }
+    fun toEntity(detail: AuditTransactionDetail): AuditTransactionEntity = AuditTransactionEntity(
+        id = detail.id,
+        timestampMillis = detail.timestampMillis,
+        trigger = detail.trigger.name,
+        summary = detail.summary,
+        previousConfigJson = detail.previousConfigJson,
+        appliedConfigJson = detail.appliedConfigJson,
+        requiresReboot = detail.requiresReboot,
+        fileChangesJson = json.encodeToString(ListSerializer(FileChangeRecord.serializer()), detail.fileChanges),
+        propChangesJson = json.encodeToString(ListSerializer(PropChangeRecord.serializer()), detail.propChanges),
+        alsaChangesJson = json.encodeToString(ListSerializer(AlsaChangeRecord.serializer()), detail.alsaChanges),
+        sysfsChangesJson = json.encodeToString(ListSerializer(SysfsChangeRecord.serializer()), detail.sysfsChanges),
+        packageChangesJson = json.encodeToString(ListSerializer(PackageChangeRecord.serializer()), detail.packageChanges),
+        warningsJson = json.encodeToString(ListSerializer(String.serializer()), detail.warnings),
+    )
 
-    private fun <T> decodeList(raw: String, serializer: kotlinx.serialization.KSerializer<T>): List<T> {
+    private fun <T> decodeList(raw: String, serializer: KSerializer<T>): List<T> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
             json.decodeFromString(ListSerializer(serializer), raw)

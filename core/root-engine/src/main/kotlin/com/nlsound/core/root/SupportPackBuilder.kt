@@ -1,0 +1,102 @@
+package com.nlsound.core.root
+
+import android.content.Context
+import com.nlsound.core.audio.DeviceHardwareProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Pure-Kotlin diagnostic support pack builder (works in both Root and Demo modes without shelling out to `tar`).
+ */
+class SupportPackBuilder(
+    private val context: Context,
+    private val json: Json = Json { prettyPrint = true; encodeDefaults = true },
+) {
+    data class BuildResult(
+        val success: Boolean,
+        val shareableFile: File? = null,
+        val publicPath: String? = null,
+        val error: String? = null,
+    )
+
+    suspend fun build(
+        backend: RootBackend,
+        hw: DeviceHardwareProfile,
+        dolbyEnv: DolbyDeviceEnvironment? = null,
+    ): BuildResult = withContext(Dispatchers.IO) {
+        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "NLSound_Report_$ts.zip"
+        val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val localArchive = File(exportDir, fileName)
+
+        try {
+            val files = linkedMapOf<String, String>()
+            files["hardware_profile.json"] = json.encodeToString(DeviceHardwareProfile.serializer(), hw)
+
+            if (dolbyEnv != null) {
+                files["dolby_environment.txt"] = buildString {
+                    appendLine("DAX Version: ${dolbyEnv.daxVersion}")
+                    appendLine("HAL: ${dolbyEnv.halInfo}")
+                    appendLine("Active XML: ${dolbyEnv.activeXmlPath}")
+                    appendLine("SQLite DB: ${dolbyEnv.sqliteDbPath} (${dolbyEnv.sqliteDbSizeKb} KB)")
+                    appendLine("DAP Enabled: ${dolbyEnv.dapEnabled}")
+                    appendLine("Active Profile ID: ${dolbyEnv.activeProfileId}")
+                    appendLine("Source Type: ${dolbyEnv.externalMod.sourceType}")
+                    appendLine("External Mod ID: ${dolbyEnv.externalMod.moduleId}")
+                    appendLine("Active SHA256: ${dolbyEnv.externalMod.activeSha256}")
+                    appendLine("OEM SHA256: ${dolbyEnv.externalMod.oemStockSha256}")
+                    appendLine("Golden Backup: ${dolbyEnv.goldenBackupExists}")
+                }
+            }
+
+            if (!backend.isReadOnlyDemo) {
+                val tm = shellQuote(backend.tinymixPath)
+                files["audio_flinger.txt"] = backend.exec("dumpsys media.audio_flinger 2>&1").outputText
+                files["audio_policy.txt"] = backend.exec("dumpsys media.audio_policy 2>&1").outputText
+                files["tinymix_contents.txt"] = backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
+                files["system_props.txt"] = backend.exec("getprop 2>&1").outputText
+                files["dmesg_audio.txt"] = backend.exec("dmesg 2>/dev/null | grep -iE 'audio|snd|codec|wcd|tas25|tfa|aw88|cs35|dolby'").outputText
+                files["logcat_audio.txt"] = backend.exec("logcat -d -s AudioFlinger:V AudioPolicyManager:V DlbDlbBufferAdapter:V 2>&1").outputText
+                backend.readText("${RootPaths.COMPANION_DIR}/service.sh")?.let { files["service.sh"] = it }
+                backend.readText("${RootPaths.COMPANION_DIR}/post-fs-data.sh")?.let { files["post-fs-data.sh"] = it }
+                backend.readText(RootPaths.SYSTEM_PROP_FILE)?.let { files["system.prop"] = it }
+                backend.readText(RootPaths.JOURNAL_FILE)?.let { files["nlsound_journal.jsonl"] = it }
+                backend.readText(RootPaths.WATCHDOG_REPORT_FILE)?.let { files["watchdog_triggered.txt"] = it }
+            } else {
+                files["demo_notice.txt"] = "Generated in NLSound 2.0 interactive Demo Mode (no root).\n"
+            }
+
+            val usbActive = backend.exists(RootPaths.USB_MIC_STATE_FILE)
+            files["usb_mic_status.txt"] = if (usbActive) "USB Mic Fix: ACTIVE\n" else "USB Mic Fix: INACTIVE\n"
+
+            ZipOutputStream(FileOutputStream(localArchive)).use { zos ->
+                for ((name, content) in files) {
+                    zos.putNextEntry(ZipEntry(name))
+                    zos.write(content.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
+
+            val publicDst = "/sdcard/Download/$fileName"
+            if (!backend.isReadOnlyDemo) {
+                backend.writeBytes(publicDst, localArchive.readBytes(), "0664")
+            }
+
+            BuildResult(
+                success = true,
+                shareableFile = localArchive,
+                publicPath = if (backend.isReadOnlyDemo) localArchive.absolutePath else publicDst,
+            )
+        } catch (t: Throwable) {
+            BuildResult(success = false, error = t.message ?: "Failed to create report")
+        }
+    }
+}

@@ -1,12 +1,18 @@
-package com.nlsound.app.core.rollback
+package com.nlsound.core.root
 
-import com.nlsound.app.core.engine.CompanionModuleManager
-import com.nlsound.app.core.engine.PatchPlan
-import com.nlsound.app.core.engine.TweakConfig
-import com.nlsound.app.core.root.RootPaths
-import com.nlsound.app.core.root.RootShell
-import com.nlsound.app.core.root.shellQuote
+import com.nlsound.core.audio.AlsaChangeRecord
+import com.nlsound.core.audio.AuditTransactionDetail
+import com.nlsound.core.audio.PackageChangeRecord
+import com.nlsound.core.audio.PatchPlan
+import com.nlsound.core.audio.PropChangeRecord
+import com.nlsound.core.audio.SysfsChangeRecord
+import com.nlsound.core.audio.TransactionTrigger
+import com.nlsound.core.audio.TweakConfig
 import kotlinx.serialization.json.Json
+
+fun interface AuditTransactionRecorder {
+    suspend fun insert(detail: AuditTransactionDetail): Long
+}
 
 data class ExecutionResult(
     val success: Boolean,
@@ -15,24 +21,24 @@ data class ExecutionResult(
 )
 
 class TransactionExecutor(
-    private val auditDao: AuditDao?,
+    private val auditRecorder: AuditTransactionRecorder? = null,
     private val baselineStore: BaselineStore = BaselineStore(),
-    private val companionManager: CompanionModuleManager = CompanionModuleManager(),
-    private val json: Json = AuditMapper.json,
+    private val companionManager: UnifiedCompanionModuleManager = UnifiedCompanionModuleManager(),
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
 ) {
 
-    suspend fun loadActiveConfig(shell: RootShell): TweakConfig {
-        if (shell.isReadOnlyDemo) return TweakConfig()
-        val raw = shell.readText(RootPaths.ACTIVE_CONFIG_FILE) ?: return TweakConfig()
+    suspend fun loadActiveConfig(backend: RootBackend): TweakConfig {
+        if (backend.isReadOnlyDemo) return TweakConfig()
+        val raw = backend.readText(RootPaths.ACTIVE_CONFIG_FILE) ?: return TweakConfig()
         return runCatching {
             json.decodeFromString(TweakConfig.serializer(), raw)
         }.getOrDefault(TweakConfig())
     }
 
-    suspend fun saveActiveConfig(shell: RootShell, config: TweakConfig) {
-        if (shell.isReadOnlyDemo) return
-        shell.mkdirs(RootPaths.STATE_DIR)
-        shell.writeText(
+    suspend fun saveActiveConfig(backend: RootBackend, config: TweakConfig) {
+        if (backend.isReadOnlyDemo) return
+        backend.mkdirs(RootPaths.STATE_DIR)
+        backend.writeText(
             RootPaths.ACTIVE_CONFIG_FILE,
             json.encodeToString(TweakConfig.serializer(), config),
             "0600",
@@ -40,24 +46,24 @@ class TransactionExecutor(
     }
 
     suspend fun execute(
-        shell: RootShell,
+        backend: RootBackend,
         plan: PatchPlan,
         trigger: TransactionTrigger,
         summary: String,
         hotRestartAudio: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
     ): ExecutionResult {
-        if (shell.isReadOnlyDemo) {
-            return ExecutionResult(false, errorMessage = "Preview mode: root access required to apply changes.")
+        if (backend.isReadOnlyDemo) {
+            return ExecutionResult(false, errorMessage = "DEMO_READ_ONLY")
         }
 
-        val meta = baselineStore.loadMeta(shell)
+        val meta = baselineStore.loadMeta(backend)
 
         // 1. Capture pristine stock originals BEFORE mutating anything
         for (fc in plan.fileChanges) {
             if (fc.action != "REMOVED_OVERLAY") {
                 baselineStore.readPristineOriginalBytes(
-                    shell = shell,
+                    backend = backend,
                     systemPath = fc.originalPath,
                     captureIfMissing = true,
                     meta = meta,
@@ -67,19 +73,18 @@ class TransactionExecutor(
 
         val resolvedPropChanges = mutableListOf<PropChangeRecord>()
         for (pc in plan.propChanges) {
-            val stockVal = baselineStore.ensurePropBaseline(shell, pc.key, meta)
+            val stockVal = baselineStore.ensurePropBaseline(backend, pc.key, meta)
             resolvedPropChanges += pc.copy(beforeValue = pc.beforeValue ?: stockVal)
         }
 
         val resolvedSysfsChanges = mutableListOf<SysfsChangeRecord>()
         for (sc in plan.sysfsChanges) {
-            val stockVal = baselineStore.ensureSysfsBaseline(shell, sc.path, meta)
+            val stockVal = baselineStore.ensureSysfsBaseline(backend, sc.path, meta)
             resolvedSysfsChanges += sc.copy(beforeValue = sc.beforeValue ?: stockVal)
         }
 
-        // Capture live ALSA values before first modification
         val liveAlsaSnapshot = if (plan.alsaChanges.isNotEmpty()) {
-            readCurrentAlsaMap(shell)
+            backend.readLiveAlsaControls().associate { it.name to it.currentValue }
         } else {
             emptyMap()
         }
@@ -95,97 +100,84 @@ class TransactionExecutor(
 
         val resolvedPkgChanges = mutableListOf<PackageChangeRecord>()
         for (pk in plan.packageChanges) {
-            val currentlyEnabled = baselineStore.isPackageCurrentlyEnabled(shell, pk.packageName)
+            val currentlyEnabled = baselineStore.isPackageCurrentlyEnabled(backend, pk.packageName)
             if (pk.disabledAfter) {
                 if (currentlyEnabled) {
                     meta.originallyEnabledPackages.add(pk.packageName)
                     meta.disabledByUsPackages.add(pk.packageName)
-                    resolvedPkgChanges += PackageChangeRecord(
-                        packageName = pk.packageName,
-                        wasEnabledBefore = true,
-                        disabledAfter = true,
-                    )
+                    resolvedPkgChanges += PackageChangeRecord(pk.packageName, wasEnabledBefore = true, disabledAfter = true)
                 }
             } else {
                 val shouldReEnable = pk.packageName in meta.disabledByUsPackages &&
                     pk.packageName in meta.originallyEnabledPackages
                 if (shouldReEnable) {
                     meta.disabledByUsPackages.remove(pk.packageName)
-                    resolvedPkgChanges += PackageChangeRecord(
-                        packageName = pk.packageName,
-                        wasEnabledBefore = false,
-                        disabledAfter = false,
-                    )
+                    resolvedPkgChanges += PackageChangeRecord(pk.packageName, wasEnabledBefore = false, disabledAfter = false)
                 }
             }
         }
 
-        baselineStore.saveMeta(shell, meta)
+        baselineStore.saveMeta(backend, meta)
 
-        // 2. Stage companion module overlays and scripts
+        // 2. Stage unified companion module overlays & scripts
         val deployed = companionManager.deploySynthesizedState(
-            shell = shell,
+            backend = backend,
             state = plan.targetState,
             removedOverlayPaths = plan.removedOverlayPaths,
             hotBindMountXml = hotRestartAudio,
         )
         if (!deployed) {
-            return ExecutionResult(false, errorMessage = "Failed to stage companion module files.")
+            return ExecutionResult(false, errorMessage = "STAGE_FAILED")
         }
 
-        // 3. Reconcile persist.* props immediately so removals take effect cleanly
+        // 3. Reconcile persist.* props immediately
         for (pc in resolvedPropChanges) {
             if (pc.isPersist) {
-                if (pc.afterValue != null) {
-                    shell.setPersistProp(pc.key, pc.afterValue)
+                val after = pc.afterValue
+                if (after != null) {
+                    backend.setPersistProp(pc.key, after)
                 } else {
                     val stockVal = meta.originalProps[pc.key]
-                    if (stockVal == null) {
-                        shell.deleteProp(pc.key)
-                    } else {
-                        shell.setPersistProp(pc.key, stockVal)
-                    }
+                    if (stockVal == null) backend.deleteProp(pc.key) else backend.setPersistProp(pc.key, stockVal)
                 }
             }
         }
 
-        // 4. Apply live sysfs writes (or restore stock sysfs on removal)
+        // 4. Live sysfs writes
         for (sc in resolvedSysfsChanges) {
             val targetVal = sc.afterValue ?: meta.originalSysfs[sc.path]
             if (targetVal != null) {
-                shell.exec("[ -f ${shellQuote(sc.path)} ] && echo ${shellQuote(targetVal)} > ${shellQuote(sc.path)} 2>/dev/null || true")
+                backend.exec("[ -f ${shellQuote(sc.path)} ] && echo ${shellQuote(targetVal)} > ${shellQuote(sc.path)} 2>/dev/null || true")
             }
         }
 
-        // 5. Apply package disable/enable strictly for tracked packages
+        // 5. Tracked package disable/enable
         for (pk in resolvedPkgChanges) {
             if (pk.disabledAfter) {
-                shell.exec("pm disable ${shellQuote(pk.packageName)} >/dev/null 2>&1 || true")
+                backend.exec("pm disable ${shellQuote(pk.packageName)} >/dev/null 2>&1 || true")
             } else {
-                shell.exec("pm enable ${shellQuote(pk.packageName)} >/dev/null 2>&1 || true")
+                backend.exec("pm enable ${shellQuote(pk.packageName)} >/dev/null 2>&1 || true")
             }
         }
 
         // 6. Optional audio stack hot restart
         if (hotRestartAudio) {
-            companionManager.restartAudioStack(shell)
+            companionManager.restartAudioStack(backend)
         }
 
-        // 7. Apply live ALSA tinymix controls (after audio restart so values persist in HAL)
+        // 7. Live ALSA tinymix controls
         if (resolvedAlsaChanges.isNotEmpty()) {
-            val tm = shellQuote(shell.tinymixPath)
+            val tm = shellQuote(backend.tinymixPath)
             val cmds = resolvedAlsaChanges.mapNotNull { ac ->
                 val targetVal = ac.afterValue ?: meta.originalAlsa[ac.control] ?: return@mapNotNull null
                 val valArgs = targetVal.trim().split(Regex("\\s+")).joinToString(" ") { shellQuote(it) }
                 "$tm set ${shellQuote(ac.control)} $valArgs 2>/dev/null || true"
             }
-            if (cmds.isNotEmpty()) {
-                shell.execLines(cmds)
-            }
+            if (cmds.isNotEmpty()) backend.execLines(cmds)
         }
 
-        // 8. Persist active config & audit record (Room + JSONL mirror)
-        saveActiveConfig(shell, plan.targetConfig)
+        // 8. Persist active config & audit journal
+        saveActiveConfig(backend, plan.targetConfig)
 
         val detail = AuditTransactionDetail(
             id = 0L,
@@ -203,39 +195,10 @@ class TransactionExecutor(
             warnings = plan.warnings,
         )
 
-        val insertedId = auditDao?.insert(AuditMapper.toEntity(detail)) ?: 0L
+        val insertedId = auditRecorder?.insert(detail) ?: 0L
         val savedDetail = detail.copy(id = insertedId)
-        baselineStore.appendJournalMirror(shell, savedDetail)
+        baselineStore.appendJournalMirror(backend, savedDetail)
 
         return ExecutionResult(success = true, transaction = savedDetail)
-    }
-
-    private suspend fun readCurrentAlsaMap(shell: RootShell): Map<String, String> {
-        val tm = shellQuote(shell.tinymixPath)
-        val res = shell.exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null")
-        if (!res.isSuccess || res.stdout.isEmpty()) return emptyMap()
-        val result = mutableMapOf<String, String>()
-        for (line in res.stdout) {
-            val parts = line.split('\t')
-            if (parts.size >= 5) {
-                val ctrl = parts[3].trim()
-                val rawVal = if (parts.size >= 6 && parts[4].trim().all { it.isDigit() }) {
-                    parts[5]
-                } else {
-                    parts[4]
-                }
-                val clean = rawVal.substringBefore('(').trim()
-                if (ctrl.isNotEmpty() && clean.isNotEmpty()) {
-                    // For ENUM controls pick active '>' token
-                    val active = if (clean.contains('>')) {
-                        clean.substringAfterLast('>').trim().split(',', ' ').firstOrNull().orEmpty()
-                    } else {
-                        clean
-                    }
-                    result[ctrl] = active
-                }
-            }
-        }
-        return result
     }
 }

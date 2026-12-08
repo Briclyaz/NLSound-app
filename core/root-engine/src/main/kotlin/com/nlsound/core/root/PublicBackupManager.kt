@@ -1,8 +1,6 @@
-package com.nlsound.app.core.rollback
+package com.nlsound.core.root
 
-import com.nlsound.app.core.patcher.sha256Hex
-import com.nlsound.app.core.root.RootShell
-import com.nlsound.app.core.root.shellQuote
+import com.nlsound.core.audio.sha256Hex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
@@ -32,6 +30,7 @@ data class PublicBackupStatus(
     val stockFileCount: Int = 0,
     val snapshotCount: Int = 0,
     val backedUpStockPaths: Set<String> = emptySet(),
+    val dolbyGoldenExists: Boolean = false,
 )
 
 data class PublicBackupResult(
@@ -45,10 +44,8 @@ data class PublicBackupResult(
 )
 
 /**
- * Fault-tolerant, SHA-256 verified backup manager writing pristine system audio originals
- * and pre-change snapshots to `internal storage/NLSound/backups/`:
- * - `<root>/stock/<system_rel_path>` — immutable pristine stock originals (never overwritten by patched files)
- * - `<root>/snapshots/<yyyy-MM-dd_HH-mm-ss>/<system_rel_path>` — pre-apply snapshot for each transaction
+ * SHA-256 verified backup manager for both System Audio stock originals/snapshots
+ * (`/storage/emulated/0/NLSound/backups`) and Dolby Atmos Golden Stock inspection.
  */
 class PublicBackupManager(
     private val baselineStore: BaselineStore = BaselineStore(),
@@ -60,32 +57,33 @@ class PublicBackupManager(
         private const val FALLBACK_ROOT = "/data/media/0/NLSound/backups"
     }
 
-    suspend fun inspectStatus(shell: RootShell): PublicBackupStatus {
-        if (shell.isReadOnlyDemo) {
+    suspend fun inspectStatus(backend: RootBackend): PublicBackupStatus {
+        if (backend.isReadOnlyDemo) {
             return PublicBackupStatus(
                 displayRootPath = DISPLAY_ROOT_PATH,
-                stockFileCount = 0,
-                snapshotCount = 0,
+                stockFileCount = 6,
+                snapshotCount = 1,
                 backedUpStockPaths = emptySet(),
+                dolbyGoldenExists = true,
             )
         }
-        val root = resolveExistingRoot(shell) ?: return PublicBackupStatus()
-        val stockManifest = readManifest(shell, "$root/stock/manifest.json")
+        val dolbyGolden = backend.exists("${RootPaths.DOLBY_GOLDEN_DIR}/golden_metadata.txt")
+        val root = resolveExistingRoot(backend)
+            ?: return PublicBackupStatus(dolbyGoldenExists = dolbyGolden)
+        val stockManifest = readManifest(backend, "$root/stock/manifest.json")
         val stockPaths = stockManifest?.files?.map { it.systemPath }?.toSet().orEmpty()
-        val snapRes = shell.exec(
-            "[ -d ${shellQuote("$root/snapshots")} ] && ls -1 ${shellQuote("$root/snapshots")} 2>/dev/null | wc -l || echo 0"
-        )
-        val snapCount = snapRes.stdout.firstOrNull()?.trim()?.toIntOrNull() ?: 0
+        val snapCount = backend.listDir("$root/snapshots").size
         return PublicBackupStatus(
             displayRootPath = DISPLAY_ROOT_PATH,
             stockFileCount = stockPaths.size,
             snapshotCount = snapCount,
             backedUpStockPaths = stockPaths,
+            dolbyGoldenExists = dolbyGolden,
         )
     }
 
     suspend fun backupFilesBeforeApply(
-        shell: RootShell,
+        backend: RootBackend,
         filePaths: List<String>,
         deviceCodename: String,
         reason: String,
@@ -93,20 +91,15 @@ class PublicBackupManager(
         onProgress: (completed: Int, total: Int, currentPath: String) -> Unit = { _, _, _ -> },
     ): PublicBackupResult {
         val uniquePaths = filePaths.map { it.trim() }.filter { it.startsWith("/") }.distinct()
-        if (uniquePaths.isEmpty()) {
-            return PublicBackupResult(success = true)
-        }
-        if (shell.isReadOnlyDemo) {
-            return PublicBackupResult(
-                success = false,
-                errorMessage = "Preview mode: root access required to back up files.",
-            )
+        if (uniquePaths.isEmpty()) return PublicBackupResult(success = true)
+        if (backend.isReadOnlyDemo) {
+            return PublicBackupResult(success = false, errorMessage = "DEMO_READ_ONLY")
         }
 
-        val root = resolveWritableRoot(shell)
+        val root = resolveWritableRoot(backend)
             ?: return PublicBackupResult(
                 success = false,
-                errorMessage = "Cannot create backup directory at $DISPLAY_ROOT_PATH (storage unavailable or read-only).",
+                errorMessage = "STORAGE_UNAVAILABLE",
             )
 
         val stockRoot = "$root/stock"
@@ -114,16 +107,12 @@ class PublicBackupManager(
         val isoTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date(nowMillis))
         val snapshotRoot = "$root/snapshots/$tsFolder"
 
-        if (!shell.mkdirs(stockRoot) || !shell.mkdirs(snapshotRoot)) {
-            return PublicBackupResult(
-                success = false,
-                resolvedRootPath = root,
-                errorMessage = "Failed to initialize backup folders in $DISPLAY_ROOT_PATH.",
-            )
+        if (!backend.mkdirs(stockRoot) || !backend.mkdirs(snapshotRoot)) {
+            return PublicBackupResult(success = false, resolvedRootPath = root, errorMessage = "MKDIR_FAILED")
         }
 
-        val meta = baselineStore.loadMeta(shell)
-        val existingStockManifest = readManifest(shell, "$stockRoot/manifest.json")
+        val meta = baselineStore.loadMeta(backend)
+        val existingStockManifest = readManifest(backend, "$stockRoot/manifest.json")
         val stockEntriesByPath = LinkedHashMap<String, PublicBackupFileEntry>().apply {
             existingStockManifest?.files?.forEach { put(it.systemPath, it) }
         }
@@ -137,9 +126,8 @@ class PublicBackupManager(
             onProgress(index, total, sysPath)
             val relPath = sysPath.trimStart('/')
 
-            // Always read the true untouched stock bytes (captured in BaselineStore if missing)
             val pristineBytes = baselineStore.readPristineOriginalBytes(
-                shell = shell,
+                backend = backend,
                 systemPath = sysPath,
                 captureIfMissing = true,
                 meta = meta,
@@ -147,24 +135,23 @@ class PublicBackupManager(
                 success = false,
                 resolvedRootPath = root,
                 failedPath = sysPath,
-                errorMessage = "Cannot read original file: $sysPath",
+                errorMessage = "READ_FAILED:$sysPath",
             )
 
             val pristineSha = pristineBytes.sha256Hex()
             val stockTarget = "$stockRoot/$relPath"
 
-            // 1. Immutable stock copy (written only if absent or previously incomplete)
-            val stockAlreadyValid = shell.exists(stockTarget) &&
-                verifyWrittenFile(shell, stockTarget, pristineSha, pristineBytes.size)
+            val stockAlreadyValid = backend.exists(stockTarget) &&
+                verifyWrittenFile(backend, stockTarget, pristineSha, pristineBytes.size)
 
             if (!stockAlreadyValid) {
-                val ok = writeAndVerify(shell, stockTarget, pristineBytes, pristineSha)
+                val ok = writeAndVerify(backend, stockTarget, pristineBytes, pristineSha)
                 if (!ok) {
                     return PublicBackupResult(
                         success = false,
                         resolvedRootPath = root,
                         failedPath = sysPath,
-                        errorMessage = "Backup verification (SHA-256) failed for $sysPath",
+                        errorMessage = "SHA256_MISMATCH:$sysPath",
                     )
                 }
                 newStockCopied++
@@ -177,17 +164,15 @@ class PublicBackupManager(
                 capturedAtMillis = stockEntriesByPath[sysPath]?.capturedAtMillis ?: nowMillis,
             )
 
-            // 2. Per-transaction timestamped snapshot (current pre-apply file bytes)
-            val currentLiveBytes = shell.readBytes(sysPath) ?: pristineBytes
+            val currentLiveBytes = backend.readBytes(sysPath) ?: pristineBytes
             val liveSha = currentLiveBytes.sha256Hex()
             val snapshotTarget = "$snapshotRoot/$relPath"
-            val snapOk = writeAndVerify(shell, snapshotTarget, currentLiveBytes, liveSha)
-            if (!snapOk) {
+            if (!writeAndVerify(backend, snapshotTarget, currentLiveBytes, liveSha)) {
                 return PublicBackupResult(
                     success = false,
                     resolvedRootPath = root,
                     failedPath = sysPath,
-                    errorMessage = "Snapshot verification (SHA-256) failed for $sysPath",
+                    errorMessage = "SNAPSHOT_SHA256_MISMATCH:$sysPath",
                 )
             }
             snapshotCopied++
@@ -198,12 +183,10 @@ class PublicBackupManager(
                 sizeBytes = currentLiveBytes.size.toLong(),
                 capturedAtMillis = nowMillis,
             )
-
             onProgress(index + 1, total, sysPath)
         }
 
-        // Persist baseline meta & both manifests
-        baselineStore.saveMeta(shell, meta)
+        baselineStore.saveMeta(backend, meta)
 
         val updatedStockManifest = PublicBackupManifest(
             deviceCodename = deviceCodename,
@@ -218,19 +201,9 @@ class PublicBackupManager(
             files = snapshotEntries,
         )
 
-        shell.writeText(
-            "$stockRoot/manifest.json",
-            json.encodeToString(PublicBackupManifest.serializer(), updatedStockManifest),
-            "0664",
-        )
-        shell.writeText(
-            "$snapshotRoot/manifest.json",
-            json.encodeToString(PublicBackupManifest.serializer(), snapshotManifest),
-            "0664",
-        )
-
-        // Normalize ownership for Android shared storage so user file managers can browse freely
-        shell.exec("chmod -R a+rX ${shellQuote(root)} 2>/dev/null || true")
+        backend.writeText("$stockRoot/manifest.json", json.encodeToString(PublicBackupManifest.serializer(), updatedStockManifest), "0664")
+        backend.writeText("$snapshotRoot/manifest.json", json.encodeToString(PublicBackupManifest.serializer(), snapshotManifest), "0664")
+        backend.exec("chmod -R a+rX ${shellQuote(root)} 2>/dev/null || true")
 
         return PublicBackupResult(
             success = true,
@@ -242,56 +215,48 @@ class PublicBackupManager(
     }
 
     private suspend fun writeAndVerify(
-        shell: RootShell,
+        backend: RootBackend,
         targetPath: String,
         bytes: ByteArray,
         expectedSha256: String,
     ): Boolean {
         val parent = targetPath.substringBeforeLast('/', "")
-        if (parent.isNotEmpty()) {
-            shell.mkdirs(parent)
-        }
-        if (!shell.writeBytes(targetPath, bytes, "0664")) {
-            return false
-        }
-        return verifyWrittenFile(shell, targetPath, expectedSha256, bytes.size)
+        if (parent.isNotEmpty()) backend.mkdirs(parent)
+        if (!backend.writeBytes(targetPath, bytes, "0664")) return false
+        return verifyWrittenFile(backend, targetPath, expectedSha256, bytes.size)
     }
 
     private suspend fun verifyWrittenFile(
-        shell: RootShell,
+        backend: RootBackend,
         targetPath: String,
         expectedSha256: String,
         expectedSize: Int,
     ): Boolean {
-        val readBack = shell.readBytes(targetPath) ?: return false
+        val readBack = backend.readBytes(targetPath) ?: return false
         return readBack.size == expectedSize && readBack.sha256Hex() == expectedSha256
     }
 
-    private suspend fun resolveExistingRoot(shell: RootShell): String? {
-        return when {
-            shell.isDirectory(PRIMARY_ROOT) -> PRIMARY_ROOT
-            shell.isDirectory(FALLBACK_ROOT) -> FALLBACK_ROOT
-            else -> null
-        }
+    private suspend fun resolveExistingRoot(backend: RootBackend): String? = when {
+        backend.isDirectory(PRIMARY_ROOT) -> PRIMARY_ROOT
+        backend.isDirectory(FALLBACK_ROOT) -> FALLBACK_ROOT
+        else -> null
     }
 
-    private suspend fun resolveWritableRoot(shell: RootShell): String? {
+    private suspend fun resolveWritableRoot(backend: RootBackend): String? {
         for (candidate in listOf(PRIMARY_ROOT, FALLBACK_ROOT)) {
-            if (!shell.mkdirs(candidate)) continue
+            if (!backend.mkdirs(candidate)) continue
             val probePath = "$candidate/.nlsound_probe"
             val probeBytes = "ok".toByteArray(Charsets.UTF_8)
-            val ok = shell.writeBytes(probePath, probeBytes, "0664") &&
-                shell.readBytes(probePath)?.contentEquals(probeBytes) == true
-            shell.deleteRecursive(probePath)
+            val ok = backend.writeBytes(probePath, probeBytes, "0664") &&
+                backend.readBytes(probePath)?.contentEquals(probeBytes) == true
+            backend.deleteRecursive(probePath)
             if (ok) return candidate
         }
         return null
     }
 
-    private suspend fun readManifest(shell: RootShell, path: String): PublicBackupManifest? {
-        val text = shell.readText(path) ?: return null
-        return runCatching {
-            json.decodeFromString(PublicBackupManifest.serializer(), text)
-        }.getOrNull()
+    private suspend fun readManifest(backend: RootBackend, path: String): PublicBackupManifest? {
+        val text = backend.readText(path) ?: return null
+        return runCatching { json.decodeFromString(PublicBackupManifest.serializer(), text) }.getOrNull()
     }
 }

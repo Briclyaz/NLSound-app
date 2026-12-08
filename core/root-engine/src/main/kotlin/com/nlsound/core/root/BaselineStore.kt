@@ -1,0 +1,101 @@
+package com.nlsound.core.root
+
+import com.nlsound.core.audio.AuditTransactionDetail
+import com.nlsound.core.audio.BaselineSnapshotMeta
+import com.nlsound.core.audio.sha256Hex
+import kotlinx.serialization.json.Json
+
+/**
+ * Manages immutable stock originals and baseline snapshots in `/data/adb/nlsound_state/`
+ * using direct UID-0 file I/O through [RootBackend].
+ */
+class BaselineStore(
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+) {
+    private fun encodedBackupPath(systemPath: String): String {
+        val safe = systemPath.trimStart('/').replace('/', '_')
+        return "${RootPaths.ORIGINALS_DIR}/$safe"
+    }
+
+    suspend fun loadMeta(backend: RootBackend): BaselineSnapshotMeta {
+        if (backend.isReadOnlyDemo) return BaselineSnapshotMeta()
+        val raw = backend.readText(RootPaths.BASELINE_META_FILE) ?: return BaselineSnapshotMeta()
+        return runCatching {
+            json.decodeFromString(BaselineSnapshotMeta.serializer(), raw)
+        }.getOrDefault(BaselineSnapshotMeta())
+    }
+
+    suspend fun saveMeta(backend: RootBackend, meta: BaselineSnapshotMeta) {
+        if (backend.isReadOnlyDemo) return
+        backend.mkdirs(RootPaths.STATE_DIR)
+        backend.writeText(
+            RootPaths.BASELINE_META_FILE,
+            json.encodeToString(BaselineSnapshotMeta.serializer(), meta),
+            "0600",
+        )
+    }
+
+    suspend fun readPristineOriginalBytes(
+        backend: RootBackend,
+        systemPath: String,
+        captureIfMissing: Boolean,
+        meta: BaselineSnapshotMeta? = null,
+    ): ByteArray? {
+        val backupPath = encodedBackupPath(systemPath)
+        if (!backend.isReadOnlyDemo && backend.exists(backupPath)) {
+            return backend.readBytes(backupPath)
+        }
+        val currentBytes = backend.readBytes(systemPath) ?: return null
+        if (captureIfMissing && !backend.isReadOnlyDemo) {
+            backend.mkdirs(RootPaths.ORIGINALS_DIR)
+            backend.writeBytes(backupPath, currentBytes, "0600")
+            meta?.fileSha256?.putIfAbsent(systemPath, currentBytes.sha256Hex())
+        }
+        return currentBytes
+    }
+
+    suspend fun ensurePropBaseline(
+        backend: RootBackend,
+        key: String,
+        meta: BaselineSnapshotMeta,
+    ): String? {
+        if (meta.originalProps.containsKey(key)) return meta.originalProps[key]
+        val current = backend.getProp(key).takeIf { it.isNotEmpty() }
+        meta.originalProps[key] = current
+        return current
+    }
+
+    suspend fun ensureSysfsBaseline(
+        backend: RootBackend,
+        path: String,
+        meta: BaselineSnapshotMeta,
+    ): String? {
+        if (meta.originalSysfs.containsKey(path)) return meta.originalSysfs[path]
+        val current = backend.readText(path)?.trim()?.takeIf { it.isNotEmpty() }
+        meta.originalSysfs[path] = current
+        return current
+    }
+
+    suspend fun isPackageCurrentlyEnabled(backend: RootBackend, pkg: String): Boolean {
+        val res = backend.exec("pm list packages -e ${shellQuote(pkg)} 2>/dev/null")
+        return res.stdout.any { it.trim() == "package:$pkg" }
+    }
+
+    suspend fun appendJournalMirror(backend: RootBackend, detail: AuditTransactionDetail) {
+        if (backend.isReadOnlyDemo) return
+        backend.mkdirs(RootPaths.STATE_DIR)
+        val compact = detail.copy(
+            fileChanges = detail.fileChanges.map { fc ->
+                if (fc.unifiedDiff.length > 8192) {
+                    fc.copy(unifiedDiff = fc.unifiedDiff.take(8192) + "\n... (truncated in mirror)")
+                } else {
+                    fc
+                }
+            },
+        )
+        val line = json.encodeToString(AuditTransactionDetail.serializer(), compact)
+        val existing = backend.readText(RootPaths.JOURNAL_FILE).orEmpty()
+        val updated = if (existing.isEmpty()) "$line\n" else "$existing$line\n"
+        backend.writeText(RootPaths.JOURNAL_FILE, updated, "0600")
+    }
+}

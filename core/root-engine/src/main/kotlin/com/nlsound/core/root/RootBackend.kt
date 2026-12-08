@@ -1,0 +1,86 @@
+package com.nlsound.core.root
+
+import com.nlsound.core.audio.ActiveAudioStream
+import com.nlsound.core.audio.AlsaControlInfo
+import com.nlsound.core.audio.BluetoothAudioStatus
+import com.nlsound.core.audio.DeviceHardwareProfile
+import com.nlsound.core.audio.DiagnosticsSnapshot
+import com.nlsound.core.audio.TinymixRule
+import com.nlsound.core.audio.TweakConfig
+
+/**
+ * Unified backend contract for ALL privileged system audio + Dolby Atmos operations.
+ * Implemented by [RealRootBackend] (UID-0 NLSoundRootService + libsu Shell) and
+ * [DemoRootBackend] (full realistic no-root preview including mock Dolby DAX3 XML & telemetry).
+ */
+interface RootBackend {
+    val isReadOnlyDemo: Boolean
+    val tinymixPath: String
+
+    // --- Environment & Shell ---
+    suspend fun detectRootStatus(): RootStatus
+    suspend fun exec(command: String): ShellExecResult
+    suspend fun execLines(commands: List<String>): ShellExecResult
+    suspend fun getProp(key: String): String
+    suspend fun setPersistProp(key: String, value: String): Boolean
+    suspend fun deleteProp(key: String): Boolean
+    suspend fun cloneSelinuxContext(referencePath: String, targetPath: String)
+    suspend fun disableConflictingModule(moduleId: String): Boolean
+
+    // --- Pure-Kotlin Privileged File I/O ---
+    suspend fun exists(path: String): Boolean
+    suspend fun isDirectory(path: String): Boolean
+    suspend fun mkdirs(path: String): Boolean
+    suspend fun readBytes(path: String): ByteArray?
+    suspend fun readText(path: String): String? = readBytes(path)?.toString(Charsets.UTF_8)
+    suspend fun writeBytes(path: String, bytes: ByteArray, mode: String = "0644"): Boolean
+    suspend fun writeText(path: String, text: String, mode: String = "0644"): Boolean =
+        writeBytes(path, text.toByteArray(Charsets.UTF_8), mode)
+    suspend fun copyFile(src: String, dst: String): Boolean {
+        val bytes = readBytes(src) ?: return false
+        return writeBytes(dst, bytes, "0644")
+    }
+    suspend fun deleteRecursive(path: String): Boolean
+    suspend fun listDir(path: String): List<String>
+
+    // --- System Audio Scanning & Diagnostics ---
+    suspend fun scanHardwareProfile(remoteAcdbArchiveName: String? = null): DeviceHardwareProfile
+    suspend fun collectDiagnostics(
+        expectedRules: List<TinymixRule>,
+        activeConfig: TweakConfig,
+    ): DiagnosticsSnapshot
+    suspend fun readLiveAlsaControls(): List<AlsaControlInfo>
+    suspend fun readActiveStreams(): List<ActiveAudioStream>
+    suspend fun readBluetoothStatus(): BluetoothAudioStatus
+
+    // --- Unified Module Persistence Helpers ---
+    suspend fun saveSystemPropsAndRebuildMerged(systemProps: Map<String, String>): Boolean
+    suspend fun rebuildUnifiedPostFsData(): Boolean
+
+    // --- Dolby Atmos DAX3 Engine ---
+    suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment>
+    suspend fun loadDolbyXmlLayers(activeXmlPath: String): Result<XmlLayersResult>
+    suspend fun applyDolbyLivePacket(packet: ByteArray): Result<LiveApplyResult>
+    suspend fun setDolbyBypass(bypass: Boolean): Result<LiveApplyResult>
+    suspend fun setDolbySystemProfile(profileId: Int, profileName: String): Result<String>
+    suspend fun readDolbyLiveState(): Result<LiveSqliteState>
+    suspend fun commitDolbySystemlessXml(
+        targetXmlPath: String,
+        patchedXml: String,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Result<String>
+    suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String>
+    suspend fun clearDolbyOverlayOnly(): Result<String>
+    suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult>
+    suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>>
+    suspend fun setDolbyProperty(
+        key: String,
+        value: String,
+        persistToModule: Boolean,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Result<String>
+
+    fun release() {}
+}

@@ -1,0 +1,1159 @@
+package com.nlsound.core.root
+
+import android.database.sqlite.SQLiteDatabase
+import android.os.Process
+import android.system.Os
+import com.nlsound.core.audio.AudioPathCategorizer
+import com.nlsound.core.audio.sha256Hex
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Pure-Kotlin UID-0 root operations executed inside [NLSoundRootService].
+ * Eliminates legacy bash `find`/`awk`/`sed`/`grep` pipelines while unifying NLSound system
+ * overlays and Dolby Atmos DAX3 persistence inside `/data/adb/modules/nlsound_engine`.
+ */
+object PureKotlinRootOps {
+
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+    private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
+
+    private val audioScanRoots = listOf(
+        "/vendor/etc",
+        "/odm/etc",
+        "/my_product/etc",
+        "/mi_ext/etc",
+        "/product/etc",
+        "/system/etc",
+        "/system_ext/etc",
+        "/vendor/firmware",
+        "/odm/firmware",
+    )
+
+    private val dolbyXmlSearchDirs = listOf(
+        "/odm/etc/dolby",
+        "/my_product/etc/dolby",
+        "/vendor/etc/dolby",
+        "/system_ext/etc/dolby",
+        "/system/etc/dolby",
+    )
+
+    private val codecDriverKeywords = listOf(
+        "wcd", "wsa", "ak4", "es9", "cs43", "cs42", "rt56", "rt55", "mt63", "max989", "s2m", "aud3",
+    )
+
+    private val smartPaDriverKeywords = listOf(
+        "tfa98", "tfa99", "tas25", "tas27", "cs35l", "aw88", "aw87", "max983", "fs18", "fs19", "sia81", "sipa", "cirrus",
+    )
+
+    // --- Pure-Kotlin Hardware & Config Discovery ---
+
+    fun scanHardwareFiles(): PureRootHardwareScanPayload {
+        val discovered = LinkedHashSet<String>()
+        val visitedDirs = HashSet<String>()
+
+        for (rootPath in audioScanRoots) {
+            val root = File(rootPath)
+            if (!root.isDirectory) continue
+            walkAudioDir(root, depth = 0, maxDepth = 5, visitedDirs = visitedDirs, out = discovered)
+        }
+
+        // Dynamic sysfs discovery (zero bash `find`)
+        val substreams = mutableListOf<String>()
+        val highPerf = mutableListOf<String>()
+        val sysModules = File("/sys/module")
+        if (sysModules.isDirectory) {
+            sysModules.listFiles()?.forEach { mod ->
+                if (!mod.isDirectory) return@forEach
+                val params = File(mod, "parameters")
+                if (!params.isDirectory) return@forEach
+                val sub = File(params, "maximum_substreams")
+                if (sub.isFile) substreams += sub.absolutePath
+                val subAlt = File(params, "substreams")
+                if (subAlt.isFile) substreams += subAlt.absolutePath
+                val hp = File(params, "high_perf_mode")
+                if (hp.isFile) highPerf += hp.absolutePath
+                val imp = File(params, "impedance_detect_en")
+                if (imp.isFile) highPerf += imp.absolutePath
+            }
+        }
+
+        // Dynamic codec & SmartPA discovery directly from kernel sysfs / procfs
+        val codecs = LinkedHashSet<String>()
+        val smartPas = LinkedHashSet<String>()
+        val cards = mutableListOf<String>()
+
+        scanKernelBusNames(File("/sys/bus/i2c/devices"), codecs, smartPas)
+        scanKernelBusNames(File("/sys/bus/soundwire/devices"), codecs, smartPas)
+        scanKernelBusNames(File("/sys/bus/spi/devices"), codecs, smartPas)
+        scanKernelBusNames(File("/sys/bus/platform/devices"), codecs, smartPas)
+
+        val cardsFile = File("/proc/asound/cards")
+        if (cardsFile.isFile) {
+            runCatching {
+                cardsFile.readLines().forEach { line ->
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty() && trimmed[0].isDigit()) {
+                        cards += trimmed
+                        classifyDriverToken(trimmed, codecs, smartPas)
+                    }
+                }
+            }
+        }
+
+        return PureRootHardwareScanPayload(
+            discoveredPaths = discovered.sorted(),
+            substreamsSysfs = substreams.sorted(),
+            highPerfSysfs = highPerf.sorted(),
+            detectedCodecs = codecs.toList(),
+            detectedSmartPas = smartPas.toList(),
+            soundCards = cards,
+        )
+    }
+
+    private fun walkAudioDir(
+        dir: File,
+        depth: Int,
+        maxDepth: Int,
+        visitedDirs: MutableSet<String>,
+        out: MutableSet<String>,
+    ) {
+        if (depth > maxDepth) return
+        val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+        if (!visitedDirs.add(canonical)) return
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                val n = child.name.lowercase()
+                // Skip irrelevant deep non-audio directories for blazing fast scans
+                if (n == "camera" || n == "sensors" || n == "wifi" || n == "bluetooth" || n == "seccomp_policy" || n == "vintf") {
+                    continue
+                }
+                walkAudioDir(child, depth + 1, maxDepth, visitedDirs, out)
+            } else if (child.isFile) {
+                val p = child.absolutePath
+                if (isRelevantAudioConfig(p)) {
+                    out += p
+                }
+            }
+        }
+    }
+
+    private fun isRelevantAudioConfig(path: String): Boolean {
+        val name = path.substringAfterLast('/').lowercase()
+        val ext = name.substringAfterLast('.', "")
+        if (ext !in setOf("xml", "conf", "acdb", "cnt")) return false
+        return AudioPathCategorizer.isAudioCandidateName(name, path.lowercase())
+    }
+
+    private fun scanKernelBusNames(
+        busDir: File,
+        codecs: MutableSet<String>,
+        smartPas: MutableSet<String>,
+    ) {
+        if (!busDir.isDirectory) return
+        val devices = busDir.listFiles() ?: return
+        for (dev in devices) {
+            if (!dev.isDirectory) continue
+            val nameText = runCatching { File(dev, "name").readText().trim() }.getOrDefault("")
+            if (nameText.isNotEmpty()) classifyDriverToken(nameText, codecs, smartPas)
+            val modalias = runCatching { File(dev, "modalias").readText().trim() }.getOrDefault("")
+            if (modalias.isNotEmpty()) classifyDriverToken(modalias, codecs, smartPas)
+            classifyDriverToken(dev.name, codecs, smartPas)
+        }
+    }
+
+    private fun classifyDriverToken(
+        raw: String,
+        codecs: MutableSet<String>,
+        smartPas: MutableSet<String>,
+    ) {
+        val low = raw.lowercase()
+        for (kw in smartPaDriverKeywords) {
+            if (low.contains(kw)) {
+                val clean = extractChipToken(raw, kw)
+                if (clean.isNotEmpty()) smartPas += clean
+            }
+        }
+        for (kw in codecDriverKeywords) {
+            if (low.contains(kw)) {
+                val clean = extractChipToken(raw, kw)
+                if (clean.isNotEmpty()) codecs += clean
+            }
+        }
+    }
+
+    private fun extractChipToken(raw: String, keyword: String): String {
+        val regex = Regex("""([a-zA-Z0-9_-]*${Regex.escape(keyword)}[a-zA-Z0-9_-]*)""", RegexOption.IGNORE_CASE)
+        val token = regex.find(raw)?.groupValues?.get(1)?.trim('_', '-') ?: return ""
+        return token.uppercase().take(28)
+    }
+
+    // --- Pure-Kotlin Active ALSA & USB Stream Inspection ---
+
+    fun readActiveAlsaStreams(): PureRootAlsaStreamsPayload {
+        val streams = mutableListOf<PureRootAlsaStreamEntry>()
+        val asound = File("/proc/asound")
+        if (!asound.isDirectory) return PureRootAlsaStreamsPayload(emptyList())
+
+        val cardDirs = asound.listFiles { f -> f.isDirectory && f.name.startsWith("card") }
+            ?.sortedBy { it.name }
+            .orEmpty()
+
+        for (cardDir in cardDirs) {
+            val cardId = runCatching { File(cardDir, "id").readText().trim() }.getOrDefault(cardDir.name)
+
+            // USB DAC streams (/proc/asound/cardX/stream*)
+            cardDir.listFiles { f -> f.isFile && f.name.startsWith("stream") }?.forEach { streamFile ->
+                val text = runCatching { streamFile.readText() }.getOrDefault("")
+                if (text.contains("Status: Running", ignoreCase = true)) {
+                    val fmt = Regex("""Format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    val rate = Regex("""Momentary freq\s*=\s*([0-9]+)|Rates:\s*([0-9]+)""").find(text)?.let {
+                        it.groupValues[1].ifBlank { it.groupValues[2] }
+                    }.orEmpty()
+                    val ch = Regex("""Channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    streams += PureRootAlsaStreamEntry(
+                        source = "USB DAC",
+                        cardName = cardId,
+                        format = fmt.ifBlank { "-" },
+                        sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
+                        channels = if (ch.isNotBlank()) "${ch}ch" else "-",
+                    )
+                }
+            }
+
+            // Standard PCM hw_params (/proc/asound/cardX/pcm*p/sub*/hw_params)
+            cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }?.forEach { pcmDir ->
+                pcmDir.listFiles { f -> f.isDirectory && f.name.startsWith("sub") }?.forEach { subDir ->
+                    val hwParams = File(subDir, "hw_params")
+                    if (!hwParams.isFile) return@forEach
+                    val text = runCatching { hwParams.readText().trim() }.getOrDefault("")
+                    if (text.isEmpty() || text.equals("closed", ignoreCase = true)) return@forEach
+                    val fmt = Regex("""format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    val rate = Regex("""rate:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    val ch = Regex("""channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    streams += PureRootAlsaStreamEntry(
+                        source = "ALSA ${pcmDir.name}",
+                        cardName = cardId,
+                        format = fmt.ifBlank { "-" },
+                        sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
+                        channels = if (ch.isNotBlank()) "${ch}ch" else "-",
+                    )
+                }
+            }
+        }
+        return PureRootAlsaStreamsPayload(streams)
+    }
+
+    // --- Conflicting Module Detection & 1-Tap Disable ---
+
+    fun detectConflictingModules(): List<ConflictingModuleInfo> {
+        val root = File(RootPaths.MODULES_ROOT)
+        if (!root.isDirectory) return emptyList()
+        val result = mutableListOf<ConflictingModuleInfo>()
+
+        val modules = root.listFiles()
+            ?.filter {
+                it.isDirectory &&
+                    it.name != RootPaths.COMPANION_MODULE_ID &&
+                    !File(it, "disable").exists() &&
+                    !File(it, "remove").exists()
+            }
+            .orEmpty()
+
+        for (mod in modules) {
+            val id = mod.name
+            val propName = parseModulePropName(File(mod, "module.prop")) ?: id
+            val isLegacyNl = id.equals(RootPaths.LEGACY_NLSOUND_MODULE_ID, ignoreCase = true) ||
+                propName.contains("nlsound", ignoreCase = true)
+            val isStandaloneDax = id.equals(RootPaths.STANDALONE_DAXTUNE_MODULE_ID, ignoreCase = true)
+
+            val touchesAudio = isLegacyNl || isStandaloneDax || mod.walkTopDown().maxDepth(5).any { f ->
+                if (!f.isFile) return@any false
+                val n = f.name.lowercase()
+                n.contains("mixer_paths") ||
+                    n.contains("audio_policy") ||
+                    n.contains("audio_effects") ||
+                    n.contains("dax-default") ||
+                    n.contains("dax_default") ||
+                    n.endsWith(".acdb")
+            }
+
+            if (touchesAudio) {
+                result += ConflictingModuleInfo(
+                    moduleId = id,
+                    name = propName,
+                    isLegacyNlsound = isLegacyNl,
+                    isStandaloneDaxTune = isStandaloneDax,
+                    touchesAudioFiles = true,
+                )
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<ConflictingModuleInfo> { it.isLegacyNlsound || it.isStandaloneDaxTune }
+                .thenBy { it.moduleId },
+        )
+    }
+
+    fun disableConflictingModule(moduleId: String): Boolean {
+        if (moduleId.isBlank() || moduleId.contains('/') || moduleId.contains("..")) return false
+        if (moduleId == RootPaths.COMPANION_MODULE_ID) return false
+        val modDir = File(RootPaths.MODULES_ROOT, moduleId)
+        if (!modDir.isDirectory) return false
+        return runCatching {
+            File(modDir, "disable").writeText("")
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun parseModulePropName(propFile: File): String? {
+        if (!propFile.isFile) return null
+        return runCatching {
+            propFile.readLines()
+                .firstOrNull { it.trim().startsWith("name=") }
+                ?.substringAfter("=")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    // --- Unified Merged `system.prop` Management ---
+
+    fun readPropStore(filePath: String): LinkedHashMap<String, String> {
+        val file = File(filePath)
+        if (!file.isFile) return LinkedHashMap()
+        return runCatching {
+            val map = json.decodeFromString(mapSerializer, file.readText())
+            LinkedHashMap(map)
+        }.getOrDefault(LinkedHashMap())
+    }
+
+    fun saveAndRebuildMergedSystemProp(
+        updatedSystemProps: Map<String, String>? = null,
+        updatedDolbyProps: Map<String, String>? = null,
+    ) {
+        val stateDir = File(RootPaths.STATE_DIR).apply { mkdirs() }
+        val modDir = File(RootPaths.COMPANION_DIR).apply { mkdirs() }
+
+        val sysProps = if (updatedSystemProps != null) {
+            File(RootPaths.SYSTEM_PROPS_STORE_FILE).writeText(json.encodeToString(mapSerializer, updatedSystemProps))
+            LinkedHashMap(updatedSystemProps)
+        } else {
+            readPropStore(RootPaths.SYSTEM_PROPS_STORE_FILE)
+        }
+
+        val dolbyProps = if (updatedDolbyProps != null) {
+            File(RootPaths.DOLBY_PROPS_STORE_FILE).writeText(json.encodeToString(mapSerializer, updatedDolbyProps))
+            LinkedHashMap(updatedDolbyProps)
+        } else {
+            readPropStore(RootPaths.DOLBY_PROPS_STORE_FILE)
+        }
+
+        val merged = LinkedHashMap<String, String>()
+        merged.putAll(sysProps)
+        merged.putAll(dolbyProps)
+
+        val propFile = File(RootPaths.SYSTEM_PROP_FILE)
+        if (merged.isEmpty()) {
+            propFile.writeText("# Stock (no active NLSound / Dolby properties)\n")
+        } else {
+            val body = buildString {
+                appendLine("# Managed by NLSound 2.0 (Unified System Audio + Dolby Atmos)")
+                if (sysProps.isNotEmpty()) {
+                    appendLine("# --- System Audio Engine ---")
+                    sysProps.forEach { (k, v) -> appendLine("$k=$v") }
+                }
+                if (dolbyProps.isNotEmpty()) {
+                    appendLine("# --- Dolby Atmos Engine ---")
+                    dolbyProps.forEach { (k, v) -> appendLine("$k=$v") }
+                }
+            }
+            propFile.writeText(body)
+        }
+        runCatching { Os.chmod(propFile.absolutePath, 0b110100100) } // 0644
+        if (stateDir.exists()) {
+            runCatching { Os.chmod(RootPaths.SYSTEM_PROPS_STORE_FILE, 0b110000000) }
+            runCatching { Os.chmod(RootPaths.DOLBY_PROPS_STORE_FILE, 0b110000000) }
+        }
+        if (modDir.exists()) {
+            runCatching { Os.chmod(modDir.absolutePath, 0b111101101) }
+        }
+    }
+
+    // --- Unified `post-fs-data.sh` Builder (System Bootloop Guard + Extra Partitions + Adaptive Dolby SHA-256) ---
+
+    fun buildUnifiedPostFsDataScript(): String {
+        val dolbyTarget = runCatching { File(RootPaths.DOLBY_TARGET_PATH_FILE).readText().trim() }.getOrDefault("")
+        val dolbySha = runCatching { File(RootPaths.DOLBY_COMMIT_SHA_FILE).readText().trim() }.getOrDefault("")
+        val dolbySection = if (dolbyTarget.isNotEmpty() && dolbySha.isNotEmpty()) {
+            """
+            # --- Adaptive Dolby DAX XML fallback (Mountify / NoMount clean + wins over skip_mount conflicts) ---
+            DAX_TARGET="$dolbyTarget"
+            DAX_PAYLOAD="${'$'}MODDIR/.dolby_payload.xml"
+            DAX_EXPECTED="$dolbySha"
+            if [ -f "${'$'}DAX_PAYLOAD" ] && [ -f "${'$'}DAX_TARGET" ]; then
+              DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
+              if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
+                chmod 0644 "${'$'}DAX_PAYLOAD"
+                chcon --reference="${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" 2>/dev/null || chcon u:object_r:vendor_configs_file:s0 "${'$'}DAX_PAYLOAD" 2>/dev/null
+                mount --bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null
+              fi
+            fi
+            """.trimIndent()
+        } else {
+            "# No active Dolby DAX XML overlay"
+        }
+
+        return """
+            #!/system/bin/sh
+            MODDIR="${'$'}{0%/*}"
+            STATE_DIR="${RootPaths.STATE_DIR}"
+            ATTEMPTS_FILE="${RootPaths.BOOT_ATTEMPTS_FILE}"
+            WATCHDOG_FILE="${RootPaths.WATCHDOG_REPORT_FILE}"
+
+            mkdir -p "${'$'}STATE_DIR"
+
+            # --- Shared Bootloop Guard (protects both System Audio & Dolby overlays) ---
+            ATTEMPTS=0
+            if [ -f "${'$'}ATTEMPTS_FILE" ]; then
+              ATTEMPTS=${'$'}(cat "${'$'}ATTEMPTS_FILE" 2>/dev/null)
+            fi
+            case "${'$'}ATTEMPTS" in
+              ''|*[!0-9]*) ATTEMPTS=0 ;;
+            esac
+
+            if [ "${'$'}ATTEMPTS" -ge 2 ]; then
+              touch "${'$'}MODDIR/disable"
+              echo "BOOT_TIMEOUT_OR_BOOTLOOP (attempts=${'$'}ATTEMPTS, ts=${'$'}(date +%s))" > "${'$'}WATCHDOG_FILE"
+              echo "0" > "${'$'}ATTEMPTS_FILE"
+              exit 0
+            fi
+
+            echo "${'$'}((ATTEMPTS + 1))" > "${'$'}ATTEMPTS_FILE"
+
+            # --- SELinux live fallback ---
+            if command -v magiskpolicy >/dev/null 2>&1; then
+              magiskpolicy --live "allow hal_audio_default { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
+              magiskpolicy --live "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
+            elif command -v supolicy >/dev/null 2>&1; then
+              supolicy --live "allow hal_audio_default { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
+              supolicy --live "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
+            fi
+
+            # --- Extra partitions bind-mount (/odm, /my_product, /mi_ext) ---
+            EXTRA="${'$'}MODDIR/extra_partitions"
+            if [ -d "${'$'}EXTRA" ]; then
+              find "${'$'}EXTRA" -type f 2>/dev/null | while IFS= read -r src; do
+                target="/${'$'}{src#${'$'}EXTRA/}"
+                if [ -f "${'$'}target" ]; then
+                  if ! cmp -s "${'$'}src" "${'$'}target"; then
+                    chcon --reference="${'$'}target" "${'$'}src" 2>/dev/null
+                    chmod 0644 "${'$'}src"
+                    mount -o bind "${'$'}src" "${'$'}target" 2>/dev/null
+                  fi
+                fi
+              done
+            fi
+
+            $dolbySection
+        """.trimIndent() + "\n"
+    }
+
+    // --- Unified Dolby Atmos Operations (Adapted from DaxTune) ---
+
+    fun probeDolbyEnvironment(liveDapVersion: String = ""): DolbyDeviceEnvironment {
+        val uid = Os.getuid()
+        val pid = Process.myPid()
+        val selinux = runCatching {
+            File("/proc/self/attr/current").readText().trim('\u0000', '\n', ' ')
+        }.getOrDefault("unknown")
+
+        val oemPropVersion = getSystemProperty("ro.vendor.dolby.dax.version")
+            .ifBlank { getSystemProperty("vendor.audio.dolby.dax.version") }
+
+        val halInfo = detectHalService()
+        val activeXmlPath = findActiveDaxXml() ?: ""
+        val spatializerPath = findSpatializerXml() ?: ""
+
+        val dbFile = File(RootPaths.DOLBY_SQLITE_DB_PATH)
+        val dbSizeKb = if (dbFile.exists()) dbFile.length() / 1024L else 0L
+        val dbMeta = readSqliteMetadata(dbFile)
+
+        val (xmlFmtParsed, xmlToolVersion) = readXmlHeaderVersions(activeXmlPath)
+        val xmlFormatVersion = xmlFmtParsed.ifBlank { dbMeta.xmlVersion }
+        val loadedLibs = findLoadedDolbyLibraries()
+        val customBinaryModId = detectCustomDolbyBinaryMod(loadedLibs)
+        val resolvedDapCore = liveDapVersion.ifBlank { extractDapCoreVersionFromLoadedLib(loadedLibs) }
+        val dapCoreClean = formatDapCoreVersion(resolvedDapCore)
+        val runtimeDaxVersion = buildList {
+            if (dapCoreClean.isNotBlank()) add(dapCoreClean)
+            if (xmlFormatVersion.isNotBlank()) add("XML $xmlFormatVersion")
+        }.joinToString(" · ").ifBlank { oemPropVersion }
+
+        val externalMod = if (activeXmlPath.isNotEmpty()) {
+            detectExternalModInfo(activeXmlPath)
+        } else {
+            ExternalModInfo()
+        }
+
+        val goldenExists = File(RootPaths.DOLBY_GOLDEN_DIR, "golden_metadata.txt").exists()
+        val dolbyOverlayInstalled = File(RootPaths.DOLBY_PAYLOAD_FILE).isFile &&
+            !File(RootPaths.COMPANION_DIR, "disable").exists()
+
+        return DolbyDeviceEnvironment(
+            rootUid = uid,
+            rootPid = pid,
+            selinuxContext = selinux,
+            daxVersion = runtimeDaxVersion,
+            halInfo = halInfo,
+            activeXmlPath = activeXmlPath,
+            spatializerXmlPath = spatializerPath,
+            sqliteDbPath = if (dbFile.exists()) RootPaths.DOLBY_SQLITE_DB_PATH else "",
+            sqliteDbSizeKb = dbSizeKb,
+            sqliteSignatureMd5 = dbMeta.signatureMd5,
+            activeProfileId = dbMeta.profileId,
+            dapEnabled = dbMeta.dapEnabled,
+            externalMod = externalMod,
+            goldenBackupExists = goldenExists,
+            dolbyOverlayInstalled = dolbyOverlayInstalled,
+            dapCoreVersion = resolvedDapCore,
+            xmlFormatVersion = xmlFormatVersion,
+            xmlToolVersion = xmlToolVersion,
+            oemPropVersion = oemPropVersion,
+            customBinaryModId = customBinaryModId,
+            activeTuningsByPort = dbMeta.activeTuningsByPort,
+        )
+    }
+
+    fun loadDolbyXmlLayersToIpc(activeXmlPath: String, ipcDir: File): Pair<String, String> {
+        ipcDir.mkdirs()
+        val activeFile = File(activeXmlPath)
+        val activeOut = File(ipcDir, "active_dax.xml")
+        val oemOut = File(ipcDir, "oem_stock_dax.xml")
+
+        val moduleEnabled = File(RootPaths.COMPANION_DIR, "module.prop").exists() &&
+            !File(RootPaths.COMPANION_DIR, "disable").exists() &&
+            !File(RootPaths.COMPANION_DIR, "remove").exists()
+        val payloadFile = File(RootPaths.DOLBY_PAYLOAD_FILE)
+        val activeBytes = if (moduleEnabled && payloadFile.isFile && payloadFile.length() > 0L) {
+            payloadFile.readBytes()
+        } else {
+            activeFile.readBytes()
+        }
+        activeOut.writeBytes(activeBytes)
+        makeWorldReadableInAppDir(activeOut)
+
+        val oemBytes = readTrueOemStockBytes(activeXmlPath)
+        if (oemBytes != null && oemBytes.isNotEmpty()) {
+            oemOut.writeBytes(oemBytes)
+            makeWorldReadableInAppDir(oemOut)
+        } else {
+            oemOut.delete()
+        }
+
+        ensureDolbyGoldenBackup(activeXmlPath, activeBytes, oemBytes)
+        return activeOut.absolutePath to (if (oemOut.exists()) oemOut.absolutePath else "")
+    }
+
+    fun ensureDolbyGoldenBackup(activeXmlPath: String, activeBytes: ByteArray, oemBytes: ByteArray?) {
+        val backupDir = File(RootPaths.DOLBY_GOLDEN_DIR)
+        val metaFile = File(backupDir, "golden_metadata.txt")
+        if (metaFile.exists()) return
+        backupDir.mkdirs()
+
+        File(backupDir, "golden_active.xml").writeBytes(activeBytes)
+        if (oemBytes != null && oemBytes.isNotEmpty()) {
+            File(backupDir, "golden_oem_stock.xml").writeBytes(oemBytes)
+        }
+        val dbFile = File(RootPaths.DOLBY_SQLITE_DB_PATH)
+        if (dbFile.exists()) {
+            runCatching { dbFile.copyTo(File(backupDir, "golden_dax_sqlite3.db"), overwrite = false) }
+        }
+        val selinux = runShell("ls -Z ${shellQuote(activeXmlPath)} 2>/dev/null").trim()
+        val meta = buildString {
+            appendLine("active_xml_path=$activeXmlPath")
+            appendLine("active_sha256=${activeBytes.sha256Hex()}")
+            appendLine("oem_stock_sha256=${oemBytes?.sha256Hex() ?: "unavailable"}")
+            appendLine("selinux_ls=$selinux")
+            appendLine("timestamp_ms=${System.currentTimeMillis()}")
+        }
+        metaFile.writeText(meta)
+    }
+
+    fun commitDolbySystemlessXml(
+        targetXmlPath: String,
+        stagedXmlFile: File,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Pair<Boolean, String> {
+        return try {
+            val content = stagedXmlFile.readBytes()
+            val commitSha = content.sha256Hex()
+            val modRoot = File(RootPaths.COMPANION_DIR).apply { mkdirs() }
+            File(RootPaths.STATE_DIR).mkdirs()
+
+            File(modRoot, "disable").delete()
+            File(modRoot, "remove").delete()
+            File(RootPaths.BOOT_ATTEMPTS_FILE).writeText("0")
+
+            File(RootPaths.DOLBY_TARGET_PATH_FILE).writeText("$targetXmlPath\n")
+            File(RootPaths.DOLBY_COMMIT_SHA_FILE).writeText("$commitSha\n")
+            val bootId = readBootId()
+            if (bootId.isNotEmpty()) File(RootPaths.DOLBY_COMMIT_BOOT_ID_FILE).writeText("$bootId\n")
+
+            // Mirror into system/<rel> for Magisk / KSU / APatch / Mountify / NoMount
+            val relPath = targetXmlPath.removePrefix("/")
+            val systemRelPath = if (relPath.startsWith("system/")) relPath else "system/$relPath"
+            val overlayTarget = File(modRoot, systemRelPath)
+            overlayTarget.parentFile?.mkdirs()
+            overlayTarget.writeBytes(content)
+
+            // Canonical payload for adaptive post-fs-data.sh fallback
+            val payloadFile = File(RootPaths.DOLBY_PAYLOAD_FILE)
+            payloadFile.writeBytes(content)
+
+            runShell(
+                "chmod 0644 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} && " +
+                    "(chcon --reference=${shellQuote(targetXmlPath)} ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || " +
+                    "chcon u:object_r:vendor_configs_file:s0 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || true)",
+            )
+
+            ensureCompanionCoreFiles(modRoot, appVersionName, appVersionCode)
+
+            val postFs = File(modRoot, "post-fs-data.sh")
+            postFs.writeText(buildUnifiedPostFsDataScript())
+            runShell("chmod 0755 ${shellQuote(postFs.absolutePath)}")
+
+            true to "nlsound_engine updated (DAX SHA256=${commitSha.take(12)})"
+        } catch (t: Throwable) {
+            false to "Dolby commit failed: ${t.message}"
+        }
+    }
+
+    fun clearDolbyOverlayOnly(): Pair<Boolean, String> {
+        return try {
+            val targetPath = runCatching { File(RootPaths.DOLBY_TARGET_PATH_FILE).readText().trim() }.getOrDefault("")
+            if (targetPath.isNotEmpty()) {
+                val relPath = targetPath.removePrefix("/")
+                val systemRelPath = if (relPath.startsWith("system/")) relPath else "system/$relPath"
+                File(RootPaths.COMPANION_DIR, systemRelPath).delete()
+                runShell("umount -l ${shellQuote(targetPath)} 2>/dev/null || true")
+            }
+            File(RootPaths.DOLBY_PAYLOAD_FILE).delete()
+            File(RootPaths.DOLBY_TARGET_PATH_FILE).delete()
+            File(RootPaths.DOLBY_COMMIT_SHA_FILE).delete()
+            File(RootPaths.DOLBY_COMMIT_BOOT_ID_FILE).delete()
+
+            // Clear Dolby-specific persisted props while keeping NLSound system props intact
+            saveAndRebuildMergedSystemProp(updatedDolbyProps = emptyMap())
+
+            val postFs = File(RootPaths.COMPANION_DIR, "post-fs-data.sh")
+            if (postFs.exists()) {
+                postFs.writeText(buildUnifiedPostFsDataScript())
+                runShell("chmod 0755 ${shellQuote(postFs.absolutePath)}")
+            }
+            true to "Dolby Atmos overlay cleared"
+        } catch (t: Throwable) {
+            false to "Clear Dolby overlay failed: ${t.message}"
+        }
+    }
+
+    fun commitDolbyDirectSqliteTuningParam(
+        tuningName: String,
+        columnName: String,
+        newValue: String,
+    ): Pair<Boolean, String> {
+        val dbFile = File(RootPaths.DOLBY_SQLITE_DB_PATH)
+        if (!dbFile.exists()) return false to "dax_sqlite3.db not found"
+        if (!columnName.matches(Regex("^[a-z0-9_]+$"))) return false to "Invalid column: $columnName"
+        return try {
+            val db = SQLiteDatabase.openDatabase(RootPaths.DOLBY_SQLITE_DB_PATH, null, SQLiteDatabase.OPEN_READWRITE)
+            db.use {
+                val stmt = it.compileStatement("UPDATE tunings SET $columnName = ? WHERE name = ?")
+                stmt.bindString(1, newValue)
+                stmt.bindString(2, tuningName)
+                val rows = stmt.executeUpdateDelete()
+                stmt.close()
+                runShell(
+                    "chown media:audio ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} && " +
+                        "chmod 0600 ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} && " +
+                        "chcon u:object_r:vendor_data_file:s0 ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} 2>/dev/null || true",
+                )
+                true to "Updated $rows row(s) in dax_sqlite3.db ($columnName)"
+            }
+        } catch (t: Throwable) {
+            false to "SQLite update failed: ${t.message}"
+        }
+    }
+
+    fun readLiveSqliteState(): LiveSqliteState {
+        val meta = readSqliteMetadata(File(RootPaths.DOLBY_SQLITE_DB_PATH))
+        return LiveSqliteState(
+            profileId = meta.profileId,
+            dapEnabled = meta.dapEnabled,
+            activeTuningsByPort = meta.activeTuningsByPort,
+        )
+    }
+
+    fun captureTeeSnapshot(): TeeVerificationResult {
+        return try {
+            runShell("logcat -c 2>/dev/null || true")
+            runShell("setprop vendor.dolby.dap.param.tee 2")
+            Thread.sleep(450)
+            val raw = runShell("logcat -d -s DlbDlbBufferAdapter:V -t 80 2>/dev/null")
+            val lines = raw.lines().filter { it.isNotBlank() }
+            val parsed = linkedMapOf<String, String>()
+            val paramRegex = Regex("""dumpParams\(([^=\s]+)\s*=\s*(.+?)\)\s*$""")
+            for (line in lines) {
+                val m = paramRegex.find(line)
+                if (m != null) parsed[m.groupValues[1]] = m.groupValues[2]
+            }
+            TeeVerificationResult(success = true, lines = lines, parsedParams = parsed)
+        } catch (t: Throwable) {
+            TeeVerificationResult(success = false, lines = emptyList(), parsedParams = emptyMap(), error = t.message ?: "error")
+        } finally {
+            runCatching { runShell("setprop vendor.dolby.dap.param.tee 0") }
+        }
+    }
+
+    fun scanDolbyProperties(): List<DolbySystemProperty> {
+        val liveProps = linkedMapOf<String, String>()
+        val raw = runShell("getprop")
+        val lineRegex = Regex("""^\[([^\]]+)\]: \[(.*)\]$""")
+        for (line in raw.lines()) {
+            val m = lineRegex.matchEntire(line.trim()) ?: continue
+            liveProps[m.groupValues[1]] = m.groupValues[2]
+        }
+        val persistedProps = readPropStore(RootPaths.DOLBY_PROPS_STORE_FILE)
+        return DolbyElfPropScanner.scanDeviceProperties(liveProps, persistedProps)
+    }
+
+    fun setDolbyProperty(
+        key: String,
+        value: String,
+        persistToModule: Boolean,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Pair<Boolean, String> {
+        val cleanKey = key.trim()
+        val cleanVal = value.trim()
+        if (!cleanKey.matches(Regex("^[a-zA-Z0-9._-]{4,92}$"))) {
+            return false to "Invalid property key: $cleanKey"
+        }
+        if (cleanVal.any { it == '\n' || it == '\r' || it == '\u0000' || it == '\'' || it == '"' || it == '`' || it == '$' }) {
+            return false to "Unsupported characters in property value"
+        }
+
+        val hasResetprop = runShell("command -v resetprop 2>/dev/null").trim().isNotEmpty()
+        val isRo = cleanKey.startsWith("ro.")
+        val liveCmd = when {
+            cleanVal.isEmpty() && hasResetprop -> "resetprop --delete ${shellQuote(cleanKey)} 2>&1"
+            cleanVal.isEmpty() -> "setprop ${shellQuote(cleanKey)} '' 2>&1"
+            isRo && hasResetprop -> "resetprop ${shellQuote(cleanKey)} ${shellQuote(cleanVal)} 2>&1"
+            !isRo -> "setprop ${shellQuote(cleanKey)} ${shellQuote(cleanVal)} 2>&1"
+            else -> ""
+        }
+
+        val liveNote = if (liveCmd.isNotEmpty()) {
+            val out = runShell(liveCmd).trim()
+            if (out.isNotEmpty()) " ($out)" else ""
+        } else {
+            " (ro.* requires reboot)"
+        }
+
+        if (persistToModule) {
+            val modRoot = File(RootPaths.COMPANION_DIR).apply { mkdirs() }
+            ensureCompanionCoreFiles(modRoot, appVersionName, appVersionCode)
+            val dolbyMap = readPropStore(RootPaths.DOLBY_PROPS_STORE_FILE)
+            if (cleanVal.isEmpty()) dolbyMap.remove(cleanKey) else dolbyMap[cleanKey] = cleanVal
+            saveAndRebuildMergedSystemProp(updatedDolbyProps = dolbyMap)
+        }
+
+        val persistMsg = if (persistToModule) " + system.prop" else ""
+        return true to "$cleanKey=$cleanVal$persistMsg$liveNote"
+    }
+
+    private fun ensureCompanionCoreFiles(modRoot: File, appVersionName: String, appVersionCode: Int) {
+        val propFile = File(modRoot, "module.prop")
+        if (!propFile.exists()) {
+            propFile.writeText(
+                """
+                id=${RootPaths.COMPANION_MODULE_ID}
+                name=NLSound Engine
+                version=v$appVersionName
+                versionCode=$appVersionCode
+                author=NLSound Team
+                description=Unified systemless audio & Dolby Atmos engine managed by NLSound.
+                """.trimIndent() + "\n",
+            )
+            runCatching { Os.chmod(propFile.absolutePath, 0b110100100) }
+        }
+        val sepolicy = File(modRoot, "sepolicy.rule")
+        if (!sepolicy.exists()) {
+            sepolicy.writeText(
+                """
+                allow hal_audio_default vendor_file file { read open getattr }
+                allow hal_audio_default vendor_configs_file file { read open getattr }
+                allow hal_audio_default odm_file file { read open getattr }
+                allow audioserver vendor_file file { read open getattr }
+                allow audioserver vendor_configs_file file { read open getattr }
+                allow audioserver odm_file file { read open getattr }
+                """.trimIndent() + "\n",
+            )
+            runCatching { Os.chmod(sepolicy.absolutePath, 0b110100100) }
+        }
+    }
+
+    // --- 4-Signal External Mod Detector & True OEM Stock Peek ---
+
+    private fun detectExternalModInfo(activeXmlPath: String): ExternalModInfo {
+        val activeFile = File(activeXmlPath)
+        val activeBytes = runCatching { activeFile.readBytes() }.getOrNull()
+        val activeSha = activeBytes?.sha256Hex() ?: ""
+        val oemBytes = readTrueOemStockBytes(activeXmlPath)
+        val oemSha = oemBytes?.sha256Hex() ?: ""
+        val lastCommittedSha = runCatching { File(RootPaths.DOLBY_COMMIT_SHA_FILE).readText().trim() }.getOrDefault("")
+        val lastCommitBootId = runCatching { File(RootPaths.DOLBY_COMMIT_BOOT_ID_FILE).readText().trim() }.getOrDefault("")
+        val currentBootId = readBootId()
+        val committedThisBoot = currentBootId.isNotEmpty() && lastCommitBootId == currentBootId
+        val overlayActive = File(RootPaths.DOLBY_PAYLOAD_FILE).isFile &&
+            !File(RootPaths.COMPANION_DIR, "disable").exists()
+        val conflict = overlayActive &&
+            !committedThisBoot &&
+            lastCommittedSha.isNotEmpty() &&
+            activeSha.isNotEmpty() &&
+            activeSha != lastCommittedSha
+
+        val dmsPid = findDolbyDmsPid()
+        val mountInfoPath = if (dmsPid != null) "/proc/$dmsPid/mountinfo" else "/proc/1/mountinfo"
+        val mountLines = runCatching { File(mountInfoPath).readLines() }
+            .getOrElse { runCatching { File("/proc/1/mountinfo").readLines() }.getOrDefault(emptyList()) }
+
+        for (line in mountLines) {
+            val parts = line.split(" ")
+            if (parts.size < 5) continue
+            val mountPoint = parts[4]
+            if (mountPoint == activeXmlPath) {
+                val rootField = parts[3]
+                val modId = extractModuleIdFromPath(rootField)
+                val srcType = if (modId == RootPaths.COMPANION_MODULE_ID) {
+                    ConfigSourceType.NLSOUND_OVERLAY
+                } else {
+                    ConfigSourceType.BIND_MOUNT
+                }
+                return ExternalModInfo(srcType, modId, rootField, activeSha, oemSha, conflict, lastCommittedSha)
+            }
+            if (activeXmlPath.startsWith("$mountPoint/") && line.contains(" - overlay ")) {
+                val modMatch = findModuleBySha256(activeSha)
+                val modId = modMatch?.first ?: "overlayfs"
+                val srcType = if (modId == RootPaths.COMPANION_MODULE_ID) {
+                    ConfigSourceType.NLSOUND_OVERLAY
+                } else {
+                    ConfigSourceType.OVERLAYFS
+                }
+                return ExternalModInfo(srcType, modId, modMatch?.second ?: mountPoint, activeSha, oemSha, conflict, lastCommittedSha)
+            }
+        }
+
+        val devMismatch = runCatching {
+            val parent = activeFile.parentFile ?: return@runCatching false
+            Os.stat(activeXmlPath).st_dev != Os.stat(parent.absolutePath).st_dev
+        }.getOrDefault(false)
+
+        val modMatch = if (activeSha.isNotEmpty()) findModuleBySha256(activeSha) else null
+        if (modMatch != null) {
+            val srcType = if (modMatch.first == RootPaths.COMPANION_MODULE_ID) {
+                ConfigSourceType.NLSOUND_OVERLAY
+            } else {
+                ConfigSourceType.NOMOUNT_OR_HIDDEN
+            }
+            return ExternalModInfo(srcType, modMatch.first, modMatch.second, activeSha, oemSha, conflict, lastCommittedSha)
+        }
+        if (devMismatch || (oemSha.isNotEmpty() && activeSha.isNotEmpty() && oemSha != activeSha)) {
+            return ExternalModInfo(ConfigSourceType.NOMOUNT_OR_HIDDEN, "unknown_mod", activeXmlPath, activeSha, oemSha, conflict, lastCommittedSha)
+        }
+
+        return ExternalModInfo(ConfigSourceType.OEM_STOCK, "", activeXmlPath, activeSha, oemSha, conflict, lastCommittedSha)
+    }
+
+    private fun readTrueOemStockBytes(activeXmlPath: String): ByteArray? {
+        val segments = activeXmlPath.removePrefix("/").split("/")
+        if (segments.size < 2) return null
+        val partition = "/${segments[0]}"
+        val relPath = segments.drop(1).joinToString("/")
+        val peekDir = "/data/local/tmp/.nlsound_oem_peek_${Process.myPid()}"
+        return runCatching {
+            val script = """
+                mkdir -p "$peekDir" 2>/dev/null || exit 1
+                if mount -o bind,ro "$partition" "$peekDir" 2>/dev/null; then
+                    cat "$peekDir/$relPath" 2>/dev/null
+                    rc=${'$'}?
+                    umount "$peekDir" 2>/dev/null
+                    rmdir "$peekDir" 2>/dev/null
+                    exit ${'$'}rc
+                else
+                    rmdir "$peekDir" 2>/dev/null
+                    exit 1
+                fi
+            """.trimIndent()
+            val proc = ProcessBuilder("sh", "-c", script).start()
+            val bytes = proc.inputStream.readBytes()
+            val code = proc.waitFor()
+            if (code == 0 && bytes.isNotEmpty()) bytes else null
+        }.getOrNull()
+    }
+
+    private fun findModuleBySha256(targetSha: String): Pair<String, String>? {
+        val root = File(RootPaths.MODULES_ROOT)
+        if (!root.isDirectory) return null
+        val modules = root.listFiles()?.filter { it.isDirectory && !File(it, "disable").exists() }.orEmpty()
+        for (mod in modules) {
+            val xmls = mod.walkTopDown().maxDepth(6).filter {
+                it.isFile && it.name.endsWith(".xml", ignoreCase = true) &&
+                    (it.name.contains("dax", true) || it.name.contains("dolby", true))
+            }
+            for (f in xmls) {
+                val sha = runCatching { f.readBytes().sha256Hex() }.getOrNull() ?: continue
+                if (sha == targetSha) return mod.name to f.absolutePath
+            }
+        }
+        return null
+    }
+
+    private fun findDolbyDmsPid(): Int? {
+        val procDir = File("/proc")
+        val pids = procDir.listFiles()?.filter { it.isDirectory && it.name.all(Char::isDigit) }.orEmpty()
+        for (p in pids) {
+            val cmd = runCatching { File(p, "cmdline").readText() }.getOrDefault("")
+            if (cmd.contains("dolby") && cmd.contains("dms")) return p.name.toIntOrNull()
+        }
+        return null
+    }
+
+    private fun extractModuleIdFromPath(path: String): String {
+        val marker = "/adb/modules/"
+        val idx = path.indexOf(marker)
+        if (idx < 0) return "unknown"
+        return path.substring(idx + marker.length).substringBefore("/")
+    }
+
+    private fun detectHalService(): String {
+        val hidl = runShell("lshal 2>/dev/null | grep -iE 'dolby.*dms' | head -n 1").trim()
+        if (hidl.isNotEmpty()) {
+            val token = hidl.split(Regex("\\s+")).firstOrNull { it.contains("::") } ?: hidl
+            return "HIDL: $token"
+        }
+        val aidl = runShell("service list 2>/dev/null | grep -iE 'dolby.*dms' | head -n 1").trim()
+        if (aidl.isNotEmpty()) return "AIDL: $aidl"
+        return "AudioEffect DAP (UUID 9d4921da)"
+    }
+
+    private fun findActiveDaxXml(): String? {
+        for (dirPath in dolbyXmlSearchDirs) {
+            val dir = File(dirPath)
+            if (!dir.isDirectory) continue
+            val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".xml", ignoreCase = true) }.orEmpty()
+            val match = files.firstOrNull {
+                val n = it.name.lowercase()
+                n.contains("dax") && n.contains("default") && !n.contains("spatializer")
+            } ?: files.firstOrNull { it.name.equals("dax-default.xml", ignoreCase = true) }
+            if (match != null) return match.absolutePath
+        }
+        return null
+    }
+
+    private fun findSpatializerXml(): String? {
+        for (dirPath in dolbyXmlSearchDirs) {
+            val dir = File(dirPath)
+            if (!dir.isDirectory) continue
+            val match = dir.listFiles()?.firstOrNull {
+                it.isFile && it.name.lowercase().contains("spatializer") && it.name.endsWith(".xml", true)
+            }
+            if (match != null) return match.absolutePath
+        }
+        return null
+    }
+
+    private data class SqliteMeta(
+        val signatureMd5: String,
+        val profileId: Int,
+        val dapEnabled: Boolean,
+        val xmlVersion: String = "",
+        val activeTuningsByPort: Map<String, String> = emptyMap(),
+    )
+
+    private fun readSqliteMetadata(dbFile: File): SqliteMeta {
+        if (!dbFile.exists()) return SqliteMeta("", -1, false)
+        return runCatching {
+            val db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            db.use {
+                val map = mutableMapOf<String, String>()
+                it.rawQuery("SELECT key, value FROM configuration", null).use { c ->
+                    while (c.moveToNext()) map[c.getString(0)] = c.getString(1) ?: ""
+                }
+                val deviceToTuning = mutableMapOf<Pair<String, String>, String>()
+                runCatching {
+                    it.rawQuery("SELECT port, device, tuning FROM device_tunings", null).use { c ->
+                        while (c.moveToNext()) {
+                            val port = c.getString(0) ?: continue
+                            val device = c.getString(1) ?: continue
+                            val tuning = c.getString(2) ?: continue
+                            deviceToTuning[port.lowercase() to device.lowercase()] = tuning
+                        }
+                    }
+                }
+                val activeByPort = linkedMapOf<String, String>()
+                for (port in listOf("internal_speaker", "headphone", "bluetooth", "usb", "hdmi", "miracast")) {
+                    val activeDevId = map[port]?.trim().orEmpty()
+                    if (activeDevId.isEmpty()) continue
+                    val resolved = deviceToTuning[port to activeDevId.lowercase()]
+                        ?: deviceToTuning.entries.firstOrNull { (k, _) -> k.second == activeDevId.lowercase() }?.value
+                        ?: activeDevId
+                    activeByPort[port] = resolved
+                }
+                SqliteMeta(
+                    signatureMd5 = map["signature"].orEmpty(),
+                    profileId = map["Profile"]?.toIntOrNull() ?: -1,
+                    dapEnabled = map["State"].equals("true", ignoreCase = true) || map["State"] == "1",
+                    xmlVersion = map["version"].orEmpty(),
+                    activeTuningsByPort = activeByPort,
+                )
+            }
+        }.getOrDefault(SqliteMeta("", -1, false))
+    }
+
+    private fun formatDapCoreVersion(raw: String): String {
+        val s = raw.trim()
+        if (s.isEmpty()) return ""
+        val m = Regex("^(DAP\\d+)v([A-Za-z])(.*)$").find(s)
+        if (m != null) return "${m.groupValues[1]} ${m.groupValues[2]}${m.groupValues[3]}".trim()
+        val mNum = Regex("^(DAP\\d+)v(\\d.*)$").find(s)
+        if (mNum != null) return "${mNum.groupValues[1]} v${mNum.groupValues[2]}".trim()
+        return s
+    }
+
+    private fun readXmlHeaderVersions(xmlPath: String): Pair<String, String> {
+        if (xmlPath.isBlank()) return "" to ""
+        return runCatching {
+            val file = File(xmlPath)
+            if (!file.isFile) return "" to ""
+            val buf = ByteArray(4096)
+            val n = file.inputStream().use { it.read(buf) }
+            if (n <= 0) return "" to ""
+            val head = String(buf, 0, n, Charsets.UTF_8)
+            fun parseTag(tag: String): String {
+                val attrs = Regex("<$tag\\b([^>]*)>").find(head)?.groupValues?.get(1) ?: return ""
+                val maj = Regex("major\\s*=\\s*\"([^\"]+)\"").find(attrs)?.groupValues?.get(1) ?: return ""
+                val min = Regex("minor\\s*=\\s*\"([^\"]+)\"").find(attrs)?.groupValues?.get(1) ?: "0"
+                val mnt = Regex("maintenance\\s*=\\s*\"([^\"]+)\"").find(attrs)?.groupValues?.get(1) ?: "0"
+                return "$maj.$min.$mnt"
+            }
+            parseTag("format_version") to parseTag("tool_version")
+        }.getOrDefault("" to "")
+    }
+
+    private data class LoadedDolbyLibs(val paths: Set<String>, val samplePid: Int?)
+
+    private fun findLoadedDolbyLibraries(): LoadedDolbyLibs {
+        return runCatching {
+            val loadedLibs = linkedSetOf<String>()
+            val pids = File("/proc").listFiles()?.filter { it.isDirectory && it.name.all(Char::isDigit) }.orEmpty()
+            var targetMountPid: Int? = null
+            for (p in pids) {
+                val cmd = runCatching { File(p, "cmdline").readText() }.getOrDefault("")
+                if (!cmd.contains("audio") && !cmd.contains("dolby")) continue
+                val lines = runCatching { File(p, "maps").readLines() }.getOrDefault(emptyList())
+                for (line in lines) {
+                    val idx = line.indexOf('/')
+                    if (idx < 0) continue
+                    val path = line.substring(idx).trim()
+                    val name = path.substringAfterLast('/')
+                    if ((name.startsWith("libswdap") || name.startsWith("libdlbdsservice")) && name.endsWith(".so")) {
+                        loadedLibs += path
+                        if (targetMountPid == null) targetMountPid = p.name.toIntOrNull()
+                    }
+                }
+            }
+            LoadedDolbyLibs(loadedLibs, targetMountPid)
+        }.getOrDefault(LoadedDolbyLibs(emptySet(), null))
+    }
+
+    private fun extractDapCoreVersionFromLoadedLib(loaded: LoadedDolbyLibs): String {
+        val swdapPath = loaded.paths.firstOrNull { it.substringAfterLast('/').startsWith("libswdap") } ?: return ""
+        return runCatching {
+            val latin = String(File(swdapPath).readBytes(), Charsets.ISO_8859_1)
+            val prefix = when {
+                latin.contains("DAP3v\u0000") -> "DAP3v"
+                latin.contains("DAP2v\u0000") -> "DAP2v"
+                else -> "DAP2v"
+            }
+            Regex("\u0000(MOBILE v\\d+\\.\\d+(?:\\.\\d+)?)\u0000").find(latin)?.let {
+                return "$prefix${it.groupValues[1]}"
+            }
+            Regex("\u0000(DAP\\d+v[A-Za-z0-9._ -]{2,20})\u0000").find(latin)?.groupValues?.get(1)?.trim().orEmpty()
+        }.getOrDefault("")
+    }
+
+    private fun detectCustomDolbyBinaryMod(loaded: LoadedDolbyLibs): String {
+        return runCatching {
+            val loadedLibs = loaded.paths
+            if (loadedLibs.isEmpty()) return ""
+            val mountLines = runCatching {
+                File(if (loaded.samplePid != null) "/proc/${loaded.samplePid}/mountinfo" else "/proc/1/mountinfo").readLines()
+            }.getOrDefault(emptyList())
+            for (libPath in loadedLibs) {
+                for (ml in mountLines) {
+                    val parts = ml.split(" ")
+                    if (parts.size < 5) continue
+                    if (parts[4] == libPath) {
+                        val modId = extractModuleIdFromPath(parts[3])
+                        if (modId != "unknown" && modId != RootPaths.COMPANION_MODULE_ID) return modId
+                    }
+                }
+            }
+            val modules = File(RootPaths.MODULES_ROOT).listFiles()
+                ?.filter { it.isDirectory && it.name != RootPaths.COMPANION_MODULE_ID && !File(it, "disable").exists() }
+                .orEmpty()
+            for (libPath in loadedLibs) {
+                val activeFile = File(libPath)
+                if (!activeFile.isFile) continue
+                val activeLen = activeFile.length()
+                val activeName = activeFile.name
+                var activeSha: String? = null
+                for (mod in modules) {
+                    val candidates = mod.walkTopDown().maxDepth(6).filter {
+                        it.isFile && it.name == activeName && it.length() == activeLen
+                    }
+                    for (cand in candidates) {
+                        if (activeSha == null) activeSha = runCatching { activeFile.readBytes().sha256Hex() }.getOrNull()
+                        val candSha = runCatching { cand.readBytes().sha256Hex() }.getOrNull()
+                        if (activeSha != null && activeSha == candSha) return mod.name
+                    }
+                }
+            }
+            ""
+        }.getOrDefault("")
+    }
+
+    private fun readBootId(): String =
+        runCatching { File("/proc/sys/kernel/random/boot_id").readText().trim() }.getOrDefault("")
+
+    private fun getSystemProperty(key: String): String =
+        runShell("getprop ${shellQuote(key)}").trim()
+
+    fun makeWorldReadableInAppDir(file: File) {
+        runCatching { Os.chmod(file.absolutePath, 0b110100100) } // 0644
+    }
+
+    fun runShell(cmd: String): String {
+        return runCatching {
+            val proc = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(10, TimeUnit.SECONDS)
+            out
+        }.getOrDefault("")
+    }
+}

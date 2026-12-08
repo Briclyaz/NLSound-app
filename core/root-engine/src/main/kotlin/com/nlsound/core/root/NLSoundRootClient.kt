@@ -1,0 +1,478 @@
+package com.nlsound.core.root
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import com.topjohnwu.superuser.ipc.RootService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
+
+/**
+ * Coroutine-native IPC client bound to the single UID-0 [NLSoundRootService].
+ * Multiplexes concurrent requests safely by integer requestId and uses app-private IPC staging
+ * files for binary/XML/JSON payloads without Binder TransactionTooLarge limits.
+ */
+class NLSoundRootClient(private val context: Context) {
+
+    private var remoteMessenger: Messenger? = null
+    private var connection: ServiceConnection? = null
+    private var bindingInProgress = false
+    private val nextId = AtomicInteger(1)
+    private val pending = ConcurrentHashMap<Int, (Result<Bundle>) -> Unit>()
+    private val queued = mutableListOf<Triple<Int, Int, Bundle>>()
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private val ipcDir: File = File(context.cacheDir, "nlsound_root_ipc")
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val replyMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
+        override fun handleMessage(msg: Message) {
+            val cb = pending.remove(msg.arg1) ?: return
+            cb(Result.success(msg.data))
+        }
+    })
+
+    private suspend fun sendRequest(what: Int, payload: Bundle = Bundle()): Result<Bundle> =
+        suspendCancellableCoroutine { cont ->
+            val reqId = nextId.getAndIncrement()
+            val callback: (Result<Bundle>) -> Unit = { result ->
+                if (cont.isActive) cont.resume(result)
+            }
+            pending[reqId] = callback
+            cont.invokeOnCancellation { pending.remove(reqId) }
+
+            mainHandler.post {
+                val remote = remoteMessenger
+                if (remote != null) {
+                    dispatch(remote, what, reqId, payload)
+                    return@post
+                }
+                synchronized(queued) {
+                    queued += Triple(what, reqId, payload)
+                    if (bindingInProgress) return@post
+                    bindingInProgress = true
+                }
+                val conn = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                        val m = Messenger(service)
+                        remoteMessenger = m
+                        val toSend: List<Triple<Int, Int, Bundle>>
+                        synchronized(queued) {
+                            bindingInProgress = false
+                            toSend = queued.toList()
+                            queued.clear()
+                        }
+                        for ((w, id, b) in toSend) dispatch(m, w, id, b)
+                    }
+
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        remoteMessenger = null
+                        bindingInProgress = false
+                    }
+                }
+                connection = conn
+                try {
+                    RootService.bind(Intent(context, NLSoundRootService::class.java), conn)
+                } catch (t: Throwable) {
+                    val dropped: List<Triple<Int, Int, Bundle>>
+                    synchronized(queued) {
+                        bindingInProgress = false
+                        dropped = queued.toList()
+                        queued.clear()
+                    }
+                    dropped.forEach { (_, id, _) -> pending.remove(id)?.invoke(Result.failure(t)) }
+                }
+            }
+        }
+
+    private fun dispatch(remote: Messenger, what: Int, reqId: Int, payload: Bundle) {
+        val msg = Message.obtain(null, what, reqId, 0).apply {
+            data = payload
+            replyTo = replyMessenger
+        }
+        try {
+            remote.send(msg)
+        } catch (t: Throwable) {
+            remoteMessenger = null
+            pending.remove(reqId)?.invoke(Result.failure(t))
+        }
+    }
+
+    // --- System & Pure-Kotlin File I/O ---
+
+    suspend fun scanHardwareFiles(): Result<PureRootHardwareScanPayload> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcFile = File(ipcDir, "hw_scan_${nextId.getAndIncrement()}.json")
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_IPC_FILE, ipcFile.absolutePath) }
+        try {
+            sendRequest(NLSoundRootService.MSG_SCAN_HARDWARE_FILES, req).mapCatching { b ->
+                if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                    error(b.getString(NLSoundRootService.KEY_MESSAGE, "Hardware scan failed"))
+                }
+                json.decodeFromString(PureRootHardwareScanPayload.serializer(), ipcFile.readText())
+            }
+        } finally {
+            ipcFile.delete()
+        }
+    }
+
+    suspend fun readAlsaStreams(): Result<PureRootAlsaStreamsPayload> =
+        sendRequest(NLSoundRootService.MSG_READ_ALSA_STREAMS).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error("ALSA stream read failed")
+            val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "{}")
+            json.decodeFromString(PureRootAlsaStreamsPayload.serializer(), raw)
+        }
+
+    suspend fun detectConflictingModules(): List<ConflictingModuleInfo> {
+        val b = sendRequest(NLSoundRootService.MSG_DETECT_CONFLICTS).getOrNull() ?: return emptyList()
+        if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) return emptyList()
+        val ids = b.getStringArrayList(NLSoundRootService.KEY_MOD_IDS).orEmpty()
+        val names = b.getStringArrayList(NLSoundRootService.KEY_MOD_NAMES).orEmpty()
+        val flags = b.getIntegerArrayList(NLSoundRootService.KEY_MOD_FLAGS).orEmpty()
+        return List(ids.size) { i ->
+            val fl = flags.getOrElse(i) { 0 }
+            ConflictingModuleInfo(
+                moduleId = ids[i],
+                name = names.getOrElse(i) { ids[i] },
+                isLegacyNlsound = (fl and 1) != 0,
+                isStandaloneDaxTune = (fl and 2) != 0,
+                touchesAudioFiles = true,
+            )
+        }
+    }
+
+    suspend fun disableConflictingModule(moduleId: String): Boolean {
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_MOD_ID, moduleId) }
+        return sendRequest(NLSoundRootService.MSG_DISABLE_CONFLICT_MOD, req)
+            .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+    }
+
+    suspend fun readBytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcOut = File(ipcDir, "rd_${nextId.getAndIncrement()}.bin")
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_PATH, path)
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcOut.absolutePath)
+        }
+        try {
+            val ok = sendRequest(NLSoundRootService.MSG_FILE_READ, req)
+                .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+            if (ok && ipcOut.isFile) ipcOut.readBytes() else null
+        } finally {
+            ipcOut.delete()
+        }
+    }
+
+    suspend fun writeBytes(path: String, bytes: ByteArray, mode: String): Boolean = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcIn = File(ipcDir, "wr_${nextId.getAndIncrement()}.bin")
+        try {
+            ipcIn.writeBytes(bytes)
+            val req = Bundle().apply {
+                putString(NLSoundRootService.KEY_PATH, path)
+                putString(NLSoundRootService.KEY_IPC_FILE, ipcIn.absolutePath)
+                putString(NLSoundRootService.KEY_MODE, mode)
+            }
+            sendRequest(NLSoundRootService.MSG_FILE_WRITE, req)
+                .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+        } finally {
+            ipcIn.delete()
+        }
+    }
+
+    suspend fun stat(path: String): Pair<Boolean, Boolean> {
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_PATH, path) }
+        val b = sendRequest(NLSoundRootService.MSG_FILE_STAT, req).getOrNull() ?: return false to false
+        return b.getBoolean(NLSoundRootService.KEY_EXISTS, false) to b.getBoolean(NLSoundRootService.KEY_IS_DIR, false)
+    }
+
+    suspend fun mkdirs(path: String): Boolean {
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_PATH, path) }
+        return sendRequest(NLSoundRootService.MSG_FILE_MKDIRS, req)
+            .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+    }
+
+    suspend fun deleteRecursive(path: String): Boolean {
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_PATH, path) }
+        return sendRequest(NLSoundRootService.MSG_FILE_DELETE, req)
+            .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+    }
+
+    suspend fun listDir(path: String): List<String> {
+        val req = Bundle().apply { putString(NLSoundRootService.KEY_PATH, path) }
+        return sendRequest(NLSoundRootService.MSG_FILE_LIST, req)
+            .getOrNull()?.getStringArrayList(NLSoundRootService.KEY_LIST_ITEMS).orEmpty()
+    }
+
+    suspend fun saveSystemPropsAndRebuildMerged(systemProps: Map<String, String>): Boolean {
+        val req = Bundle().apply {
+            putStringArrayList(NLSoundRootService.KEY_PROP_NAMES, ArrayList(systemProps.keys))
+            putStringArrayList(NLSoundRootService.KEY_PROP_VALUES, ArrayList(systemProps.values))
+        }
+        return sendRequest(NLSoundRootService.MSG_SAVE_MERGED_SYSTEM_PROPS, req)
+            .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+    }
+
+    suspend fun rebuildUnifiedPostFsData(): Boolean =
+        sendRequest(NLSoundRootService.MSG_BUILD_UNIFIED_POST_FS)
+            .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+
+    // --- Dolby Atmos DAX3 Operations ---
+
+    suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment> =
+        sendRequest(NLSoundRootService.MSG_PROBE_DOLBY).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                error(b.getString(NLSoundRootService.KEY_MESSAGE, "Dolby probe failed"))
+            }
+            val srcType = runCatching {
+                ConfigSourceType.valueOf(b.getString(NLSoundRootService.KEY_SOURCE_TYPE, "OEM_STOCK"))
+            }.getOrDefault(ConfigSourceType.OEM_STOCK)
+            DolbyDeviceEnvironment(
+                rootUid = b.getInt(NLSoundRootService.KEY_UID, -1),
+                rootPid = b.getInt(NLSoundRootService.KEY_PID, -1),
+                selinuxContext = b.getString(NLSoundRootService.KEY_SELINUX, "unknown"),
+                daxVersion = b.getString(NLSoundRootService.KEY_DAX_VERSION, ""),
+                halInfo = b.getString(NLSoundRootService.KEY_HAL_INFO, ""),
+                activeXmlPath = b.getString(NLSoundRootService.KEY_XML_PATH, ""),
+                spatializerXmlPath = b.getString(NLSoundRootService.KEY_SPATIALIZER_PATH, ""),
+                sqliteDbPath = b.getString(NLSoundRootService.KEY_DB_PATH, ""),
+                sqliteDbSizeKb = b.getLong(NLSoundRootService.KEY_DB_SIZE_KB, 0L),
+                sqliteSignatureMd5 = b.getString(NLSoundRootService.KEY_DB_MD5, ""),
+                activeProfileId = b.getInt(NLSoundRootService.KEY_ACTIVE_PROFILE, -1),
+                dapEnabled = b.getBoolean(NLSoundRootService.KEY_DAP_ENABLED, false),
+                externalMod = ExternalModInfo(
+                    sourceType = srcType,
+                    moduleId = b.getString(NLSoundRootService.KEY_MOD_ID, ""),
+                    sourcePath = b.getString(NLSoundRootService.KEY_MOD_SOURCE_PATH, ""),
+                    activeSha256 = b.getString(NLSoundRootService.KEY_ACTIVE_SHA256, ""),
+                    oemStockSha256 = b.getString(NLSoundRootService.KEY_OEM_SHA256, ""),
+                    conflictWithOverlay = b.getBoolean(NLSoundRootService.KEY_CONFLICT, false),
+                    lastCommittedSha256 = b.getString(NLSoundRootService.KEY_LAST_COMMIT_SHA, ""),
+                ),
+                goldenBackupExists = b.getBoolean(NLSoundRootService.KEY_GOLDEN_EXISTS, false),
+                dolbyOverlayInstalled = b.getBoolean(NLSoundRootService.KEY_MODULE_INSTALLED, false),
+                dapCoreVersion = b.getString(NLSoundRootService.KEY_DAP_CORE_VERSION, ""),
+                xmlFormatVersion = b.getString(NLSoundRootService.KEY_XML_FORMAT_VERSION, ""),
+                xmlToolVersion = b.getString(NLSoundRootService.KEY_XML_TOOL_VERSION, ""),
+                oemPropVersion = b.getString(NLSoundRootService.KEY_OEM_PROP_VERSION, ""),
+                customBinaryModId = b.getString(NLSoundRootService.KEY_CUSTOM_BIN_MOD, ""),
+                activeTuningsByPort = parseTuningPortMap(b),
+            )
+        }
+
+    suspend fun loadDolbyXmlLayers(activeXmlPath: String): Result<XmlLayersResult> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_XML_PATH, activeXmlPath)
+            putString(NLSoundRootService.KEY_IPC_DIR, ipcDir.absolutePath)
+        }
+        sendRequest(NLSoundRootService.MSG_LOAD_DOLBY_XML_LAYERS, req).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                error(b.getString(NLSoundRootService.KEY_MESSAGE, "Load XML failed"))
+            }
+            val activeFile = File(b.getString(NLSoundRootService.KEY_ACTIVE_IPC_FILE, ""))
+            val oemPath = b.getString(NLSoundRootService.KEY_OEM_IPC_FILE, "")
+            val oemText = if (oemPath.isNotEmpty() && File(oemPath).exists()) File(oemPath).readText() else null
+            XmlLayersResult(activeXml = activeFile.readText(), oemStockXml = oemText)
+        }
+    }
+
+    suspend fun applyDolbyLivePacket(packet: ByteArray): Result<LiveApplyResult> {
+        val req = Bundle().apply { putByteArray(NLSoundRootService.KEY_PACKET, packet) }
+        return sendRequest(NLSoundRootService.MSG_DOLBY_LIVE_APPLY, req).map { b ->
+            LiveApplyResult(
+                success = b.getBoolean(NLSoundRootService.KEY_OK, false),
+                statusCode = b.getInt(NLSoundRootService.KEY_STATUS_CODE, -1),
+                message = b.getString(NLSoundRootService.KEY_MESSAGE, ""),
+            )
+        }
+    }
+
+    suspend fun setDolbyBypass(bypass: Boolean): Result<LiveApplyResult> {
+        val req = Bundle().apply { putBoolean(NLSoundRootService.KEY_BYPASS_FLAG, bypass) }
+        return sendRequest(NLSoundRootService.MSG_DOLBY_SET_BYPASS, req).map { b ->
+            LiveApplyResult(
+                success = b.getBoolean(NLSoundRootService.KEY_OK, false),
+                statusCode = b.getInt(NLSoundRootService.KEY_STATUS_CODE, -1),
+                message = b.getString(NLSoundRootService.KEY_MESSAGE, ""),
+            )
+        }
+    }
+
+    suspend fun setDolbySystemProfile(profileId: Int, profileName: String): Result<String> = withContext(Dispatchers.IO) {
+        val direct = SystemDolbyProfileBridge.tryOplusBinderSwitch(context, profileId, profileName)
+        val oplusOk = direct != null && direct.first
+        if (oplusOk) runCatching { Thread.sleep(45L) }
+        val req = Bundle().apply {
+            putInt(NLSoundRootService.KEY_PROFILE_ID, profileId)
+            putString(NLSoundRootService.KEY_PROFILE_NAME, profileName)
+            putBoolean(NLSoundRootService.KEY_OPLUS_ALREADY_CALLED, oplusOk)
+        }
+        sendRequest(NLSoundRootService.MSG_DOLBY_SET_SYSTEM_PROFILE, req).mapCatching { b ->
+            val rootMsg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
+            val rootOk = b.getBoolean(NLSoundRootService.KEY_OK, false)
+            if (!oplusOk && !rootOk) error(rootMsg.ifBlank { direct?.second ?: "Profile switch failed" })
+            listOfNotNull(direct?.second?.takeIf { oplusOk }, rootMsg.takeIf { it.isNotBlank() }).joinToString(" · ")
+        }
+    }
+
+    suspend fun readDolbyLiveState(): Result<LiveSqliteState> =
+        sendRequest(NLSoundRootService.MSG_DOLBY_READ_LIVE_SQLITE).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                error(b.getString(NLSoundRootService.KEY_MESSAGE, "SQLite read failed"))
+            }
+            LiveSqliteState(
+                profileId = b.getInt(NLSoundRootService.KEY_ACTIVE_PROFILE, -1),
+                dapEnabled = b.getBoolean(NLSoundRootService.KEY_DAP_ENABLED, true),
+                activeTuningsByPort = parseTuningPortMap(b),
+            )
+        }
+
+    suspend fun commitDolbySystemlessXml(
+        targetXmlPath: String,
+        patchedXml: String,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val staged = File(ipcDir, "staged_dax_commit.xml").apply { writeText(patchedXml) }
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_XML_PATH, targetXmlPath)
+            putString(NLSoundRootService.KEY_STAGED_FILE, staged.absolutePath)
+            putString(NLSoundRootService.KEY_APP_VER_NAME, appVersionName)
+            putInt(NLSoundRootService.KEY_APP_VER_CODE, appVersionCode)
+        }
+        sendRequest(NLSoundRootService.MSG_DOLBY_COMMIT_SYSTEMLESS, req).mapCatching { b ->
+            val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error(msg)
+            msg
+        }
+    }
+
+    suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> {
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_TUNING_NAME, tuningName)
+            putString(NLSoundRootService.KEY_SQLITE_COL, columnName)
+            putString(NLSoundRootService.KEY_SQLITE_VAL, newValue)
+        }
+        return sendRequest(NLSoundRootService.MSG_DOLBY_COMMIT_SQLITE, req).mapCatching { b ->
+            val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error(msg)
+            msg
+        }
+    }
+
+    suspend fun clearDolbyOverlayOnly(): Result<String> =
+        sendRequest(NLSoundRootService.MSG_DOLBY_CLEAR_OVERLAY).mapCatching { b ->
+            val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error(msg)
+            msg
+        }
+
+    suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult> =
+        sendRequest(NLSoundRootService.MSG_DOLBY_TEE_VERIFY).map { b ->
+            val keys = b.getStringArrayList(NLSoundRootService.KEY_TEE_KEYS).orEmpty()
+            val vals = b.getStringArrayList(NLSoundRootService.KEY_TEE_VALS).orEmpty()
+            val parsed = linkedMapOf<String, String>()
+            for (i in 0 until minOf(keys.size, vals.size)) parsed[keys[i]] = vals[i]
+            TeeVerificationResult(
+                success = b.getBoolean(NLSoundRootService.KEY_OK, false),
+                lines = b.getStringArrayList(NLSoundRootService.KEY_TEE_LINES).orEmpty(),
+                parsedParams = parsed,
+                error = b.getString(NLSoundRootService.KEY_MESSAGE, ""),
+            )
+        }
+
+    suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> =
+        sendRequest(NLSoundRootService.MSG_DOLBY_SCAN_PROPS).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                error(b.getString(NLSoundRootService.KEY_MESSAGE, "Property scan failed"))
+            }
+            val names = b.getStringArrayList(NLSoundRootService.KEY_PROP_NAMES).orEmpty()
+            val values = b.getStringArrayList(NLSoundRootService.KEY_PROP_VALUES).orEmpty()
+            val persisted = b.getStringArrayList(NLSoundRootService.KEY_PROP_PERSISTED).orEmpty()
+            val statuses = b.getStringArrayList(NLSoundRootService.KEY_PROP_STATUSES).orEmpty()
+            val subsystems = b.getStringArrayList(NLSoundRootService.KEY_PROP_SUBSYSTEMS).orEmpty()
+            val kinds = b.getStringArrayList(NLSoundRootService.KEY_PROP_KINDS).orEmpty()
+            val ranges = b.getStringArrayList(NLSoundRootService.KEY_PROP_RANGES).orEmpty()
+            val defaults = b.getStringArrayList(NLSoundRootService.KEY_PROP_DEFAULTS).orEmpty()
+            val binaries = b.getStringArrayList(NLSoundRootService.KEY_PROP_BINARIES).orEmpty()
+            val notes = b.getStringArrayList(NLSoundRootService.KEY_PROP_NOTES).orEmpty()
+
+            List(names.size) { i ->
+                val name = names[i]
+                DolbySystemProperty(
+                    name = name,
+                    currentValue = values.getOrElse(i) { "" },
+                    persistedValue = persisted.getOrElse(i) { "" },
+                    status = runCatching {
+                        PropVerificationStatus.valueOf(statuses.getOrElse(i) { "UNVERIFIED_PLACEBO" })
+                    }.getOrDefault(PropVerificationStatus.UNVERIFIED_PLACEBO),
+                    subsystem = runCatching {
+                        PropSubsystem.valueOf(subsystems.getOrElse(i) { "UNKNOWN" })
+                    }.getOrDefault(PropSubsystem.UNKNOWN),
+                    valueKind = runCatching {
+                        PropValueKind.valueOf(kinds.getOrElse(i) { "STRING" })
+                    }.getOrDefault(PropValueKind.STRING),
+                    rangeHint = ranges.getOrElse(i) { "" },
+                    defaultValue = defaults.getOrElse(i) { "" },
+                    verifiedBinaries = binaries.getOrElse(i) { "" }.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                    isReadOnly = name.startsWith("ro."),
+                    note = notes.getOrElse(i) { "" },
+                )
+            }
+        }
+
+    suspend fun setDolbyProperty(
+        key: String,
+        value: String,
+        persistToModule: Boolean,
+        appVersionName: String,
+        appVersionCode: Int,
+    ): Result<String> {
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_PROP_KEY, key)
+            putString(NLSoundRootService.KEY_PROP_VAL, value)
+            putBoolean(NLSoundRootService.KEY_PROP_PERSIST_FLAG, persistToModule)
+            putString(NLSoundRootService.KEY_APP_VER_NAME, appVersionName)
+            putInt(NLSoundRootService.KEY_APP_VER_CODE, appVersionCode)
+        }
+        return sendRequest(NLSoundRootService.MSG_DOLBY_SET_PROP, req).mapCatching { b ->
+            val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error(msg)
+            msg
+        }
+    }
+
+    private fun parseTuningPortMap(b: Bundle): Map<String, String> {
+        val ports = b.getStringArrayList(NLSoundRootService.KEY_TUNING_PORTS).orEmpty()
+        val names = b.getStringArrayList(NLSoundRootService.KEY_TUNING_NAMES).orEmpty()
+        val out = linkedMapOf<String, String>()
+        for (i in 0 until minOf(ports.size, names.size)) out[ports[i]] = names[i]
+        return out
+    }
+
+    fun release() {
+        mainHandler.post {
+            connection?.let { runCatching { RootService.unbind(it) } }
+            connection = null
+            remoteMessenger = null
+            bindingInProgress = false
+            pending.clear()
+            synchronized(queued) { queued.clear() }
+        }
+    }
+}

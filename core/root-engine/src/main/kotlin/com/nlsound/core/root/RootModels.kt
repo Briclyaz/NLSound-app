@@ -1,0 +1,177 @@
+package com.nlsound.core.root
+
+import kotlinx.serialization.Serializable
+
+enum class RootManagerType {
+    MAGISK,
+    KERNELSU,
+    APATCH,
+    SU_GENERIC,
+    NONE,
+}
+
+data class ConflictingModuleInfo(
+    val moduleId: String,
+    val name: String,
+    val isLegacyNlsound: Boolean = false,
+    val isStandaloneDaxTune: Boolean = false,
+    val touchesAudioFiles: Boolean = false,
+)
+
+data class RootStatus(
+    val isRootGranted: Boolean = false,
+    val isDemoMode: Boolean = false,
+    val managerType: RootManagerType = RootManagerType.NONE,
+    val managerVersion: String = "",
+    val companionModuleInstalled: Boolean = false,
+    val companionModuleDisabled: Boolean = false,
+    val watchdogTriggeredReason: String? = null,
+    val conflictingModules: List<ConflictingModuleInfo> = emptyList(),
+)
+
+data class ShellExecResult(
+    val exitCode: Int,
+    val stdout: List<String>,
+    val stderr: List<String>,
+) {
+    val isSuccess: Boolean get() = exitCode == 0
+    val outputText: String get() = stdout.joinToString("\n")
+}
+
+fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+// --- Dolby Atmos DAX Environment & Telemetry Models (from DaxTune) ---
+
+enum class ConfigSourceType {
+    OEM_STOCK,
+    BIND_MOUNT,
+    OVERLAYFS,
+    NOMOUNT_OR_HIDDEN,
+    NLSOUND_OVERLAY,
+}
+
+enum class PersistenceStrategy {
+    SYSTEMLESS_MODULE,
+    DIRECT_SQLITE_SYNC,
+}
+
+data class ExternalModInfo(
+    val sourceType: ConfigSourceType = ConfigSourceType.OEM_STOCK,
+    val moduleId: String = "",
+    val sourcePath: String = "",
+    val activeSha256: String = "",
+    val oemStockSha256: String = "",
+    val conflictWithOverlay: Boolean = false,
+    val lastCommittedSha256: String = "",
+) {
+    val isExternalMod: Boolean
+        get() = sourceType != ConfigSourceType.OEM_STOCK && sourceType != ConfigSourceType.NLSOUND_OVERLAY
+}
+
+data class DolbyDeviceEnvironment(
+    val rootUid: Int = -1,
+    val rootPid: Int = -1,
+    val selinuxContext: String = "unknown",
+    val daxVersion: String = "",
+    val halInfo: String = "",
+    val activeXmlPath: String = "",
+    val spatializerXmlPath: String = "",
+    val sqliteDbPath: String = "",
+    val sqliteDbSizeKb: Long = 0L,
+    val sqliteSignatureMd5: String = "",
+    val activeProfileId: Int = -1,
+    val dapEnabled: Boolean = false,
+    val externalMod: ExternalModInfo = ExternalModInfo(),
+    val goldenBackupExists: Boolean = false,
+    val dolbyOverlayInstalled: Boolean = false,
+    val dapCoreVersion: String = "",
+    val xmlFormatVersion: String = "",
+    val xmlToolVersion: String = "",
+    val oemPropVersion: String = "",
+    val customBinaryModId: String = "",
+    val activeTuningsByPort: Map<String, String> = emptyMap(),
+) {
+    val isDolbyDetected: Boolean
+        get() = activeXmlPath.isNotBlank() || daxVersion.isNotBlank()
+}
+
+data class LiveSqliteState(
+    val profileId: Int = -1,
+    val dapEnabled: Boolean = false,
+    val activeTuningsByPort: Map<String, String> = emptyMap(),
+)
+
+data class XmlLayersResult(
+    val activeXml: String,
+    val oemStockXml: String?,
+)
+
+data class LiveApplyResult(
+    val success: Boolean,
+    val statusCode: Int,
+    val message: String,
+)
+
+data class TeeVerificationResult(
+    val success: Boolean,
+    val lines: List<String>,
+    val parsedParams: Map<String, String>,
+    val error: String = "",
+)
+
+enum class PropVerificationStatus {
+    VERIFIED_CODE_REF,
+    VERIFIED_BINARY_STR,
+    UNVERIFIED_PLACEBO,
+}
+
+enum class PropSubsystem {
+    AUDIO_DAP,
+    SYSTEM_ID,
+    UNKNOWN,
+}
+
+enum class PropValueKind {
+    BOOL_ZERO_ONE,
+    BOOL_TRUE_FALSE,
+    INT_RANGE,
+    STRING,
+}
+
+data class DolbySystemProperty(
+    val name: String,
+    val currentValue: String,
+    val persistedValue: String,
+    val status: PropVerificationStatus,
+    val subsystem: PropSubsystem,
+    val valueKind: PropValueKind = PropValueKind.STRING,
+    val rangeHint: String = "",
+    val defaultValue: String = "",
+    val verifiedBinaries: List<String> = emptyList(),
+    val isReadOnly: Boolean = name.startsWith("ro."),
+    val note: String = "",
+)
+
+@Serializable
+data class PureRootHardwareScanPayload(
+    val discoveredPaths: List<String> = emptyList(),
+    val substreamsSysfs: List<String> = emptyList(),
+    val highPerfSysfs: List<String> = emptyList(),
+    val detectedCodecs: List<String> = emptyList(),
+    val detectedSmartPas: List<String> = emptyList(),
+    val soundCards: List<String> = emptyList(),
+)
+
+@Serializable
+data class PureRootAlsaStreamEntry(
+    val source: String,
+    val cardName: String,
+    val format: String,
+    val sampleRate: String,
+    val channels: String,
+)
+
+@Serializable
+data class PureRootAlsaStreamsPayload(
+    val streams: List<PureRootAlsaStreamEntry> = emptyList(),
+)

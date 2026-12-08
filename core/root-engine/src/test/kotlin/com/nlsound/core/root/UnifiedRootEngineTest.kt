@@ -1,0 +1,296 @@
+package com.nlsound.core.root
+
+import com.nlsound.core.audio.ActiveAudioStream
+import com.nlsound.core.audio.AlsaControlInfo
+import com.nlsound.core.audio.AlsaControlType
+import com.nlsound.core.audio.AudioCapabilities
+import com.nlsound.core.audio.AudioFileInventory
+import com.nlsound.core.audio.BluetoothAudioStatus
+import com.nlsound.core.audio.DeviceHardwareProfile
+import com.nlsound.core.audio.DiagnosticsSnapshot
+import com.nlsound.core.audio.EffectsPolicyOption
+import com.nlsound.core.audio.PatchPlanner
+import com.nlsound.core.audio.TinymixRule
+import com.nlsound.core.audio.TransactionTrigger
+import com.nlsound.core.audio.TweakConfig
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class FakeRootBackend(
+    private val blockPrimaryStorage: Boolean = false,
+    private val corruptBackupWrites: Boolean = false,
+) : RootBackend {
+    override val isReadOnlyDemo: Boolean = false
+    override val tinymixPath: String = "/system/bin/tinymix"
+
+    val files = LinkedHashMap<String, ByteArray>()
+    val dirs = LinkedHashSet<String>()
+    val props = LinkedHashMap<String, String>()
+    val enabledPackages = LinkedHashSet<String>()
+    var dolbyCleared = false
+    var mergedSystemProps: Map<String, String> = emptyMap()
+
+    override suspend fun detectRootStatus(): RootStatus = RootStatus(isRootGranted = true, managerType = RootManagerType.KERNELSU)
+
+    override suspend fun exec(command: String): ShellExecResult {
+        if (command.startsWith("pm list packages -e ")) {
+            val pkg = command.substringAfter("'").substringBefore("'")
+            return if (pkg in enabledPackages) ShellExecResult(0, listOf("package:$pkg"), emptyList())
+            else ShellExecResult(0, emptyList(), emptyList())
+        }
+        if (command.startsWith("pm disable ")) {
+            enabledPackages.remove(command.substringAfter("'").substringBefore("'"))
+            return ShellExecResult(0, emptyList(), emptyList())
+        }
+        if (command.startsWith("pm enable ")) {
+            enabledPackages.add(command.substringAfter("'").substringBefore("'"))
+            return ShellExecResult(0, emptyList(), emptyList())
+        }
+        return ShellExecResult(0, emptyList(), emptyList())
+    }
+
+    override suspend fun execLines(commands: List<String>): ShellExecResult = ShellExecResult(0, emptyList(), emptyList())
+    override suspend fun getProp(key: String): String = props[key].orEmpty()
+    override suspend fun setPersistProp(key: String, value: String): Boolean {
+        props[key] = value
+        return true
+    }
+
+    override suspend fun deleteProp(key: String): Boolean {
+        props.remove(key)
+        return true
+    }
+
+    override suspend fun cloneSelinuxContext(referencePath: String, targetPath: String) {}
+    override suspend fun disableConflictingModule(moduleId: String): Boolean = true
+
+    override suspend fun exists(path: String): Boolean = files.containsKey(path) || dirs.contains(path)
+    override suspend fun isDirectory(path: String): Boolean =
+        path in dirs || files.keys.any { it.startsWith("$path/") }
+
+    override suspend fun mkdirs(path: String): Boolean {
+        if (blockPrimaryStorage && path.startsWith("/storage/emulated/0")) return false
+        dirs += path
+        return true
+    }
+
+    override suspend fun readBytes(path: String): ByteArray? = files[path]
+
+    override suspend fun writeBytes(path: String, bytes: ByteArray, mode: String): Boolean {
+        if (blockPrimaryStorage && path.startsWith("/storage/emulated/0")) return false
+        val parent = path.substringBeforeLast('/', "")
+        if (parent.isNotEmpty()) dirs += parent
+        files[path] = if (corruptBackupWrites && path.contains("/backups/") && !path.endsWith(".nlsound_probe")) {
+            bytes.copyOf().also { if (it.isNotEmpty()) it[0] = (it[0].toInt() xor 0xFF).toByte() }
+        } else {
+            bytes.copyOf()
+        }
+        return true
+    }
+
+    override suspend fun deleteRecursive(path: String): Boolean {
+        files.keys.removeAll { it == path || it.startsWith("$path/") }
+        dirs.removeAll { it == path || it.startsWith("$path/") }
+        return true
+    }
+
+    override suspend fun listDir(path: String): List<String> {
+        val prefix = if (path.endsWith("/")) path else "$path/"
+        return files.keys.mapNotNull { k ->
+            if (k.startsWith(prefix)) k.removePrefix(prefix).substringBefore('/') else null
+        }.distinct()
+    }
+
+    override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile = DeviceHardwareProfile()
+    override suspend fun collectDiagnostics(expectedRules: List<TinymixRule>, activeConfig: TweakConfig): DiagnosticsSnapshot = DiagnosticsSnapshot()
+    override suspend fun readLiveAlsaControls(): List<AlsaControlInfo> = emptyList()
+    override suspend fun readActiveStreams(): List<ActiveAudioStream> = emptyList()
+    override suspend fun readBluetoothStatus(): BluetoothAudioStatus = BluetoothAudioStatus()
+
+    override suspend fun saveSystemPropsAndRebuildMerged(systemProps: Map<String, String>): Boolean {
+        mergedSystemProps = systemProps
+        writeText(RootPaths.SYSTEM_PROP_FILE, systemProps.entries.joinToString("\n") { "${it.key}=${it.value}" })
+        return true
+    }
+
+    override suspend fun rebuildUnifiedPostFsData(): Boolean {
+        writeText("${RootPaths.COMPANION_DIR}/post-fs-data.sh", "#!/system/bin/sh\n# Unified Bootloop Guard\n")
+        return true
+    }
+
+    override suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment> = Result.success(DolbyDeviceEnvironment())
+    override suspend fun loadDolbyXmlLayers(activeXmlPath: String): Result<XmlLayersResult> = Result.failure(UnsupportedOperationException())
+    override suspend fun applyDolbyLivePacket(packet: ByteArray): Result<LiveApplyResult> = Result.success(LiveApplyResult(true, 0, "ok"))
+    override suspend fun setDolbyBypass(bypass: Boolean): Result<LiveApplyResult> = Result.success(LiveApplyResult(true, 0, "ok"))
+    override suspend fun setDolbySystemProfile(profileId: Int, profileName: String): Result<String> = Result.success("ok")
+    override suspend fun readDolbyLiveState(): Result<LiveSqliteState> = Result.success(LiveSqliteState())
+    override suspend fun commitDolbySystemlessXml(targetXmlPath: String, patchedXml: String, appVersionName: String, appVersionCode: Int): Result<String> = Result.success("ok")
+    override suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> = Result.success("ok")
+    override suspend fun clearDolbyOverlayOnly(): Result<String> {
+        dolbyCleared = true
+        return Result.success("cleared")
+    }
+
+    override suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult> = Result.success(TeeVerificationResult(true, emptyList(), emptyMap()))
+    override suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> = Result.success(emptyList())
+    override suspend fun setDolbyProperty(key: String, value: String, persistToModule: Boolean, appVersionName: String, appVersionCode: Int): Result<String> = Result.success("ok")
+}
+
+class UnifiedRootEngineTest {
+
+    @Test
+    fun publicBackupManagerWritesImmutableStockAndVerifiesSha256() = runTest {
+        val backend = FakeRootBackend()
+        val stockMixer = "<mixer><ctl name=\"RX_RX0 Digital Volume\" value=\"84\"/></mixer>".toByteArray()
+        backend.files["/vendor/etc/mixer_paths.xml"] = stockMixer
+
+        val mgr = PublicBackupManager()
+        val res1 = mgr.backupFilesBeforeApply(
+            backend = backend,
+            filePaths = listOf("/vendor/etc/mixer_paths.xml"),
+            deviceCodename = "test_device",
+            reason = "First tweak",
+            nowMillis = 1710000000000L,
+        )
+        assertTrue(res1.success)
+        assertEquals(1, res1.copiedStockCount)
+        assertEquals(1, res1.copiedSnapshotCount)
+
+        val stockDst = "/storage/emulated/0/NLSound/backups/stock/vendor/etc/mixer_paths.xml"
+        assertArrayEquals(stockMixer, backend.files[stockDst])
+
+        // Modify live file and run backup again: stock must remain untouched
+        backend.files["/vendor/etc/mixer_paths.xml"] = "<mixer><ctl name=\"RX_RX0 Digital Volume\" value=\"96\"/></mixer>".toByteArray()
+        val res2 = mgr.backupFilesBeforeApply(
+            backend = backend,
+            filePaths = listOf("/vendor/etc/mixer_paths.xml"),
+            deviceCodename = "test_device",
+            reason = "Second tweak",
+            nowMillis = 1710000060000L,
+        )
+        assertTrue(res2.success)
+        assertEquals(0, res2.copiedStockCount)
+        assertEquals(1, res2.copiedSnapshotCount)
+        assertArrayEquals(stockMixer, backend.files[stockDst])
+    }
+
+    @Test
+    fun publicBackupManagerAbortsOnSha256MismatchAndSupportsDataMediaFallback() = runTest {
+        val corruptBackend = FakeRootBackend(corruptBackupWrites = true)
+        corruptBackend.files["/vendor/etc/mixer_paths.xml"] = "<mixer/>".toByteArray()
+        val corruptRes = PublicBackupManager().backupFilesBeforeApply(corruptBackend, listOf("/vendor/etc/mixer_paths.xml"), "test_device", "corrupt")
+        assertFalse(corruptRes.success)
+        assertNotNull(corruptRes.errorMessage)
+
+        val fallbackBackend = FakeRootBackend(blockPrimaryStorage = true)
+        val xml = "<policy/>".toByteArray()
+        fallbackBackend.files["/vendor/etc/audio_policy_configuration.xml"] = xml
+        val fbRes = PublicBackupManager().backupFilesBeforeApply(fallbackBackend, listOf("/vendor/etc/audio_policy_configuration.xml"), "test_device", "fallback")
+        assertTrue(fbRes.success)
+        assertArrayEquals(xml, fallbackBackend.files["/data/media/0/NLSound/backups/stock/vendor/etc/audio_policy_configuration.xml"])
+    }
+
+    @Test
+    fun transactionExecutorAndUnifiedFullStockRestoreRevertSystemAndDolbyCleanly() = runTest {
+        val backend = FakeRootBackend()
+        val stockMixer = """
+            <mixer>
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+                <ctl name="RX_Softclip Enable" value="1" />
+            </mixer>
+        """.trimIndent()
+        backend.writeText("/vendor/etc/mixer_paths.xml", stockMixer)
+        backend.enabledPackages += "com.android.musicfx"
+        backend.props["persist.bluetooth.disableabsvol"] = "false"
+
+        val hw = DeviceHardwareProfile(
+            deviceCodename = "generic_test",
+            alsaControls = listOf(
+                AlsaControlInfo(id = 0, name = "RX_RX0 Digital Volume", type = AlsaControlType.INT, currentValue = "84", minInt = 0, maxInt = 124),
+                AlsaControlInfo(id = 1, name = "RX_Softclip Enable", type = AlsaControlType.BOOL, currentValue = "1"),
+            ),
+            capabilities = AudioCapabilities(
+                hasRxVolumeControl = true,
+                stockRxVolume = 84,
+                rxVolumeMin = 60,
+                rxVolumeMax = 120,
+                rxSafeCap = 100,
+                installedEffectPackages = listOf("com.android.musicfx"),
+            ),
+            inventory = AudioFileInventory(mixerPaths = listOf("/vendor/etc/mixer_paths.xml")),
+        )
+
+        val baselineStore = BaselineStore()
+        val companion = UnifiedCompanionModuleManager()
+        val planner = PatchPlanner()
+        val executor = TransactionExecutor(
+            auditRecorder = null,
+            baselineStore = baselineStore,
+            companionManager = companion,
+        )
+        val rollback = RollbackCoordinator(
+            auditRecorder = null,
+            planner = planner,
+            executor = executor,
+            baselineStore = baselineStore,
+            companionManager = companion,
+        )
+
+        val appliedCfg = TweakConfig(
+            mediaVolumeGain = 94,
+            bluetoothOptimization = true,
+            effectsPolicy = EffectsPolicyOption.DISABLE_ALL,
+            hardwareTinymixTweaks = true,
+        )
+        val plan = planner.buildPlan(
+            hw = hw,
+            previousConfig = TweakConfig(),
+            targetConfig = appliedCfg,
+            baselineMeta = baselineStore.loadMeta(backend),
+            expertMode = true,
+            stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+        )
+        val execRes = executor.execute(backend, plan, TransactionTrigger.MANUAL, "Apply dynamic gain")
+        assertTrue(execRes.success)
+
+        val overlayMixer = backend.readText("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml")!!
+        assertTrue(overlayMixer.contains("""name="RX_RX0 Digital Volume" value="94""""))
+        assertTrue(overlayMixer.contains("""name="RX_Softclip Enable" value="0""""))
+        assertEquals("true", backend.props["persist.bluetooth.disableabsvol"])
+        assertFalse("com.android.musicfx" in backend.enabledPackages)
+
+        val restoreRes = rollback.fullStockRestore(backend, hw)
+        assertTrue(restoreRes.success)
+        assertTrue(backend.dolbyCleared)
+        assertEquals("false", backend.props["persist.bluetooth.disableabsvol"])
+        assertNull(backend.props["persist.bluetooth.sbc_hd_higher_bitrate"])
+        assertTrue("com.android.musicfx" in backend.enabledPackages)
+        assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml"))
+        assertEquals(TweakConfig(), executor.loadActiveConfig(backend))
+    }
+
+    @Test
+    fun demoRootBackendProvidesCompleteHardwareDiagnosticsAndDolbyStack() = runTest {
+        val demo = DemoRootBackend()
+        assertTrue(demo.isReadOnlyDemo)
+        assertTrue(demo.detectRootStatus().isDemoMode)
+
+        val hw = demo.scanHardwareProfile()
+        assertTrue(hw.capabilities.hasRxVolumeControl)
+        assertTrue(hw.inventory.totalDiscoveredFiles > 0)
+        assertTrue(hw.alsaControls.isNotEmpty())
+
+        val dolbyEnv = demo.probeDolbyEnvironment().getOrThrow()
+        assertTrue(dolbyEnv.isDolbyDetected)
+        val layers = demo.loadDolbyXmlLayers(dolbyEnv.activeXmlPath).getOrThrow()
+        assertTrue(layers.activeXml.contains("graphic-equalizer-bands"))
+        assertTrue(demo.scanDolbyProperties().getOrThrow().isNotEmpty())
+        assertTrue(demo.captureDolbyTeeVerification().getOrThrow().parsedParams.isNotEmpty())
+    }
+}

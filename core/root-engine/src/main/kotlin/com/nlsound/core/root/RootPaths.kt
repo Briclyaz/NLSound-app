@@ -1,0 +1,40 @@
+package com.nlsound.core.root
+
+/**
+ * Single unified filesystem contract for NLSound 2.0 (System Audio + Dolby Atmos).
+ * Everything lives under ONE Magisk/KernelSU/APatch module (`/data/adb/modules/nlsound_engine`)
+ * and ONE private state directory (`/data/adb/nlsound_state`).
+ */
+object RootPaths {
+    const val MODULES_ROOT = "/data/adb/modules"
+    const val COMPANION_MODULE_ID = "nlsound_engine"
+    const val COMPANION_DIR = "$MODULES_ROOT/$COMPANION_MODULE_ID"
+
+    // Legacy or standalone conflicting module IDs offered for 1-tap disabling
+    const val LEGACY_NLSOUND_MODULE_ID = "NLSound"
+    const val STANDALONE_DAXTUNE_MODULE_ID = "zz_daxtune_overlay"
+
+    // Unified persistent private state directory
+    const val STATE_DIR = "/data/adb/nlsound_state"
+    const val ORIGINALS_DIR = "$STATE_DIR/originals"
+    const val DOLBY_GOLDEN_DIR = "$STATE_DIR/dolby_golden"
+    const val BASELINE_META_FILE = "$STATE_DIR/baseline.json"
+    const val ACTIVE_CONFIG_FILE = "$STATE_DIR/active_config.json"
+    const val SYSTEM_PROPS_STORE_FILE = "$STATE_DIR/system_props.json"
+    const val DOLBY_PROPS_STORE_FILE = "$STATE_DIR/dolby_props.json"
+    const val BOOT_ATTEMPTS_FILE = "$STATE_DIR/boot_attempts"
+    const val WATCHDOG_REPORT_FILE = "$STATE_DIR/watchdog_triggered.txt"
+    const val JOURNAL_FILE = "$STATE_DIR/journal.jsonl"
+
+    // Companion module markers & hooks
+    const val SYSTEM_PROP_FILE = "$COMPANION_DIR/system.prop"
+    const val USB_MIC_STATE_FILE = "$COMPANION_DIR/.usb_mic_fix_active"
+    const val USB_MIC_MOUNTS_FILE = "$COMPANION_DIR/.usb_mic_mounts"
+    const val DOLBY_PAYLOAD_FILE = "$COMPANION_DIR/.dolby_payload.xml"
+    const val DOLBY_TARGET_PATH_FILE = "$COMPANION_DIR/.dolby_target_path"
+    const val DOLBY_COMMIT_SHA_FILE = "$COMPANION_DIR/.dolby_commit_sha256"
+    const val DOLBY_COMMIT_BOOT_ID_FILE = "$COMPANION_DIR/.dolby_commit_boot_id"
+
+    // Dolby vendor SQLite database
+    const val DOLBY_SQLITE_DB_PATH = "/data/vendor/dolby/dax_sqlite3.db"
+}

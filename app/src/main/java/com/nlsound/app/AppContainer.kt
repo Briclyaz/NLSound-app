@@ -1,53 +1,53 @@
 package com.nlsound.app
 
 import android.content.Context
-import android.content.SharedPreferences
-import com.nlsound.app.core.diagnostics.DiagnosticsCollector
-import com.nlsound.app.core.diagnostics.SupportPackBuilder
-import com.nlsound.app.core.engine.CompanionModuleManager
-import com.nlsound.app.core.engine.PatchPlanner
-import com.nlsound.app.core.hardware.DeviceProfileRepository
-import com.nlsound.app.core.hardware.HardwareScanner
-import com.nlsound.app.core.network.GitHubAssetFetcher
 import com.nlsound.app.core.rollback.AuditDatabase
-import com.nlsound.app.core.rollback.BaselineStore
-import com.nlsound.app.core.rollback.PublicBackupManager
-import com.nlsound.app.core.rollback.RollbackCoordinator
-import com.nlsound.app.core.rollback.TransactionExecutor
-import com.nlsound.app.core.root.DemoRootShell
-import com.nlsound.app.core.root.LibSuRootShell
-import com.nlsound.app.core.root.RootEnvironmentDetector
+import com.nlsound.app.core.rollback.AuditMapper
+import com.nlsound.core.audio.PatchPlanner
+import com.nlsound.core.root.AuditTransactionRecorder
+import com.nlsound.core.root.BaselineStore
+import com.nlsound.core.root.DemoRootBackend
+import com.nlsound.core.root.GitHubAcdbFetcher
+import com.nlsound.core.root.PublicBackupManager
+import com.nlsound.core.root.RealRootBackend
+import com.nlsound.core.root.RollbackCoordinator
+import com.nlsound.core.root.RootBackend
+import com.nlsound.core.root.SupportPackBuilder
+import com.nlsound.core.root.TransactionExecutor
+import com.nlsound.core.root.UnifiedCompanionModuleManager
 
 class AppContainer(context: Context) {
-    private val appContext = context.applicationContext
 
-    val prefs: SharedPreferences = appContext.getSharedPreferences("nlsound_prefs", Context.MODE_PRIVATE)
+    val appContext: Context = context.applicationContext
     val auditDb: AuditDatabase = AuditDatabase.create(appContext)
     val auditDao = auditDb.auditDao()
 
-    val rootDetector = RootEnvironmentDetector()
-    val liveShell = LibSuRootShell(appContext)
-    val demoShell = DemoRootShell()
+    val auditRecorder = AuditTransactionRecorder { detail ->
+        auditDao.insert(AuditMapper.toEntity(detail))
+    }
 
-    val profileRepository = DeviceProfileRepository(appContext)
-    val hardwareScanner = HardwareScanner(profileRepository)
+    val companionManager = UnifiedCompanionModuleManager(
+        appVersionName = BuildConfig.VERSION_NAME,
+        appVersionCode = BuildConfig.VERSION_CODE,
+    )
     val baselineStore = BaselineStore()
-    val publicBackupManager = PublicBackupManager(baselineStore = baselineStore)
-    val companionManager = CompanionModuleManager()
-    val patchPlanner = PatchPlanner(baselineStore = baselineStore)
+    val publicBackupManager = PublicBackupManager(baselineStore)
+    val patchPlanner = PatchPlanner()
     val transactionExecutor = TransactionExecutor(
-        auditDao = auditDao,
+        auditRecorder = auditRecorder,
         baselineStore = baselineStore,
         companionManager = companionManager,
     )
     val rollbackCoordinator = RollbackCoordinator(
-        auditDao = auditDao,
+        auditRecorder = auditRecorder,
         planner = patchPlanner,
         executor = transactionExecutor,
         baselineStore = baselineStore,
         companionManager = companionManager,
     )
-    val diagnosticsCollector = DiagnosticsCollector()
+    val acdbFetcher = GitHubAcdbFetcher()
     val supportPackBuilder = SupportPackBuilder(appContext)
-    val gitHubFetcher = GitHubAssetFetcher()
+
+    fun createRealBackend(): RootBackend = RealRootBackend(appContext)
+    fun createDemoBackend(): RootBackend = DemoRootBackend()
 }
