@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NLSound</string>
+
+    <!-- Navigation -->
+    <string name="nav_overview">Overview</string>
+    <string name="nav_tweaks">Tweaks</string>
+    <string name="nav_diagnostics">Diagnostics</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_info">Info</string>
+    <string name="nav_history">History &amp; rollback</string>
+    <string name="nav_app_settings">Settings</string>
+
+    <!-- Splash screen -->
+    <string name="splash_step_root">Checking root access…</string>
+    <string name="splash_step_service">Connecting root service…</string>
+    <string name="splash_step_hardware">Scanning audio hardware &amp; configs…</string>
+    <string name="splash_step_config">Loading active state…</string>
+    <string name="splash_step_ready">Ready</string>
+
+    <!-- Overview extras -->
+    <string name="overview_history_title">Change history &amp; rollback</string>
+    <string name="overview_history_count">%1$d recorded actions</string>
+    <string name="overview_history_empty">No changes recorded yet</string>
+    <string name="overview_open">Open</string>
+    <string name="overview_configs_tile">Config files</string>
+    <string name="overview_active_tile">Active changes</string>
+
+    <!-- Info screen -->
+    <string name="info_purpose_title">Why NLSound exists</string>
+    <string name="info_purpose_body">Smartphone manufacturers often impose software limits on stock Android firmware: forcing 48 kHz resampling, restricting PCM bit depth, applying dynamic range compression (DRC) and volume limiters, enabling forced post-processing effects, or capping hardware mixer gain.\n\nNLSound is a root tool for Android 13 and newer that removes these restrictions directly in system audio configs, properties, and ALSA controls through a systemless companion module. Every modification is logged with diffs and original backups so you can revert individual changes or return to stock at any time.</string>
+    <string name="info_links_title">Project links</string>
+    <string name="info_github_title">GitHub repository</string>
+    <string name="info_github_sub">github.com/nlsound</string>
+    <string name="info_tg_updates_title">Telegram updates channel</string>
+    <string name="info_tg_updates_sub">nlsound_updates.t.me</string>
+    <string name="info_tg_support_title">Telegram support group</string>
+    <string name="info_tg_support_sub">nlsound_support.t.me</string>
+    <string name="info_principles_title">How it is built</string>
+    <string name="info_principles_body">Open-source (FOSS). No Google Play Services, no telemetry, no ads. Network access is used only when you explicitly request profile updates or pre-patched ACDB archives.</string>
+    <string name="info_version_label">Version</string>
+    <string name="info_engine_label">Module ID</string>
+
+    <!-- Root gate -->
+    <string name="root_required_title">Root access is required</string>
+    <string name="root_required_body">NLSound modifies system audio configuration files, properties, and ALSA controls through a root module. Grant superuser access in Magisk, KernelSU, or APatch to apply changes.</string>
+    <string name="root_retry">Check root again</string>
+    <string name="root_open_demo">Open preview without root</string>
+    <string name="demo_mode_banner">Preview mode (no root): shown values are sample data. Changes cannot be written to the system.</string>
+
+    <!-- Overview -->
+    <string name="overview_device_section">Device and audio hardware</string>
+    <string name="overview_device_model">Device</string>
+    <string name="overview_soc">Platform</string>
+    <string name="overview_rom">System</string>
+    <string name="overview_codec">Audio codec</string>
+    <string name="overview_amp">Speaker amplifier</string>
+    <string name="overview_amp_none">Not detected (SoC / standard)</string>
+    <string name="overview_codec_soc">Integrated processor codec</string>
+    <string name="overview_root_env">Root environment</string>
+    <string name="overview_module_status">System module</string>
+    <string name="overview_module_active">Installed and active</string>
+    <string name="overview_module_disabled">Disabled</string>
+    <string name="overview_module_not_installed">Not installed yet (stock)</string>
+    <string name="overview_files_found">Found %1$d audio config files</string>
+    <string name="overview_active_tweaks">%1$d active changes</string>
+    <string name="overview_rescan">Rescan</string>
+
+    <!-- Notices -->
+    <string name="reboot_required_title">Reboot required</string>
+    <string name="reboot_required_body">Some applied changes (system properties, permissions, or firmware files) take effect only after rebooting Android.</string>
+    <string name="reboot_now">Reboot device</string>
+    <string name="reboot_confirm_title">Reboot now?</string>
+    <string name="reboot_confirm_body">The device will restart to load the updated system audio settings.</string>
+    <string name="watchdog_title">Safety rollback triggered at boot</string>
+    <string name="watchdog_body">The system module was automatically disabled because a boot failure or audio service crash loop was detected. Details: %1$s</string>
+    <string name="watchdog_dismiss">Dismiss notice</string>
+    <string name="legacy_module_title">Old NLSound ZIP module found</string>
+    <string name="legacy_module_body">Found /data/adb/modules/NLSound. Leaving both modules active can cause conflicting file overlays. You can import its saved settings and disable the old module.</string>
+    <string name="legacy_import_and_disable">Import settings &amp; disable old</string>
+    <string name="legacy_disable_only">Disable old module</string>
+
+    <!-- Presets & Profiles -->
+    <string name="presets_section">Ready-made sets</string>
+    <string name="preset_basic_title">Basic</string>
+    <string name="preset_basic_desc">24-bit, 96 kHz, disable DRC/limiters, 4 Hz headphone HPF, Bluetooth tweaks, partial effects removal.</string>
+    <string name="preset_no_dsp_title">No system processing</string>
+    <string name="preset_no_dsp_desc">Disables all system audio effects, DRC, limiters, and enables Direct PCM output.</string>
+    <string name="preset_louder_title">Higher volume</string>
+    <string name="preset_louder_desc">Raises mixer gain to 96, disables DRC/limiters, sets 30 volume steps where supported.</string>
+    <string name="preset_bt_direct_title">Bluetooth and direct output</string>
+    <string name="preset_bt_direct_desc">SBC HD bitrate, disables Bluetooth absolute volume, enables Direct PCM and resampler tweaks.</string>
+    <string name="preset_stock_title">Stock (off)</string>
+    <string name="preset_stock_desc">Resets all options in the editor to stock defaults.</string>
+    <string name="profiles_section">Profile file</string>
+    <string name="profile_export">Export JSON</string>
+    <string name="profile_import">Import JSON</string>
+
+    <!-- Tweak categories -->
+    <string name="cat_format">Format &amp; output</string>
+    <string name="cat_volume">Volume &amp; limits</string>
+    <string name="cat_effects">Effects &amp; system</string>
+    <string name="cat_hardware">Hardware &amp; BT</string>
+
+    <!-- Tweak tags -->
+    <string name="tag_live">Applies immediately</string>
+    <string name="tag_reboot">Needs reboot</string>
+    <string name="tag_modified">Changed</string>
+    <string name="tag_stock">Stock</string>
+    <string name="tag_caution">Caution</string>
+    <string name="tag_unavailable">Not supported on this device</string>
+    <string name="tag_protected">Protected on this ROM</string>
+    <string name="option_stock">Stock</string>
+
+    <!-- Tweaks (plain factual descriptions, zero hype) -->
+    <string name="tweak_vol_steps_title">Media volume steps</string>
+    <string name="tweak_vol_steps_desc">Changes the number of volume slider steps (default is 15) and adjusts volume curves. Automatically blocked on MediaTek and Xiaomi/HyperOS to prevent mute bugs.</string>
+    <string name="tweak_vol_media_title">Hardware mixer volume (RX)</string>
+    <string name="tweak_vol_media_desc">Changes digital gain in mixer_paths and ALSA for built-in speakers and wired headphones. Stock is 84. Above 96 can clip on loud peaks. Does not affect Bluetooth.</string>
+    <string name="tweak_vol_mic_title">Microphone gain (DEC)</string>
+    <string name="tweak_vol_mic_desc">Changes digital recording gain in mixer_paths for calls, voice notes, and video. Stock is 84. High values amplify background noise.</string>
+    <string name="tweak_bit_depth_title">PCM bit depth</string>
+    <string name="tweak_bit_depth_desc">Sets target PCM bit depth in audio policy and platform configs. 24-bit is the most compatible; 32-bit and Float are not supported by all codecs.</string>
+    <string name="tweak_sample_rate_title">Sample rate</string>
+    <string name="tweak_sample_rate_desc">Adds and sets output sample rate in audio configs. Android default is 48 000 Hz. Higher rates increase CPU/DSP load.</string>
+    <string name="tweak_disable_drc_title">Disable DRC and volume limiters</string>
+    <string name="tweak_disable_drc_desc">Turns off dynamic range compression, soft-clipping, low-battery speaker throttling, and companders in configs. Small speakers may distort at max volume.</string>
+    <string name="tweak_vendor_features_title">System vendor audio flags</string>
+    <string name="tweak_vendor_features_desc">Enables hidden feature flags present in vendor XML files (24-bit recording, extra sample rates, android.hardware.audio.pro).</string>
+    <string name="tweak_hpf_title">Headphone high-pass filter (4 Hz)</string>
+    <string name="tweak_hpf_desc">Lowers the headphone high-pass filter cutoff in mixer_paths from ~25 Hz to 4 Hz and switches headphone output power mode to Hi-Fi.</string>
+    <string name="tweak_build_prop_title">Resampler and AAudio properties</string>
+    <string name="tweak_build_prop_desc">Sets AudioFlinger resampler parameters, AAudio MMAP policy, disables AAC dynamic compression and safe-volume warning.</string>
+    <string name="tweak_bluetooth_title">Bluetooth audio properties</string>
+    <string name="tweak_bluetooth_desc">Enables higher SBC bitrate and AAC VBR support, and disables Bluetooth Absolute Volume (fixes quiet volume on some headphones).</string>
+    <string name="tweak_direct_pcm_title">Direct PCM output flag</string>
+    <string name="tweak_direct_pcm_desc">Adds AUDIO_OUTPUT_FLAG_DIRECT_PCM to audio_io_policy / audio_output_policy so supported players can bypass the standard Android mixer.</string>
+    <string name="tweak_effects_title">System audio effects</string>
+    <string name="tweak_effects_desc">Controls built-in processing (spatial audio, reverb, Dirac, MiSound, DTS, Waves). Partial removes spatial/reverb effects; Disable all also disables effect apps via pm.</string>
+    <string name="effects_keep">Stock</string>
+    <string name="effects_part">Partial</string>
+    <string name="effects_full">Disable all</string>
+    <string name="tweak_hw_tinymix_title">Device ALSA controls (tinymix)</string>
+    <string name="tweak_hw_tinymix_desc">Applies model-specific or chip-detected ALSA controls, syncs them into mixer_paths, and patches TFA98xx speaker container volume when present.</string>
+    <string name="tweak_dolby_title">Dolby Atmos configuration</string>
+    <string name="tweak_dolby_desc">Edits Dolby DAX/DAP XML files to turn off volume leveler and virtualizer on headphones and adjust preset bands. Unavailable when all effects are disabled.</string>
+    <string name="tweak_acdb_title">ACDB calibration files</string>
+    <string name="tweak_acdb_desc">Qualcomm ACDB files store DSP volume caps. Zeroing clears selected files; for supported models, a pre-patched archive can be downloaded from GitHub.</string>
+    <string name="acdb_stock">Stock</string>
+    <string name="acdb_basic">Zero: Basic (Headset/BT/HDMI)</string>
+    <string name="acdb_general">Zero: General</string>
+    <string name="acdb_speaker">Zero: Speakers (risk of rattle)</string>
+    <string name="acdb_download">Pre-patched (GitHub)</string>
+    <string name="tweak_usb_mic_title">USB DAC microphone fix</string>
+    <string name="tweak_usb_mic_desc">Redirects recording from a USB headset/DAC mic back to the phone built-in mic by replacing AUDIO_DEVICE_IN_USB_HEADSET in audio policy XML. Replug USB DAC after changing.</string>
+
+    <!-- Plan / Diff sheet -->
+    <string name="plan_bar_pending">%1$d pending changes</string>
+    <string name="plan_review_button">Review &amp; apply</string>
+    <string name="plan_discard">Discard</string>
+    <string name="plan_sheet_title">Change plan</string>
+    <string name="plan_summary_files">Files: %1$d</string>
+    <string name="plan_summary_props">Properties: %1$d</string>
+    <string name="plan_summary_alsa">ALSA / sysfs: %1$d</string>
+    <string name="plan_summary_pkgs">Packages: %1$d</string>
+    <string name="plan_apply_now">Apply changes</string>
+    <string name="plan_applying">Applying changes…</string>
+    <string name="plan_no_changes">No effective system changes for this device.</string>
+    <string name="plan_hot_restart_option">Restart audio service now to apply XML/ALSA without full reboot</string>
+    <string name="plan_xml_warning">XML validation warning</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_polling_active">Updating live (1.5 s)</string>
+    <string name="diag_polling_paused">Paused</string>
+    <string name="diag_refresh">Refresh</string>
+    <string name="diag_bitperfect_title">Active ALSA / audio output</string>
+    <string name="diag_bitperfect_idle">No active playback stream detected. Play audio to see actual hardware sample rate and format.</string>
+    <string name="diag_bt_title">Bluetooth A2DP status</string>
+    <string name="diag_bt_none">No active Bluetooth A2DP connection.</string>
+    <string name="diag_effects_title">Active AudioFlinger effect chains</string>
+    <string name="diag_effects_empty">No active effect chains found.</string>
+    <string name="diag_tinymix_title">ALSA controls verification (tinymix)</string>
+    <string name="diag_tinymix_empty">No tinymix rules currently configured.</string>
+    <string name="diag_tinymix_summary">Total: %1$d · OK: %2$d · Mismatch: %3$d · Missing: %4$d</string>
+    <string name="diag_actions_title">System tools</string>
+    <string name="diag_restart_audio">Restart audio stack</string>
+    <string name="diag_restart_audio_desc">Stops audioserver and audio HAL processes so Android immediately restarts them.</string>
+    <string name="diag_usb_mic_on">USB DAC mic fix: ON (phone mic)</string>
+    <string name="diag_usb_mic_off">USB DAC mic fix: OFF (USB headset mic)</string>
+    <string name="diag_support_pack">Create diagnostic report (.tar.gz)</string>
+    <string name="diag_support_pack_desc">Collects audio_flinger, audio_policy, tinymix, props, dmesg, logcat, and NLSound change log.</string>
+    <string name="diag_support_saved">Report saved: %1$s</string>
+
+    <!-- History & Rollback -->
+    <string name="history_empty_title">No recorded changes yet</string>
+    <string name="history_empty_body">Every file, property, ALSA control, sysfs value, and package state modified by NLSound will be recorded here with full diffs and rollback support.</string>
+    <string name="history_full_restore">Restore full stock</string>
+    <string name="history_full_restore_confirm_title">Restore everything to stock?</string>
+    <string name="history_full_restore_confirm_body">This will remove all overlaid files, revert persist.* properties to their baseline values, re-enable packages disabled by NLSound, reset ALSA/sysfs values, and restart the audio stack.</string>
+    <string name="history_restore_point">Restore this state</string>
+    <string name="history_revert_tx">Undo this transaction</string>
+    <string name="history_tab_files">Files</string>
+    <string name="history_tab_props">Properties</string>
+    <string name="history_tab_alsa">ALSA / Sysfs</string>
+    <string name="history_tab_packages">Packages</string>
+    <string name="history_before">Before</string>
+    <string name="history_after">After</string>
+    <string name="history_unset">(not set)</string>
+
+    <!-- App Settings -->
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_mode">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_oled">OLED Black</string>
+    <string name="settings_dynamic_color">Use wallpaper colors (Monet)</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System default</string>
+    <string name="lang_en">English</string>
+    <string name="lang_ru">Русский</string>
+    <string name="settings_online">Optional GitHub updates</string>
+    <string name="settings_sync_profiles">Update device profiles from GitHub</string>
+    <string name="settings_sync_profiles_desc">Downloads updated device profile definitions only when you press this button.</string>
+    <string name="settings_community">Community &amp; support</string>
+    <string name="settings_tg_updates">Telegram updates channel (@nlsound_updates)</string>
+    <string name="settings_tg_support">Telegram support group (@nlsound_support)</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_usb_mic_label">USB DAC Mic</string>
+    <string name="tile_usb_mic_phone">Phone mic</string>
+    <string name="tile_usb_mic_headset">USB mic</string>
+
+    <!-- Generic -->
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="close">Close</string>
+    <string name="share">Share</string>
+</resources>

@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NLSound</string>
+
+    <!-- Навигация -->
+    <string name="nav_overview">Обзор</string>
+    <string name="nav_tweaks">Твики</string>
+    <string name="nav_diagnostics">Диагностика</string>
+    <string name="nav_settings">Настройки</string>
+    <string name="nav_info">Инфо</string>
+    <string name="nav_history">История и откат</string>
+    <string name="nav_app_settings">Настройки</string>
+
+    <!-- Сплеш-скрин -->
+    <string name="splash_step_root">Проверка Root-доступа…</string>
+    <string name="splash_step_service">Подключение Root-сервиса…</string>
+    <string name="splash_step_hardware">Сканирование аудиожелеза и конфигов…</string>
+    <string name="splash_step_config">Загрузка текущего состояния…</string>
+    <string name="splash_step_ready">Готово</string>
+
+    <!-- Дополнения Обзора -->
+    <string name="overview_history_title">История изменений и откат</string>
+    <string name="overview_history_count">Записей в журнале: %1$d</string>
+    <string name="overview_history_empty">Изменений пока не было</string>
+    <string name="overview_open">Открыть</string>
+    <string name="overview_configs_tile">Конфигов</string>
+    <string name="overview_active_tile">Активных правок</string>
+
+    <!-- Экран Инфо -->
+    <string name="info_purpose_title">Зачем нужен NLSound</string>
+    <string name="info_purpose_body">Производители смартфонов часто ограничивают звук на уровне прошивки: принудительно передискретизируют вывод в 48 кГц, урезают разрядность PCM, включают жёсткую компрессию (DRC) и лимитеры громкости, навязывают фоновую постобработку или занижают аппаратное усиление микшера.\n\nNLSound — это root-инструмент для Android 13 и выше, который снимает эти ограничения в системных аудиоконфигах, свойствах и параметрах ALSA через systemless-модуль. Каждое действие записывается в журнал вместе с исходными файлами, поэтому любые изменения можно проверить и откатить обратно в сток.</string>
+    <string name="info_links_title">Ссылки проекта</string>
+    <string name="info_github_title">GitHub проекта</string>
+    <string name="info_github_sub">github.com/nlsound</string>
+    <string name="info_tg_updates_title">Канал обновлений в Telegram</string>
+    <string name="info_tg_updates_sub">nlsound_updates.t.me</string>
+    <string name="info_tg_support_title">Группа поддержки в Telegram</string>
+    <string name="info_tg_support_sub">nlsound_support.t.me</string>
+    <string name="info_principles_title">Принципы работы</string>
+    <string name="info_principles_body">Открытый код (FOSS). Без Google Play Services, телеметрии и рекламы. Сеть используется только по вашему прямому запросу — для загрузки обновлённых профилей устройств или архивов ACDB.</string>
+    <string name="info_version_label">Версия</string>
+    <string name="info_engine_label">ID модуля</string>
+
+    <!-- Проверка Root -->
+    <string name="root_required_title">Нужен Root-доступ</string>
+    <string name="root_required_body">NLSound изменяет системные аудиоконфиги, свойства и параметры ALSA через root-модуль. Выдайте права суперпользователя в Magisk, KernelSU или APatch, чтобы применять изменения.</string>
+    <string name="root_retry">Проверить Root снова</string>
+    <string name="root_open_demo">Открыть просмотр без Root</string>
+    <string name="demo_mode_banner">Режим просмотра без Root: показаны тестовые данные. Запись изменений в систему недоступна.</string>
+
+    <!-- Обзор -->
+    <string name="overview_device_section">Устройство и аудиожелезо</string>
+    <string name="overview_device_model">Устройство</string>
+    <string name="overview_soc">Платформа</string>
+    <string name="overview_rom">Прошивка</string>
+    <string name="overview_codec">Аудиокодек</string>
+    <string name="overview_amp">Усилитель динамиков</string>
+    <string name="overview_amp_none">Не обнаружен (встроенный / стандартный)</string>
+    <string name="overview_codec_soc">Встроенный кодек процессора</string>
+    <string name="overview_root_env">Root-среда</string>
+    <string name="overview_module_status">Системный модуль</string>
+    <string name="overview_module_active">Установлен и активен</string>
+    <string name="overview_module_disabled">Отключён</string>
+    <string name="overview_module_not_installed">Не установлен (сток)</string>
+    <string name="overview_files_found">Найдено аудиоконфигов: %1$d</string>
+    <string name="overview_active_tweaks">Активных изменений: %1$d</string>
+    <string name="overview_rescan">Пересканировать</string>
+
+    <!-- Уведомления -->
+    <string name="reboot_required_title">Нужна перезагрузка</string>
+    <string name="reboot_required_body">Часть применённых правок (системные свойства, права или файлы калибровки) вступит в силу только после перезагрузки Android.</string>
+    <string name="reboot_now">Перезагрузить</string>
+    <string name="reboot_confirm_title">Перезагрузить устройство?</string>
+    <string name="reboot_confirm_body">Система перезапустится, чтобы загрузить обновлённые системные параметры звука.</string>
+    <string name="watchdog_title">Сработал защитный откат при загрузке</string>
+    <string name="watchdog_body">Системный модуль был автоматически отключён из-за сбоя загрузки или перезапусков аудиослужбы. Причина: %1$s</string>
+    <string name="watchdog_dismiss">Скрыть уведомление</string>
+    <string name="legacy_module_title">Найден старый ZIP-модуль NLSound</string>
+    <string name="legacy_module_body">Обнаружен /data/adb/modules/NLSound. Одновременная работа двух модулей может вызвать конфликт файлов. Можно перенести сохранённые настройки и отключить старый модуль.</string>
+    <string name="legacy_import_and_disable">Перенести настройки и отключить</string>
+    <string name="legacy_disable_only">Только отключить старый</string>
+
+    <!-- Наборы и профили -->
+    <string name="presets_section">Готовые наборы</string>
+    <string name="preset_basic_title">Базовый</string>
+    <string name="preset_basic_desc">24 бит, 96 кГц, отключение DRC/лимитеров, срез ВЧ 4 Гц в наушниках, настройки Bluetooth и частичное отключение эффектов.</string>
+    <string name="preset_no_dsp_title">Без системной обработки</string>
+    <string name="preset_no_dsp_desc">Отключает все системные аудиоэффекты, DRC и лимитеры, включает прямой вывод PCM.</string>
+    <string name="preset_louder_title">Выше громкость</string>
+    <string name="preset_louder_desc">Усиление микшера 96, отключение DRC/лимитеров и 30 шагов громкости там, где это безопасно.</string>
+    <string name="preset_bt_direct_title">Bluetooth и прямой вывод</string>
+    <string name="preset_bt_direct_desc">Повышенный битрейт SBC, отключение абсолютной громкости Bluetooth, прямой PCM и настройки ресемплера.</string>
+    <string name="preset_stock_title">Сток (всё выкл.)</string>
+    <string name="preset_stock_desc">Сбрасывает все пункты в редакторе на заводские значения.</string>
+    <string name="profiles_section">Файл конфигурации</string>
+    <string name="profile_export">Экспорт JSON</string>
+    <string name="profile_import">Импорт JSON</string>
+
+    <!-- Категории -->
+    <string name="cat_format">Формат и вывод</string>
+    <string name="cat_volume">Громкость и лимиты</string>
+    <string name="cat_effects">Эффекты и система</string>
+    <string name="cat_hardware">Железо и Bluetooth</string>
+
+    <!-- Метки -->
+    <string name="tag_live">Сразу</string>
+    <string name="tag_reboot">Нужен ребут</string>
+    <string name="tag_modified">Изменено</string>
+    <string name="tag_stock">Сток</string>
+    <string name="tag_caution">Осторожно</string>
+    <string name="tag_unavailable">Нет на этом устройстве</string>
+    <string name="tag_protected">Ограничено прошивкой</string>
+    <string name="option_stock">Сток</string>
+
+    <!-- Настройки звука (по факту, без рекламы и заумных терминов) -->
+    <string name="tweak_vol_steps_title">Шаги громкости мультимедиа</string>
+    <string name="tweak_vol_steps_desc">Меняет количество делений ползунка громкости (по умолчанию 15) и корректирует кривую громкости. На MediaTek и Xiaomi/HyperOS отключено для защиты от пропадания звука.</string>
+    <string name="tweak_vol_media_title">Громкость микшера (динамики и наушники)</string>
+    <string name="tweak_vol_media_desc">Меняет цифровое усиление в mixer_paths и ALSA для динамиков и проводных наушников. Заводское значение — 84. Выше 96 возможны искажения на пиках. На Bluetooth не влияет.</string>
+    <string name="tweak_vol_mic_title">Чувствительность микрофонов (DEC)</string>
+    <string name="tweak_vol_mic_desc">Меняет усиление записи в mixer_paths для звонков, голосовых и видео. Заводское значение — 84. Высокие значения усиливают фоновый шум.</string>
+    <string name="tweak_bit_depth_title">Разрядность PCM</string>
+    <string name="tweak_bit_depth_desc">Задаёт разрядность вывода в конфигах аудиополитики и платформы. 24 бит поддерживается шире всего; 32 бит и Float работают не на всех кодеках.</string>
+    <string name="tweak_sample_rate_title">Частота дискретизации</string>
+    <string name="tweak_sample_rate_desc">Добавляет и задаёт частоту вывода в системных конфигах. По умолчанию в Android 48 000 Гц. Более высокие значения увеличивают нагрузку.</string>
+    <string name="tweak_disable_drc_title">Отключить ограничители громкости и DRC</string>
+    <string name="tweak_disable_drc_desc">Отключает программное сжатие динамического диапазона, мягкий ограничитель пиков и снижение громкости при низком заряде. Маленькие динамики на максимуме могут хрипеть.</string>
+    <string name="tweak_vendor_features_title">Скрытые флаги прошивки</string>
+    <string name="tweak_vendor_features_desc">Включает скрытые производителем системные флаги в XML-файлах прошивки (запись 24 бит, дополнительные частоты, флаг android.hardware.audio.pro).</string>
+    <string name="tweak_hpf_title">Срез низких частот в наушниках (4 Гц)</string>
+    <string name="tweak_hpf_desc">Снижает порог фильтра низких частот на выходе наушников в mixer_paths примерно с 25 Гц до 4 Гц и включает усиленный режим питания выхода.</string>
+    <string name="tweak_build_prop_title">Параметры ресемплера и AAudio</string>
+    <string name="tweak_build_prop_desc">Задаёт свойства AudioFlinger, режим AAudio MMAP, отключает компрессию AAC и предупреждение о безопасной громкости.</string>
+    <string name="tweak_bluetooth_title">Настройки Bluetooth-аудио</string>
+    <string name="tweak_bluetooth_desc">Включает повышенный битрейт SBC и VBR для AAC, а также отключает абсолютную громкость (помогает, если беспроводные наушники играют тихо).</string>
+    <string name="tweak_direct_pcm_title">Прямой вывод PCM (DIRECT_PCM)</string>
+    <string name="tweak_direct_pcm_desc">Добавляет флаг AUDIO_OUTPUT_FLAG_DIRECT_PCM в файлы audio_io_policy / audio_output_policy, чтобы совместимые плееры обходили стандартный микшер Android.</string>
+    <string name="tweak_effects_title">Системные аудиоэффекты</string>
+    <string name="tweak_effects_desc">Управляет встроенной обработкой (пространственный звук, реверберация, Dirac, MiSound, DTS, Waves). «Частично» убирает объём и эхо; «Отключить все» также выключает приложения эффектов.</string>
+    <string name="effects_keep">Сток</string>
+    <string name="effects_part">Частично</string>
+    <string name="effects_full">Отключить все</string>
+    <string name="tweak_hw_tinymix_title">Аппаратные параметры ALSA (tinymix)</string>
+    <string name="tweak_hw_tinymix_desc">Применяет настройки ALSA под вашу модель или чип, переносит их в mixer_paths и при наличии TFA98xx обновляет громкость в контейнере усилителя.</string>
+    <string name="tweak_dolby_title">Параметры Dolby Atmos</string>
+    <string name="tweak_dolby_desc">Меняет XML-файлы Dolby DAX/DAP: отключает выравниватель громкости и виртуализатор в наушниках, корректирует полосы. Недоступно при полном отключении эффектов.</string>
+    <string name="tweak_acdb_title">Файлы калибровки ACDB</string>
+    <string name="tweak_acdb_desc">В файлах Qualcomm ACDB хранятся заводские лимиты громкости DSP. Обнуление очищает выбранные файлы; для поддерживаемых моделей можно скачать готовый архив с GitHub.</string>
+    <string name="acdb_stock">Сток</string>
+    <string name="acdb_basic">Обнулить: Базовые (наушники/BT/HDMI)</string>
+    <string name="acdb_general">Обнулить: Общие</string>
+    <string name="acdb_speaker">Обнулить: Динамики (возможен хрип)</string>
+    <string name="acdb_download">Готовый патч (GitHub)</string>
+    <string name="tweak_usb_mic_title">Фикс микрофона USB-ЦАП</string>
+    <string name="tweak_usb_mic_desc">Переключает запись с микрофона USB-переходника обратно на микрофон телефона через подмену AUDIO_DEVICE_IN_USB_HEADSET в конфиге аудиополитики. После смены переподключите USB-ЦАП.</string>
+
+    <!-- План изменений и Diff -->
+    <string name="plan_bar_pending">Неприменённых правок: %1$d</string>
+    <string name="plan_review_button">Проверить и применить</string>
+    <string name="plan_discard">Отменить</string>
+    <string name="plan_sheet_title">Что будет изменено</string>
+    <string name="plan_summary_files">Файлы: %1$d</string>
+    <string name="plan_summary_props">Свойства: %1$d</string>
+    <string name="plan_summary_alsa">ALSA / sysfs: %1$d</string>
+    <string name="plan_summary_pkgs">Пакеты: %1$d</string>
+    <string name="plan_apply_now">Применить</string>
+    <string name="plan_applying">Применение изменений…</string>
+    <string name="plan_no_changes">Для этого устройства реальных системных правок нет.</string>
+    <string name="plan_hot_restart_option">Перезапустить аудиослужбу сейчас, чтобы применить XML/ALSA без полной перезагрузки</string>
+    <string name="plan_xml_warning">Предупреждение проверки XML</string>
+
+    <!-- Диагностика -->
+    <string name="diag_polling_active">Обновляется (1.5 с)</string>
+    <string name="diag_polling_paused">Пауза</string>
+    <string name="diag_refresh">Обновить</string>
+    <string name="diag_bitperfect_title">Текущий вывод ALSA / ЦАП</string>
+    <string name="diag_bitperfect_idle">Активных аудиопотоков нет. Включите музыку, чтобы увидеть реальную частоту и формат вывода.</string>
+    <string name="diag_bt_title">Состояние Bluetooth A2DP</string>
+    <string name="diag_bt_none">Нет активного Bluetooth A2DP подключения.</string>
+    <string name="diag_effects_title">Активные цепочки эффектов (AudioFlinger)</string>
+    <string name="diag_effects_empty">Активных цепочек эффектов не найдено.</string>
+    <string name="diag_tinymix_title">Проверка параметров ALSA (tinymix)</string>
+    <string name="diag_tinymix_empty">Параметры tinymix сейчас не заданы.</string>
+    <string name="diag_tinymix_summary">Всего: %1$d · ОК: %2$d · Расхождение: %3$d · Нет в системе: %4$d</string>
+    <string name="diag_actions_title">Системные действия</string>
+    <string name="diag_restart_audio">Перезапустить аудиослужбу</string>
+    <string name="diag_restart_audio_desc">Принудительно завершает audioserver и audio HAL — Android сразу запустит их заново.</string>
+    <string name="diag_usb_mic_on">Фикс микрофона USB-ЦАП: ВКЛ (микрофон телефона)</string>
+    <string name="diag_usb_mic_off">Фикс микрофона USB-ЦАП: ВЫКЛ (микрофон гарнитуры)</string>
+    <string name="diag_support_pack">Собрать отчёт для поддержки (.tar.gz)</string>
+    <string name="diag_support_pack_desc">Сохраняет audio_flinger, audio_policy, tinymix, props, dmesg, logcat и журнал изменений NLSound.</string>
+    <string name="diag_support_saved">Отчёт сохранён: %1$s</string>
+
+    <!-- История и откат -->
+    <string name="history_empty_title">Изменений пока нет</string>
+    <string name="history_empty_body">Все изменения файлов, свойств, ALSA, sysfs и пакетов записываются сюда. Любое действие можно просмотреть и откатить.</string>
+    <string name="history_full_restore">Вернуть всё в сток</string>
+    <string name="history_full_restore_confirm_title">Вернуть систему в заводское состояние?</string>
+    <string name="history_full_restore_confirm_body">Будут удалены все подменённые файлы, восстановлены исходные свойства persist.*, заново включены отключённые пакеты, сброшены ALSA/sysfs и перезапущена аудиослужба.</string>
+    <string name="history_restore_point">Откатиться к этой точке</string>
+    <string name="history_revert_tx">Отменить эту запись</string>
+    <string name="history_tab_files">Файлы</string>
+    <string name="history_tab_props">Свойства</string>
+    <string name="history_tab_alsa">ALSA / Sysfs</string>
+    <string name="history_tab_packages">Пакеты</string>
+    <string name="history_before">Было</string>
+    <string name="history_after">Стало</string>
+    <string name="history_unset">(не задано)</string>
+
+    <!-- Параметры приложения -->
+    <string name="settings_appearance">Оформление</string>
+    <string name="settings_theme_mode">Тема</string>
+    <string name="theme_system">Как в системе</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_oled">Чёрная OLED</string>
+    <string name="settings_dynamic_color">Цвета обоев (Monet)</string>
+    <string name="settings_language">Язык</string>
+    <string name="lang_system">Системный</string>
+    <string name="lang_en">English</string>
+    <string name="lang_ru">Русский</string>
+    <string name="settings_online">Обновления с GitHub (по запросу)</string>
+    <string name="settings_sync_profiles">Обновить базу профилей с GitHub</string>
+    <string name="settings_sync_profiles_desc">Загружает обновлённый список профилей устройств только по нажатию этой кнопки.</string>
+    <string name="settings_community">Сообщество и поддержка</string>
+    <string name="settings_tg_updates">Канал обновлений (@nlsound_updates)</string>
+    <string name="settings_tg_support">Группа поддержки (@nlsound_support)</string>
+
+    <!-- Плитка быстрых настроек -->
+    <string name="tile_usb_mic_label">Микрофон USB-ЦАП</string>
+    <string name="tile_usb_mic_phone">Мик. телефона</string>
+    <string name="tile_usb_mic_headset">Мик. USB-ЦАП</string>
+
+    <!-- Общее -->
+    <string name="cancel">Отмена</string>
+    <string name="confirm">Подтвердить</string>
+    <string name="close">Закрыть</string>
+    <string name="share">Поделиться</string>
+</resources>

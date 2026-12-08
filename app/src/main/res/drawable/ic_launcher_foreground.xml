@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Swiss-grid architectural NL monogram inside adaptive safe zone (28..80, 33..75) -->
+    <!-- Letter N -->
+    <path
+        android:fillColor="#F4F3EF"
+        android:pathData="M28,33 H35.5 L47.5,57.5 V33 H54.5 V75 H47 L35,50.5 V75 H28 Z" />
+    <!-- Letter L -->
+    <path
+        android:fillColor="#F4F3EF"
+        android:pathData="M61,33 H68.5 V67.5 H80.5 V75 H61 Z" />
+    <!-- Signal Orange precision dot balancing upper-right quadrant of L -->
+    <path
+        android:fillColor="#FF6B35"
+        android:pathData="M75.5,33 A5.5,5.5 0 1,0 75.5,44 A5.5,5.5 0 1,0 75.5,33 Z" />
+</vector>

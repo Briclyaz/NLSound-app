@@ -1,0 +1,3 @@
+-keep class com.nlsound.app.core.root.NLSoundRootService { *; }
+-keep class com.nlsound.app.service.UsbMicQuickTileService { *; }
+-keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
