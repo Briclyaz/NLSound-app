@@ -1,0 +1,631 @@
+package com.nlsound.app.ui.infographics
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.daxtune.core.model.DaxScale
+import com.nlsound.app.R
+import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
+import com.nlsound.app.ui.components.ExpressiveActionItem
+import com.nlsound.app.ui.components.ExpressiveButtonStyle
+import com.nlsound.app.ui.components.ExpressiveSlider
+import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.theme.tabularMono
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+data class CurvePoint(
+    val frequencyHz: Int,
+    val rawValue: Int,
+)
+
+/**
+ * Infographic Suite #4A: Material 3 Expressive 20-band Dolby DSP curve editor (GEQ / IEQ /
+ * Audio Optimizer L/R / Regulator) with spring physics, Stock vs Edited dashed overlay,
+ * smart hit-tested node dragging, and lock/reset actions.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun DspCurveCanvas(
+    title: String = "",
+    workingPoints: List<CurvePoint>,
+    basePoints: List<CurvePoint>,
+    minRaw: Int,
+    maxRaw: Int,
+    stepRaw: Int = 8,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onPointChanged: (index: Int, newRaw: Int) -> Unit,
+    onResetAll: (() -> Unit)? = null,
+    showHeader: Boolean = true,
+    externalLocked: Boolean? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (workingPoints.isEmpty()) return
+
+    val haptics = rememberAppHaptics()
+    var selectedIndex by remember(workingPoints.size) { mutableIntStateOf(0) }
+    var internalLocked by remember { mutableStateOf(false) }
+    val isLocked = externalLocked ?: internalLocked
+    var isDraggingNode by remember { mutableStateOf(false) }
+    val safeIndex = selectedIndex.coerceIn(0, workingPoints.lastIndex)
+    val selectedPoint = workingPoints[safeIndex]
+    val baseSelectedPoint = basePoints.getOrNull(safeIndex)
+
+    val activeNodeScale by animateFloatAsState(
+        targetValue = if (isDraggingNode) 1.38f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "curveNodeSpring",
+    )
+    val animatedSelIndex by animateFloatAsState(
+        targetValue = safeIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "curveBandPillSpring",
+    )
+    val animatedRawValues = workingPoints.mapIndexed { idx, pt ->
+        animateFloatAsState(
+            targetValue = pt.rawValue.toFloat(),
+            animationSpec = spring(
+                dampingRatio = if (isDraggingNode && idx == safeIndex) 0.78f else 0.66f,
+                stiffness = if (isDraggingNode && idx == safeIndex) 750f else 500f,
+            ),
+            label = "curveBandY_$idx",
+        ).value
+    }
+
+    val latestPoints by rememberUpdatedState(workingPoints)
+    val latestMinRaw by rememberUpdatedState(minRaw)
+    val latestMaxRaw by rememberUpdatedState(maxRaw)
+    val latestStepRaw by rememberUpdatedState(stepRaw)
+    val latestLocked by rememberUpdatedState(isLocked)
+    val latestOnChanged by rememberUpdatedState(onPointChanged)
+    val latestHaptics by rememberUpdatedState(haptics)
+
+    val density = LocalDensity.current
+    val hitRadiusPx = with(density) { 28.dp.toPx() }
+    val dragSlopPx = with(density) { 8.dp.toPx() }
+
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+    val zeroLineColor = accentColor.copy(alpha = 0.65f)
+    val baseLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val chartBgColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val borderColor = accentColor.copy(alpha = if (isLocked) 0.25f else 0.58f)
+    val surfaceColor = MaterialTheme.colorScheme.surface
+
+    fun indexToX(idx: Int, count: Int, width: Float): Float {
+        val pad = 22f
+        if (count <= 1) return width / 2f
+        return pad + (idx.toFloat() / (count - 1).toFloat()) * (width - pad * 2f)
+    }
+
+    fun rawToYFloat(raw: Float, minR: Int, maxR: Int, height: Float): Float {
+        val pad = 22f
+        val span = (maxR - minR).coerceAtLeast(16)
+        val norm = ((raw - minR) / span.toFloat()).coerceIn(0f, 1f)
+        return height - pad - norm * (height - pad * 2f)
+    }
+
+    fun rawToY(raw: Int, minR: Int, maxR: Int, height: Float): Float =
+        rawToYFloat(raw.toFloat(), minR, maxR, height)
+
+    fun yToRaw(y: Float, minR: Int, maxR: Int, stepR: Int, height: Float): Int {
+        val pad = 22f
+        val span = (maxR - minR).coerceAtLeast(16)
+        val norm = (1f - ((y - pad) / (height - pad * 2f))).coerceIn(0f, 1f)
+        val raw = (minR + norm * span).roundToInt()
+        val snapped = (raw.toFloat() / stepR).roundToInt() * stepR
+        return snapped.coerceIn(minR, maxR)
+    }
+
+    fun formatFreq(hz: Int): String = if (hz >= 1000) {
+        val khz = hz / 1000f
+        if (khz == khz.toInt().toFloat()) "${khz.toInt()}k" else "${"%.1f".format(Locale.US, khz)}k"
+    } else {
+        "$hz"
+    }
+
+    val hasAnyChanges = remember(workingPoints, basePoints) {
+        workingPoints.indices.any { i -> basePoints.getOrNull(i)?.rawValue != workingPoints[i].rawValue }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (showHeader) {
+            EqualizerCardHeader(
+                title = title,
+                canReset = hasAnyChanges,
+                onReset = onResetAll,
+                isLocked = isLocked,
+                onLockToggle = { internalLocked = it },
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = chartBgColor,
+            border = BorderStroke(1.5.dp, borderColor),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(215.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .pointerInput(workingPoints.size) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            val pts = latestPoints
+                            val minR = latestMinRaw
+                            val maxR = latestMaxRaw
+
+                            var nearestIdx = 0
+                            var nearestDist = Float.MAX_VALUE
+                            pts.forEachIndexed { idx, pt ->
+                                val dx = indexToX(idx, pts.size, w) - down.position.x
+                                val dy = rawToY(pt.rawValue, minR, maxR, h) - down.position.y
+                                val dist = hypot(dx, dy)
+                                if (dist < nearestDist) {
+                                    nearestDist = dist
+                                    nearestIdx = idx
+                                }
+                            }
+
+                            val grabbedNode = !latestLocked && nearestDist <= hitRadiusPx
+                            if (grabbedNode) {
+                                selectedIndex = nearestIdx
+                                isDraggingNode = true
+                                latestHaptics.click()
+                                down.consume()
+                                var lastSentRaw = pts[nearestIdx].rawValue
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        change.consume()
+                                        val newRaw = yToRaw(change.position.y, latestMinRaw, latestMaxRaw, latestStepRaw, h)
+                                        if (newRaw != lastSentRaw) {
+                                            lastSentRaw = newRaw
+                                            latestHaptics.tick()
+                                            latestOnChanged(nearestIdx, newRaw)
+                                        }
+                                    }
+                                } finally {
+                                    isDraggingNode = false
+                                }
+                            } else {
+                                var moved = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (!moved && !change.isConsumed) {
+                                            var bestCol = 0
+                                            var bestDx = Float.MAX_VALUE
+                                            pts.indices.forEach { idx ->
+                                                val d = abs(indexToX(idx, pts.size, w) - down.position.x)
+                                                if (d < bestDx) {
+                                                    bestDx = d
+                                                    bestCol = idx
+                                                }
+                                            }
+                                            selectedIndex = bestCol
+                                        }
+                                        break
+                                    }
+                                    val distMoved = hypot(change.position.x - down.position.x, change.position.y - down.position.y)
+                                    if (distMoved > dragSlopPx) {
+                                        moved = true
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    },
+            ) {
+                val w = size.width
+                val h = size.height
+                val count = workingPoints.size
+
+                for (c in 1 until 6) {
+                    val x = w * c / 6f
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                }
+
+                var tick = (minRaw / 96) * 96
+                while (tick <= maxRaw) {
+                    if (tick in minRaw..maxRaw) {
+                        val y = rawToY(tick, minRaw, maxRaw, h)
+                        val isZero = tick == 0
+                        drawLine(
+                            color = if (isZero) zeroLineColor else gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = if (isZero) 2.5f else 1f,
+                        )
+                    }
+                    tick += 96
+                }
+
+                val selX = if (count <= 1) w / 2f else 22f + (animatedSelIndex / (count - 1).toFloat()) * (w - 44f)
+                val pillWidth = ((w - 44f) / count.coerceAtLeast(1)).coerceIn(26f, 44f)
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.15f),
+                    topLeft = Offset(selX - pillWidth / 2f, 6f),
+                    size = Size(pillWidth, h - 12f),
+                    cornerRadius = CornerRadius(pillWidth / 2f, pillWidth / 2f),
+                )
+
+                if (basePoints.size >= 2) {
+                    val basePath = Path()
+                    basePoints.forEachIndexed { idx, pt ->
+                        val x = indexToX(idx, basePoints.size, w)
+                        val y = rawToY(pt.rawValue, minRaw, maxRaw, h)
+                        if (idx == 0) basePath.moveTo(x, y) else {
+                            val px = indexToX(idx - 1, basePoints.size, w)
+                            val py = rawToY(basePoints[idx - 1].rawValue, minRaw, maxRaw, h)
+                            val midX = (px + x) / 2f
+                            basePath.cubicTo(midX, py, midX, y, x, y)
+                        }
+                    }
+                    drawPath(
+                        path = basePath,
+                        color = baseLineColor,
+                        style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)),
+                    )
+                }
+
+                if (count >= 2) {
+                    val linePath = Path()
+                    val fillPath = Path()
+                    val zeroY = rawToY(0.coerceIn(minRaw, maxRaw), minRaw, maxRaw, h)
+                    workingPoints.indices.forEach { idx ->
+                        val x = indexToX(idx, count, w)
+                        val y = rawToYFloat(animatedRawValues[idx], minRaw, maxRaw, h)
+                        if (idx == 0) {
+                            linePath.moveTo(x, y)
+                            fillPath.moveTo(x, zeroY)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            val px = indexToX(idx - 1, count, w)
+                            val py = rawToYFloat(animatedRawValues[idx - 1], minRaw, maxRaw, h)
+                            val midX = (px + x) / 2f
+                            linePath.cubicTo(midX, py, midX, y, x, y)
+                            fillPath.cubicTo(midX, py, midX, y, x, y)
+                        }
+                        if (idx == workingPoints.lastIndex) {
+                            fillPath.lineTo(x, zeroY)
+                            fillPath.close()
+                        }
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentColor.copy(alpha = 0.03f))),
+                    )
+                    drawPath(path = linePath, color = accentColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                }
+
+                workingPoints.forEachIndexed { idx, pt ->
+                    val x = indexToX(idx, count, w)
+                    val y = rawToYFloat(animatedRawValues[idx], minRaw, maxRaw, h)
+                    val isSelected = idx == safeIndex
+                    val modified = basePoints.getOrNull(idx)?.rawValue != pt.rawValue
+                    when {
+                        isSelected -> {
+                            drawCircle(color = accentColor.copy(alpha = 0.25f), radius = 19f * activeNodeScale, center = Offset(x, y))
+                            drawCircle(color = surfaceColor, radius = 10.5f * activeNodeScale, center = Offset(x, y))
+                            drawCircle(color = accentColor, radius = 10.5f * activeNodeScale, center = Offset(x, y), style = Stroke(width = 4f))
+                        }
+                        modified -> {
+                            drawCircle(color = surfaceColor, radius = 7.5f, center = Offset(x, y))
+                            drawCircle(color = accentColor, radius = 7.5f, center = Offset(x, y), style = Stroke(width = 3f))
+                        }
+                        else -> {
+                            drawCircle(color = accentColor.copy(alpha = 0.78f), radius = 5.5f, center = Offset(x, y))
+                        }
+                    }
+                }
+            }
+        }
+
+        val labelIndices = remember(workingPoints.size) {
+            if (workingPoints.size >= 5) {
+                listOf(0, workingPoints.lastIndex / 4, workingPoints.lastIndex / 2, (workingPoints.lastIndex * 3) / 4, workingPoints.lastIndex)
+            } else {
+                workingPoints.indices.toList()
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            labelIndices.forEach { idx ->
+                Text(
+                    text = formatFreq(workingPoints[idx].frequencyHz),
+                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.dax_chart_selected_band),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val baseStr = baseSelectedPoint?.let { "  (${DaxScale.formatDb(it.rawValue)})" }.orEmpty()
+            Text(
+                text = "${formatFreq(selectedPoint.frequencyHz)} Hz · ${DaxScale.formatDb(selectedPoint.rawValue)}$baseStr",
+                style = MaterialTheme.typography.bodyMedium.tabularMono(),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        ExpressiveSlider(
+            value = selectedPoint.rawValue.coerceIn(minRaw, maxRaw).toFloat(),
+            onValueChange = { raw ->
+                if (!isLocked) {
+                    val snapped = (raw / stepRaw).roundToInt() * stepRaw
+                    onPointChanged(safeIndex, snapped.coerceIn(minRaw, maxRaw))
+                }
+            },
+            enabled = !isLocked,
+            valueRange = minRaw.toFloat()..maxRaw.toFloat(),
+            steps = ((maxRaw - minRaw) / stepRaw - 1).coerceAtLeast(0),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpressiveActionButtonGroup(
+                items = listOf(
+                    ExpressiveActionItem(
+                        label = "-0.5 dB",
+                        style = ExpressiveButtonStyle.OUTLINED,
+                        enabled = !isLocked,
+                        onClick = { onPointChanged(safeIndex, (selectedPoint.rawValue - stepRaw).coerceIn(minRaw, maxRaw)) },
+                    ),
+                    ExpressiveActionItem(
+                        label = "+0.5 dB",
+                        style = ExpressiveButtonStyle.OUTLINED,
+                        enabled = !isLocked,
+                        onClick = { onPointChanged(safeIndex, (selectedPoint.rawValue + stepRaw).coerceIn(minRaw, maxRaw)) },
+                    ),
+                ),
+                height = 38.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1f),
+            )
+            if (baseSelectedPoint != null && baseSelectedPoint.rawValue != selectedPoint.rawValue) {
+                Spacer(Modifier.width(6.dp))
+                TextButton(
+                    onClick = {
+                        haptics.reset()
+                        onPointChanged(safeIndex, baseSelectedPoint.rawValue)
+                    },
+                    enabled = !isLocked,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(R.string.action_reset), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            workingPoints.forEachIndexed { idx, pt ->
+                val isMod = basePoints.getOrNull(idx)?.rawValue != pt.rawValue
+                FilterChip(
+                    selected = idx == safeIndex,
+                    onClick = {
+                        haptics.tick()
+                        selectedIndex = idx
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor.copy(alpha = 0.25f)),
+                    label = {
+                        Text(
+                            text = "${formatFreq(pt.frequencyHz)}${if (isMod) "•" else ""}",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EqualizerCardHeader(
+    title: String,
+    canReset: Boolean,
+    onReset: (() -> Unit)?,
+    isLocked: Boolean,
+    onLockToggle: (Boolean) -> Unit,
+    checked: Boolean? = null,
+    onCheckedChange: ((Boolean) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberAppHaptics()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onReset != null) {
+                CircularChartIconButton(
+                    active = false,
+                    enabled = canReset,
+                    onClick = {
+                        haptics.reset()
+                        onReset()
+                    },
+                ) { iconColor ->
+                    Canvas(modifier = Modifier.size(18.dp)) {
+                        val s = size.minDimension
+                        val stroke = Stroke(width = s * 0.115f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        drawArc(
+                            color = iconColor,
+                            startAngle = -140f,
+                            sweepAngle = 290f,
+                            useCenter = false,
+                            topLeft = Offset(s * 0.16f, s * 0.16f),
+                            size = Size(s * 0.68f, s * 0.68f),
+                            style = stroke,
+                        )
+                        val tip = Offset(s * 0.22f, s * 0.28f)
+                        val arrowPath = Path().apply {
+                            moveTo(tip.x + s * 0.02f, tip.y - s * 0.17f)
+                            lineTo(tip.x - s * 0.04f, tip.y + s * 0.04f)
+                            lineTo(tip.x + s * 0.19f, tip.y + s * 0.03f)
+                        }
+                        drawPath(arrowPath, color = iconColor, style = stroke)
+                    }
+                }
+            }
+            CircularChartIconButton(
+                active = isLocked,
+                enabled = true,
+                onClick = {
+                    val next = !isLocked
+                    haptics.toggle(next)
+                    onLockToggle(next)
+                },
+            ) { iconColor ->
+                Canvas(modifier = Modifier.size(18.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val stroke = Stroke(width = w * 0.115f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    drawRoundRect(
+                        color = iconColor,
+                        topLeft = Offset(w * 0.20f, h * 0.47f),
+                        size = Size(w * 0.60f, h * 0.40f),
+                        cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                        style = stroke,
+                    )
+                    val shackleLift = if (isLocked) 0f else -h * 0.07f
+                    drawArc(
+                        color = iconColor,
+                        startAngle = 180f,
+                        sweepAngle = if (isLocked) 180f else 140f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.30f, h * 0.18f + shackleLift),
+                        size = Size(w * 0.40f, h * 0.40f),
+                        style = stroke,
+                    )
+                }
+            }
+            if (checked != null && onCheckedChange != null) {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = { next ->
+                        haptics.toggle(next)
+                        onCheckedChange(next)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircularChartIconButton(
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+) {
+    val container = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val border = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val iconColor = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+        active -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = container,
+        border = BorderStroke(1.dp, border),
+        modifier = Modifier.size(40.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            icon(iconColor)
+        }
+    }
+}

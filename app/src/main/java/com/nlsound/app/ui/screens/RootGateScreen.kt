@@ -6,84 +6,87 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.ui.RootGateStatus
-import com.nlsound.app.ui.components.GroupedSection
+import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
+import com.nlsound.app.ui.components.ExpressiveActionItem
+import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.NLMonogramLogo
 
 @Composable
 fun RootGateScreen(
-    status: RootGateStatus,
-    onRetry: () -> Unit,
-    onOpenDemo: () -> Unit,
-    modifier: Modifier = Modifier,
+    onRetryRoot: () -> Unit,
+    onEnterDemoMode: () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.Start,
-    ) {
-        if (status == RootGateStatus.CHECKING) {
-            CircularProgressIndicator(strokeWidth = 2.5.dp)
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = "NLSound", style = MaterialTheme.typography.titleLarge)
-            return
-        }
-
-        NLMonogramLogo(
-            size = 72.dp,
-            badgeColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        )
-        Spacer(modifier = Modifier.height(22.dp))
-        Text(
-            text = stringResource(R.string.root_required_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        GroupedSection {
+    AdaptiveContentContainer(maxWidth = 560.dp) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            NLMonogramLogo(size = 88.dp)
+            Spacer(Modifier.height(20.dp))
             Text(
-                text = stringResource(R.string.root_required_body),
+                text = stringResource(R.string.root_gate_title),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.root_gate_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp),
+                textAlign = TextAlign.Center,
             )
-        }
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Text(stringResource(R.string.root_retry), style = MaterialTheme.typography.labelLarge)
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        OutlinedButton(
-            onClick = onOpenDemo,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Text(stringResource(R.string.root_open_demo), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(20.dp))
+            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.root_gate_demo_card_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.root_gate_demo_card_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(22.dp))
+            ExpressiveActionButtonGroup(
+                items = listOf(
+                    ExpressiveActionItem(
+                        label = stringResource(R.string.action_retry_root),
+                        style = ExpressiveButtonStyle.FILLED,
+                        onClick = onRetryRoot,
+                    ),
+                    ExpressiveActionItem(
+                        label = stringResource(R.string.action_demo_mode),
+                        style = ExpressiveButtonStyle.TONAL,
+                        onClick = onEnterDemoMode,
+                    ),
+                ),
+                height = 50.dp,
+            )
         }
     }
 }

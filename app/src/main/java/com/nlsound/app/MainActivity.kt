@@ -1,27 +1,33 @@
 package com.nlsound.app
 
+import android.app.LocaleManager
+import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,357 +39,419 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nlsound.app.core.rollback.AuditTransactionDetail
-import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.MainViewModel
-import com.nlsound.app.ui.RootGateStatus
+import com.nlsound.app.ui.UiMessage
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.DockDestination
-import com.nlsound.app.ui.components.FloatingNavDock
-import com.nlsound.app.ui.components.MotionSpecs
-import com.nlsound.app.ui.screens.AudioFlingerInspectorScreen
+import com.nlsound.app.ui.components.AppWindowWidthClass
+import com.nlsound.app.ui.components.ExpressiveFloatingToolbar
+import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.ExpressiveNavigationRail
+import com.nlsound.app.ui.components.LocalHapticEnabled
+import com.nlsound.app.ui.components.NavDestinationItem
+import com.nlsound.app.ui.components.rememberWindowWidthClass
+import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.BackupConfirmSheet
 import com.nlsound.app.ui.screens.DiagnosticsScreen
-import com.nlsound.app.ui.screens.DiffInspectorScreen
-import com.nlsound.app.ui.screens.HistoryScreen
-import com.nlsound.app.ui.screens.InfoScreen
 import com.nlsound.app.ui.screens.OverviewScreen
+import com.nlsound.app.ui.screens.PlanReviewSheet
+import com.nlsound.app.ui.screens.RecoveryCenterScreen
 import com.nlsound.app.ui.screens.RootGateScreen
 import com.nlsound.app.ui.screens.SettingsScreen
-import com.nlsound.app.ui.screens.SplashScreen
-import com.nlsound.app.ui.screens.TweaksScreen
+import com.nlsound.app.ui.screens.TuningScreen
+import com.nlsound.app.ui.screens.TuningSubMode
 import com.nlsound.app.ui.theme.DisplayRefreshRateController
 import com.nlsound.app.ui.theme.NLSoundTheme
+import kotlinx.coroutines.CancellationException
 import java.io.File
+import java.util.Locale
+
+private enum class MainTab(val id: String) {
+    OVERVIEW("overview"),
+    TUNING("tuning"),
+    DIAGNOSTICS("diagnostics"),
+    SETTINGS("settings"),
+}
+
+private enum class SubRoute {
+    RECOVERY_CENTER,
+    ABOUT,
+}
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+    override fun attachBaseContext(newBase: Context) {
+        val prefs = newBase.getSharedPreferences("nlsound_v2_prefs", Context.MODE_PRIVATE)
+        val tag = prefs.getString("language_tag", "").orEmpty()
+        if (tag.isNotBlank() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val locale = Locale.forLanguageTag(tag)
+            Locale.setDefault(locale)
+            val cfg = Configuration(newBase.resources.configuration)
+            cfg.setLocale(locale)
+            super.attachBaseContext(newBase.createConfigurationContext(cfg))
+        } else {
+            super.attachBaseContext(newBase)
+        }
+    }
 
-        // Apply preferred high refresh rate (90/120/144Hz+) immediately at startup
-        val initialMaxHz = DisplayRefreshRateController.apply(
-            activity = this,
-            mode = viewModel.uiState.value.refreshRateMode,
-        )
-        viewModel.updateMaxDisplayRefreshHz(initialMaxHz)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.enableEdgeToEdge(window)
+        super.onCreate(savedInstanceState)
 
         setContent {
-            val state by viewModel.uiState.collectAsStateWithLifecycle()
-            val history by viewModel.history.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            var maxRefreshRateHz by remember { mutableIntStateOf(60) }
 
-            LaunchedEffect(state.refreshRateMode) {
-                val maxHz = DisplayRefreshRateController.apply(
-                    activity = this@MainActivity,
-                    mode = state.refreshRateMode,
-                )
-                viewModel.updateMaxDisplayRefreshHz(maxHz)
+            LaunchedEffect(uiState.refreshRateMode) {
+                maxRefreshRateHz = DisplayRefreshRateController.apply(this@MainActivity, uiState.refreshRateMode)
             }
 
-            NLSoundTheme(
-                themeMode = state.themeMode,
-                useDynamicColor = state.useDynamicColor,
-            ) {
-                NLSoundRootApp(
-                    viewModel = viewModel,
-                    state = state,
-                    history = history,
-                    onShareFile = ::shareArchiveFile,
-                    onOpenExternalUrl = ::openUrl,
-                )
+            CompositionLocalProvider(LocalHapticEnabled provides uiState.hapticsEnabled) {
+                NLSoundTheme(
+                    themeMode = uiState.themeMode,
+                    useDynamicColor = uiState.useDynamicColor,
+                ) {
+                    NLSoundAppRoot(
+                        viewModel = viewModel,
+                        maxRefreshRateHz = maxRefreshRateHz,
+                        onApplyLanguage = ::applyAppLanguage,
+                        onShareSupportPack = ::shareSupportPackFile,
+                    )
+                }
             }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        val maxHz = DisplayRefreshRateController.apply(
-            activity = this,
-            mode = viewModel.uiState.value.refreshRateMode,
-        )
-        viewModel.updateMaxDisplayRefreshHz(maxHz)
-    }
-
-    private fun shareArchiveFile(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/gzip"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun applyAppLanguage(tag: String) {
+        viewModel.setLanguageTag(tag)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val lm = getSystemService(LocaleManager::class.java)
+            lm?.applicationLocales = if (tag.isBlank()) {
+                LocaleList.getEmptyLocaleList()
+            } else {
+                LocaleList.forLanguageTags(tag)
+            }
+        } else {
+            recreate()
         }
-        startActivity(Intent.createChooser(intent, getString(R.string.share)))
     }
 
-    private fun openUrl(url: String) {
+    private fun shareSupportPackFile(file: File) {
         runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, getString(R.string.diag_export_pack)))
         }
     }
-}
-
-private enum class AppStage {
-    SPLASH,
-    ROOT_GATE,
-    MAIN,
-}
-
-private enum class MainOverlayMode {
-    TABS,
-    DIFF_INSPECTOR,
-    HISTORY,
-    AUDIO_FLINGER,
 }
 
 @Composable
-private fun NLSoundRootApp(
+private fun NLSoundAppRoot(
     viewModel: MainViewModel,
-    state: AppUiState,
-    history: List<AuditTransactionDetail>,
-    onShareFile: (File) -> Unit,
-    onOpenExternalUrl: (String) -> Unit,
+    maxRefreshRateHz: Int,
+    onApplyLanguage: (String) -> Unit,
+    onShareSupportPack: (File) -> Unit,
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val dax = viewModel.dax
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    var splashAnimFinished by rememberSaveable { mutableStateOf(false) }
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showHistoryScreen by rememberSaveable { mutableStateOf(false) }
-    var showAudioFlingerScreen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(state.snackbarMessage) {
-        val msg = state.snackbarMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
-        viewModel.consumeSnackbar()
-    }
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
+    var tuningSubMode by rememberSaveable { mutableStateOf(TuningSubMode.SYSTEM) }
+    var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
+    val exportSystemProfileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        if (uri != null) {
-            runCatching {
-                val jsonText = viewModel.exportProfileJson()
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(jsonText.toByteArray(Charsets.UTF_8))
-                }
-            }
-        }
+        if (uri != null) viewModel.exportSystemProfileToUri(uri)
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+    val importSystemProfileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) {
-            runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                if (!text.isNullOrBlank()) {
-                    viewModel.importProfileJson(text)
+        if (uri != null) viewModel.importSystemProfileFromUri(uri)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.messages.collect { msg ->
+            val text = when (msg) {
+                is UiMessage.Raw -> msg.text
+                is UiMessage.Res -> {
+                    if (msg.args.isEmpty()) context.getString(msg.resId)
+                    else context.getString(msg.resId, *msg.args.toTypedArray())
                 }
             }
+            snackbarHostState.showSnackbar(text)
         }
     }
 
-    val stage = when {
-        !splashAnimFinished || state.isBootstrapping -> AppStage.SPLASH
-        state.rootGate == RootGateStatus.DENIED || state.rootGate == RootGateStatus.CHECKING -> AppStage.ROOT_GATE
-        else -> AppStage.MAIN
+    // Predictive Back gesture handling for sub-routes and returning to Overview
+    PredictiveBackHandler(enabled = subRoute != null || selectedTab != MainTab.OVERVIEW) { progress ->
+        try {
+            progress.collect { }
+            if (subRoute != null) {
+                subRoute = null
+            } else if (selectedTab != MainTab.OVERVIEW) {
+                selectedTab = MainTab.OVERVIEW
+            }
+        } catch (_: CancellationException) {
+            // Gesture cancelled by user
+        }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        Crossfade(
-            targetState = stage,
-            animationSpec = tween(durationMillis = 300),
-            label = "appStageCrossfade",
-        ) { currentStage ->
-            when (currentStage) {
-                AppStage.SPLASH -> {
-                    SplashScreen(
-                        stage = state.splashStage,
-                        onAnimationFinished = { splashAnimFinished = true },
-                    )
+    // Dolby first-time auto-persist into unified `nlsound_engine` confirmation dialog
+    if (dax.showFirstAutoApplyDialog) {
+        val installedMsg = stringResource(R.string.dax_first_persist_done)
+        AlertDialog(
+            onDismissRequest = { dax.dismissFirstAutoApply() },
+            icon = { Icon(AppIcons.SurroundSound, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(stringResource(R.string.dax_first_persist_title)) },
+            text = { Text(stringResource(R.string.dax_first_persist_body)) },
+            confirmButton = {
+                TextButton(onClick = { dax.confirmFirstAutoApply(installedMsg) }) {
+                    Text(stringResource(R.string.action_apply), fontWeight = FontWeight.Bold)
                 }
-
-                AppStage.ROOT_GATE -> {
-                    RootGateScreen(
-                        status = state.rootGate,
-                        onRetry = {
-                            splashAnimFinished = false
-                            viewModel.checkRootAndBootstrap()
-                        },
-                        onOpenDemo = viewModel::enterDemoPreview,
-                    )
+            },
+            dismissButton = {
+                TextButton(onClick = { dax.dismissFirstAutoApply() }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
+            },
+        )
+    }
 
-                AppStage.MAIN -> {
-                    val overlayMode = when {
-                        state.pendingPlan != null -> MainOverlayMode.DIFF_INSPECTOR
-                        showAudioFlingerScreen -> MainOverlayMode.AUDIO_FLINGER
-                        showHistoryScreen -> MainOverlayMode.HISTORY
-                        else -> MainOverlayMode.TABS
-                    }
-
-                    AnimatedContent(
-                        targetState = overlayMode,
-                        transitionSpec = {
-                            MotionSpecs.overlayTransition(enteringOverlay = targetState != MainOverlayMode.TABS)
-                        },
-                        label = "mainOverlayTransition",
-                    ) { mode ->
-                        when (mode) {
-                            MainOverlayMode.DIFF_INSPECTOR -> {
-                                state.pendingPlan?.let { activePlan ->
-                                    BackHandler(enabled = !state.isApplying) {
-                                        viewModel.dismissPlanPreview()
-                                    }
-                                    DiffInspectorScreen(
-                                        plan = activePlan,
-                                        isApplying = state.isApplying,
-                                        isDemoMode = state.rootGate != RootGateStatus.GRANTED,
-                                        onDismiss = viewModel::dismissPlanPreview,
-                                        onConfirmApply = viewModel::commitPendingPlan,
-                                    )
-                                }
-                            }
-
-                            MainOverlayMode.AUDIO_FLINGER -> {
-                                BackHandler { showAudioFlingerScreen = false }
-                                AudioFlingerInspectorScreen(
-                                    report = state.diagnostics.audioFlinger,
-                                    appliedConfig = state.appliedConfig,
-                                    onRefresh = viewModel::refreshDiagnostics,
-                                    onBack = { showAudioFlingerScreen = false },
-                                )
-                            }
-
-                            MainOverlayMode.HISTORY -> {
-                                BackHandler { showHistoryScreen = false }
-                                HistoryScreen(
-                                    transactions = history,
-                                    isApplying = state.isApplying,
-                                    isDemoMode = state.rootGate != RootGateStatus.GRANTED,
-                                    onBack = { showHistoryScreen = false },
-                                    onUndoTransaction = viewModel::undoTransaction,
-                                    onRestoreToTransaction = viewModel::restoreToTransaction,
-                                    onFullStockRestore = viewModel::restoreFullStock,
-                                )
-                            }
-
-                            MainOverlayMode.TABS -> {
-                                val destinations = listOf(
-                                    DockDestination(0, stringResource(R.string.nav_overview), AppIcons.Overview),
-                                    DockDestination(1, stringResource(R.string.nav_tweaks), AppIcons.Tune),
-                                    DockDestination(2, stringResource(R.string.nav_diagnostics), AppIcons.Diagnostics),
-                                    DockDestination(3, stringResource(R.string.nav_settings), AppIcons.Settings),
-                                    DockDestination(4, stringResource(R.string.nav_info), AppIcons.Info),
-                                )
-
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    AnimatedContent(
-                                        targetState = selectedTab,
-                                        transitionSpec = {
-                                            MotionSpecs.directionalTabTransition(
-                                                forward = targetState > initialState,
-                                            )
-                                        },
-                                        label = "tabTransition",
-                                    ) { tab ->
-                                        when (tab) {
-                                            0 -> OverviewScreen(
-                                                state = state,
-                                                history = history,
-                                                onRescan = viewModel::refreshSystemState,
-                                                onReboot = viewModel::rebootDevice,
-                                                onDismissWatchdog = viewModel::dismissWatchdogReport,
-                                                onImportLegacy = viewModel::importLegacyAndDisable,
-                                                onDisableLegacy = viewModel::disableLegacyOnly,
-                                                onOpenTweaks = { selectedTab = 1 },
-                                                onOpenHistory = { showHistoryScreen = true },
-                                            )
-
-                                            1 -> TweaksScreen(
-                                                state = state,
-                                                onUpdateDraft = viewModel::updateDraft,
-                                                onSelectPreset = { id, title ->
-                                                    viewModel.applyPresetToDraft(id, title, openInspector = false)
-                                                },
-                                                onPreviewTweakDelta = viewModel::previewTweakDelta,
-                                                onOpenPlan = viewModel::openPlanPreview,
-                                                onDiscardDraft = viewModel::discardDraft,
-                                            )
-
-                                            2 -> DiagnosticsScreen(
-                                                state = state,
-                                                onRefresh = viewModel::refreshDiagnostics,
-                                                onToggleUsbMic = viewModel::toggleUsbMicLive,
-                                                onRestartAudio = viewModel::restartAudioStack,
-                                                onBuildSupportPack = { viewModel.createSupportPack(onShareFile) },
-                                                onOpenAudioFlinger = { showAudioFlingerScreen = true },
-                                            )
-
-                                            3 -> SettingsScreen(
-                                                state = state,
-                                                historyCount = history.size,
-                                                onSetThemeMode = viewModel::setThemeMode,
-                                                onSetDynamicColor = viewModel::setDynamicColor,
-                                                onSetRefreshRateMode = viewModel::setRefreshRateMode,
-                                                onSetLanguage = viewModel::setAppLanguage,
-                                                onExportJson = {
-                                                    exportLauncher.launch("nlsound_${state.hardware.deviceCodename}.json")
-                                                },
-                                                onImportJson = {
-                                                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                                },
-                                                onSyncProfiles = viewModel::syncProfilesFromGitHub,
-                                                onOpenHistory = { showHistoryScreen = true },
-                                                onFullStockRestore = viewModel::restoreFullStock,
-                                            )
-
-                                            4 -> InfoScreen(
-                                                onOpenUrl = onOpenExternalUrl,
-                                            )
-                                        }
-                                    }
-
-                                    FloatingNavDock(
-                                        destinations = destinations,
-                                        selectedIndex = selectedTab,
-                                        onSelect = { selectedTab = it },
-                                        modifier = Modifier.align(Alignment.BottomCenter),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+    when {
+        uiState.isInitializing -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                ExpressiveLoadingIndicator(size = 56.dp)
             }
+            return
         }
 
-        // Pre-apply Backup Confirmation Sheet (with SHA-256 verification progress & safe abort)
-        state.backupPrompt?.let { prompt ->
-            BackupConfirmSheet(
-                prompt = prompt,
-                backupStatus = state.backupStatus,
-                onConfirmWithBackup = { viewModel.confirmBackupAndExecute(createBackup = true) },
-                onConfirmWithoutBackup = { viewModel.confirmBackupAndExecute(createBackup = false) },
-                onDismiss = viewModel::dismissBackupPrompt,
+        uiState.isRootBlocked -> {
+            RootGateScreen(
+                onRetryRoot = { viewModel.bootstrapEnvironment() },
+                onEnterDemoMode = { viewModel.enterDemoMode() },
             )
+            return
         }
+    }
 
-        // Snackbar hovers cleanly above the floating dock
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 86.dp),
+    val widthClass = rememberWindowWidthClass()
+    val useRail = widthClass != AppWindowWidthClass.COMPACT
+    val navItems = listOf(
+        NavDestinationItem(
+            id = MainTab.OVERVIEW.id,
+            label = stringResource(R.string.nav_overview),
+            icon = AppIcons.Overview,
+        ),
+        NavDestinationItem(
+            id = MainTab.TUNING.id,
+            label = stringResource(R.string.nav_tuning),
+            icon = AppIcons.Tune,
+            badgeCount = uiState.pendingSystemChangeCount,
+        ),
+        NavDestinationItem(
+            id = MainTab.DIAGNOSTICS.id,
+            label = stringResource(R.string.nav_diagnostics),
+            icon = AppIcons.Diagnostics,
+        ),
+        NavDestinationItem(
+            id = MainTab.SETTINGS.id,
+            label = stringResource(R.string.nav_settings),
+            icon = AppIcons.Settings,
+        ),
+    )
+
+    val dolbyManualPending = if (!dax.autoPersistEnabled) dax.currentDiff.entries.size else 0
+    val contextualCount = if (selectedTab == MainTab.TUNING && tuningSubMode == TuningSubMode.DOLBY && uiState.pendingSystemChangeCount == 0) {
+        dolbyManualPending
+    } else {
+        uiState.pendingSystemChangeCount
+    }
+    val dolbyCommittedMsg = stringResource(R.string.dax_manual_commit_done)
+    val usbMicSummary = stringResource(R.string.tx_trigger_usb_tile)
+    val manualApplySummary = stringResource(R.string.tx_trigger_manual)
+
+    val onContextualFab: () -> Unit = {
+        if (selectedTab == MainTab.TUNING && tuningSubMode == TuningSubMode.DOLBY && uiState.pendingSystemChangeCount == 0 && dolbyManualPending > 0) {
+            dax.commitManuallyNow(dolbyCommittedMsg)
+        } else if (uiState.pendingSystemChangeCount > 0) {
+            viewModel.openPlanReviewSheet()
+        }
+    }
+
+    val pipelineSnapshot = remember(
+        uiState.diagnostics,
+        dax.isDolbyDetected,
+        dax.dolbyProcessingEnabled,
+        dax.selectedProfileId,
+        dax.workingDocument,
+    ) {
+        viewModel.computeAudioPipelineSnapshot()
+    }
+
+    val contentBlock: @Composable (Modifier) -> Unit = { contentModifier ->
+        Box(modifier = contentModifier.fillMaxSize().statusBarsPadding()) {
+            when (subRoute) {
+                SubRoute.RECOVERY_CENTER -> RecoveryCenterScreen(
+                    uiState = uiState,
+                    dax = dax,
+                    onBack = { subRoute = null },
+                    onUndoTransaction = viewModel::undoTransaction,
+                    onRestoreToTransaction = viewModel::restoreToTransaction,
+                    onClearDolbyOnly = { dax.clearDolbyOverlayOnly() },
+                    onFullStockRestore = viewModel::fullStockRestore,
+                    onRebootDevice = viewModel::rebootDevice,
+                )
+
+                SubRoute.ABOUT -> AboutScreen(
+                    onBack = { subRoute = null },
+                )
+
+                null -> when (selectedTab) {
+                    MainTab.OVERVIEW -> OverviewScreen(
+                        uiState = uiState,
+                        dax = dax,
+                        pipelineSnapshot = pipelineSnapshot,
+                        onOpenSystemTuning = {
+                            tuningSubMode = TuningSubMode.SYSTEM
+                            selectedTab = MainTab.TUNING
+                        },
+                        onOpenDolbyStudio = {
+                            tuningSubMode = TuningSubMode.DOLBY
+                            selectedTab = MainTab.TUNING
+                        },
+                        onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
+                        onOpenRecoveryCenter = { subRoute = SubRoute.RECOVERY_CENTER },
+                        onApplyPreset = { preset ->
+                            viewModel.applyCuratedPreset(preset)
+                            tuningSubMode = TuningSubMode.SYSTEM
+                            selectedTab = MainTab.TUNING
+                        },
+                        onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
+                        onDisableConflict = viewModel::disableConflictingModule,
+                        onRefreshScan = { viewModel.refreshHardwareAndState() },
+                    )
+
+                    MainTab.TUNING -> TuningScreen(
+                        uiState = uiState,
+                        dax = dax,
+                        subMode = tuningSubMode,
+                        onSubModeChange = { tuningSubMode = it },
+                        onUpdateDraft = viewModel::updateDraft,
+                        onApplyPreset = viewModel::applyCuratedPreset,
+                        onDiscardDraft = viewModel::discardDraftChanges,
+                        onOpenPlanReview = viewModel::openPlanReviewSheet,
+                        onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
+                    )
+
+                    MainTab.DIAGNOSTICS -> DiagnosticsScreen(
+                        uiState = uiState,
+                        dax = dax,
+                        pipelineSnapshot = pipelineSnapshot,
+                        onRefresh = viewModel::refreshDiagnostics,
+                        onToggleLivePoll = viewModel::toggleLiveDiagnosticsPolling,
+                        onRestartAudio = viewModel::restartAudioStack,
+                        onExportSupportPack = { viewModel.exportSupportPack(onShareSupportPack) },
+                    )
+
+                    MainTab.SETTINGS -> SettingsScreen(
+                        uiState = uiState,
+                        dax = dax,
+                        maxRefreshRateHz = maxRefreshRateHz,
+                        onSetThemeMode = viewModel::setThemeMode,
+                        onSetDynamicColor = viewModel::setUseDynamicColor,
+                        onSetRefreshRateMode = viewModel::setRefreshRateMode,
+                        onSetHapticsEnabled = viewModel::setHapticsEnabled,
+                        onSetExpertMode = viewModel::setExpertMode,
+                        onSetLanguageTag = onApplyLanguage,
+                        onExportSystemProfile = {
+                            exportSystemProfileLauncher.launch("nlsound_profile_${uiState.hardware.deviceCodename.ifBlank { "device" }}.json")
+                        },
+                        onImportSystemProfile = {
+                            importSystemProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onOpenRecoveryCenter = { subRoute = SubRoute.RECOVERY_CENTER },
+                        onOpenAbout = { subRoute = SubRoute.ABOUT },
+                    )
+                }
+            }
+        }
+    }
+
+    if (useRail) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (subRoute == null) {
+                ExpressiveNavigationRail(
+                    items = navItems,
+                    selectedId = selectedTab.id,
+                    onSelect = { id -> selectedTab = MainTab.entries.first { it.id == id } },
+                    contextualFabCount = contextualCount,
+                    contextualFabContentDescription = stringResource(R.string.action_review_apply),
+                    onContextualFabClick = onContextualFab,
+                )
+            }
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                containerColor = MaterialTheme.colorScheme.background,
+            ) { innerPadding ->
+                contentBlock(Modifier.padding(innerPadding))
+            }
+        }
+    } else {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (subRoute == null) {
+                    ExpressiveFloatingToolbar(
+                        items = navItems,
+                        selectedId = selectedTab.id,
+                        onSelect = { id -> selectedTab = MainTab.entries.first { it.id == id } },
+                        contextualFabCount = contextualCount,
+                        contextualFabContentDescription = stringResource(R.string.action_review_apply),
+                        onContextualFabClick = onContextualFab,
+                    )
+                }
+            },
+        ) { innerPadding ->
+            contentBlock(Modifier.padding(innerPadding))
+        }
+    }
+
+    // Pending Plan Review & Diff Sheet
+    val plan = uiState.pendingPlan
+    if (uiState.showPlanReviewSheet && plan != null) {
+        PlanReviewSheet(
+            plan = plan,
+            isApplying = uiState.isApplying,
+            isDemoMode = uiState.rootStatus.isDemoMode,
+            onDismiss = viewModel::closePlanReviewSheet,
+            onDiscard = viewModel::discardDraftChanges,
+            onConfirmApply = { hotRestart ->
+                viewModel.requestApplyPendingPlan(summary = manualApplySummary, hotRestartAudio = hotRestart)
+            },
+        )
+    }
+
+    // Pre-Apply SHA-256 Backup Confirmation Sheet
+    uiState.pendingBackupConfirmation?.let { pending ->
+        BackupConfirmSheet(
+            pending = pending,
+            onDismiss = viewModel::dismissBackupConfirmation,
+            onConfirm = viewModel::confirmBackupAndApply,
         )
     }
 }

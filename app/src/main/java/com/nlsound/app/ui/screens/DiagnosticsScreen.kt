@@ -1,5 +1,10 @@
 package com.nlsound.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,384 +13,757 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.unit.sp
 import com.nlsound.app.R
-import com.nlsound.app.core.diagnostics.AudioFlingerParser
-import com.nlsound.app.core.diagnostics.TinymixCheckReport
-import com.nlsound.app.core.diagnostics.TinymixCheckStatus
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.components.AdaptiveBentoPair
+import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.GroupDivider
-import com.nlsound.app.ui.components.GroupedSection
-import com.nlsound.app.ui.components.ScreenHeader
-import com.nlsound.app.ui.components.SectionLabel
-import com.nlsound.app.ui.components.SettingValueRow
-import com.nlsound.app.ui.components.SlidingSegmentedControl
-import com.nlsound.app.ui.components.SpecRow
-import com.nlsound.app.ui.components.StatusBadge
-import com.nlsound.app.ui.components.StatusTone
-import com.nlsound.app.ui.theme.MonoTextStyle
-import com.nlsound.app.ui.theme.MonoValueStyle
-import kotlinx.coroutines.delay
+import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
+import com.nlsound.app.ui.components.ExpressiveActionItem
+import com.nlsound.app.ui.components.ExpressiveButtonStyle
+import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
+import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.SectionHeader
+import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.infographics.AudioPipelineDiagramCard
+import com.nlsound.app.ui.infographics.TinymixVerificationGauge
+import com.nlsound.app.ui.state.DaxTuneStateHolder
+import com.nlsound.app.ui.theme.LocalStatusPalette
+import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.core.audio.AlignmentCheckKind
+import com.nlsound.core.audio.AudioPipelineSnapshot
+import com.nlsound.core.audio.TinymixCheckStatus
+import com.nlsound.core.root.ConfigSourceType
 
 @Composable
 fun DiagnosticsScreen(
-    state: AppUiState,
+    uiState: AppUiState,
+    dax: DaxTuneStateHolder,
+    pipelineSnapshot: AudioPipelineSnapshot,
     onRefresh: () -> Unit,
-    onToggleUsbMic: () -> Unit,
+    onToggleLivePoll: (Boolean) -> Unit,
     onRestartAudio: () -> Unit,
-    onBuildSupportPack: () -> Unit,
-    onOpenAudioFlinger: () -> Unit,
-    modifier: Modifier = Modifier,
+    onExportSupportPack: () -> Unit,
 ) {
-    var autoPoll by rememberSaveable { mutableStateOf(true) }
-    var showTinymixSheet by remember { mutableStateOf(false) }
-    val lifecycleOwner = LocalLifecycleOwner.current
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(lifecycleOwner, autoPoll) {
-        if (!autoPoll) {
-            onRefresh()
-            return@LaunchedEffect
-        }
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                onRefresh()
-                delay(1500L)
-            }
-        }
-    }
-
-    val diag = state.diagnostics
-    val usbMicOn = diag.usbMicFixActive || state.appliedConfig.usbDacMicFix
-    val alignmentChecks = remember(diag.audioFlinger, state.appliedConfig) {
-        AudioFlingerParser.evaluateAlignment(diag.audioFlinger, state.appliedConfig)
-    }
-
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            ScreenHeader(
-                title = stringResource(R.string.nav_diagnostics),
-                subtitle = stringResource(
-                    if (autoPoll) R.string.diag_polling_active else R.string.diag_polling_paused,
+    AdaptiveContentContainer {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ExpressiveConnectedToggleGroup(
+                options = listOf(
+                    stringResource(R.string.diag_tab_overview),
+                    stringResource(R.string.diag_tab_raw_dump),
                 ),
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        IconButton(onClick = { autoPoll = !autoPoll }) {
-                            Icon(
-                                imageVector = if (autoPoll) AppIcons.Pause else AppIcons.Play,
-                                contentDescription = null,
-                                tint = if (autoPoll) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        IconButton(onClick = onRefresh) {
-                            Icon(
-                                imageVector = AppIcons.Refresh,
-                                contentDescription = stringResource(R.string.diag_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                },
+                selectedIndex = selectedTab,
+                onSelected = { selectedTab = it },
+                height = 42.dp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
-        }
 
-        // 1. Human-Readable AudioFlinger Path Verdict (+ 1-tap Full Decoded & Raw Dump Viewer)
-        item {
-            SectionLabel(title = stringResource(R.string.af_section_title))
-            AudioFlingerVerdictSection(
-                report = diag.audioFlinger,
-                appliedConfig = state.appliedConfig,
-                alignmentChecks = alignmentChecks,
-                onOpenInspector = onOpenAudioFlinger,
-            )
-        }
-
-        // 2. Active Hardware ALSA / USB PCM output (when direct /proc/asound stream is open)
-        if (diag.streams.any { it.source != "AudioFlinger" }) {
-            item {
-                SectionLabel(title = stringResource(R.string.diag_bitperfect_title))
-                val hwStreams = diag.streams.filter { it.source != "AudioFlinger" }
-                GroupedSection {
-                    hwStreams.forEachIndexed { idx, stream ->
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "${stream.source} · ${stream.cardName}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                StatusBadge(stream.sampleRate, StatusTone.OK)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "${stream.format} · ch ${stream.channels}",
-                                style = MonoValueStyle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (stream.path.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = stream.path,
-                                    style = MonoTextStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (idx < hwStreams.lastIndex) GroupDivider()
-                    }
-                }
-            }
-        }
-
-        // 3. Bluetooth A2DP
-        item {
-            SectionLabel(title = stringResource(R.string.diag_bt_title))
-            GroupedSection {
-                if (!diag.bluetooth.isConnected) {
-                    Text(
-                        text = stringResource(R.string.diag_bt_none),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                } else {
-                    SpecRow("Codec", diag.bluetooth.codecName, monoValue = true)
-                    GroupDivider()
-                    SpecRow("Sample rate", diag.bluetooth.sampleRate, monoValue = true)
-                    GroupDivider()
-                    SpecRow(
-                        "Bits / Channel",
-                        "${diag.bluetooth.bitsPerSample} · ${diag.bluetooth.channelMode}",
-                        monoValue = true,
-                    )
-                }
-            }
-        }
-
-        // 4. System Actions
-        item {
-            SectionLabel(title = stringResource(R.string.diag_actions_title))
-            GroupedSection {
-                SettingValueRow(
-                    title = stringResource(R.string.diag_usb_mic_row_title),
-                    leadingIcon = AppIcons.Mic,
-                    value = stringResource(
-                        if (usbMicOn) R.string.diag_usb_mic_value_on else R.string.diag_usb_mic_value_off,
-                    ),
-                    valueTone = if (usbMicOn) StatusTone.ACCENT else StatusTone.NEUTRAL,
-                    enabled = !state.isApplying,
-                    showChevron = false,
-                    onClick = onToggleUsbMic,
+            if (selectedTab == 0) {
+                DiagnosticsOverviewTab(
+                    uiState = uiState,
+                    dax = dax,
+                    pipelineSnapshot = pipelineSnapshot,
+                    onRefresh = onRefresh,
+                    onToggleLivePoll = onToggleLivePoll,
+                    onRestartAudio = onRestartAudio,
+                    onExportSupportPack = onExportSupportPack,
                 )
-                GroupDivider(insetStart = 48.dp)
-                SettingValueRow(
-                    title = stringResource(R.string.diag_restart_audio),
-                    subtitle = stringResource(R.string.diag_restart_audio_desc),
-                    leadingIcon = AppIcons.Refresh,
-                    enabled = !state.isApplying,
-                    onClick = onRestartAudio,
-                )
-                GroupDivider(insetStart = 48.dp)
-                SettingValueRow(
-                    title = stringResource(R.string.diag_support_pack),
-                    subtitle = stringResource(R.string.diag_support_pack_desc),
-                    leadingIcon = AppIcons.Archive,
-                    onClick = onBuildSupportPack,
-                )
-            }
-        }
-
-        // 5. Tinymix Verification Summary
-        item {
-            SectionLabel(title = stringResource(R.string.diag_stack_section))
-            val tm = diag.tinymix
-            val tinymixSub = if (tm.rows.isEmpty()) {
-                stringResource(R.string.diag_tinymix_empty)
             } else {
-                stringResource(
-                    R.string.diag_tinymix_summary,
-                    tm.total,
-                    tm.okCount,
-                    tm.mismatchCount,
-                    tm.absentCount,
-                )
-            }
-            val tinymixTone = when {
-                tm.rows.isEmpty() -> StatusTone.NEUTRAL
-                tm.mismatchCount > 0 -> StatusTone.WARN
-                else -> StatusTone.OK
-            }
-
-            GroupedSection {
-                SettingValueRow(
-                    title = stringResource(R.string.diag_tinymix_title),
-                    subtitle = tinymixSub,
-                    value = if (tm.rows.isNotEmpty()) "${tm.okCount}/${tm.total}" else null,
-                    valueTone = tinymixTone,
-                    monoValue = true,
-                    onClick = if (tm.rows.isNotEmpty()) ({ showTinymixSheet = true }) else null,
-                    showChevron = tm.rows.isNotEmpty(),
+                DiagnosticsRawDumpTab(
+                    uiState = uiState,
+                    dax = dax,
                 )
             }
         }
-    }
-
-    if (showTinymixSheet) {
-        TinymixVerificationSheet(
-            report = diag.tinymix,
-            onDismiss = { showTinymixSheet = false },
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TinymixVerificationSheet(
-    report: TinymixCheckReport,
-    onDismiss: () -> Unit,
+private fun DiagnosticsOverviewTab(
+    uiState: AppUiState,
+    dax: DaxTuneStateHolder,
+    pipelineSnapshot: AudioPipelineSnapshot,
+    onRefresh: () -> Unit,
+    onToggleLivePoll: (Boolean) -> Unit,
+    onRestartAudio: () -> Unit,
+    onExportSupportPack: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var filterIdx by remember { mutableIntStateOf(0) } // 0=All, 1=Diff, 2=OK, 3=Missing
+    val palette = LocalStatusPalette.current
+    val haptics = rememberAppHaptics()
+    val diag = uiState.diagnostics
+    val af = diag.audioFlinger
+    var tinymixFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Mismatch, 2=OK, 3=Absent
+    var showRawTee by remember { mutableStateOf(false) }
 
-    val filtered = remember(report, filterIdx) {
-        when (filterIdx) {
-            1 -> report.rows.filter { it.status == TinymixCheckStatus.MISMATCH || it.status == TinymixCheckStatus.INVALID }
-            2 -> report.rows.filter { it.status == TinymixCheckStatus.OK }
-            3 -> report.rows.filter { it.status == TinymixCheckStatus.ABSENT }
-            else -> report.rows
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 20.dp),
+        // Quick Controls Bar
+        BentoCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.diag_tinymix_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                )
-                StatusBadge("Card ${report.cardId}", StatusTone.NEUTRAL)
-            }
-            Spacer(Modifier.height(12.dp))
-
-            SlidingSegmentedControl(
-                items = listOf(
-                    "${stringResource(R.string.diag_tinymix_filter_all)} (${report.total})",
-                    "${stringResource(R.string.diag_tinymix_filter_diff)} (${report.mismatchCount})",
-                    "${stringResource(R.string.diag_tinymix_filter_ok)} (${report.okCount})",
-                    "${stringResource(R.string.diag_tinymix_filter_na)} (${report.absentCount})",
-                ),
-                selectedIndex = filterIdx,
-                onSelect = { filterIdx = it },
-            )
-
-            Spacer(Modifier.height(12.dp))
-
-            GroupedSection(modifier = Modifier.weight(1f, fill = false)) {
-                if (filtered.isEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (uiState.isRefreshingDiagnostics) {
+                        ExpressiveLoadingIndicator(size = 26.dp, contained = false)
+                    } else {
+                        Icon(AppIcons.Diagnostics, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    }
                     Text(
-                        text = stringResource(R.string.diff_tab_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
+                        text = stringResource(R.string.diag_live_telemetry),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    LazyColumn {
-                        itemsIndexed(filtered) { idx, row ->
+                }
+                FilterChip(
+                    selected = uiState.liveDiagnosticsPolling,
+                    onClick = {
+                        haptics.toggle(!uiState.liveDiagnosticsPolling)
+                        onToggleLivePoll(!uiState.liveDiagnosticsPolling)
+                    },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.diag_live_poll),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (uiState.liveDiagnosticsPolling) AppIcons.Pause else AppIcons.Play,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            ExpressiveActionButtonGroup(
+                items = listOf(
+                    ExpressiveActionItem(
+                        label = stringResource(R.string.action_rescan),
+                        style = ExpressiveButtonStyle.TONAL,
+                        enabled = !uiState.isRefreshingDiagnostics,
+                        onClick = onRefresh,
+                    ),
+                    ExpressiveActionItem(
+                        label = stringResource(R.string.diag_export_pack),
+                        style = ExpressiveButtonStyle.OUTLINED,
+                        onClick = onExportSupportPack,
+                    ),
+                    ExpressiveActionItem(
+                        label = stringResource(R.string.diag_restart_audio),
+                        style = ExpressiveButtonStyle.OUTLINED,
+                        enabled = !uiState.rootStatus.isDemoMode,
+                        onClick = onRestartAudio,
+                    ),
+                ),
+                height = 40.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+
+        // Infographic Suite #1: Full 5-Stage Live Audio Signal Pipeline
+        AudioPipelineDiagramCard(
+            snapshot = pipelineSnapshot,
+            compact = false,
+        )
+
+        // AudioFlinger Alignment & Active Output Thread
+        SectionHeader(
+            title = stringResource(R.string.diag_af_title),
+            subtitle = stringResource(R.string.diag_af_subtitle),
+        )
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            val primary = af.primaryThread
+            if (!af.isAvailable || primary == null) {
+                Text(
+                    text = stringResource(R.string.diag_af_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = primary.name.ifBlank { primary.rawType },
+                        style = MaterialTheme.typography.titleSmall.tabularMono(),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        text = primary.rawType.ifBlank { primary.threadType.name },
+                        color = if (primary.isActive) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = if (primary.isActive) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        mono = true,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AdaptiveKeyValueRow(
+                        label = stringResource(R.string.diag_af_hal_rate),
+                        value = primary.halSampleRateHz?.let { "${it / 1000f} kHz ($it Hz)" } ?: "—",
+                        monoValue = true,
+                    )
+                    AdaptiveKeyValueRow(
+                        label = stringResource(R.string.diag_af_hal_format),
+                        value = primary.halFormatLabel.ifBlank { primary.halFormatRaw.ifBlank { "—" } },
+                        monoValue = true,
+                    )
+                    AdaptiveKeyValueRow(
+                        label = stringResource(R.string.diag_af_device),
+                        value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
+                        monoValue = true,
+                    )
+                    AdaptiveKeyValueRow(
+                        label = stringResource(R.string.diag_af_latency),
+                        value = buildString {
+                            append(primary.latencyMs?.let { "$it ms" } ?: "—")
+                            if (primary.fastMixerActive) append(" · FastMixer")
+                        },
+                        monoValue = true,
+                    )
+                }
+
+                if (af.isResampling) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.warnContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, palette.warn.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.diag_af_resampling_alert,
+                                af.resampledFromHz ?: 0,
+                                af.resampledToHz ?: 0,
+                            ),
+                            style = MaterialTheme.typography.bodySmall.tabularMono(),
+                            color = palette.warn,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                if (diag.alignmentChecks.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.diag_alignment_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        diag.alignmentChecks.forEach { check ->
+                            val checkLabel = when (check.kind) {
+                                AlignmentCheckKind.SAMPLE_RATE -> stringResource(R.string.diag_align_rate)
+                                AlignmentCheckKind.BIT_DEPTH -> stringResource(R.string.diag_align_bits)
+                                AlignmentCheckKind.EFFECTS -> stringResource(R.string.diag_align_effects)
+                                AlignmentCheckKind.DIRECT_PCM -> stringResource(R.string.diag_align_direct)
+                            }
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(checkLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = row.control,
-                                        style = MonoValueStyle,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = "${stringResource(R.string.diag_tinymix_expected)}: ${row.expected}  ·  ${stringResource(R.string.diag_tinymix_actual)}: ${row.actual}",
-                                        style = MonoTextStyle,
+                                        text = "${check.expected} → ${check.actual}",
+                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                val (badge, tone) = when (row.status) {
-                                    TinymixCheckStatus.OK -> "OK" to StatusTone.OK
-                                    TinymixCheckStatus.MISMATCH -> "DIFF" to StatusTone.WARN
-                                    TinymixCheckStatus.ABSENT -> "N/A" to StatusTone.NEUTRAL
-                                    TinymixCheckStatus.INVALID -> "ERR" to StatusTone.ERROR
-                                }
-                                StatusBadge(badge, tone)
+                                StatusPill(
+                                    text = if (check.matched) stringResource(R.string.diag_tinymix_ok) else stringResource(R.string.diag_tinymix_mismatch),
+                                    color = if (check.matched) palette.ok else palette.warn,
+                                    containerColor = if (check.matched) palette.okContainer else palette.warnContainer,
+                                )
                             }
-                            if (idx < filtered.lastIndex) GroupDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                        }
+                    }
+                }
+
+                if (af.effects.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.diag_active_effects_title, af.effects.count { it.isEnabled }, af.effects.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    af.effects.take(8).forEach { eff ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = eff.brandLabel.ifBlank { eff.rawName },
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            StatusPill(
+                                text = if (eff.isEnabled) stringResource(R.string.state_on) else stringResource(R.string.state_off),
+                                color = if (eff.isEnabled) palette.info else MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = if (eff.isEnabled) palette.infoContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            )
                         }
                     }
                 }
             }
         }
+
+        // Active PCM Streams & Bluetooth A2DP Bento Pair
+        AdaptiveBentoPair(
+            first = { mod ->
+                BentoCard(modifier = mod) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(AppIcons.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Text(
+                            text = stringResource(R.string.diag_streams_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (diag.streams.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.diag_streams_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            diag.streams.take(4).forEach { s ->
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = "${s.source} · ${s.cardName}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = listOf(s.format, s.sampleRate, s.channels).filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            second = { mod ->
+                val bt = diag.bluetooth
+                BentoCard(modifier = mod) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(AppIcons.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = stringResource(R.string.diag_bt_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        StatusPill(
+                            text = if (bt.isConnected) stringResource(R.string.state_on) else stringResource(R.string.state_off),
+                            color = if (bt.isConnected) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = if (bt.isConnected) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (!bt.isConnected) {
+                        Text(
+                            text = stringResource(R.string.diag_bt_disconnected),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_codec), bt.codecName.ifBlank { "A2DP" }, monoValue = true)
+                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_rate), bt.sampleRate.ifBlank { "—" }, monoValue = true)
+                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_bits), bt.bitsPerSample.ifBlank { "—" }, monoValue = true)
+                        }
+                    }
+                }
+            },
+        )
+
+        // Infographic Suite #5: ALSA tinymix Verification Gauge + Filterable Table
+        SectionHeader(
+            title = stringResource(R.string.diag_tinymix_title),
+            subtitle = stringResource(R.string.diag_tinymix_subtitle, diag.tinymix.cardId),
+        )
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            TinymixVerificationGauge(report = diag.tinymix)
+            if (diag.tinymix.rows.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val filterLabels = listOf(
+                        stringResource(R.string.diag_filter_all, diag.tinymix.total),
+                        stringResource(R.string.diag_tinymix_mismatch) + " (${diag.tinymix.mismatchCount})",
+                        stringResource(R.string.diag_tinymix_ok) + " (${diag.tinymix.okCount})",
+                        stringResource(R.string.diag_tinymix_absent) + " (${diag.tinymix.absentCount})",
+                    )
+                    filterLabels.forEachIndexed { idx, lbl ->
+                        FilterChip(
+                            selected = tinymixFilter == idx,
+                            onClick = { tinymixFilter = idx },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val filteredRows = remember(diag.tinymix.rows, tinymixFilter) {
+                    when (tinymixFilter) {
+                        1 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.MISMATCH }
+                        2 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.OK }
+                        3 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.ABSENT }
+                        else -> diag.tinymix.rows
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    filteredRows.take(30).forEach { row ->
+                        val (fg, bg, lbl) = when (row.status) {
+                            TinymixCheckStatus.OK -> Triple(palette.ok, palette.okContainer, stringResource(R.string.diag_tinymix_ok))
+                            TinymixCheckStatus.MISMATCH -> Triple(palette.warn, palette.warnContainer, stringResource(R.string.diag_tinymix_mismatch))
+                            TinymixCheckStatus.ABSENT -> Triple(palette.error, palette.errorContainer, stringResource(R.string.diag_tinymix_absent))
+                            TinymixCheckStatus.INVALID -> Triple(palette.error, palette.errorContainer, "ERR")
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = row.control,
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${row.expected} → ${row.actual.ifBlank { "—" }}",
+                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(text = lbl, color = fg, containerColor = bg)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.diag_tinymix_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Dolby Atmos Stack Telemetry & param.tee Live Verification
+        if (dax.isDolbyDetected) {
+            val env = dax.env
+            SectionHeader(
+                title = stringResource(R.string.diag_dolby_title),
+                subtitle = stringResource(R.string.diag_dolby_subtitle),
+            )
+            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                if (env != null) {
+                    val sourceLabel = when (env.externalMod.sourceType) {
+                        ConfigSourceType.NLSOUND_OVERLAY -> "NLSound Unified Module"
+                        ConfigSourceType.OEM_STOCK -> "OEM Stock"
+                        ConfigSourceType.BIND_MOUNT -> "Bind Mount (${env.externalMod.moduleId.ifBlank { "ext" }})"
+                        ConfigSourceType.OVERLAYFS -> "OverlayFS (${env.externalMod.moduleId.ifBlank { "ext" }})"
+                        ConfigSourceType.NOMOUNT_OR_HIDDEN -> "Hidden Mount"
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_version), env.daxVersion.ifBlank { "DAX3" }, monoValue = true)
+                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_hal), env.halInfo.ifBlank { "—" }, monoValue = true)
+                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_source), sourceLabel, monoValue = true)
+                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_xml), env.activeXmlPath.ifBlank { "—" }, monoValue = true)
+                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_selinux), env.selinuxContext, monoValue = true)
+                        if (env.sqliteDbPath.isNotBlank()) {
+                            AdaptiveKeyValueRow(
+                                label = stringResource(R.string.diag_dolby_sqlite),
+                                value = "${env.sqliteDbSizeKb} KB · ${env.sqliteSignatureMd5.take(8)}",
+                                monoValue = true,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                ExpressiveActionButtonGroup(
+                    items = listOf(
+                        ExpressiveActionItem(
+                            label = if (dax.isTeeRunning) stringResource(R.string.diag_tee_running) else stringResource(R.string.diag_tee_run),
+                            style = ExpressiveButtonStyle.FILLED,
+                            enabled = !dax.isTeeRunning,
+                            onClick = { dax.runTeeVerification() },
+                        ),
+                    ),
+                    height = 42.dp,
+                )
+
+                val tee = dax.teeResult
+                if (tee != null) {
+                    Spacer(Modifier.height(10.dp))
+                    if (!tee.success) {
+                        Text(
+                            text = tee.error.ifBlank { stringResource(R.string.msg_action_failed) },
+                            style = MaterialTheme.typography.bodySmall.tabularMono(),
+                            color = palette.error,
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusPill(
+                                text = stringResource(R.string.diag_tee_params_found, tee.parsedParams.size),
+                                color = palette.ok,
+                                containerColor = palette.okContainer,
+                                mono = true,
+                            )
+                            OutlinedButton(
+                                onClick = { showRawTee = !showRawTee },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(if (showRawTee) R.string.action_collapse else R.string.diag_tee_show_raw),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (showRawTee) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = tee.lines.take(80).joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall.tabularMono().copy(fontSize = 11.sp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                tee.parsedParams.entries.take(18).forEach { (k, v) ->
+                                    AdaptiveKeyValueRow(label = k, value = v, monoValue = true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DiagnosticsRawDumpTab(
+    uiState: AppUiState,
+    dax: DaxTuneStateHolder,
+) {
+    val context = LocalContext.current
+    val haptics = rememberAppHaptics()
+    var sourceIdx by remember { mutableIntStateOf(0) }
+    val searchState = rememberTextFieldState()
+    val searchQuery = searchState.text.toString()
+    var wrapLines by remember { mutableStateOf(false) }
+
+    val sources = buildList {
+        add(stringResource(R.string.diag_source_af))
+        add(stringResource(R.string.diag_source_tinymix))
+        if (uiState.expertMode && dax.activeXmlRaw != null) {
+            add(stringResource(R.string.diag_source_dolby_xml))
+        }
+    }
+    if (sourceIdx >= sources.size) sourceIdx = 0
+
+    val rawText = when (sourceIdx) {
+        0 -> uiState.diagnostics.audioFlinger.rawDump
+        1 -> uiState.diagnostics.rawTinymixSnippet
+        else -> dax.activeXmlRaw.orEmpty()
+    }
+
+    val filteredLines = remember(rawText, searchQuery) {
+        val all = rawText.lines()
+        val matching = if (searchQuery.isBlank()) all
+        else all.filter { it.contains(searchQuery, ignoreCase = true) }
+        matching.take(350)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ExpressiveConnectedToggleGroup(
+            options = sources,
+            selectedIndex = sourceIdx,
+            onSelected = { sourceIdx = it },
+            height = 38.dp,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                state = searchState,
+                modifier = Modifier.weight(1f),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                placeholder = { Text(stringResource(R.string.diag_search_hint)) },
+                leadingIcon = { Icon(AppIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchState.clearText() }) {
+                            Icon(AppIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(18.dp),
+            )
+            IconButton(
+                onClick = {
+                    haptics.click()
+                    wrapLines = !wrapLines
+                },
+            ) {
+                Icon(
+                    imageVector = AppIcons.WrapText,
+                    contentDescription = stringResource(R.string.diag_toggle_wrap),
+                    tint = if (wrapLines) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(
+                onClick = {
+                    haptics.click()
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("NLSound Raw Dump", filteredLines.joinToString("\n")))
+                },
+            ) {
+                Icon(AppIcons.Copy, contentDescription = stringResource(R.string.action_copy))
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) {
+            val vScroll = rememberScrollState()
+            val hScroll = rememberScrollState()
+            val contentModifier = if (wrapLines) {
+                Modifier.fillMaxSize().verticalScroll(vScroll).padding(12.dp)
+            } else {
+                Modifier.fillMaxSize().verticalScroll(vScroll).horizontalScroll(hScroll).padding(12.dp)
+            }
+            Text(
+                text = if (filteredLines.isEmpty()) stringResource(R.string.diag_raw_empty) else filteredLines.joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall.tabularMono().copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = contentModifier,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
     }
 }
