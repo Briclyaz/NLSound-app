@@ -11,6 +11,7 @@ import com.nlsound.app.core.hardware.HardwareScanner
 import com.nlsound.app.core.network.GitHubAssetFetcher
 import com.nlsound.app.core.rollback.AuditDatabase
 import com.nlsound.app.core.rollback.BaselineStore
+import com.nlsound.app.core.rollback.PublicBackupManager
 import com.nlsound.app.core.rollback.RollbackCoordinator
 import com.nlsound.app.core.rollback.TransactionExecutor
 import com.nlsound.app.core.root.DemoRootShell
@@ -31,6 +32,7 @@ class AppContainer(context: Context) {
     val profileRepository = DeviceProfileRepository(appContext)
     val hardwareScanner = HardwareScanner(profileRepository)
     val baselineStore = BaselineStore()
+    val publicBackupManager = PublicBackupManager(baselineStore = baselineStore)
     val companionManager = CompanionModuleManager()
     val patchPlanner = PatchPlanner(baselineStore = baselineStore)
     val transactionExecutor = TransactionExecutor(

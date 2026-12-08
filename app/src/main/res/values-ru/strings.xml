@@ -236,4 +236,159 @@
     <string name="confirm">Подтвердить</string>
     <string name="close">Закрыть</string>
     <string name="share">Поделиться</string>
+
+    <!-- Обзор -->
+    <string name="overview_configure_audio">Настроить</string>
+    <string name="overview_all_stock">Все параметры на заводских значениях</string>
+    <string name="overview_pending_draft">Неприменённых правок в редакторе: %1$d</string>
+    <string name="overview_codename">Кодовое имя</string>
+    <string name="overview_tinymix_profile">Профиль ALSA</string>
+    <string name="overview_tinymix_generic">Универсальный</string>
+    <string name="overview_acdb_support">Калибровка ACDB</string>
+    <string name="overview_acdb_github">Доступен готовый патч</string>
+    <string name="overview_acdb_zero_only">Только обнуление (%1$d ф.)</string>
+    <string name="overview_acdb_none">Отсутствуют</string>
+    <string name="overview_system_section">Система и журнал</string>
+    <string name="overview_discovered_configs">Найденные аудиоконфиги</string>
+    <string name="overview_discovered_configs_value">%1$d файлов</string>
+    <string name="overview_discovered_configs_empty">Системные аудиоконфиги не обнаружены.</string>
+
+    <!-- Твики и Live Diff -->
+    <string name="tweaks_subtitle_active">Активно правок: %1$d</string>
+    <string name="tweaks_subtitle_stock">Заводские значения</string>
+    <string name="tweaks_presets_row">Готовые наборы</string>
+    <string name="tweaks_presets_sub">Быстрый выбор базовой конфигурации</string>
+    <string name="tweaks_presets_choose">Выбрать</string>
+    <string name="tweaks_preset_tweaks_count">Правок: %1$d</string>
+    <string name="tweaks_unavailable_section">Недоступно на устройстве (%1$d)</string>
+    <string name="tweaks_unavailable_reason_rom">Заблокировано для этой прошивки/SoC</string>
+    <string name="tweaks_unavailable_reason_no_files">Нужные системные файлы не найдены</string>
+    <string name="tweaks_unavailable_reason_effects_off">Недоступно при полном отключении эффектов</string>
+    <string name="tweaks_state_on">Вкл</string>
+    <string name="tweaks_state_off">Выкл</string>
+    <string name="tweaks_option_off_stock">Выкл (Сток)</string>
+    <string name="tweaks_option_on">Включено</string>
+    <string name="tweaks_done">Готово</string>
+    <string name="tweaks_live_impact_title">Изменения в системе · Live</string>
+    <string name="tweaks_live_impact_calculating">Расчёт изменений…</string>
+    <string name="tweaks_live_impact_none">Заводское значение — файлы системы не изменяются.</string>
+    <string name="tweaks_live_impact_no_files_device">На этом устройстве не найдено файлов для этой опции.</string>
+    <string name="tweaks_live_impact_acdb_github">Готовый архив ACDB загрузится с GitHub при проверке перед применением.</string>
+    <string name="tweaks_live_bar_calculating">Обновление live diff…</string>
+    <string name="tweaks_live_bar_summary">Файлы: %1$d · Свойства: %2$d · ALSA: %3$d</string>
+    <string name="tweaks_live_bar_reboot">Потребуется перезагрузка</string>
+    <string name="tweaks_live_bar_no_reboot">Без перезагрузки</string>
+    <string name="tweaks_live_bar_cta">Diff и применить</string>
+
+    <!-- Инспектор изменений -->
+    <string name="diff_inspector_title">Изменения в системе</string>
+    <string name="diff_wrap_lines">Перенос строк</string>
+    <string name="diff_scroll_lines">Гориз. скролл</string>
+    <string name="diff_badge_patched">Патч</string>
+    <string name="diff_badge_removed">Откат</string>
+    <string name="diff_badge_binary">Бинарный</string>
+    <string name="diff_tab_empty">В этом разделе изменений нет.</string>
+    <string name="diff_demo_apply_disabled">Режим просмотра (нужен Root)</string>
+    <string name="diff_prop_reboot_note">После перезагрузки</string>
+
+    <!-- Диагностика и Настройки -->
+    <string name="diag_usb_mic_row_title">Фикс микрофона USB-ЦАП</string>
+    <string name="diag_usb_mic_value_on">Мик. телефона</string>
+    <string name="diag_usb_mic_value_off">Мик. USB</string>
+    <string name="diag_stack_section">Проверка стека</string>
+    <string name="diag_effects_count">Активных строк: %1$d</string>
+    <string name="diag_effects_none_short">Нет</string>
+    <string name="diag_tinymix_filter_all">Все</string>
+    <string name="diag_tinymix_filter_diff">Расхождения</string>
+    <string name="diag_tinymix_filter_ok">ОК</string>
+    <string name="diag_tinymix_filter_na">Нет</string>
+    <string name="diag_tinymix_expected">Ожидается</string>
+    <string name="diag_tinymix_actual">Фактически</string>
+    <string name="settings_appearance_lang">Оформление и язык</string>
+    <string name="settings_system_section">Журнал и восстановление</string>
+    <string name="settings_sync_sub">Загрузка только по нажатию</string>
+    <string name="settings_on">Вкл</string>
+    <string name="settings_off">Выкл</string>
+    <string name="settings_monet_sub">Динамические акценты Material You</string>
+
+    <!-- Резервное копирование перед применением -->
+    <string name="backup_sheet_title">Создать бэкап файлов системы?</string>
+    <string name="backup_sheet_body">Исходные системные файлы будут скопированы с проверкой контрольной суммы SHA-256 до внесения правок. Заводские оригиналы никогда не перезаписываются.</string>
+    <string name="backup_dest_label">Папка бэкапов</string>
+    <string name="backup_files_to_save">Файлы для сохранения (%1$d)</string>
+    <string name="backup_tag_stock_saved">Оригинал есть</string>
+    <string name="backup_tag_new_stock">Новый оригинал</string>
+    <string name="backup_action_backup_and_apply">Создать бэкап и применить</string>
+    <string name="backup_action_skip_and_apply">Применить без бэкапа</string>
+    <string name="backup_action_retry">Повторить бэкап</string>
+    <string name="backup_progress_title">Копирование и проверка SHA-256…</string>
+    <string name="backup_progress_count">%1$d из %2$d файлов</string>
+    <string name="backup_error_title">Ошибка бэкапа — применение отменено</string>
+    <string name="backup_status_row_title">Резервные копии файлов</string>
+    <string name="backup_status_empty">Бэкапы ещё не создавались</string>
+    <string name="backup_status_summary">Оригиналов: %1$d · Снимков: %2$d</string>
+
+    <!-- Понятная расшифровка AudioFlinger и сырой дамп -->
+    <string name="af_section_title">Состояние аудиотракта (AudioFlinger)</string>
+    <string name="af_unavailable">Данные AudioFlinger ещё не получены. Нажмите «Обновить».</string>
+    <string name="af_state_playing">Идёт звук</string>
+    <string name="af_state_standby">Ожидание</string>
+    <string name="af_row_quality">Качество вывода</string>
+    <string name="af_row_path_mode">Режим тракта</string>
+    <string name="af_row_processing">Эффекты и DSP</string>
+    <string name="af_row_config_match">Сверка с NLSound</string>
+    <string name="af_open_inspector">Подробный разбор и сырой дамп</string>
+    <string name="af_inspector_title">AudioFlinger</string>
+    <string name="af_tab_decoded">Расшифровка</string>
+    <string name="af_tab_raw">Сырой дамп</string>
+    <string name="af_resampling_none">Без передискретизации</string>
+    <string name="af_resampling_active">Передискретизация: %1$s → %2$s</string>
+    <string name="af_processing_clean">Чистый тракт — обработка не вмешивается</string>
+    <string name="af_processing_active">Активно: %1$s</string>
+    <string name="af_match_all_ok">Совпадает с вашими настройками NLSound</string>
+    <string name="af_match_partial">Совпадает %1$d из %2$d проверок</string>
+    <string name="af_match_stock">Заводские настройки звука</string>
+    <string name="af_device_speaker">Динамики</string>
+    <string name="af_device_wired">Проводные наушники</string>
+    <string name="af_device_usb">USB-ЦАП</string>
+    <string name="af_device_bt_a2dp">Bluetooth A2DP</string>
+    <string name="af_device_bt_ble">Bluetooth LE Audio</string>
+    <string name="af_device_hdmi">HDMI / Цифровой выход</string>
+    <string name="af_device_earpiece">Разговорный динамик</string>
+    <string name="af_device_other">Системный выход</string>
+    <string name="af_mode_direct">Прямой вывод (обход микшера Android)</string>
+    <string name="af_mode_offload">Аппаратный DSP (Offload)</string>
+    <string name="af_mode_mmap">Низкая задержка (AAudio MMAP)</string>
+    <string name="af_mode_mixer">Стандартный микшер Android</string>
+    <string name="af_mode_spatial">Поток пространственного звука</string>
+    <string name="af_mode_duplicating">Дублирующий вывод</string>
+    <string name="af_mode_unknown">Поток вывода звука</string>
+    <string name="af_channels_mono">Моно</string>
+    <string name="af_channels_stereo">Стерео</string>
+    <string name="af_channels_multi">%1$d кан.</string>
+    <string name="af_threads_section">Потоки вывода (%1$d)</string>
+    <string name="af_effects_section">Эффекты и обработка (%1$d)</string>
+    <string name="af_alignment_section">Сверка с настройками NLSound</string>
+    <string name="af_align_sample_rate">Частота дискретизации</string>
+    <string name="af_align_bit_depth">Разрядность PCM</string>
+    <string name="af_align_effects">Системные эффекты</string>
+    <string name="af_align_direct">Прямой вывод PCM</string>
+    <string name="af_align_ok">Совпадает</string>
+    <string name="af_align_diff">Расхождение</string>
+    <string name="af_effect_active">Активен</string>
+    <string name="af_effect_inactive">Выкл</string>
+    <string name="af_thread_latency">Задержка: %1$d мс</string>
+    <string name="af_thread_fastmixer">FastMixer</string>
+    <string name="af_thread_tracks_active">Активных треков: %1$d</string>
+    <string name="af_raw_search_hint">Поиск по сырому дампу…</string>
+    <string name="af_raw_matches">Найдено строк: %1$d</string>
+    <string name="af_raw_copied">Сырой дамп скопирован в буфер</string>
+    <string name="af_raw_empty">Сырой дамп AudioFlinger пуст.</string>
+
+    <!-- Частота обновления дисплея -->
+    <string name="settings_refresh_rate">Частота обновления экрана</string>
+    <string name="refresh_rate_max">Максимальная (%1$d Гц)</string>
+    <string name="refresh_rate_max_sub">Плавные анимации и прокрутка на 90/120+ Гц</string>
+    <string name="refresh_rate_system">Как в системе</string>
+    <string name="refresh_rate_system_sub">Частотой управляет Android</string>
 </resources>

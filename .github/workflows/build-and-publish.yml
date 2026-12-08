@@ -1,0 +1,227 @@
+name: Build & Publish Release APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      custom_changelog:
+        description: "Optional changelog note for Telegram post"
+        required: false
+        default: ""
+      publish_telegram:
+        description: "Publish APK to Telegram channel"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build_and_publish:
+    name: Test, Sign & Publish APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK & accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute version & artifact metadata
+        id: meta
+        shell: bash
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          RUN_NUM="${GITHUB_RUN_NUMBER}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+            VERSION_NAME="${TAG_NAME#v}"
+            APK_NAME="NLSound-${TAG_NAME}.apk"
+            IS_TAG="true"
+          else
+            TAG_NAME=""
+            VERSION_NAME="1.0.${RUN_NUM}-${SHORT_SHA}"
+            APK_NAME="NLSound-b${RUN_NUM}-${SHORT_SHA}.apk"
+            IS_TAG="false"
+          fi
+          echo "version_code=${RUN_NUM}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Decode permanent signing keystore
+        id: signing
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_KEYSTORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "::error::Missing signing secrets! Configure SIGNING_KEYSTORE_BASE64, SIGNING_KEYSTORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP}/nlsound-release.jks"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+          echo "keystore_path=${KEYSTORE_FILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Make gradlew executable
+        shell: bash
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        shell: bash
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build signed Release APK
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature & collect checksums
+        id: apk
+        shell: bash
+        run: |
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$SRC_APK" ]; then
+            echo "::error::Signed release APK not found at ${SRC_APK}"
+            exit 1
+          fi
+          OUT_APK="${RUNNER_TEMP}/${{ steps.meta.outputs.apk_name }}"
+          cp "$SRC_APK" "$OUT_APK"
+
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$OUT_APK"
+          fi
+
+          SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$OUT_APK") / 1048576}")
+          echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
+          echo "size_mb=${SIZE_MB}" >> "$GITHUB_OUTPUT"
+          echo "Built ${OUT_APK} (${SIZE_MB} MB, SHA-256: ${SHA256})"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_path }}
+          retention-days: 30
+
+      - name: Create GitHub Release (on v* tag)
+        if: steps.meta.outputs.is_tag == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.apk.outputs.apk_path }}
+          generate_release_notes: true
+          body: |
+            **SHA-256:** `${{ steps.apk.outputs.sha256 }}`
+            **Size:** ${{ steps.apk.outputs.size_mb }} MB
+
+      - name: Auto-post signed APK to Telegram channel
+        if: github.event_name != 'workflow_dispatch' || inputs.publish_telegram
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APK_PATH: ${{ steps.apk.outputs.apk_path }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          SHA256: ${{ steps.apk.outputs.sha256 }}
+          SIZE_MB: ${{ steps.apk.outputs.size_mb }}
+          CUSTOM_CHANGELOG: ${{ inputs.custom_changelog }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret is not set — skipping Telegram auto-post."
+            exit 0
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%B | head -c 450)
+          export COMMIT_MSG
+
+          CAPTION=$(python3 - <<'PY'
+          import html, os
+
+          ver = html.escape(os.environ["VERSION_NAME"])
+          code = html.escape(os.environ["VERSION_CODE"])
+          sha_short = html.escape(os.environ["SHORT_SHA"])
+          sha256 = html.escape(os.environ["SHA256"])
+          size_mb = html.escape(os.environ["SIZE_MB"])
+          commit_url = html.escape(os.environ["COMMIT_URL"])
+          custom = os.environ.get("CUSTOM_CHANGELOG", "").strip()
+          commit_msg = os.environ.get("COMMIT_MSG", "").strip()
+          note = custom if custom else commit_msg
+          note_escaped = html.escape(note[:420])
+
+          lines = [
+              f"<b>NLSound {ver}</b> (build #{code})",
+              "",
+              f"<b>Изменения:</b>\n{note_escaped}" if note_escaped else "",
+              "",
+              f"📦 Размер: <code>{size_mb} MB</code>",
+              f"🔐 SHA-256: <code>{sha256[:16]}…{sha256[-8:]}</code>",
+              f"🔗 Коммит: <a href=\"{commit_url}\">{sha_short}</a>",
+          ]
+          text = "\n".join(line for line in lines if line is not None)
+          print(text[:1000])
+          PY
+          )
+
+          RESPONSE=$(curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${APK_PATH};filename=${APK_NAME}" \
+            -F "parse_mode=HTML" \
+            -F "caption=${CAPTION}")
+
+          if ! echo "$RESPONSE" | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get('ok') else 1)"; then
+            echo "::error::Telegram sendDocument failed: ${RESPONSE}"
+            exit 1
+          fi
+          echo "Successfully published ${APK_NAME} to Telegram."
+
+      - name: Clean up decoded keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/nlsound-release.jks"

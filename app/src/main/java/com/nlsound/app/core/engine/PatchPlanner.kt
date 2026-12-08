@@ -44,10 +44,12 @@ class PatchPlanner(
         previousConfig: TweakConfig,
         targetConfig: TweakConfig,
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
+        stockReader: (suspend (String) -> ByteArray?)? = null,
+        cachedMeta: BaselineSnapshotMeta? = null,
     ): PatchPlan {
-        val meta: BaselineSnapshotMeta = baselineStore.loadMeta(shell)
+        val meta: BaselineSnapshotMeta = cachedMeta ?: baselineStore.loadMeta(shell)
 
-        val readStock: suspend (String) -> ByteArray? = { path ->
+        val readStock: suspend (String) -> ByteArray? = stockReader ?: { path ->
             baselineStore.readPristineOriginalBytes(
                 shell = shell,
                 systemPath = path,

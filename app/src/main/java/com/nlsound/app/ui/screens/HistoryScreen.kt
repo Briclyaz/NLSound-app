@@ -1,5 +1,8 @@
 package com.nlsound.app.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,37 +21,36 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.core.rollback.AuditTransactionDetail
 import com.nlsound.app.core.rollback.TransactionTrigger
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.DiffBlockView
-import com.nlsound.app.ui.components.FlatSectionCard
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.GroupDivider
+import com.nlsound.app.ui.components.GroupedSection
+import com.nlsound.app.ui.components.MotionSpecs
+import com.nlsound.app.ui.components.SettingValueRow
+import com.nlsound.app.ui.components.StatusBadge
 import com.nlsound.app.ui.components.StatusTone
 import com.nlsound.app.ui.theme.MonoTextStyle
 import java.text.SimpleDateFormat
@@ -68,136 +70,15 @@ fun HistoryScreen(
 ) {
     var selectedTx by remember { mutableStateOf<AuditTransactionDetail?>(null) }
     var showFullStockDialog by remember { mutableStateOf(false) }
-    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
-
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .navigationBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = 12.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalIconButton(
-                    onClick = onBack,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = AppIcons.ArrowBack,
-                        contentDescription = stringResource(R.string.close),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.nav_history),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = { showFullStockDialog = true },
-                enabled = !isApplying && !isDemoMode,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Icon(AppIcons.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.history_full_restore))
-            }
-        }
-
-        if (transactions.isEmpty()) {
-            item {
-                FlatSectionCard {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = stringResource(R.string.history_empty_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.history_empty_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        } else {
-            items(transactions, key = { it.id }) { tx ->
-                FlatSectionCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedTx = tx }
-                            .padding(16.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "#${tx.id} · ${dateFormat.format(Date(tx.timestampMillis))}",
-                                style = MonoTextStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            val tone = when (tx.trigger) {
-                                TransactionTrigger.ROLLBACK,
-                                TransactionTrigger.FULL_STOCK_RESTORE,
-                                -> StatusTone.WARN
-                                else -> StatusTone.NEUTRAL
-                            }
-                            StatusPill(tx.trigger.name, tone)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = tx.summary,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusPill(stringResource(R.string.plan_summary_files, tx.fileChanges.size))
-                            StatusPill(stringResource(R.string.plan_summary_props, tx.propChanges.size))
-                            StatusPill(
-                                stringResource(
-                                    R.string.plan_summary_alsa,
-                                    tx.alsaChanges.size + tx.sysfsChanges.size,
-                                )
-                            )
-                            if (tx.requiresReboot) {
-                                StatusPill(stringResource(R.string.tag_reboot), StatusTone.WARN)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
     selectedTx?.let { tx ->
-        TransactionDetailSheet(
+        BackHandler { selectedTx = null }
+        TransactionDiffInspector(
             tx = tx,
             isApplying = isApplying,
             isDemoMode = isDemoMode,
-            onDismiss = { selectedTx = null },
+            onBack = { selectedTx = null },
             onUndo = {
                 selectedTx = null
                 onUndoTransaction(tx)
@@ -207,6 +88,137 @@ fun HistoryScreen(
                 onRestoreToTransaction(tx)
             },
         )
+        return
+    }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 10.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = AppIcons.ArrowBack,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.nav_history),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+
+            item {
+                GroupedSection {
+                    SettingValueRow(
+                        title = stringResource(R.string.history_full_restore),
+                        leadingIcon = AppIcons.Warning,
+                        titleColor = MaterialTheme.colorScheme.error,
+                        enabled = !isApplying && !isDemoMode,
+                        showChevron = false,
+                        onClick = { showFullStockDialog = true },
+                    )
+                }
+            }
+
+            if (transactions.isEmpty()) {
+                item {
+                    GroupedSection {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                text = stringResource(R.string.history_empty_title),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.history_empty_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                item {
+                    GroupedSection {
+                        transactions.forEachIndexed { idx, tx ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedTx = tx }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "#${tx.id} · ${dateFormat.format(Date(tx.timestampMillis))}",
+                                            style = MonoTextStyle,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        val tone = when (tx.trigger) {
+                                            TransactionTrigger.ROLLBACK,
+                                            TransactionTrigger.FULL_STOCK_RESTORE,
+                                            -> StatusTone.WARN
+                                            else -> StatusTone.NEUTRAL
+                                        }
+                                        StatusBadge(tx.trigger.name, tone)
+                                    }
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        text = tx.summary,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.tweaks_live_bar_summary,
+                                            tx.fileChanges.size,
+                                            tx.propChanges.size,
+                                            tx.alsaChanges.size + tx.sysfsChanges.size,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (idx < transactions.lastIndex) GroupDivider()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showFullStockDialog) {
@@ -236,152 +248,178 @@ fun HistoryScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TransactionDetailSheet(
+private fun TransactionDiffInspector(
     tx: AuditTransactionDetail,
     isApplying: Boolean,
     isDemoMode: Boolean,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onUndo: () -> Unit,
     onRestore: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        stringResource(R.string.history_tab_files),
-        stringResource(R.string.history_tab_props),
-        stringResource(R.string.history_tab_alsa),
-        stringResource(R.string.history_tab_packages),
-    )
+    var softWrap by rememberSaveable { mutableStateOf(true) }
+    val initialTab = remember(tx) {
+        when {
+            tx.fileChanges.isNotEmpty() -> 0
+            tx.propChanges.isNotEmpty() -> 1
+            tx.alsaChanges.isNotEmpty() || tx.sysfsChanges.isNotEmpty() -> 2
+            tx.packageChanges.isNotEmpty() -> 3
+            else -> 0
+        }
+    }
+    var selectedTab by remember(tx) { mutableIntStateOf(initialTab) }
+    var expandedPaths by remember(tx) {
+        mutableStateOf(tx.fileChanges.firstOrNull()?.originalPath?.let { setOf(it) } ?: emptySet())
+    }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-        ) {
-            Text(
-                text = "#${tx.id} · ${tx.summary}",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(10.dp))
-
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                tabs.forEachIndexed { idx, title ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(title, maxLines = 1) },
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = AppIcons.ArrowBack,
+                        contentDescription = stringResource(R.string.close),
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Text(
+                        text = "#${tx.id} · ${tx.trigger.name}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = tx.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = { softWrap = !softWrap }) {
+                    Icon(
+                        imageVector = AppIcons.WrapText,
+                        contentDescription = stringResource(
+                            if (softWrap) R.string.diff_wrap_lines else R.string.diff_scroll_lines,
+                        ),
+                        tint = if (softWrap) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            DiffCategoryTabs(
+                selectedTab = selectedTab,
+                filesCount = tx.fileChanges.size,
+                propsCount = tx.propChanges.size,
+                alsaCount = tx.alsaChanges.size + tx.sysfsChanges.size,
+                pkgsCount = tx.packageChanges.size,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
 
-            LazyColumn(
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { MotionSpecs.directionalTabTransition(forward = targetState > initialState) },
+                label = "historyTxTabContent",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                when (selectedTab) {
-                    0 -> {
-                        if (tx.fileChanges.isEmpty()) {
-                            item { Text("-", style = MonoTextStyle) }
-                        } else {
-                            items(tx.fileChanges) { fc ->
-                                FlatSectionCard(cornerRadius = 16.dp) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(fc.originalPath, style = MonoTextStyle)
-                                        Text(
-                                            text = "${fc.action} · SHA256 ${fc.stockSha256.take(8)} -> ${fc.newSha256.take(8)}",
-                                            style = MonoTextStyle,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        if (fc.unifiedDiff.isNotBlank()) {
-                                            Spacer(Modifier.height(6.dp))
-                                            DiffBlockView(fc.unifiedDiff)
-                                        }
-                                    }
+                    .weight(1f),
+            ) { tab ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (tab) {
+                        0 -> {
+                            if (tx.fileChanges.isEmpty()) {
+                                item { EmptyTabMessage() }
+                            } else {
+                                items(tx.fileChanges, key = { it.originalPath }) { fc ->
+                                    val isExpanded = fc.originalPath in expandedPaths
+                                    FileDiffCard(
+                                        fc = fc,
+                                        expanded = isExpanded,
+                                        softWrap = softWrap,
+                                        showShaFooter = true,
+                                        onToggle = {
+                                            expandedPaths = if (isExpanded) {
+                                                expandedPaths - fc.originalPath
+                                            } else {
+                                                expandedPaths + fc.originalPath
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
-                    }
 
-                    1 -> {
-                        if (tx.propChanges.isEmpty()) {
-                            item { Text("-", style = MonoTextStyle) }
-                        } else {
-                            items(tx.propChanges) { pc ->
-                                val unset = stringResource(R.string.history_unset)
-                                Text(
-                                    text = "${pc.key}: ${pc.beforeValue ?: unset} -> ${pc.afterValue ?: unset}",
-                                    style = MonoTextStyle,
-                                )
+                        1 -> {
+                            if (tx.propChanges.isEmpty()) {
+                                item { EmptyTabMessage() }
+                            } else {
+                                item { PropChangesList(tx.propChanges) }
                             }
                         }
-                    }
 
-                    2 -> {
-                        if (tx.alsaChanges.isEmpty() && tx.sysfsChanges.isEmpty()) {
-                            item { Text("-", style = MonoTextStyle) }
-                        } else {
-                            items(tx.alsaChanges) { ac ->
-                                Text(
-                                    text = "[ALSA] ${ac.control}: ${ac.beforeValue ?: "-"} -> ${ac.afterValue ?: "(stock)"}",
-                                    style = MonoTextStyle,
-                                )
-                            }
-                            items(tx.sysfsChanges) { sc ->
-                                Text(
-                                    text = "[sysfs] ${sc.path}: ${sc.beforeValue ?: "-"} -> ${sc.afterValue ?: "(stock)"}",
-                                    style = MonoTextStyle,
-                                )
+                        2 -> {
+                            if (tx.alsaChanges.isEmpty() && tx.sysfsChanges.isEmpty()) {
+                                item { EmptyTabMessage() }
+                            } else {
+                                item { AlsaSysfsChangesList(tx.alsaChanges, tx.sysfsChanges) }
                             }
                         }
-                    }
 
-                    3 -> {
-                        if (tx.packageChanges.isEmpty()) {
-                            item { Text("-", style = MonoTextStyle) }
-                        } else {
-                            items(tx.packageChanges) { pk ->
-                                val verb = if (pk.disabledAfter) "pm disable" else "pm enable"
-                                Text("$verb ${pk.packageName}", style = MonoTextStyle)
+                        3 -> {
+                            if (tx.packageChanges.isEmpty()) {
+                                item { EmptyTabMessage() }
+                            } else {
+                                item { PackageChangesList(tx.packageChanges) }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(12.dp))
-
+            HorizontalDivider(thickness = 0.65.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedButton(
                     onClick = onUndo,
                     enabled = !isApplying && !isDemoMode,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(46.dp),
                 ) {
-                    Text(stringResource(R.string.history_revert_tx))
+                    Text(stringResource(R.string.history_revert_tx), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onRestore,
                     enabled = !isApplying && !isDemoMode,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(46.dp),
                 ) {
-                    Text(stringResource(R.string.history_restore_point))
+                    Text(stringResource(R.string.history_restore_point), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

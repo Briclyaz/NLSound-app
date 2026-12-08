@@ -2,7 +2,6 @@ package com.nlsound.app.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,21 +9,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,26 +32,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.core.engine.PresetId
+import com.nlsound.app.core.engine.AcdbModeOption
+import com.nlsound.app.core.engine.BitDepthOption
+import com.nlsound.app.core.engine.EffectsPolicyOption
+import com.nlsound.app.core.engine.SampleRateOption
+import com.nlsound.app.core.engine.TweakConfig
+import com.nlsound.app.core.hardware.AudioFileInventory
 import com.nlsound.app.core.hardware.RomFamily
 import com.nlsound.app.core.rollback.AuditTransactionDetail
 import com.nlsound.app.core.root.CompanionModuleStatus
 import com.nlsound.app.core.root.RootManagerType
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.components.AlertStrip
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.BentoTile
-import com.nlsound.app.ui.components.FlatSectionCard
-import com.nlsound.app.ui.components.NoticeBannerCard
-import com.nlsound.app.ui.components.ScreenTitleHeader
-import com.nlsound.app.ui.components.SectionHeader
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.GroupDivider
+import com.nlsound.app.ui.components.GroupedSection
+import com.nlsound.app.ui.components.ScreenHeader
+import com.nlsound.app.ui.components.SectionLabel
+import com.nlsound.app.ui.components.SettingValueRow
+import com.nlsound.app.ui.components.SpecRow
+import com.nlsound.app.ui.components.StatusBadge
+import com.nlsound.app.ui.components.StatusDot
 import com.nlsound.app.ui.components.StatusTone
-import com.nlsound.app.ui.theme.BentoNumberStyle
 import com.nlsound.app.ui.theme.MonoTextStyle
 
 @Composable
@@ -63,51 +70,72 @@ fun OverviewScreen(
     onDismissWatchdog: () -> Unit,
     onImportLegacy: () -> Unit,
     onDisableLegacy: () -> Unit,
-    onSelectPreset: (PresetId, String) -> Unit,
+    onOpenTweaks: () -> Unit,
     onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showRebootConfirm by remember { mutableStateOf(false) }
+    var showConfigsSheet by remember { mutableStateOf(false) }
 
     val hw = state.hardware
     val env = state.rootEnv
 
-    val deviceSubtitle = buildString {
+    val deviceModelLabel = buildString {
         if (hw.manufacturer.isNotBlank()) append("${hw.manufacturer} ")
         if (hw.model.isNotBlank()) append(hw.model) else append(hw.deviceCodename)
-        append(" · ${hw.deviceCodename}")
+    }.trim()
+
+    val rootLabel = when (env.managerType) {
+        RootManagerType.MAGISK -> "Magisk ${env.managerVersion}"
+        RootManagerType.KERNELSU -> "KernelSU ${env.managerVersion}"
+        RootManagerType.KERNELSU_NEXT -> "KernelSU-Next ${env.managerVersion}"
+        RootManagerType.APATCH -> "APatch ${env.managerVersion}"
+        RootManagerType.UNKNOWN_SU -> env.managerVersion.ifBlank { "su" }
+        RootManagerType.NONE -> "Preview"
+    }.trim()
+
+    val (moduleStatusText, moduleStatusTone) = when (env.companionStatus) {
+        CompanionModuleStatus.ACTIVE -> stringResource(R.string.overview_module_active) to StatusTone.OK
+        CompanionModuleStatus.DISABLED -> stringResource(R.string.overview_module_disabled) to StatusTone.WARN
+        CompanionModuleStatus.WATCHDOG_DISABLED -> stringResource(R.string.watchdog_title) to StatusTone.ERROR
+        CompanionModuleStatus.NOT_INSTALLED -> stringResource(R.string.overview_module_not_installed) to StatusTone.NEUTRAL
     }
+
+    val activeSummary = buildActiveTweaksSummary(state.appliedConfig)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            ScreenTitleHeader(
+            ScreenHeader(
                 title = stringResource(R.string.nav_overview),
-                subtitle = deviceSubtitle,
+                subtitle = deviceModelLabel,
                 trailing = {
-                    FilledTonalIconButton(
-                        onClick = onRescan,
-                        enabled = !state.isScanning,
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Refresh,
-                            contentDescription = stringResource(R.string.overview_rescan),
-                            modifier = Modifier.size(20.dp),
-                        )
+                    IconButton(onClick = onRescan, enabled = !state.isScanning) {
+                        if (state.isScanning) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AppIcons.Refresh,
+                                contentDescription = stringResource(R.string.overview_rescan),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 },
             )
         }
 
+        // System alerts (only when active)
         if (env.isDemoMode) {
             item {
-                NoticeBannerCard(
+                AlertStrip(
                     title = "Preview",
                     body = stringResource(R.string.demo_mode_banner),
                     tone = StatusTone.WARN,
@@ -117,7 +145,7 @@ fun OverviewScreen(
 
         if (env.watchdogReport != null) {
             item {
-                NoticeBannerCard(
+                AlertStrip(
                     title = stringResource(R.string.watchdog_title),
                     body = stringResource(R.string.watchdog_body, env.watchdogReport),
                     tone = StatusTone.ERROR,
@@ -129,7 +157,7 @@ fun OverviewScreen(
 
         if (state.needsRebootBanner) {
             item {
-                NoticeBannerCard(
+                AlertStrip(
                     title = stringResource(R.string.reboot_required_title),
                     body = stringResource(R.string.reboot_required_body),
                     tone = StatusTone.WARN,
@@ -141,7 +169,7 @@ fun OverviewScreen(
 
         if (env.legacyModuleEnabled) {
             item {
-                NoticeBannerCard(
+                AlertStrip(
                     title = stringResource(R.string.legacy_module_title),
                     body = stringResource(R.string.legacy_module_body),
                     tone = StatusTone.WARN,
@@ -161,86 +189,100 @@ fun OverviewScreen(
             }
         }
 
-        // Hero Module & Root Status Card
+        // 1. Engine & Active Audio Status Summary
         item {
-            val isEngineActive = env.companionStatus == CompanionModuleStatus.ACTIVE && state.appliedConfig.activeCount > 0
-            val heroBg = if (isEngineActive) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-            val heroFg = if (isEngineActive) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
-
-            val rootLabel = when (env.managerType) {
-                RootManagerType.MAGISK -> "Magisk ${env.managerVersion}"
-                RootManagerType.KERNELSU -> "KernelSU ${env.managerVersion}"
-                RootManagerType.KERNELSU_NEXT -> "KernelSU-Next ${env.managerVersion}"
-                RootManagerType.APATCH -> "APatch ${env.managerVersion}"
-                RootManagerType.UNKNOWN_SU -> env.managerVersion.ifBlank { "su" }
-                RootManagerType.NONE -> "Preview (no root)"
-            }.trim()
-
-            val (statusText, statusTone) = when (env.companionStatus) {
-                CompanionModuleStatus.ACTIVE -> stringResource(R.string.overview_module_active) to StatusTone.OK
-                CompanionModuleStatus.DISABLED -> stringResource(R.string.overview_module_disabled) to StatusTone.WARN
-                CompanionModuleStatus.WATCHDOG_DISABLED -> stringResource(R.string.watchdog_title) to StatusTone.ERROR
-                CompanionModuleStatus.NOT_INSTALLED -> stringResource(R.string.overview_module_not_installed) to StatusTone.NEUTRAL
-            }
-
-            FlatSectionCard(containerColor = heroBg, cornerRadius = 26.dp) {
+            GroupedSection {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    ) {
+                        StatusDot(tone = moduleStatusTone, size = 9.dp)
+                        Column {
+                            Text(
+                                text = moduleStatusText,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "$rootLabel · nlsound_engine",
+                                style = MonoTextStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    StatusBadge(
+                        text = if (state.appliedConfig.activeCount > 0) {
+                            stringResource(R.string.tweaks_subtitle_active, state.appliedConfig.activeCount)
+                        } else {
+                            stringResource(R.string.option_stock)
+                        },
+                        tone = if (state.appliedConfig.activeCount > 0) StatusTone.ACCENT else StatusTone.NEUTRAL,
+                    )
+                }
+
+                GroupDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenTweaks)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        StatusPill(statusText, statusTone)
-                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = rootLabel,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = heroFg,
-                            maxLines = 1,
+                            text = activeSummary.ifBlank { stringResource(R.string.overview_all_stock) },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "nlsound_engine",
-                            style = MonoTextStyle,
-                            color = heroFg.copy(alpha = 0.72f),
-                        )
+                        if (state.pendingChangesCount > 0) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.overview_pending_draft, state.pendingChangesCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            text = state.appliedConfig.activeCount.toString(),
-                            style = BentoNumberStyle,
-                            color = heroFg,
+                            text = stringResource(R.string.overview_configure_audio),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        Text(
-                            text = stringResource(R.string.overview_active_tile),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = heroFg.copy(alpha = 0.78f),
+                        Icon(
+                            imageVector = AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
         }
 
-        // 2x2 Bento Hardware Grid
+        // 2. Full Device & Audio Hardware Specifications
         item {
-            SectionHeader(title = stringResource(R.string.overview_device_section))
-            val codecLabel = hw.codecChip?.chipModel ?: stringResource(R.string.overview_codec_soc)
-            val codecVendor = hw.codecChip?.vendorName ?: hw.socPlatform.ifBlank { "SoC" }
-
-            val ampLabel = hw.ampChip?.chipModel ?: stringResource(R.string.overview_amp_none)
-            val ampVendor = hw.ampChip?.vendorName ?: "Standard"
-
+            SectionLabel(title = stringResource(R.string.overview_device_section))
             val romLabel = when (hw.romFamily) {
                 RomFamily.OPLUS_BBK -> "OPLUS / BBK"
                 RomFamily.XIAOMI_HYPEROS -> "HyperOS / MIUI"
@@ -248,159 +290,85 @@ fun OverviewScreen(
                 RomFamily.GOOGLE_PIXEL -> "Pixel"
                 RomFamily.AOSP_GENERIC -> "AOSP"
             }
-            val socCaption = buildString {
-                append(hw.socPlatform.ifBlank { hw.hardware.ifBlank { "-" } })
-                if (hw.androidRelease.isNotBlank()) append(" · Android ${hw.androidRelease}")
+            val systemStr = buildString {
+                if (hw.androidRelease.isNotBlank()) append("Android ${hw.androidRelease} · ")
+                append(romLabel)
+            }
+            val platformStr = buildString {
+                append(hw.socPlatform.ifBlank { "-" })
+                if (hw.hardware.isNotBlank() && hw.hardware != hw.socPlatform) {
+                    append(" (${hw.hardware})")
+                }
+            }
+            val codecStr = hw.codecChip?.let { "${it.vendorName} ${it.chipModel}" }
+                ?: stringResource(R.string.overview_codec_soc)
+            val ampStr = hw.ampChip?.let { "${it.vendorName} ${it.chipModel}" }
+                ?: stringResource(R.string.overview_amp_none)
+            val acdbStr = when {
+                hw.supportsPrePatchedAcdb -> stringResource(R.string.overview_acdb_github)
+                hw.inventory.acdbFiles.isNotEmpty() -> stringResource(
+                    R.string.overview_acdb_zero_only,
+                    hw.inventory.acdbFiles.size,
+                )
+                else -> stringResource(R.string.overview_acdb_none)
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    BentoTile(
-                        label = stringResource(R.string.overview_codec),
-                        value = codecLabel,
-                        caption = codecVendor,
-                        monoValue = hw.codecChip != null,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BentoTile(
-                        label = stringResource(R.string.overview_amp),
-                        value = ampLabel,
-                        caption = ampVendor,
-                        monoValue = hw.ampChip != null,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    BentoTile(
-                        label = stringResource(R.string.overview_rom),
-                        value = romLabel,
-                        caption = socCaption,
-                        modifier = Modifier.weight(1.35f),
-                    )
-                    BentoTile(
-                        label = stringResource(R.string.overview_configs_tile),
-                        value = hw.inventory.totalDiscoveredFiles.toString(),
-                        caption = hw.matchedTinymixProfileId ?: "generic",
-                        largeValue = true,
-                        modifier = Modifier.weight(0.95f),
-                    )
-                }
+            GroupedSection {
+                SpecRow(label = stringResource(R.string.overview_device_model), value = deviceModelLabel)
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_codename), value = hw.deviceCodename, monoValue = true)
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_rom), value = systemStr)
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_soc), value = platformStr, monoValue = true)
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_codec), value = codecStr)
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_amp), value = ampStr)
+                GroupDivider()
+                SpecRow(
+                    label = stringResource(R.string.overview_tinymix_profile),
+                    value = hw.matchedTinymixProfileId ?: stringResource(R.string.overview_tinymix_generic),
+                    monoValue = hw.matchedTinymixProfileId != null,
+                )
+                GroupDivider()
+                SpecRow(label = stringResource(R.string.overview_acdb_support), value = acdbStr)
             }
         }
 
-        // Direct History & Rollback Bento Card
+        // 3. Discovered Configs & Audit History
         item {
+            SectionLabel(title = stringResource(R.string.overview_system_section))
             val lastTx = history.firstOrNull()
-            FlatSectionCard(cornerRadius = 22.dp) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenHistory)
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = AppIcons.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.overview_history_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (lastTx != null) {
-                                "${stringResource(R.string.overview_history_count, history.size)} · ${lastTx.summary}"
-                            } else {
-                                stringResource(R.string.overview_history_empty)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = AppIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            GroupedSection {
+                SettingValueRow(
+                    title = stringResource(R.string.overview_discovered_configs),
+                    leadingIcon = AppIcons.FileCode,
+                    value = stringResource(
+                        R.string.overview_discovered_configs_value,
+                        hw.inventory.totalDiscoveredFiles,
+                    ),
+                    monoValue = false,
+                    onClick = { showConfigsSheet = true },
+                )
+                GroupDivider(insetStart = 48.dp)
+                SettingValueRow(
+                    title = stringResource(R.string.overview_history_title),
+                    subtitle = lastTx?.summary ?: stringResource(R.string.overview_history_empty),
+                    leadingIcon = AppIcons.History,
+                    value = if (history.isNotEmpty()) history.size.toString() else null,
+                    monoValue = true,
+                    onClick = onOpenHistory,
+                )
             }
         }
+    }
 
-        // Curated Ready-Made Sets
-        item {
-            SectionHeader(title = stringResource(R.string.presets_section))
-            FlatSectionCard(cornerRadius = 22.dp) {
-                Column {
-                    val presets = listOf(
-                        Triple(PresetId.BASIC, stringResource(R.string.preset_basic_title), stringResource(R.string.preset_basic_desc)),
-                        Triple(PresetId.NO_DSP, stringResource(R.string.preset_no_dsp_title), stringResource(R.string.preset_no_dsp_desc)),
-                        Triple(PresetId.HIGHER_VOLUME, stringResource(R.string.preset_louder_title), stringResource(R.string.preset_louder_desc)),
-                        Triple(PresetId.BT_AND_DIRECT, stringResource(R.string.preset_bt_direct_title), stringResource(R.string.preset_bt_direct_desc)),
-                        Triple(PresetId.STOCK, stringResource(R.string.preset_stock_title), stringResource(R.string.preset_stock_desc)),
-                    )
-                    presets.forEachIndexed { idx, (id, title, desc) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onSelectPreset(id, title) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Icon(
-                                imageVector = AppIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        if (idx < presets.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    if (showConfigsSheet) {
+        DiscoveredConfigsSheet(
+            inventory = hw.inventory,
+            onDismiss = { showConfigsSheet = false },
+        )
     }
 
     if (showRebootConfirm) {
@@ -424,5 +392,149 @@ fun OverviewScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun buildActiveTweaksSummary(cfg: TweakConfig): String {
+    if (cfg.isAllStock) return ""
+    val parts = buildList {
+        when (cfg.bitDepth) {
+            BitDepthOption.BIT_16 -> add("16 bit")
+            BitDepthOption.BIT_24 -> add("24 bit")
+            BitDepthOption.BIT_32 -> add("32 bit")
+            BitDepthOption.FLOAT -> add("Float")
+            BitDepthOption.STOCK -> Unit
+        }
+        when (cfg.sampleRate) {
+            SampleRateOption.HZ_44100 -> add("44.1 kHz")
+            SampleRateOption.HZ_48000 -> add("48 kHz")
+            SampleRateOption.HZ_96000 -> add("96 kHz")
+            SampleRateOption.HZ_192000 -> add("192 kHz")
+            SampleRateOption.HZ_384000 -> add("384 kHz")
+            SampleRateOption.STOCK -> Unit
+        }
+        cfg.mediaVolumeGain.level?.let { add("RX $it") }
+        cfg.micSensitivityGain.level?.let { add("MIC $it") }
+        cfg.volumeSteps.steps?.let { add("${it} steps") }
+        if (cfg.disableLimitersAndDrc) add("DRC off")
+        if (cfg.headphoneHpf4Hz) add("HPF 4 Hz")
+        if (cfg.directPcmRouting) add("Direct PCM")
+        if (cfg.buildPropEngineTweaks) add("AAudio")
+        if (cfg.bluetoothOptimization) add("Bluetooth")
+        when (cfg.effectsPolicy) {
+            EffectsPolicyOption.PARTIAL -> add("Effects: part")
+            EffectsPolicyOption.DISABLE_ALL -> add("Effects: off")
+            EffectsPolicyOption.STOCK -> Unit
+        }
+        if (cfg.dolbyAtmosTuning && cfg.effectsPolicy != EffectsPolicyOption.DISABLE_ALL) add("Dolby")
+        if (cfg.unlockVendorFeatures) add("Vendor flags")
+        if (cfg.hardwareTinymixTweaks) add("ALSA")
+        if (cfg.acdbMode != AcdbModeOption.STOCK) add("ACDB")
+        if (cfg.usbDacMicFix) add("USB mic fix")
+    }
+    return parts.joinToString(" · ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiscoveredConfigsSheet(
+    inventory: AudioFileInventory,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val groups = remember(inventory) {
+        listOf(
+            "Mixer Paths" to inventory.mixerPaths,
+            "Audio Policy" to inventory.audioPolicies,
+            "Volume Tables" to inventory.volumeTables,
+            "Resource Manager" to inventory.resourceManagers,
+            "Platform Info" to inventory.platformInfos,
+            "Audio Configs" to inventory.audioConfigs,
+            "IO / Output Policy" to (inventory.ioPolicies + inventory.outputPolicies).distinct(),
+            "Backend Conf" to inventory.backendConfs,
+            "Audio Effects" to (inventory.audioEffectsXml + inventory.audioEffectsConf).distinct(),
+            "Dolby Atmos" to (inventory.dolbyDax + inventory.dolbyCodecs).distinct(),
+            "Media Codecs" to inventory.mediaCodecs,
+            "Vendor Features" to (inventory.deviceFeatures + inventory.deviceFeaturesNew).distinct(),
+            "Mic & Devices" to (inventory.micCharacteristics + inventory.audioDevices + inventory.aurisysConfigs + inventory.audioParamOptions).distinct(),
+            "ACDB Calibration" to inventory.acdbFiles,
+            "TFA98xx Firmware" to inventory.tfaContainers,
+            "Kernel Sysfs" to (inventory.substreamsSysfs + inventory.highPerfSysfs).distinct(),
+        ).filter { it.second.isNotEmpty() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.overview_discovered_configs),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                StatusBadge(
+                    text = inventory.totalDiscoveredFiles.toString(),
+                    tone = StatusTone.NEUTRAL,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
+            if (groups.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.overview_discovered_configs_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(groups, key = { it.first }) { (groupTitle, paths) ->
+                        Column {
+                            SectionLabel(
+                                title = groupTitle,
+                                trailing = {
+                                    Text(
+                                        text = paths.size.toString(),
+                                        style = MonoTextStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                            GroupedSection {
+                                paths.forEachIndexed { idx, path ->
+                                    Text(
+                                        text = path,
+                                        style = MonoTextStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    )
+                                    if (idx < paths.lastIndex) GroupDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

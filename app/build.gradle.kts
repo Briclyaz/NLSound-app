@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +7,30 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+val localKeystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.isFile) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningValue(envName: String, propName: String): String? {
+    return System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: localKeystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
+}
+
+val releaseStorePath = resolveSigningValue("SIGNING_KEYSTORE_PATH", "storeFile")
+val releaseStorePassword = resolveSigningValue("SIGNING_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = resolveSigningValue("SIGNING_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = resolveSigningValue("SIGNING_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+val ciVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.nlsound.app"
@@ -15,8 +40,8 @@ android {
         applicationId = "com.nlsound.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciVersionCode ?: 1
+        versionName = ciVersionName ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -29,10 +54,27 @@ android {
         localeFilters += listOf("en", "ru")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

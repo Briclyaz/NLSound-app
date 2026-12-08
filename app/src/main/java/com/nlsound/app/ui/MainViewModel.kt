@@ -14,16 +14,24 @@ import com.nlsound.app.core.engine.PatchPlan
 import com.nlsound.app.core.engine.PresetId
 import com.nlsound.app.core.engine.TweakConfig
 import com.nlsound.app.core.hardware.DeviceHardwareProfile
+import com.nlsound.app.core.hardware.DeviceProfilesCatalog
 import com.nlsound.app.core.migration.LegacySettingsImporter
 import com.nlsound.app.core.migration.ProfileSerializer
 import com.nlsound.app.core.patcher.AudioPatchFunctions
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.app.core.rollback.AuditTransactionDetail
+import com.nlsound.app.core.rollback.BaselineSnapshotMeta
+import com.nlsound.app.core.rollback.PublicBackupStatus
 import com.nlsound.app.core.rollback.TransactionTrigger
 import com.nlsound.app.core.root.RootEnvironment
 import com.nlsound.app.core.root.RootPaths
 import com.nlsound.app.core.root.RootShell
+import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.app.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +40,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 enum class RootGateStatus {
     CHECKING,
@@ -49,6 +59,21 @@ enum class SplashStage(val progress: Float) {
     READY(1.0f),
 }
 
+data class PendingBackupPrompt(
+    val plan: PatchPlan,
+    val filePaths: List<String>,
+    val summary: String,
+    val trigger: TransactionTrigger,
+    val hotRestartAudio: Boolean,
+    val isUsbMicAction: Boolean = false,
+    val usbMicTargetValue: Boolean = false,
+    val isRunningBackup: Boolean = false,
+    val completedFiles: Int = 0,
+    val totalFiles: Int = filePaths.size,
+    val currentFilePath: String = "",
+    val errorMessage: String? = null,
+)
+
 data class AppUiState(
     val rootGate: RootGateStatus = RootGateStatus.CHECKING,
     val splashStage: SplashStage = SplashStage.CHECKING_ROOT,
@@ -57,7 +82,11 @@ data class AppUiState(
     val hardware: DeviceHardwareProfile = DeviceHardwareProfile(),
     val appliedConfig: TweakConfig = TweakConfig(),
     val draftConfig: TweakConfig = TweakConfig(),
+    val livePlan: PatchPlan? = null,
+    val isComputingLivePlan: Boolean = false,
     val pendingPlan: PatchPlan? = null,
+    val backupPrompt: PendingBackupPrompt? = null,
+    val backupStatus: PublicBackupStatus = PublicBackupStatus(),
     val isScanning: Boolean = false,
     val isBuildingPlan: Boolean = false,
     val isApplying: Boolean = false,
@@ -68,12 +97,19 @@ data class AppUiState(
     val isRefreshingDiag: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
+    val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
+    val maxDisplayRefreshHz: Int = 60,
     val appLanguageTag: String = "", // "" = system, "en", "ru"
     val lastSupportArchive: File? = null,
     val snackbarMessage: String? = null,
 ) {
     val pendingChangesCount: Int
         get() = draftConfig.diffCountFrom(appliedConfig)
+}
+
+private sealed class CachedStockFile {
+    class Present(val bytes: ByteArray) : CachedStockFile()
+    data object Missing : CachedStockFile()
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,8 +130,135 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.demoShell
         }
 
+    // In-memory stock file cache powering instant real-time diff calculation while editing
+    private val stockFileCache = ConcurrentHashMap<String, CachedStockFile>()
+
+    @Volatile
+    private var cachedBaselineMeta: BaselineSnapshotMeta? = null
+
+    @Volatile
+    private var cachedCatalog: DeviceProfilesCatalog? = null
+
+    private var livePlanJob: Job? = null
+
     init {
         checkRootAndBootstrap()
+    }
+
+    private fun clearPreviewCaches() {
+        stockFileCache.clear()
+        cachedBaselineMeta = null
+        cachedCatalog = null
+    }
+
+    private suspend fun getOrLoadCatalog(): DeviceProfilesCatalog {
+        cachedCatalog?.let { return it }
+        val loaded = withContext(Dispatchers.IO) { container.profileRepository.loadProfiles() }
+        cachedCatalog = loaded
+        return loaded
+    }
+
+    private suspend fun getOrLoadBaselineMeta(shell: RootShell): BaselineSnapshotMeta {
+        cachedBaselineMeta?.let { return it }
+        val loaded = withContext(Dispatchers.IO) { container.baselineStore.loadMeta(shell) }
+        cachedBaselineMeta = loaded
+        return loaded
+    }
+
+    private suspend fun readCachedStockBytes(
+        shell: RootShell,
+        meta: BaselineSnapshotMeta,
+        path: String,
+    ): ByteArray? {
+        stockFileCache[path]?.let { entry ->
+            return when (entry) {
+                is CachedStockFile.Present -> entry.bytes
+                CachedStockFile.Missing -> null
+            }
+        }
+        val bytes = withContext(Dispatchers.IO) {
+            container.baselineStore.readPristineOriginalBytes(
+                shell = shell,
+                systemPath = path,
+                captureIfMissing = false,
+                meta = meta,
+            )
+        }
+        stockFileCache[path] = if (bytes != null) {
+            CachedStockFile.Present(bytes)
+        } else {
+            CachedStockFile.Missing
+        }
+        return bytes
+    }
+
+    private fun scheduleLivePlanRecalc() {
+        livePlanJob?.cancel()
+        val snapshot = _uiState.value
+        if (snapshot.draftConfig == snapshot.appliedConfig) {
+            _uiState.update { it.copy(livePlan = null, isComputingLivePlan = false) }
+            return
+        }
+        livePlanJob = viewModelScope.launch {
+            _uiState.update { it.copy(isComputingLivePlan = true) }
+            delay(45L)
+            try {
+                val plan = buildCachedPlan(
+                    previousConfig = snapshot.appliedConfig,
+                    targetConfig = snapshot.draftConfig,
+                    hw = snapshot.hardware,
+                    shell = activeShell,
+                )
+                _uiState.update { cur ->
+                    if (cur.draftConfig == snapshot.draftConfig && cur.appliedConfig == snapshot.appliedConfig) {
+                        cur.copy(livePlan = plan, isComputingLivePlan = false)
+                    } else {
+                        cur
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(isComputingLivePlan = false) }
+            }
+        }
+    }
+
+    private suspend fun buildCachedPlan(
+        previousConfig: TweakConfig,
+        targetConfig: TweakConfig,
+        hw: DeviceHardwareProfile,
+        shell: RootShell,
+        prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
+    ): PatchPlan = withContext(Dispatchers.Default) {
+        val catalog = getOrLoadCatalog()
+        val meta = getOrLoadBaselineMeta(shell)
+        container.patchPlanner.buildPlan(
+            shell = shell,
+            hw = hw,
+            catalog = catalog,
+            previousConfig = previousConfig,
+            targetConfig = targetConfig,
+            prePatchedAcdbFiles = prePatchedAcdbFiles,
+            stockReader = { path -> readCachedStockBytes(shell, meta, path) },
+            cachedMeta = meta,
+        )
+    }
+
+    /**
+     * Computes a real-time isolated diff for a single tweak editor sheet using the warm cache.
+     */
+    suspend fun previewTweakDelta(
+        previousConfig: TweakConfig,
+        targetConfig: TweakConfig,
+    ): PatchPlan {
+        val state = _uiState.value
+        return buildCachedPlan(
+            previousConfig = previousConfig.sanitizedForHardware(state.hardware),
+            targetConfig = targetConfig.sanitizedForHardware(state.hardware),
+            hw = state.hardware,
+            shell = activeShell,
+        )
     }
 
     private fun loadInitialUiState(): AppUiState {
@@ -103,16 +266,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val themeStr = prefs.getString("theme_mode", ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name
         val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
         val dynamic = prefs.getBoolean("dynamic_color", false)
+        val rrStr = prefs.getString("refresh_rate_mode", RefreshRateMode.MAX_HIGH.name) ?: RefreshRateMode.MAX_HIGH.name
+        val refreshRateMode = runCatching { RefreshRateMode.valueOf(rrStr) }.getOrDefault(RefreshRateMode.MAX_HIGH)
         val localeMgr = getApplication<Application>().getSystemService(LocaleManager::class.java)
         val langTag = localeMgr?.applicationLocales?.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()
         return AppUiState(
             themeMode = themeMode,
             useDynamicColor = dynamic,
+            refreshRateMode = refreshRateMode,
             appLanguageTag = langTag,
         )
     }
 
     fun checkRootAndBootstrap() {
+        clearPreviewCaches()
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -120,6 +287,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     splashStage = SplashStage.CHECKING_ROOT,
                     isBootstrapping = true,
                     isScanning = true,
+                    livePlan = null,
+                    pendingPlan = null,
                 )
             }
             val granted = container.rootDetector.checkRootGranted()
@@ -151,6 +320,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
             val activeCfg = container.transactionExecutor.loadActiveConfig(container.liveShell)
                 .sanitizedForHardware(hw)
+            val backupStatus = container.publicBackupManager.inspectStatus(container.liveShell)
 
             _uiState.update { state ->
                 state.copy(
@@ -158,6 +328,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hardware = hw,
                     appliedConfig = activeCfg,
                     draftConfig = activeCfg,
+                    backupStatus = backupStatus,
                     splashStage = SplashStage.READY,
                     isBootstrapping = false,
                     isScanning = false,
@@ -167,12 +338,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enterDemoPreview() {
+        clearPreviewCaches()
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     rootGate = RootGateStatus.DEMO_PREVIEW,
                     splashStage = SplashStage.READY,
                     isBootstrapping = false,
+                    livePlan = null,
+                    pendingPlan = null,
                 )
             }
             refreshSystemState()
@@ -180,12 +354,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSystemState() {
+        clearPreviewCaches()
         viewModelScope.launch {
             _uiState.update { it.copy(isScanning = true) }
             val shell = activeShell
             val env = container.rootDetector.inspect(shell)
             val hw = container.hardwareScanner.scan(shell)
             val activeCfg = container.transactionExecutor.loadActiveConfig(shell).sanitizedForHardware(hw)
+            val backupStatus = container.publicBackupManager.inspectStatus(shell)
             _uiState.update { state ->
                 val keepDraft = state.pendingChangesCount > 0 && state.hardware.deviceCodename == hw.deviceCodename
                 state.copy(
@@ -193,9 +369,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     hardware = hw,
                     appliedConfig = activeCfg,
                     draftConfig = if (keepDraft) state.draftConfig.sanitizedForHardware(hw) else activeCfg,
+                    backupStatus = backupStatus,
                     isScanning = false,
                 )
             }
+            scheduleLivePlanRecalc()
         }
     }
 
@@ -208,18 +386,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingSummary = "",
             )
         }
+        scheduleLivePlanRecalc()
     }
 
     fun discardDraft() {
+        livePlanJob?.cancel()
         _uiState.update {
             it.copy(
                 draftConfig = it.appliedConfig,
+                livePlan = null,
+                isComputingLivePlan = false,
                 pendingPlan = null,
             )
         }
     }
 
-    fun applyPresetToDraft(preset: PresetId, presetTitle: String) {
+    fun applyPresetToDraft(preset: PresetId, presetTitle: String, openInspector: Boolean = false) {
         _uiState.update { state ->
             val next = CuratedPresets.configFor(preset, state.hardware)
             state.copy(
@@ -228,20 +410,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingSummary = "Preset: $presetTitle",
             )
         }
-        openPlanPreview()
+        scheduleLivePlanRecalc()
+        if (openInspector) {
+            openPlanPreview()
+        }
     }
 
     fun openPlanPreview() {
         viewModelScope.launch {
             val state = _uiState.value
+            val needsAcdbDownload = state.draftConfig.acdbMode == AcdbModeOption.PREPATCHED_GITHUB &&
+                state.appliedConfig.acdbMode != AcdbModeOption.PREPATCHED_GITHUB
+
+            // Fast path: reuse warm livePlan immediately if it matches current draft and needs no network fetch
+            val existingLive = state.livePlan
+            if (!needsAcdbDownload &&
+                existingLive != null &&
+                existingLive.previousConfig == state.appliedConfig &&
+                existingLive.targetConfig == state.draftConfig
+            ) {
+                _uiState.update { it.copy(pendingPlan = existingLive, isBuildingPlan = false) }
+                return@launch
+            }
+
             _uiState.update { it.copy(isBuildingPlan = true) }
             val shell = activeShell
-            val catalog = container.profileRepository.loadProfiles()
 
             var acdbEntries: Map<String, ByteArray> = emptyMap()
-            if (state.draftConfig.acdbMode == AcdbModeOption.PREPATCHED_GITHUB &&
-                state.appliedConfig.acdbMode != AcdbModeOption.PREPATCHED_GITHUB
-            ) {
+            if (needsAcdbDownload) {
                 val acdbCatalog = container.profileRepository.loadAcdbCatalog()
                 val res = container.gitHubFetcher.downloadPrePatchedAcdb(
                     state.hardware.deviceCodename,
@@ -259,17 +455,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
             }
 
-            val plan = container.patchPlanner.buildPlan(
-                shell = shell,
-                hw = state.hardware,
-                catalog = catalog,
+            val plan = buildCachedPlan(
                 previousConfig = state.appliedConfig,
                 targetConfig = state.draftConfig,
+                hw = state.hardware,
+                shell = shell,
                 prePatchedAcdbFiles = acdbEntries,
             )
 
             _uiState.update {
                 it.copy(
+                    livePlan = plan,
                     pendingPlan = plan,
                     isBuildingPlan = false,
                 )
@@ -294,42 +490,168 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isApplying = true) }
-            val summary = state.pendingSummary.ifBlank {
-                "Updated settings (${plan.fileChanges.size} files, ${plan.propChanges.size} props, ${plan.alsaChanges.size} ALSA)"
+        val summary = state.pendingSummary.ifBlank {
+            "Updated settings (${plan.fileChanges.size} files, ${plan.propChanges.size} props, ${plan.alsaChanges.size} ALSA)"
+        }
+        val filesToBackup = plan.fileChanges
+            .filter { it.action != "REMOVED_OVERLAY" }
+            .map { it.originalPath }
+            .distinct()
+
+        if (filesToBackup.isEmpty()) {
+            viewModelScope.launch {
+                executePlanInternal(
+                    plan = plan,
+                    trigger = state.pendingTrigger,
+                    summary = summary,
+                    hotRestartAudio = hotRestartAudio,
+                    backupCreatedNote = null,
+                )
             }
-            val res = container.transactionExecutor.execute(
-                shell = container.liveShell,
-                plan = plan,
-                trigger = state.pendingTrigger,
-                summary = summary,
-                hotRestartAudio = hotRestartAudio,
-            )
-            if (res.success) {
-                val env = container.rootDetector.inspect(container.liveShell)
+        } else {
+            viewModelScope.launch {
+                val status = container.publicBackupManager.inspectStatus(container.liveShell)
                 _uiState.update {
                     it.copy(
-                        isApplying = false,
-                        pendingPlan = null,
-                        rootEnv = env,
-                        appliedConfig = plan.targetConfig,
-                        draftConfig = plan.targetConfig,
-                        needsRebootBanner = it.needsRebootBanner || plan.requiresReboot,
-                        snackbarMessage = if (plan.requiresReboot) {
-                            "Changes applied. Reboot recommended for full effect."
-                        } else {
-                            "Changes applied."
-                        },
+                        backupStatus = status,
+                        backupPrompt = PendingBackupPrompt(
+                            plan = plan,
+                            filePaths = filesToBackup,
+                            summary = summary,
+                            trigger = state.pendingTrigger,
+                            hotRestartAudio = hotRestartAudio,
+                        ),
                     )
                 }
+            }
+        }
+    }
+
+    fun dismissBackupPrompt() {
+        val current = _uiState.value.backupPrompt ?: return
+        if (current.isRunningBackup) return
+        _uiState.update { it.copy(backupPrompt = null) }
+    }
+
+    fun confirmBackupAndExecute(createBackup: Boolean) {
+        val state = _uiState.value
+        val prompt = state.backupPrompt ?: return
+        if (prompt.isRunningBackup) return
+
+        viewModelScope.launch {
+            var backupNote: String? = null
+            if (createBackup) {
+                _uiState.update {
+                    it.copy(
+                        backupPrompt = prompt.copy(
+                            isRunningBackup = true,
+                            completedFiles = 0,
+                            totalFiles = prompt.filePaths.size,
+                            currentFilePath = prompt.filePaths.firstOrNull().orEmpty(),
+                            errorMessage = null,
+                        ),
+                    )
+                }
+                val backupRes = withContext(Dispatchers.IO) {
+                    container.publicBackupManager.backupFilesBeforeApply(
+                        shell = container.liveShell,
+                        filePaths = prompt.filePaths,
+                        deviceCodename = state.hardware.deviceCodename,
+                        reason = prompt.summary,
+                    ) { completed, total, currentPath ->
+                        _uiState.update { cur ->
+                            cur.copy(
+                                backupPrompt = cur.backupPrompt?.copy(
+                                    completedFiles = completed,
+                                    totalFiles = total,
+                                    currentFilePath = currentPath,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (!backupRes.success) {
+                    // Safe abort: never mutate system files if requested backup failed
+                    _uiState.update { cur ->
+                        cur.copy(
+                            backupPrompt = cur.backupPrompt?.copy(
+                                isRunningBackup = false,
+                                errorMessage = backupRes.errorMessage ?: "Backup failed.",
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+
+                val updatedStatus = container.publicBackupManager.inspectStatus(container.liveShell)
+                _uiState.update { it.copy(backupStatus = updatedStatus) }
+                backupNote = "Backup saved (${backupRes.copiedSnapshotCount} files)."
+            }
+
+            _uiState.update { it.copy(backupPrompt = null) }
+
+            if (prompt.isUsbMicAction) {
+                executeUsbMicPlanInternal(
+                    plan = prompt.plan,
+                    targetValue = prompt.usbMicTargetValue,
+                    backupCreatedNote = backupNote,
+                )
             } else {
-                _uiState.update {
-                    it.copy(
-                        isApplying = false,
-                        snackbarMessage = res.errorMessage ?: "Apply failed",
-                    )
-                }
+                executePlanInternal(
+                    plan = prompt.plan,
+                    trigger = prompt.trigger,
+                    summary = prompt.summary,
+                    hotRestartAudio = prompt.hotRestartAudio,
+                    backupCreatedNote = backupNote,
+                )
+            }
+        }
+    }
+
+    private suspend fun executePlanInternal(
+        plan: PatchPlan,
+        trigger: TransactionTrigger,
+        summary: String,
+        hotRestartAudio: Boolean,
+        backupCreatedNote: String?,
+    ) {
+        _uiState.update { it.copy(isApplying = true) }
+        val res = container.transactionExecutor.execute(
+            shell = container.liveShell,
+            plan = plan,
+            trigger = trigger,
+            summary = summary,
+            hotRestartAudio = hotRestartAudio,
+        )
+        if (res.success) {
+            clearPreviewCaches()
+            val env = container.rootDetector.inspect(container.liveShell)
+            val baseMsg = if (plan.requiresReboot) {
+                "Changes applied. Reboot recommended for full effect."
+            } else {
+                "Changes applied."
+            }
+            val msg = if (backupCreatedNote != null) "$backupCreatedNote $baseMsg" else baseMsg
+            _uiState.update {
+                it.copy(
+                    isApplying = false,
+                    pendingPlan = null,
+                    livePlan = null,
+                    isComputingLivePlan = false,
+                    rootEnv = env,
+                    appliedConfig = plan.targetConfig,
+                    draftConfig = plan.targetConfig,
+                    needsRebootBanner = it.needsRebootBanner || plan.requiresReboot,
+                    snackbarMessage = msg,
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isApplying = false,
+                    snackbarMessage = res.errorMessage ?: "Apply failed",
+                )
             }
         }
     }
@@ -341,7 +663,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
-            val catalog = container.profileRepository.loadProfiles()
+            val catalog = getOrLoadCatalog()
             val res = container.rollbackCoordinator.undoTransaction(
                 shell = container.liveShell,
                 hw = _uiState.value.hardware,
@@ -359,7 +681,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
-            val catalog = container.profileRepository.loadProfiles()
+            val catalog = getOrLoadCatalog()
             val res = container.rollbackCoordinator.restoreToTransactionState(
                 shell = container.liveShell,
                 hw = _uiState.value.hardware,
@@ -377,7 +699,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
-            val catalog = container.profileRepository.loadProfiles()
+            val catalog = getOrLoadCatalog()
             val res = container.rollbackCoordinator.fullStockRestore(
                 shell = container.liveShell,
                 hw = _uiState.value.hardware,
@@ -388,6 +710,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun finishRollback(success: Boolean, error: String?, needsReboot: Boolean) {
+        clearPreviewCaches()
         val env = container.rootDetector.inspect(container.liveShell)
         val activeCfg = container.transactionExecutor.loadActiveConfig(container.liveShell)
         _uiState.update {
@@ -396,6 +719,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rootEnv = env,
                 appliedConfig = activeCfg,
                 draftConfig = activeCfg,
+                livePlan = null,
+                isComputingLivePlan = false,
                 pendingPlan = null,
                 needsRebootBanner = it.needsRebootBanner || needsReboot,
                 snackbarMessage = if (success) "State restored." else (error ?: "Restore failed"),
@@ -421,6 +746,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pendingSummary = "Imported from legacy /data/adb/modules/NLSound/settings.nls",
                     )
                 }
+                scheduleLivePlanRecalc()
                 openPlanPreview()
             } else {
                 _uiState.update {
@@ -461,7 +787,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshingDiag = true) }
             val state = _uiState.value
-            val catalog = container.profileRepository.loadProfiles()
+            val catalog = getOrLoadCatalog()
             val expectedRules = AudioPatchFunctions.resolveTinymixRules(
                 state.appliedConfig,
                 state.hardware,
@@ -483,11 +809,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isApplying = true) }
             val state = _uiState.value
             val next = !state.appliedConfig.usbDacMicFix
             val target = state.appliedConfig.copy(usbDacMicFix = next)
-            val catalog = container.profileRepository.loadProfiles()
+            val catalog = getOrLoadCatalog()
             val plan = container.patchPlanner.buildPlan(
                 container.liveShell,
                 state.hardware,
@@ -495,27 +820,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 state.appliedConfig,
                 target,
             )
-            val res = container.transactionExecutor.execute(
-                shell = container.liveShell,
-                plan = plan,
-                trigger = TransactionTrigger.MANUAL,
-                summary = if (next) "USB DAC mic fix: ON" else "USB DAC mic fix: OFF",
-                hotRestartAudio = true,
-            )
-            _uiState.update {
-                it.copy(
-                    isApplying = false,
-                    appliedConfig = if (res.success) target else it.appliedConfig,
-                    draftConfig = if (res.success) it.draftConfig.copy(usbDacMicFix = next) else it.draftConfig,
-                    snackbarMessage = if (res.success) {
-                        "USB DAC mic setting updated. Replug USB DAC."
-                    } else {
-                        res.errorMessage ?: "Failed to update USB mic fix"
-                    },
-                )
+            val filesToBackup = plan.fileChanges
+                .filter { it.action != "REMOVED_OVERLAY" }
+                .map { it.originalPath }
+                .distinct()
+
+            if (filesToBackup.isNotEmpty()) {
+                val status = container.publicBackupManager.inspectStatus(container.liveShell)
+                _uiState.update {
+                    it.copy(
+                        backupStatus = status,
+                        backupPrompt = PendingBackupPrompt(
+                            plan = plan,
+                            filePaths = filesToBackup,
+                            summary = if (next) "USB DAC mic fix: ON" else "USB DAC mic fix: OFF",
+                            trigger = TransactionTrigger.MANUAL,
+                            hotRestartAudio = true,
+                            isUsbMicAction = true,
+                            usbMicTargetValue = next,
+                        ),
+                    )
+                }
+            } else {
+                executeUsbMicPlanInternal(plan, next, backupCreatedNote = null)
             }
-            refreshDiagnostics()
         }
+    }
+
+    private suspend fun executeUsbMicPlanInternal(
+        plan: PatchPlan,
+        targetValue: Boolean,
+        backupCreatedNote: String?,
+    ) {
+        _uiState.update { it.copy(isApplying = true) }
+        val res = container.transactionExecutor.execute(
+            shell = container.liveShell,
+            plan = plan,
+            trigger = TransactionTrigger.MANUAL,
+            summary = if (targetValue) "USB DAC mic fix: ON" else "USB DAC mic fix: OFF",
+            hotRestartAudio = true,
+        )
+        if (res.success) clearPreviewCaches()
+        val okMsg = if (backupCreatedNote != null) {
+            "$backupCreatedNote USB DAC mic updated. Replug USB DAC."
+        } else {
+            "USB DAC mic setting updated. Replug USB DAC."
+        }
+        _uiState.update {
+            it.copy(
+                isApplying = false,
+                appliedConfig = if (res.success) plan.targetConfig else it.appliedConfig,
+                draftConfig = if (res.success) it.draftConfig.copy(usbDacMicFix = targetValue) else it.draftConfig,
+                snackbarMessage = if (res.success) okMsg else (res.errorMessage ?: "Failed to update USB mic fix"),
+            )
+        }
+        scheduleLivePlanRecalc()
+        refreshDiagnostics()
     }
 
     fun restartAudioStack() {
@@ -566,6 +926,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pendingSummary = "Imported profile: ${imported.name}",
                     )
                 }
+                scheduleLivePlanRecalc()
                 openPlanPreview()
             }
             .onFailure { err ->
@@ -579,6 +940,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess { raw ->
                 container.profileRepository.saveUpdatedProfiles(raw)
                     .onSuccess { catalog ->
+                        clearPreviewCaches()
                         _uiState.update {
                             it.copy(snackbarMessage = "Profiles updated (${catalog.profiles.size} device profiles).")
                         }
@@ -607,6 +969,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicColor(enabled: Boolean) {
         container.prefs.edit().putBoolean("dynamic_color", enabled).apply()
         _uiState.update { it.copy(useDynamicColor = enabled) }
+    }
+
+    fun setRefreshRateMode(mode: RefreshRateMode) {
+        container.prefs.edit().putString("refresh_rate_mode", mode.name).apply()
+        _uiState.update { it.copy(refreshRateMode = mode) }
+    }
+
+    fun updateMaxDisplayRefreshHz(hz: Int) {
+        _uiState.update { it.copy(maxDisplayRefreshHz = hz.coerceAtLeast(60)) }
     }
 
     fun setAppLanguage(tag: String) {

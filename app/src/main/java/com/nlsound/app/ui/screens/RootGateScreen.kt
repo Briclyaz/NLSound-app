@@ -21,7 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.RootGateStatus
-import com.nlsound.app.ui.components.FlatSectionCard
+import com.nlsound.app.ui.components.GroupedSection
 import com.nlsound.app.ui.components.NLMonogramLogo
 
 @Composable
@@ -47,7 +47,7 @@ fun RootGateScreen(
         }
 
         NLMonogramLogo(
-            size = 76.dp,
+            size = 72.dp,
             badgeColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         )
         Spacer(modifier = Modifier.height(22.dp))
@@ -56,32 +56,32 @@ fun RootGateScreen(
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        Spacer(modifier = Modifier.height(10.dp))
-        FlatSectionCard(cornerRadius = 22.dp) {
+        Spacer(modifier = Modifier.height(12.dp))
+        GroupedSection {
             Text(
                 text = stringResource(R.string.root_required_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(16.dp),
             )
         }
         Spacer(modifier = Modifier.height(24.dp))
         Button(
             onClick = onRetry,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(50.dp),
         ) {
             Text(stringResource(R.string.root_retry), style = MaterialTheme.typography.labelLarge)
         }
         Spacer(modifier = Modifier.height(10.dp))
         OutlinedButton(
             onClick = onOpenDemo,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
+                .height(50.dp),
         ) {
             Text(stringResource(R.string.root_open_demo), style = MaterialTheme.typography.labelLarge)
         }

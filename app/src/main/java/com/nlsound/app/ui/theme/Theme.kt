@@ -42,121 +42,135 @@ data class StatusPalette(
 )
 
 private val LightStatusPalette = StatusPalette(
-    okText = Color(0xFF19683E),
-    okContainer = Color(0xFFDFF3E7),
-    warnText = Color(0xFF944C0A),
-    warnContainer = Color(0xFFFCECD9),
-    errorText = Color(0xFFA62A24),
-    errorContainer = Color(0xFFFCE4E2),
-    diffAddBg = Color(0xFFE4F4E9),
-    diffDelBg = Color(0xFFFCE6E4),
-    diffAddText = Color(0xFF135C32),
-    diffDelText = Color(0xFF9B221E),
+    okText = Color(0xFF146338),
+    okContainer = Color(0xFFE3F5EB),
+    warnText = Color(0xFF944A07),
+    warnContainer = Color(0xFFFEF0DF),
+    errorText = Color(0xFFB42318),
+    errorContainer = Color(0xFFFEECEB),
+    diffAddBg = Color(0xFFE6F6EC),
+    diffDelBg = Color(0xFFFCE8E6),
+    diffAddText = Color(0xFF115E31),
+    diffDelText = Color(0xFFA61D17),
     brandOrange = Color(0xFFD84A1B),
 )
 
 private val DarkStatusPalette = StatusPalette(
-    okText = Color(0xFF70D89C),
-    okContainer = Color(0xFF163022),
-    warnText = Color(0xFFF2B660),
-    warnContainer = Color(0xFF342412),
-    errorText = Color(0xFFF28880),
-    errorContainer = Color(0xFF3A1B19),
-    diffAddBg = Color(0xFF132A1D),
-    diffDelBg = Color(0xFF321818),
-    diffAddText = Color(0xFF7CE0A6),
-    diffDelText = Color(0xFFF3938D),
-    brandOrange = Color(0xFFFF6B35),
+    okText = Color(0xFF5CE098),
+    okContainer = Color(0xFF132D20),
+    warnText = Color(0xFFF5B856),
+    warnContainer = Color(0xFF33230F),
+    errorText = Color(0xFFF9827A),
+    errorContainer = Color(0xFF3A1816),
+    diffAddBg = Color(0xFF10281B),
+    diffDelBg = Color(0xFF311616),
+    diffAddText = Color(0xFF7BE8AB),
+    diffDelText = Color(0xFFFF9B94),
+    brandOrange = Color(0xFFFF7242),
 )
 
 val LocalStatusPalette = staticCompositionLocalOf { DarkStatusPalette }
 
-// Warm Stone Light + Signal Orange (Braun / hardware instrument spirit)
-private val ExpressiveLightScheme = lightColorScheme(
+// Clean Engineering Minimalism — Light (High-contrast neutral stone + Signal Orange)
+private val MinimalLightScheme = lightColorScheme(
     primary = Color(0xFFD84A1B),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFCE2D7),
-    onPrimaryContainer = Color(0xFF4A1504),
-    secondary = Color(0xFF565B63),
+    primaryContainer = Color(0xFFFDE6DC),
+    onPrimaryContainer = Color(0xFF471403),
+    secondary = Color(0xFF4B525E),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE7E6E0),
-    onSecondaryContainer = Color(0xFF1C1E22),
-    tertiary = Color(0xFF2B6A4A),
+    secondaryContainer = Color(0xFFE8E9EC),
+    onSecondaryContainer = Color(0xFF16191E),
+    tertiary = Color(0xFF1E6E46),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD7F0E2),
-    onTertiaryContainer = Color(0xFF0A2B1B),
-    background = Color(0xFFF3F2EE),
-    onBackground = Color(0xFF141619),
-    surface = Color(0xFFF3F2EE),
-    onSurface = Color(0xFF141619),
-    surfaceVariant = Color(0xFFE7E5DF),
-    onSurfaceVariant = Color(0xFF555961),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAF9F6),
+    tertiaryContainer = Color(0xFFDDF3E6),
+    onTertiaryContainer = Color(0xFF0A2B1A),
+    background = Color(0xFFF4F4F2),
+    onBackground = Color(0xFF111317),
+    surface = Color(0xFFF4F4F2),
+    onSurface = Color(0xFF111317),
+    surfaceVariant = Color(0xFFEAEAE6),
+    onSurfaceVariant = Color(0xFF525864),
+    surfaceContainerLowest = Color(0xFFFAFAFA),
+    surfaceContainerLow = Color(0xFFFCFCFB),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEBE9E3),
-    surfaceContainerHighest = Color(0xFFE1DFD8),
-    outline = Color(0xFFBDBBB4),
-    outlineVariant = Color(0xFFDAD7D0),
-    error = Color(0xFFB3322B),
+    surfaceContainerHigh = Color(0xFFECECE8),
+    surfaceContainerHighest = Color(0xFFE3E3DE),
+    outline = Color(0xFFC2C4C8),
+    outlineVariant = Color(0xFFDFDFDB),
+    error = Color(0xFFC22B22),
     onError = Color(0xFFFFFFFF),
 )
 
-// Deep Matte Graphite Dark + Signal Orange
-private val ExpressiveDarkScheme = darkColorScheme(
+// Clean Engineering Minimalism — Dark (Deep carbon matte + crisp graphite lists + Signal Orange)
+private val MinimalDarkScheme = darkColorScheme(
     primary = Color(0xFFFF7242),
-    onPrimary = Color(0xFF230A02),
-    primaryContainer = Color(0xFF3D2117),
-    onPrimaryContainer = Color(0xFFFFC9B5),
-    secondary = Color(0xFFAEB4BE),
-    onSecondary = Color(0xFF191B1F),
-    secondaryContainer = Color(0xFF262A31),
-    onSecondaryContainer = Color(0xFFE1E4EA),
-    tertiary = Color(0xFF6DD49B),
-    onTertiary = Color(0xFF092416),
-    tertiaryContainer = Color(0xFF183425),
-    onTertiaryContainer = Color(0xFFC5F2D9),
-    background = Color(0xFF101114),
-    onBackground = Color(0xFFEEECE8),
-    surface = Color(0xFF101114),
-    onSurface = Color(0xFFEEECE8),
-    surfaceVariant = Color(0xFF22252C),
-    onSurfaceVariant = Color(0xFF9BA1AC),
-    surfaceContainerLowest = Color(0xFF0B0C0E),
-    surfaceContainerLow = Color(0xFF16181C),
-    surfaceContainer = Color(0xFF1B1E24),
-    surfaceContainerHigh = Color(0xFF242830),
-    surfaceContainerHighest = Color(0xFF2E333D),
-    outline = Color(0xFF474D58),
-    outlineVariant = Color(0xFF2B3039),
-    error = Color(0xFFEF8279),
+    onPrimary = Color(0xFF210901),
+    primaryContainer = Color(0xFF381E14),
+    onPrimaryContainer = Color(0xFFFFCEBC),
+    secondary = Color(0xFFB3B9C4),
+    onSecondary = Color(0xFF16181D),
+    secondaryContainer = Color(0xFF23272F),
+    onSecondaryContainer = Color(0xFFE5E8EE),
+    tertiary = Color(0xFF5CE098),
+    onTertiary = Color(0xFF082415),
+    tertiaryContainer = Color(0xFF142E20),
+    onTertiaryContainer = Color(0xFFC6F4DB),
+    background = Color(0xFF0E1013),
+    onBackground = Color(0xFFF3F4F6),
+    surface = Color(0xFF0E1013),
+    onSurface = Color(0xFFF3F4F6),
+    surfaceVariant = Color(0xFF1F232A),
+    onSurfaceVariant = Color(0xFF9AA1AE),
+    surfaceContainerLowest = Color(0xFF0A0B0E),
+    surfaceContainerLow = Color(0xFF13161B),
+    surfaceContainer = Color(0xFF171A20),
+    surfaceContainerHigh = Color(0xFF20242C),
+    surfaceContainerHighest = Color(0xFF2A2F39),
+    outline = Color(0xFF474E5B),
+    outlineVariant = Color(0xFF282D37),
+    error = Color(0xFFF9827A),
     onError = Color(0xFF300B08),
 )
 
-private val ExpressiveOledScheme = ExpressiveDarkScheme.copy(
+private val MinimalOledScheme = MinimalDarkScheme.copy(
     background = Color(0xFF000000),
     surface = Color(0xFF000000),
     surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF0B0C0F),
-    surfaceContainer = Color(0xFF121418),
-    surfaceContainerHigh = Color(0xFF1A1D23),
-    surfaceContainerHighest = Color(0xFF23272F),
-    outlineVariant = Color(0xFF23272F),
+    surfaceContainerLow = Color(0xFF0A0C0F),
+    surfaceContainer = Color(0xFF111318),
+    surfaceContainerHigh = Color(0xFF1A1E25),
+    surfaceContainerHighest = Color(0xFF232831),
+    outlineVariant = Color(0xFF222730),
 )
 
 val MonoTextStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
-    fontSize = 12.sp,
-    lineHeight = 17.sp,
+    fontSize = 12.5.sp,
+    lineHeight = 18.sp,
+    fontFeatureSettings = "tnum",
+)
+
+val MonoDiffStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontSize = 13.sp,
+    lineHeight = 19.sp,
     fontFeatureSettings = "tnum",
 )
 
 val MonoValueStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontWeight = FontWeight.Medium,
-    fontSize = 13.sp,
-    lineHeight = 18.sp,
+    fontSize = 13.5.sp,
+    lineHeight = 19.sp,
     fontFeatureSettings = "tnum",
+)
+
+val SectionLabelStyle = TextStyle(
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.6.sp,
 )
 
 val BentoNumberStyle = TextStyle(
@@ -172,7 +186,7 @@ private val AppTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 34.sp,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-0.6).sp,
     ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.Bold,
@@ -188,36 +202,37 @@ private val AppTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
+        fontSize = 16.5.sp,
         lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp,
     ),
     titleSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.5.sp,
-        lineHeight = 20.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
     ),
     bodyMedium = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 21.sp,
     ),
     bodySmall = TextStyle(
-        fontSize = 12.5.sp,
-        lineHeight = 18.sp,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
     ),
     labelLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp,
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = 12.5.sp,
         lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
     ),
 )
 
@@ -242,17 +257,18 @@ fun NLSoundTheme(
                 dynamic.copy(
                     background = Color.Black,
                     surface = Color.Black,
-                    surfaceContainerLow = Color(0xFF0B0C0F),
-                    surfaceContainer = Color(0xFF121418),
-                    surfaceContainerHigh = Color(0xFF1A1D23),
+                    surfaceContainerLow = Color(0xFF0A0C0F),
+                    surfaceContainer = Color(0xFF111318),
+                    surfaceContainerHigh = Color(0xFF1A1E25),
+                    outlineVariant = Color(0xFF222730),
                 )
             } else {
                 dynamic
             }
         }
-        themeMode == ThemeMode.OLED -> ExpressiveOledScheme
-        isDark -> ExpressiveDarkScheme
-        else -> ExpressiveLightScheme
+        themeMode == ThemeMode.OLED -> MinimalOledScheme
+        isDark -> MinimalDarkScheme
+        else -> MinimalLightScheme
     }
 
     val statusPalette = if (isDark) DarkStatusPalette else LightStatusPalette

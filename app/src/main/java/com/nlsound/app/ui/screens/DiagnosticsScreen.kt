@@ -8,42 +8,52 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.nlsound.app.R
+import com.nlsound.app.core.diagnostics.AudioFlingerParser
+import com.nlsound.app.core.diagnostics.TinymixCheckReport
 import com.nlsound.app.core.diagnostics.TinymixCheckStatus
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.FactRow
-import com.nlsound.app.ui.components.FlatSectionCard
-import com.nlsound.app.ui.components.ScreenTitleHeader
-import com.nlsound.app.ui.components.SectionHeader
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.GroupDivider
+import com.nlsound.app.ui.components.GroupedSection
+import com.nlsound.app.ui.components.ScreenHeader
+import com.nlsound.app.ui.components.SectionLabel
+import com.nlsound.app.ui.components.SettingValueRow
+import com.nlsound.app.ui.components.SlidingSegmentedControl
+import com.nlsound.app.ui.components.SpecRow
+import com.nlsound.app.ui.components.StatusBadge
 import com.nlsound.app.ui.components.StatusTone
 import com.nlsound.app.ui.theme.MonoTextStyle
+import com.nlsound.app.ui.theme.MonoValueStyle
 import kotlinx.coroutines.delay
 
 @Composable
@@ -53,12 +63,13 @@ fun DiagnosticsScreen(
     onToggleUsbMic: () -> Unit,
     onRestartAudio: () -> Unit,
     onBuildSupportPack: () -> Unit,
+    onOpenAudioFlinger: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var autoPoll by rememberSaveable { mutableStateOf(true) }
+    var showTinymixSheet by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Polls strictly while this screen is active AND app is in STARTED state (0% background drain).
     LaunchedEffect(lifecycleOwner, autoPoll) {
         if (!autoPoll) {
             onRefresh()
@@ -73,42 +84,42 @@ fun DiagnosticsScreen(
     }
 
     val diag = state.diagnostics
+    val usbMicOn = diag.usbMicFixActive || state.appliedConfig.usbDacMicFix
+    val alignmentChecks = remember(diag.audioFlinger, state.appliedConfig) {
+        AudioFlingerParser.evaluateAlignment(diag.audioFlinger, state.appliedConfig)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            ScreenTitleHeader(
+            ScreenHeader(
                 title = stringResource(R.string.nav_diagnostics),
                 subtitle = stringResource(
                     if (autoPoll) R.string.diag_polling_active else R.string.diag_polling_paused,
                 ),
                 trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalIconButton(
-                            onClick = { autoPoll = !autoPoll },
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ),
-                        ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(onClick = { autoPoll = !autoPoll }) {
                             Icon(
                                 imageVector = if (autoPoll) AppIcons.Pause else AppIcons.Play,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp),
+                                tint = if (autoPoll) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                        FilledTonalIconButton(
-                            onClick = onRefresh,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ),
-                        ) {
+                        IconButton(onClick = onRefresh) {
                             Icon(
                                 imageVector = AppIcons.Refresh,
                                 contentDescription = stringResource(R.string.diag_refresh),
-                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -116,160 +127,248 @@ fun DiagnosticsScreen(
             )
         }
 
-        // 1. Active ALSA / USB / AudioFlinger output
+        // 1. Human-Readable AudioFlinger Path Verdict (+ 1-tap Full Decoded & Raw Dump Viewer)
         item {
-            SectionHeader(title = stringResource(R.string.diag_bitperfect_title))
-            FlatSectionCard {
-                if (diag.streams.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.diag_bitperfect_idle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                } else {
-                    Column {
-                        diag.streams.forEachIndexed { idx, stream ->
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${stream.source} · ${stream.cardName}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-                                    StatusPill(stream.sampleRate, StatusTone.OK)
-                                }
-                                Spacer(Modifier.height(6.dp))
+            SectionLabel(title = stringResource(R.string.af_section_title))
+            AudioFlingerVerdictSection(
+                report = diag.audioFlinger,
+                appliedConfig = state.appliedConfig,
+                alignmentChecks = alignmentChecks,
+                onOpenInspector = onOpenAudioFlinger,
+            )
+        }
+
+        // 2. Active Hardware ALSA / USB PCM output (when direct /proc/asound stream is open)
+        if (diag.streams.any { it.source != "AudioFlinger" }) {
+            item {
+                SectionLabel(title = stringResource(R.string.diag_bitperfect_title))
+                val hwStreams = diag.streams.filter { it.source != "AudioFlinger" }
+                GroupedSection {
+                    hwStreams.forEachIndexed { idx, stream ->
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    text = "${stream.format} · ch ${stream.channels}",
-                                    style = MonoTextStyle,
+                                    text = "${stream.source} · ${stream.cardName}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                StatusBadge(stream.sampleRate, StatusTone.OK)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "${stream.format} · ch ${stream.channels}",
+                                style = MonoValueStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (stream.path.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = stream.path,
                                     style = MonoTextStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (idx < diag.streams.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
+                        if (idx < hwStreams.lastIndex) GroupDivider()
                     }
                 }
             }
         }
 
-        // 2. Bluetooth A2DP
+        // 3. Bluetooth A2DP
         item {
-            SectionHeader(title = stringResource(R.string.diag_bt_title))
-            FlatSectionCard {
+            SectionLabel(title = stringResource(R.string.diag_bt_title))
+            GroupedSection {
                 if (!diag.bluetooth.isConnected) {
                     Text(
                         text = stringResource(R.string.diag_bt_none),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
                 } else {
-                    Column {
-                        FactRow("Codec", diag.bluetooth.codecName, monoValue = true)
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                        FactRow("Sample rate", diag.bluetooth.sampleRate, monoValue = true)
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-                        FactRow("Bits / Channel", "${diag.bluetooth.bitsPerSample} · ${diag.bluetooth.channelMode}", monoValue = true)
-                    }
-                }
-            }
-        }
-
-        // 3. AudioFlinger Effect Chains
-        item {
-            SectionHeader(title = stringResource(R.string.diag_effects_title))
-            FlatSectionCard {
-                if (diag.effects.activeLines.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.diag_effects_empty),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                } else {
-                    Text(
-                        text = diag.effects.activeLines.joinToString("\n"),
-                        style = MonoTextStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(16.dp),
+                    SpecRow("Codec", diag.bluetooth.codecName, monoValue = true)
+                    GroupDivider()
+                    SpecRow("Sample rate", diag.bluetooth.sampleRate, monoValue = true)
+                    GroupDivider()
+                    SpecRow(
+                        "Bits / Channel",
+                        "${diag.bluetooth.bitsPerSample} · ${diag.bluetooth.channelMode}",
+                        monoValue = true,
                     )
                 }
             }
         }
 
-        // 4. Tinymix Verification Table
+        // 4. System Actions
         item {
-            SectionHeader(title = stringResource(R.string.diag_tinymix_title))
-            FlatSectionCard {
-                if (diag.tinymix.rows.isEmpty()) {
+            SectionLabel(title = stringResource(R.string.diag_actions_title))
+            GroupedSection {
+                SettingValueRow(
+                    title = stringResource(R.string.diag_usb_mic_row_title),
+                    leadingIcon = AppIcons.Mic,
+                    value = stringResource(
+                        if (usbMicOn) R.string.diag_usb_mic_value_on else R.string.diag_usb_mic_value_off,
+                    ),
+                    valueTone = if (usbMicOn) StatusTone.ACCENT else StatusTone.NEUTRAL,
+                    enabled = !state.isApplying,
+                    showChevron = false,
+                    onClick = onToggleUsbMic,
+                )
+                GroupDivider(insetStart = 48.dp)
+                SettingValueRow(
+                    title = stringResource(R.string.diag_restart_audio),
+                    subtitle = stringResource(R.string.diag_restart_audio_desc),
+                    leadingIcon = AppIcons.Refresh,
+                    enabled = !state.isApplying,
+                    onClick = onRestartAudio,
+                )
+                GroupDivider(insetStart = 48.dp)
+                SettingValueRow(
+                    title = stringResource(R.string.diag_support_pack),
+                    subtitle = stringResource(R.string.diag_support_pack_desc),
+                    leadingIcon = AppIcons.Archive,
+                    onClick = onBuildSupportPack,
+                )
+            }
+        }
+
+        // 5. Tinymix Verification Summary
+        item {
+            SectionLabel(title = stringResource(R.string.diag_stack_section))
+            val tm = diag.tinymix
+            val tinymixSub = if (tm.rows.isEmpty()) {
+                stringResource(R.string.diag_tinymix_empty)
+            } else {
+                stringResource(
+                    R.string.diag_tinymix_summary,
+                    tm.total,
+                    tm.okCount,
+                    tm.mismatchCount,
+                    tm.absentCount,
+                )
+            }
+            val tinymixTone = when {
+                tm.rows.isEmpty() -> StatusTone.NEUTRAL
+                tm.mismatchCount > 0 -> StatusTone.WARN
+                else -> StatusTone.OK
+            }
+
+            GroupedSection {
+                SettingValueRow(
+                    title = stringResource(R.string.diag_tinymix_title),
+                    subtitle = tinymixSub,
+                    value = if (tm.rows.isNotEmpty()) "${tm.okCount}/${tm.total}" else null,
+                    valueTone = tinymixTone,
+                    monoValue = true,
+                    onClick = if (tm.rows.isNotEmpty()) ({ showTinymixSheet = true }) else null,
+                    showChevron = tm.rows.isNotEmpty(),
+                )
+            }
+        }
+    }
+
+    if (showTinymixSheet) {
+        TinymixVerificationSheet(
+            report = diag.tinymix,
+            onDismiss = { showTinymixSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TinymixVerificationSheet(
+    report: TinymixCheckReport,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var filterIdx by remember { mutableIntStateOf(0) } // 0=All, 1=Diff, 2=OK, 3=Missing
+
+    val filtered = remember(report, filterIdx) {
+        when (filterIdx) {
+            1 -> report.rows.filter { it.status == TinymixCheckStatus.MISMATCH || it.status == TinymixCheckStatus.INVALID }
+            2 -> report.rows.filter { it.status == TinymixCheckStatus.OK }
+            3 -> report.rows.filter { it.status == TinymixCheckStatus.ABSENT }
+            else -> report.rows
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.diag_tinymix_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                StatusBadge("Card ${report.cardId}", StatusTone.NEUTRAL)
+            }
+            Spacer(Modifier.height(12.dp))
+
+            SlidingSegmentedControl(
+                items = listOf(
+                    "${stringResource(R.string.diag_tinymix_filter_all)} (${report.total})",
+                    "${stringResource(R.string.diag_tinymix_filter_diff)} (${report.mismatchCount})",
+                    "${stringResource(R.string.diag_tinymix_filter_ok)} (${report.okCount})",
+                    "${stringResource(R.string.diag_tinymix_filter_na)} (${report.absentCount})",
+                ),
+                selectedIndex = filterIdx,
+                onSelect = { filterIdx = it },
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            GroupedSection(modifier = Modifier.weight(1f, fill = false)) {
+                if (filtered.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.diag_tinymix_empty),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = stringResource(R.string.diff_tab_empty),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
                 } else {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.diag_tinymix_summary,
-                                    diag.tinymix.total,
-                                    diag.tinymix.okCount,
-                                    diag.tinymix.mismatchCount,
-                                    diag.tinymix.absentCount,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = "Card ${diag.tinymix.cardId}",
-                                style = MonoTextStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        diag.tinymix.rows.forEachIndexed { idx, row ->
+                    LazyColumn {
+                        itemsIndexed(filtered) { idx, row ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                     Text(
                                         text = row.control,
-                                        style = MonoTextStyle,
+                                        style = MonoValueStyle,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
-                                        text = "${row.expected}  |  ${row.actual}",
+                                        text = "${stringResource(R.string.diag_tinymix_expected)}: ${row.expected}  ·  ${stringResource(R.string.diag_tinymix_actual)}: ${row.actual}",
                                         style = MonoTextStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -280,79 +379,11 @@ fun DiagnosticsScreen(
                                     TinymixCheckStatus.ABSENT -> "N/A" to StatusTone.NEUTRAL
                                     TinymixCheckStatus.INVALID -> "ERR" to StatusTone.ERROR
                                 }
-                                StatusPill(badge, tone)
+                                StatusBadge(badge, tone)
                             }
-                            if (idx < diag.tinymix.rows.lastIndex) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                )
-                            }
+                            if (idx < filtered.lastIndex) GroupDivider(insetStart = 14.dp, insetEnd = 14.dp)
                         }
                     }
-                }
-            }
-        }
-
-        // 5. System Actions
-        item {
-            SectionHeader(title = stringResource(R.string.diag_actions_title))
-            FlatSectionCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    FilledTonalButton(
-                        onClick = onToggleUsbMic,
-                        enabled = !state.isApplying,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Icon(AppIcons.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                if (diag.usbMicFixActive || state.appliedConfig.usbDacMicFix) {
-                                    R.string.diag_usb_mic_on
-                                } else {
-                                    R.string.diag_usb_mic_off
-                                },
-                            )
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = onRestartAudio,
-                        enabled = !state.isApplying,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Icon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.diag_restart_audio))
-                    }
-                    Text(
-                        text = stringResource(R.string.diag_restart_audio_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    FilledTonalButton(
-                        onClick = onBuildSupportPack,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Icon(AppIcons.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.diag_support_pack))
-                    }
-                    Text(
-                        text = stringResource(R.string.diag_support_pack_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }

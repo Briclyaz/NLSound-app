@@ -11,9 +11,11 @@ class DiagnosticsCollector {
         shell: RootShell,
         expectedTinymixRules: List<TinymixRule>,
     ): DiagnosticsSnapshot {
-        val streams = readBitPerfectStreams(shell)
+        val rawAudioFlinger = readRawAudioFlingerDump(shell)
+        val afReport = AudioFlingerParser.parse(rawAudioFlinger)
+        val streams = readBitPerfectStreams(shell, afReport)
         val bluetooth = readBluetoothStatus(shell)
-        val effects = readEffectChains(shell)
+        val effects = extractEffectStatus(rawAudioFlinger, afReport)
         val tinymix = verifyTinymix(shell, expectedTinymixRules)
         val usbMicActive = shell.exists(RootPaths.USB_MIC_STATE_FILE)
 
@@ -22,12 +24,36 @@ class DiagnosticsCollector {
             streams = streams,
             bluetooth = bluetooth,
             effects = effects,
+            audioFlinger = afReport,
             tinymix = tinymix,
             usbMicFixActive = usbMicActive,
         )
     }
 
-    suspend fun readBitPerfectStreams(shell: RootShell): List<ActiveAudioStream> {
+    private suspend fun readRawAudioFlingerDump(shell: RootShell): String {
+        val out = shell.exec("dumpsys media.audio_flinger 2>/dev/null").outputText
+        // Cap raw text cleanly to keep memory footprint low on extremely verbose dumps
+        return if (out.length > 220_000) out.take(220_000) + "\n... [truncated]" else out
+    }
+
+    private fun extractEffectStatus(rawDump: String, report: AudioFlingerReport): EffectChainStatus {
+        val lines = rawDump.lines()
+            .filter { line ->
+                line.contains("Effect", ignoreCase = true) || line.contains("uuid", ignoreCase = true)
+            }
+            .map { it.trimEnd() }
+            .filter { it.isNotBlank() }
+            .take(60)
+        return EffectChainStatus(
+            activeLines = lines,
+            hasActiveEffects = report.coloringEffects.isNotEmpty() || report.effects.any { it.isEnabled },
+        )
+    }
+
+    suspend fun readBitPerfectStreams(
+        shell: RootShell,
+        preParsedAf: AudioFlingerReport? = null,
+    ): List<ActiveAudioStream> {
         val streams = mutableListOf<ActiveAudioStream>()
 
         // 1. Check /proc/asound ALSA PCM hw_params
@@ -63,30 +89,20 @@ class DiagnosticsCollector {
         val hwOut = shell.exec(alsaScript).stdout
         parseProcAsoundBlocks(hwOut, streams)
 
-        // 2. Fallback: AudioFlinger DIRECT / OFFLOAD / MMAP streams
+        // 2. Fallback: AudioFlinger parsed primary thread
         if (streams.isEmpty()) {
-            val afLines = shell.exec(
-                "dumpsys media.audio_flinger 2>/dev/null | grep -A 8 -E 'DIRECT|OFFLOAD|MMAP|MIXER' | grep -E 'Output thread|HAL format|format:|sample rate:|Channels:' | head -n 16"
-            ).stdout
-            if (afLines.isNotEmpty()) {
-                val joined = afLines.joinToString("\n")
-                val fmt = Regex("""(?:HAL format|format):\s*(.+)""", RegexOption.IGNORE_CASE)
-                    .find(joined)?.groupValues?.get(1)?.trim().orEmpty()
-                val rate = Regex("""sample rate:\s*([0-9]+)""", RegexOption.IGNORE_CASE)
-                    .find(joined)?.groupValues?.get(1)?.let { "$it Hz" }.orEmpty()
-                val ch = Regex("""Channels:\s*(.+)""", RegexOption.IGNORE_CASE)
-                    .find(joined)?.groupValues?.get(1)?.trim().orEmpty()
-                if (fmt.isNotEmpty() || rate.isNotEmpty()) {
-                    streams += ActiveAudioStream(
-                        source = "AudioFlinger",
-                        cardName = "HAL Output",
-                        path = "media.audio_flinger",
-                        format = fmt.ifBlank { "-" },
-                        sampleRate = rate.ifBlank { "-" },
-                        channels = ch.ifBlank { "-" },
-                        rawDetails = joined,
-                    )
-                }
+            val af = preParsedAf ?: AudioFlingerParser.parse(readRawAudioFlingerDump(shell))
+            val primary = af.primaryThread
+            if (primary != null && (primary.halSampleRateHz != null || primary.halFormatRaw.isNotBlank())) {
+                streams += ActiveAudioStream(
+                    source = "AudioFlinger",
+                    cardName = "${primary.name} (${primary.rawType})",
+                    path = "media.audio_flinger",
+                    format = primary.halFormatLabel,
+                    sampleRate = primary.halSampleRateHz?.let { AudioFlingerParser.formatHz(it) } ?: "-",
+                    channels = primary.channelCount?.toString() ?: "-",
+                    rawDetails = primary.halFormatRaw,
+                )
             }
         }
 
