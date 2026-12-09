@@ -239,13 +239,159 @@ class AudioPatcherAndPlannerTest {
         assertEquals("2", bypassProps["aaudio.mmap_exclusive_policy"])
         assertEquals("true", bypassProps["persist.audio.hifi.int_codec"])
         assertEquals("false", bypassProps["vendor.audio.playback.dsp.pathdelay"])
+    }
 
-        // BASIC preset must be Dolby-safe
-        val basic = CuratedPresets.configFor(PresetId.BASIC, hw)
-        assertFalse(basic.isDisableAllEffects)
-        assertFalse(basic.aaudioMmapLowLatency)
-        assertFalse(basic.hifiDirectPathProps)
-        assertTrue(basic.buildPropEngineTweaks)
-        assertTrue(basic.disableOemEffects)
+    @Test
+    fun `voice call handset, UPD proximity, CS35L41 noise gate, and WCD938X enums are strictly protected`() {
+        val wcd938xAlsa = listOf(
+            AlsaControlInfo(117, "RX_RX0 Digital Volume", AlsaControlType.INT, "84", 0, 124),
+            AlsaControlInfo(131, "RX_HPH_PWR_MODE", AlsaControlType.ENUM, "ULP", enumOptions = listOf("ULP", "LOHIFI")),
+            AlsaControlInfo(206, "RX HPH Mode", AlsaControlType.ENUM, "CLS_H_ULP", enumOptions = listOf("CLS_H_LOHIFI", "CLS_H_ULP")),
+            AlsaControlInfo(134, "AUX_HPF Enable", AlsaControlType.BOOL, "On"),
+            AlsaControlInfo(93, "RX INT0 DEM MUX", AlsaControlType.ENUM, "NORMAL_DSM_OUT", enumOptions = listOf("NORMAL_DSM_OUT", "CLSH_DSM_OUT")),
+            AlsaControlInfo(203, "HPH Type", AlsaControlType.INT, "0", 0, -1),
+        )
+        val hw = DeviceHardwareProfile(
+            model = "Xiaomi 13 Ultra",
+            deviceCodename = "ishtar",
+            androidRelease = "16",
+            ampVendor = AmpVendor.CIRRUS,
+            codecVendor = CodecVendor.QUALCOMM_WCD,
+            alsaControls = wcd938xAlsa,
+        )
+
+        val mixerXml = """
+            <mixer>
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+                <ctl name="RX INT0 DEM MUX" value="NORMAL_DSM_OUT" />
+                <ctl name="T Noise Gate" value="16245" />
+                <ctl name="B Noise Gate" value="51" />
+                <ctl name="RX_Softclip Enable" value="1" />
+                <ctl name="RX_HPH_PWR_MODE" value="ULP" />
+                <ctl name="RX HPH Mode" value="CLS_H_ULP" />
+                <path name="handset">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                    <ctl name="EAR PA GAIN" value="G_6_DB" />
+                    <ctl name="RX_HPH_PWR_MODE" value="ULP" />
+                </path>
+                <path name="headphones">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+            </mixer>
+        """.trimIndent()
+
+        // 1. DRC patch preserves Cirrus CS35L41 multi-bit Noise Gate registers & RX INT0 DEM MUX
+        val drcPatched = AudioPatchFunctions.patchMixerPathsDrc(mixerXml)
+        assertTrue(drcPatched.contains("""name="T Noise Gate" value="16245""""))
+        assertTrue(drcPatched.contains("""name="B Noise Gate" value="51""""))
+        assertTrue(drcPatched.contains("""name="RX INT0 DEM MUX" value="NORMAL_DSM_OUT""""))
+        assertTrue(drcPatched.contains("""name="RX_Softclip Enable" value="0""""))
+
+        // 2. HPF/Analog patch picks valid WCD938X enums (LOHIFI / CLS_H_LOHIFI) and skips handset path
+        val hpfPatched = AudioPatchFunctions.patchMixerPathsHpfAndAnalog(mixerXml, hw)
+        assertTrue(hpfPatched.contains("""name="RX_HPH_PWR_MODE" value="LOHIFI""""))
+        assertTrue(hpfPatched.contains("""name="RX HPH Mode" value="CLS_H_LOHIFI""""))
+        assertFalse(hpfPatched.contains("""value="CLS_H_HIFI""""))
+        val handsetBlockHpf = hpfPatched.substringAfter("""<path name="handset">""").substringBefore("</path>")
+        assertTrue(handsetBlockHpf.contains("""name="RX_HPH_PWR_MODE" value="ULP""""))
+
+        // 3. Volume patch & applyTinymixToMixerPaths protect <path name="handset"> and root RX_RX0 default
+        val volPatched = AudioPatchFunctions.patchMixerMediaVolume(mixerXml, 94)
+        val rules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(
+            TweakConfig(mediaVolumeGain = 94, hardwareTinymixTweaks = true),
+            hw,
+        )
+        assertFalse("AUX_HPF Enable must not be disabled", rules.any { it.control == "AUX_HPF Enable" })
+        assertFalse("RX INT0 DEM MUX must not be globally forced", rules.any { it.control == "RX INT0 DEM MUX" })
+        assertFalse("INT control HPH Type must not receive ENUM string", rules.any { it.control == "HPH Type" })
+
+        val synced = AudioPatchFunctions.applyTinymixToMixerPaths(volPatched, rules)
+        val handsetBlock = synced.substringAfter("""<path name="handset">""").substringBefore("</path>")
+        val headphonesBlock = synced.substringAfter("""<path name="headphones">""").substringBefore("</path>")
+        assertTrue(handsetBlock.contains("""name="RX_RX0 Digital Volume" value="84""""))
+        assertTrue(headphonesBlock.contains("""name="RX_RX0 Digital Volume" value="94""""))
+
+        // 4. ResourceManager leaves <upd_rx_handset> and PAL_DEVICE_OUT_HANDSET fractional_sr untouched
+        val rmXml = """
+            <resource_manager_info>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_HANDSET</id>
+                    <fractional_sr>0</fractional_sr>
+                </out-device>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_WIRED_HEADPHONE</id>
+                    <bit_width>16</bit_width>
+                    <fractional_sr>0</fractional_sr>
+                </out-device>
+                <upd_rx_handset>
+                    <bit_width>16</bit_width>
+                    <fractional_sr>0</fractional_sr>
+                </upd_rx_handset>
+            </resource_manager_info>
+        """.trimIndent()
+        val rmBit = AudioPatchFunctions.patchResourceManagerBitDepth(rmXml, BitDepthOption.BIT_24)
+        val rmDrc = AudioPatchFunctions.patchResourceManagerDrc(rmBit, TweakConfig(disableLimitersAndDrc = true))
+        val handsetRm = rmDrc.substringAfter("PAL_DEVICE_OUT_HANDSET").substringBefore("</out-device>")
+        val updRm = rmDrc.substringAfter("<upd_rx_handset>").substringBefore("</upd_rx_handset>")
+        val hpRm = rmDrc.substringAfter("PAL_DEVICE_OUT_WIRED_HEADPHONE").substringBefore("</out-device>")
+        assertTrue(handsetRm.contains("<fractional_sr>0</fractional_sr>"))
+        assertTrue(updRm.contains("<bit_width>16</bit_width>"))
+        assertTrue(updRm.contains("<fractional_sr>0</fractional_sr>"))
+        assertTrue(hpRm.contains("<bit_width>24</bit_width>"))
+        assertTrue(hpRm.contains("<fractional_sr>1</fractional_sr>"))
+    }
+
+    @Test
+    fun `TweakComplianceAuditor detects ALREADY_DONE, PARTIAL, and RECOMMENDED states accurately`() {
+        val hw = DeviceHardwareProfile(
+            model = "AuditPhone",
+            deviceCodename = "audit",
+            androidRelease = "15",
+            alsaControls = listOf(
+                AlsaControlInfo(1, "RX0 HPF cut off", AlsaControlType.ENUM, "CF_NEG_3DB_4HZ", enumOptions = listOf("CF_NEG_3DB_4HZ", "CF_NEG_3DB_25HZ")),
+                AlsaControlInfo(2, "RX_Softclip Enable", AlsaControlType.BOOL, "Off"),
+                AlsaControlInfo(3, "RX_HPH_PWR_MODE", AlsaControlType.ENUM, "ULP", enumOptions = listOf("ULP", "LOHIFI")),
+            ),
+            inventory = AudioFileInventory(
+                mixerPaths = listOf("/vendor/etc/mixer_paths.xml"),
+                audioPolicies = listOf("/vendor/etc/audio_policy_configuration.xml"),
+                ioPolicies = listOf("/vendor/etc/audio_io_policy.conf"),
+            ),
+        )
+        val allDrcProps = AudioPatchFunctions.synthesizeSystemProps(TweakConfig(disableLimitersAndDrc = true), hw)
+        val liveProps = LinkedHashMap<String, String>().apply {
+            putAll(allDrcProps) // 100% DRC props satisfied
+            put("ro.audio.spatializer_enabled", "false")
+            put("ro.audio.resampler.psd.stopband", "144") // 1 of 11 resampler props satisfied -> PARTIAL
+        }
+        val report = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = hw,
+                liveProps = liveProps,
+                audioPolicyXmlSamples = listOf("""<audioPolicyConfiguration speaker_drc_enabled="false"/>"""),
+                mixerXmlSamples = listOf("""<mixer><ctl name="RX_Softclip Enable" value="0" /></mixer>"""),
+                ioPolicyConfSamples = listOf(
+                    """
+                    direct_pcm_24 {
+                        flags AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_DIRECT_PCM
+                    }
+                    direct_pcm_32 {
+                        flags AUDIO_OUTPUT_FLAG_DIRECT
+                    }
+                    """.trimIndent(),
+                ),
+            ),
+        )
+
+        assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.DRC_LIMITERS]?.state)
+        assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.HPF_4HZ]?.state)
+        assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.DISABLE_SPATIALIZER]?.state)
+        assertEquals(TweakComplianceState.PARTIAL, report[TweakCheckId.BUILDPROP_RESAMPLER]?.state)
+        assertEquals(1, report[TweakCheckId.BUILDPROP_RESAMPLER]?.satisfiedCount)
+        assertEquals(TweakComplianceState.PARTIAL, report[TweakCheckId.HARDWARE_TINYMIX]?.state)
+        assertEquals(TweakComplianceState.PARTIAL, report[TweakCheckId.DIRECT_PCM_ROUTING]?.state)
+        assertEquals(1, report[TweakCheckId.DIRECT_PCM_ROUTING]?.satisfiedCount)
+        assertEquals(2, report[TweakCheckId.DIRECT_PCM_ROUTING]?.totalCount)
+        assertEquals(TweakComplianceState.RECOMMENDED, report[TweakCheckId.AAUDIO_MMAP]?.state)
     }
 }

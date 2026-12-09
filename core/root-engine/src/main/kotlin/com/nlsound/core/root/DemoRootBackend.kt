@@ -15,6 +15,7 @@ import com.nlsound.core.audio.EffectChainStatus
 import com.nlsound.core.audio.RomFamily
 import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
+import com.nlsound.core.audio.TweakComplianceAuditor
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.audio.sha256Hex
 import java.util.concurrent.ConcurrentHashMap
@@ -107,7 +108,7 @@ class DemoRootBackend : RootBackend {
             installedEffectPackages = listOf("com.android.musicfx", "com.dolby.daxappui"),
             remoteAcdbArchiveName = remoteAcdbArchiveName,
         )
-        return DeviceHardwareProfile(
+        val baseProfile = DeviceHardwareProfile(
             deviceCodename = "demo_reference",
             manufacturer = "NLSound Preview",
             model = "Demo Reference Audio",
@@ -140,6 +141,27 @@ class DemoRootBackend : RootBackend {
             ),
             capabilities = caps,
         )
+        val demoLiveProps = buildMap {
+            putAll(demoDolbyProps)
+            put("ro.audio.spatializer_enabled", "false")
+            put("vendor.audio.feature.extn_formats.enable", "true")
+            put("vendor.audio.feature.extn_flac_decoder.enable", "true")
+            put("vendor.audio.feature.extn_resampler.enable", "true")
+            put("persist.bluetooth.a2dp_aac.vbr_supported", "true")
+            put("audio.safemedia.csd.force", "false")
+        }
+        val compliance = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = baseProfile,
+                liveProps = demoLiveProps,
+                mixerXmlSamples = listOf(DEMO_MIXER_XML),
+                audioPolicyXmlSamples = listOf(DEMO_AUDIO_POLICY_XML),
+                resourceManagerXmlSamples = listOf(DEMO_RESOURCE_MANAGER_XML),
+                audioEffectsXmlSamples = listOf(DEMO_AUDIO_EFFECTS_XML),
+                ioPolicyConfSamples = listOf(DEMO_IO_POLICY_CONF),
+            ),
+        )
+        return baseProfile.copy(capabilities = caps.copy(compliance = compliance))
     }
 
     override suspend fun readLiveAlsaControls(): List<AlsaControlInfo> =

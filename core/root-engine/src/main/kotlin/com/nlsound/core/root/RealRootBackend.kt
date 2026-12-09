@@ -18,6 +18,7 @@ import com.nlsound.core.audio.EffectChainStatus
 import com.nlsound.core.audio.RomFamily
 import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
+import com.nlsound.core.audio.TweakComplianceAuditor
 import com.nlsound.core.audio.TweakConfig
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
@@ -259,7 +260,7 @@ class RealRootBackend(
 
             val cardId = scanPayload.soundCards.firstOrNull()?.substringBefore(' ')?.trim()?.ifEmpty { "0" } ?: "0"
 
-            DeviceHardwareProfile(
+            val baseProfile = DeviceHardwareProfile(
                 deviceCodename = device.ifBlank { product.ifBlank { "unknown" } },
                 manufacturer = manufacturer,
                 model = model,
@@ -279,7 +280,42 @@ class RealRootBackend(
                 inventory = inventory,
                 capabilities = capabilities,
             )
+
+            // Live compliance audit across system props, ALSA controls, and active XML/conf files
+            val liveProps = readAllLiveProps()
+            val audioConfigSamples = inventory.audioConfigs.take(2).mapNotNull { readText(it) }
+            val audioEffectsSamples = inventory.audioEffectsXml.take(2).mapNotNull { readText(it) }
+            val ioPolicySamples = (inventory.ioPolicies + inventory.outputPolicies).take(2).mapNotNull { readText(it) }
+            val deviceFeatureSamples = (inventory.deviceFeatures + inventory.deviceFeaturesNew).take(2).mapNotNull { readText(it) }
+
+            val compliance = TweakComplianceAuditor.audit(
+                TweakComplianceAuditor.AuditInputs(
+                    hw = baseProfile,
+                    liveProps = liveProps,
+                    mixerXmlSamples = mixerSamples,
+                    audioPolicyXmlSamples = policySamples,
+                    resourceManagerXmlSamples = rmSamples,
+                    audioConfigsXmlSamples = audioConfigSamples,
+                    audioEffectsXmlSamples = audioEffectsSamples,
+                    ioPolicyConfSamples = ioPolicySamples,
+                    deviceFeaturesXmlSamples = deviceFeatureSamples,
+                ),
+            )
+
+            baseProfile.copy(capabilities = capabilities.copy(compliance = compliance))
         }
+
+    private suspend fun readAllLiveProps(): Map<String, String> {
+        val out = exec("getprop 2>/dev/null").stdout
+        if (out.isEmpty()) return emptyMap()
+        val map = LinkedHashMap<String, String>(out.size)
+        val regex = Regex("""^\[([^\]]+)\]:\s*\[(.*)\]$""")
+        for (line in out) {
+            val m = regex.matchEntire(line.trim()) ?: continue
+            map[m.groupValues[1]] = m.groupValues[2]
+        }
+        return map
+    }
 
     private suspend fun detectInstalledEffectPackages(): List<String> {
         val out = exec("pm list packages 2>/dev/null").stdout

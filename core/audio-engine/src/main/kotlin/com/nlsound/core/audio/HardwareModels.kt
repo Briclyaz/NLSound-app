@@ -115,6 +115,7 @@ data class AudioCapabilities(
     val installedEffectPackages: List<String> = emptyList(),
     val supportsPrePatchedAcdb: Boolean = false,
     val remoteAcdbArchiveName: String? = null,
+    val compliance: Map<TweakCheckId, TweakComplianceItem> = emptyMap(),
 )
 
 @Serializable
