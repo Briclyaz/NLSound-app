@@ -25,9 +25,11 @@ import com.nlsound.core.audio.PresetId
 import com.nlsound.core.audio.ProfileSerializer
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
+import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.PublicBackupStatus
 import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.RootStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +41,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+enum class SplashStage(val progress: Float) {
+    CHECKING_ROOT(0.16f),
+    CONNECTING_SERVICE(0.36f),
+    SCANNING_HARDWARE(0.62f),
+    PROBING_DOLBY(0.82f),
+    LOADING_CONFIG(0.94f),
+    READY(1.0f),
+}
 
 sealed interface UiMessage {
     data class Res(@param:StringRes val resId: Int, val args: List<Any> = emptyList()) : UiMessage
@@ -60,6 +73,7 @@ data class PendingBackupConfirmation(
 
 data class AppUiState(
     val isInitializing: Boolean = true,
+    val splashStage: SplashStage = SplashStage.CHECKING_ROOT,
     val isScanningHardware: Boolean = false,
     val isApplying: Boolean = false,
     val isBuildingPlan: Boolean = false,
@@ -76,8 +90,8 @@ data class AppUiState(
     val diagnostics: DiagnosticsSnapshot = DiagnosticsSnapshot(),
     val history: List<AuditTransactionDetail> = emptyList(),
     val publicBackupStatus: PublicBackupStatus = PublicBackupStatus(),
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val useDynamicColor: Boolean = true,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val useDynamicColor: Boolean = false,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
     val hapticsEnabled: Boolean = true,
     val expertMode: Boolean = false,
@@ -101,6 +115,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pollingJob: Job? = null
     private var planDebounceJob: Job? = null
     private var cachedPrePatchedAcdb: Map<String, ByteArray> = emptyMap()
+    private val stockBytesCache = ConcurrentHashMap<String, ByteArray>()
+    private val missingStockPaths = ConcurrentHashMap.newKeySet<String>()
 
     private val _uiState = MutableStateFlow(loadInitialPreferences())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -129,14 +145,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun loadInitialPreferences(): AppUiState {
         val theme = runCatching {
-            AppThemeMode.valueOf(prefs.getString("theme_mode", AppThemeMode.SYSTEM.name)!!)
-        }.getOrDefault(AppThemeMode.SYSTEM)
+            AppThemeMode.valueOf(prefs.getString("theme_mode", AppThemeMode.DARK.name)!!)
+        }.getOrDefault(AppThemeMode.DARK)
         val rr = runCatching {
             RefreshRateMode.valueOf(prefs.getString("refresh_rate", RefreshRateMode.MAX_HIGH.name)!!)
         }.getOrDefault(RefreshRateMode.MAX_HIGH)
         return AppUiState(
             themeMode = theme,
-            useDynamicColor = prefs.getBoolean("use_dynamic_color", true),
+            useDynamicColor = prefs.getBoolean("use_dynamic_color", false),
             refreshRateMode = rr,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
@@ -144,27 +160,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    private fun clearStockFileCache() {
+        stockBytesCache.clear()
+        missingStockPaths.clear()
+    }
+
+    private suspend fun readCachedStockBytes(path: String): ByteArray? {
+        stockBytesCache[path]?.let { return it }
+        if (path in missingStockPaths) return null
+        val bytes = withContext(Dispatchers.IO) {
+            container.baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false)
+        }
+        if (bytes != null) {
+            stockBytesCache[path] = bytes
+        } else {
+            missingStockPaths.add(path)
+        }
+        return bytes
+    }
+
     fun bootstrapEnvironment() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isInitializing = true) }
+            clearStockFileCache()
+            _uiState.update { it.copy(isInitializing = true, splashStage = SplashStage.CHECKING_ROOT) }
             backend.release()
             backend = container.createRealBackend()
             val status = backend.detectRootStatus()
-            _uiState.update { it.copy(rootStatus = status, isInitializing = false) }
-            if (status.isRootGranted) {
-                dax.attachBackend(backend)
-                refreshHardwareAndState()
+            if (!status.isRootGranted) {
+                _uiState.update {
+                    it.copy(
+                        rootStatus = status,
+                        splashStage = SplashStage.READY,
+                        isInitializing = false,
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(rootStatus = status, splashStage = SplashStage.CONNECTING_SERVICE) }
+            dax.attachBackend(backend)
+
+            _uiState.update { it.copy(splashStage = SplashStage.SCANNING_HARDWARE, isScanningHardware = true) }
+            val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName)
+
+            _uiState.update { it.copy(hardware = hw, splashStage = SplashStage.PROBING_DOLBY) }
+            dax.refreshAllAndAwait()
+
+            _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
+            val activeCfg = container.transactionExecutor.loadActiveConfig(backend)
+                .sanitizedForHardware(hw, _uiState.value.expertMode)
+            val backupStatus = container.publicBackupManager.inspectStatus(backend)
+            val rules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
+            val diag = backend.collectDiagnostics(rules, activeCfg)
+
+            _uiState.update {
+                it.copy(
+                    isScanningHardware = false,
+                    isRefreshingDiagnostics = false,
+                    rootStatus = status,
+                    hardware = hw,
+                    activeConfig = activeCfg,
+                    draftConfig = activeCfg,
+                    publicBackupStatus = backupStatus,
+                    diagnostics = diag,
+                    pendingPlan = null,
+                    splashStage = SplashStage.READY,
+                    isInitializing = false,
+                )
             }
         }
     }
 
     fun enterDemoMode() {
         viewModelScope.launch {
+            clearStockFileCache()
             backend.release()
             backend = container.createDemoBackend()
             val status = backend.detectRootStatus()
             dax.attachBackend(backend)
-            _uiState.update { it.copy(rootStatus = status, isInitializing = false) }
+            _uiState.update { it.copy(rootStatus = status, isInitializing = false, splashStage = SplashStage.READY) }
             refreshHardwareAndState()
             _messages.tryEmit(UiMessage.Res(R.string.msg_demo_mode_enabled))
         }
@@ -172,6 +246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshHardwareAndState(remoteAcdbName: String? = _uiState.value.hardware.capabilities.remoteAcdbArchiveName) {
         viewModelScope.launch {
+            clearStockFileCache()
             _uiState.update { it.copy(isScanningHardware = true) }
             val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = remoteAcdbName)
             val activeCfg = container.transactionExecutor.loadActiveConfig(backend)
@@ -199,11 +274,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val activeDolbyProfile = dax.workingDocument?.profiles
             ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
+        val health = dax.buildEffectiveHealthReport(state.activeConfig, state.draftConfig)
         return InfographicMath.buildAudioPipeline(
             diag = state.diagnostics,
             dolbyDetected = dax.isDolbyDetected,
             dolbyEnabled = dax.dolbyProcessingEnabled,
             dolbyProfileLabel = activeDolbyProfile,
+            dolbyBroken = health.severity == DolbyHealthSeverity.BROKEN,
+            dolbyDegraded = health.severity == DolbyHealthSeverity.DEGRADED,
+            codecLabel = state.hardware.codecChip?.chipModel.orEmpty(),
+            ampLabel = state.hardware.ampChip?.chipModel.orEmpty(),
         )
     }
 
@@ -231,7 +311,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun schedulePlanRebuild() {
         planDebounceJob?.cancel()
         planDebounceJob = viewModelScope.launch {
-            delay(180L)
+            delay(320L)
             rebuildPendingPlan()
         }
     }
@@ -243,7 +323,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return null
         }
         _uiState.update { it.copy(isBuildingPlan = true) }
-        val meta = container.baselineStore.loadMeta(backend)
+        val meta = withContext(Dispatchers.IO) { container.baselineStore.loadMeta(backend) }
         val acdbBytes = if (st.draftConfig.acdbMode == AcdbModeOption.PREPATCHED_GITHUB) {
             ensurePrePatchedAcdbDownloaded(st.hardware.capabilities.remoteAcdbArchiveName)
         } else {
@@ -256,7 +336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             baselineMeta = meta,
             expertMode = st.expertMode,
             prePatchedAcdbFiles = acdbBytes,
-            stockReader = { path -> container.baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+            stockReader = ::readCachedStockBytes,
         )
         _uiState.update { it.copy(pendingPlan = plan, isBuildingPlan = false) }
         return plan
@@ -375,10 +455,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (res.success) {
+            clearStockFileCache()
             _messages.tryEmit(
                 if (plan.requiresReboot) UiMessage.Res(R.string.msg_applied_reboot_recommended)
                 else UiMessage.Res(R.string.msg_applied_success),
             )
+            dax.refreshAll()
             refreshDiagnostics()
         } else {
             _messages.tryEmit(UiMessage.Raw(res.errorMessage ?: "Apply failed"))

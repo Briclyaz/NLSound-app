@@ -24,7 +24,12 @@ import com.daxtune.core.model.RawParamEntry
 import com.daxtune.core.model.SafetyTier
 import com.daxtune.core.model.SemanticPatch
 import com.nlsound.app.BuildConfig
+import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.root.DolbyDeviceEnvironment
+import com.nlsound.core.root.DolbyHealthIssue
+import com.nlsound.core.root.DolbyHealthReport
+import com.nlsound.core.root.DolbyHealthSeverity
+import com.nlsound.core.root.DolbyIssueCode
 import com.nlsound.core.root.DolbySystemProperty
 import com.nlsound.core.root.PersistenceStrategy
 import com.nlsound.core.root.RootBackend
@@ -170,6 +175,86 @@ class DaxTuneStateHolder(
 
     val isDolbyDetected: Boolean
         get() = env?.isDolbyDetected == true && workingDocument != null
+
+    /** True when Dolby files/libs/HAL exist on the device even if blocked or broken. */
+    val isDolbyPresentOnDevice: Boolean
+        get() {
+            val e = env ?: return false
+            return e.isDolbyDetected ||
+                e.health.xmlFound ||
+                e.health.libsFound ||
+                e.health.halRunning ||
+                e.health.severity == DolbyHealthSeverity.BROKEN ||
+                e.health.severity == DolbyHealthSeverity.DEGRADED
+        }
+
+    fun buildEffectiveHealthReport(
+        activeConfig: TweakConfig,
+        draftConfig: TweakConfig = activeConfig,
+    ): DolbyHealthReport {
+        val base = env?.health ?: DolbyHealthReport(
+            severity = if (isDolbyDetected) DolbyHealthSeverity.OK else DolbyHealthSeverity.ABSENT,
+            xmlFound = env?.activeXmlPath?.isNotBlank() == true,
+            audioEffectAttached = isDolbyDetected,
+        )
+        val issues = base.issues.toMutableList()
+
+        if (activeConfig.isDisableAllEffects || draftConfig.isDisableAllEffects) {
+            if (issues.none { it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS }) {
+                issues.add(
+                    0,
+                    DolbyHealthIssue(
+                        code = DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS,
+                        severity = DolbyHealthSeverity.BROKEN,
+                        details = "effectsPolicy=DISABLE_ALL",
+                    ),
+                )
+            }
+        }
+
+        val riskyTweakDetails = buildList {
+            if (activeConfig.aaudioMmapLowLatency || draftConfig.aaudioMmapLowLatency) add("AAudio MMAP")
+            if (activeConfig.hifiDirectPathProps || draftConfig.hifiDirectPathProps) add("Hi-Fi Direct Path")
+        }
+        if (riskyTweakDetails.isNotEmpty() && issues.none { it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE }) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE,
+                severity = DolbyHealthSeverity.DEGRADED,
+                details = riskyTweakDetails.joinToString(", "),
+            )
+        }
+
+        if (activeConfig.directPcmRouting || draftConfig.directPcmRouting) {
+            if (issues.none { it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING }) {
+                issues += DolbyHealthIssue(
+                    code = DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING,
+                    severity = DolbyHealthSeverity.DEGRADED,
+                    details = "AUDIO_OUTPUT_FLAG_DIRECT_PCM",
+                )
+            }
+        }
+
+        // Sync live bypass state
+        if (isDolbyDetected && !dolbyProcessingEnabled && issues.none { it.code == DolbyIssueCode.DOLBY_BYPASSED_BY_USER }) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.DOLBY_BYPASSED_BY_USER,
+                severity = DolbyHealthSeverity.BYPASSED,
+            )
+        } else if (dolbyProcessingEnabled) {
+            issues.removeAll { it.code == DolbyIssueCode.DOLBY_BYPASSED_BY_USER }
+        }
+
+        val severity = when {
+            base.severity == DolbyHealthSeverity.ABSENT && issues.all { it.code == DolbyIssueCode.NO_XML_AND_NO_LIBS } ->
+                DolbyHealthSeverity.ABSENT
+            issues.any { it.severity == DolbyHealthSeverity.BROKEN } -> DolbyHealthSeverity.BROKEN
+            issues.any { it.severity == DolbyHealthSeverity.DEGRADED } -> DolbyHealthSeverity.DEGRADED
+            issues.any { it.severity == DolbyHealthSeverity.BYPASSED } -> DolbyHealthSeverity.BYPASSED
+            else -> if (isDolbyDetected) DolbyHealthSeverity.OK else base.severity
+        }
+
+        return base.copy(severity = severity, issues = issues)
+    }
 
     val currentDeviceLabel: String = listOf(Build.MANUFACTURER, Build.MODEL)
         .filter { it.isNotBlank() }
@@ -442,36 +527,38 @@ class DaxTuneStateHolder(
     }
 
     fun refreshAll() {
-        scope.launch {
-            isLoading = true
-            errorMessage = null
-            val probeRes = backend.probeDolbyEnvironment()
-            probeRes.onFailure { t ->
+        scope.launch { refreshAllAndAwait() }
+    }
+
+    suspend fun refreshAllAndAwait() {
+        isLoading = true
+        errorMessage = null
+        val probeRes = backend.probeDolbyEnvironment()
+        probeRes.onFailure { t ->
+            isLoading = false
+            errorMessage = t.message ?: t.javaClass.simpleName
+        }.onSuccess { environment ->
+            env = environment
+            dolbyProcessingEnabled = environment.dapEnabled
+            if (environment.activeTuningsByPort.isNotEmpty()) {
+                realActiveTuningsByPort = environment.activeTuningsByPort
+            }
+            if (environment.activeXmlPath.isBlank()) {
                 isLoading = false
-                errorMessage = t.message ?: t.javaClass.simpleName
-            }.onSuccess { environment ->
-                env = environment
-                dolbyProcessingEnabled = environment.dapEnabled
-                if (environment.activeTuningsByPort.isNotEmpty()) {
-                    realActiveTuningsByPort = environment.activeTuningsByPort
-                }
-                if (environment.activeXmlPath.isBlank()) {
-                    isLoading = false
-                    workingDocument = null
-                    baseDocument = null
-                    return@onSuccess
-                }
-                val xmlRes = backend.loadDolbyXmlLayers(environment.activeXmlPath)
-                isLoading = false
-                xmlRes.onFailure { t ->
-                    errorMessage = t.message
-                }.onSuccess { layers ->
-                    activeXmlRaw = layers.activeXml
-                    oemStockXmlRaw = layers.oemStockXml
-                    applySelectedBase(preserveEdits = false)
-                    if (environment.activeProfileId >= 0) selectedProfileId = environment.activeProfileId
-                    detectActiveAudioRoute(autoSelect = !userManuallySelectedRoute)
-                }
+                workingDocument = null
+                baseDocument = null
+                return@onSuccess
+            }
+            val xmlRes = backend.loadDolbyXmlLayers(environment.activeXmlPath)
+            isLoading = false
+            xmlRes.onFailure { t ->
+                errorMessage = t.message
+            }.onSuccess { layers ->
+                activeXmlRaw = layers.activeXml
+                oemStockXmlRaw = layers.oemStockXml
+                applySelectedBase(preserveEdits = false)
+                if (environment.activeProfileId >= 0) selectedProfileId = environment.activeProfileId
+                detectActiveAudioRoute(autoSelect = !userManuallySelectedRoute)
             }
         }
     }

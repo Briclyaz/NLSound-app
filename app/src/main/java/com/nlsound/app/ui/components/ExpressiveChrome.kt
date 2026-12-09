@@ -11,7 +11,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,14 +29,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,12 +44,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -96,19 +92,22 @@ fun ExpressiveFloatingToolbar(
         contentAlignment = Alignment.Center,
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(32.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.weight(1f, fill = false),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                modifier = Modifier.weight(1f),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -118,6 +117,7 @@ fun ExpressiveFloatingToolbar(
                         val fg = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         Box(
                             modifier = Modifier
+                                .weight(1f)
                                 .clip(RoundedCornerShape(26.dp))
                                 .background(bg)
                                 .clickable {
@@ -126,12 +126,12 @@ fun ExpressiveFloatingToolbar(
                                         onSelect(item.id)
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Box {
                                     Icon(
@@ -166,8 +166,7 @@ fun ExpressiveFloatingToolbar(
 
             AnimatedVisibility(
                 visible = contextualFabCount > 0 && onContextualFabClick != null,
-                enter = scaleIn(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    expandHorizontally() + fadeIn(),
+                enter = scaleIn() + expandHorizontally() + fadeIn(),
                 exit = scaleOut() + shrinkHorizontally() + fadeOut(),
             ) {
                 FloatingActionButton(
@@ -178,7 +177,7 @@ fun ExpressiveFloatingToolbar(
                     shape = RoundedCornerShape(22.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
                     modifier = Modifier.size(56.dp),
                 ) {
                     Column(
@@ -283,91 +282,83 @@ data class ExpressiveActionItem(
     val onClick: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveActionButtonGroup(
     items: List<ExpressiveActionItem>,
     modifier: Modifier = Modifier,
     height: Dp = 46.dp,
-    expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
+    expandedRatio: Float = 0f,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
 ) {
     if (items.isEmpty()) return
     val haptics = rememberAppHaptics()
+    val pillShape = RoundedCornerShape(50)
 
-    ButtonGroup(
-        overflowIndicator = {},
+    Row(
         modifier = modifier.fillMaxWidth(),
-        expandedRatio = expandedRatio,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
-            customItem(
-                buttonGroupContent = {
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val itemModifier = Modifier
-                        .weight(item.weight)
-                        .height(height)
-                        .animateWidth(interactionSource)
-                    val onPress: () -> Unit = {
-                        if (item.isDestructive) haptics.reset() else haptics.click()
-                        item.onClick()
-                    }
-                    when (item.style) {
-                        ExpressiveButtonStyle.FILLED -> Button(
-                            onClick = onPress,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = item.enabled,
-                            contentPadding = contentPadding,
-                            interactionSource = interactionSource,
-                            modifier = itemModifier,
-                        ) {
-                            Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+            val itemModifier = Modifier
+                .weight(item.weight)
+                .height(height)
+            val onPress: () -> Unit = {
+                if (item.isDestructive) haptics.reset() else haptics.click()
+                item.onClick()
+            }
+            when (item.style) {
+                ExpressiveButtonStyle.FILLED -> Button(
+                    onClick = onPress,
+                    shape = pillShape,
+                    enabled = item.enabled,
+                    contentPadding = contentPadding,
+                    modifier = itemModifier,
+                ) {
+                    Text(item.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
-                        ExpressiveButtonStyle.TONAL -> FilledTonalButton(
-                            onClick = onPress,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = item.enabled,
-                            contentPadding = contentPadding,
-                            interactionSource = interactionSource,
-                            modifier = itemModifier,
-                        ) {
-                            Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                ExpressiveButtonStyle.TONAL -> FilledTonalButton(
+                    onClick = onPress,
+                    shape = pillShape,
+                    enabled = item.enabled,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+                    contentPadding = contentPadding,
+                    modifier = itemModifier,
+                ) {
+                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
-                        ExpressiveButtonStyle.OUTLINED -> OutlinedButton(
-                            onClick = onPress,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = item.enabled,
-                            contentPadding = contentPadding,
-                            interactionSource = interactionSource,
-                            modifier = itemModifier,
-                        ) {
-                            Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                ExpressiveButtonStyle.OUTLINED -> OutlinedButton(
+                    onClick = onPress,
+                    shape = pillShape,
+                    enabled = item.enabled,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    contentPadding = contentPadding,
+                    modifier = itemModifier,
+                ) {
+                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
-                        ExpressiveButtonStyle.OUTLINED_ERROR -> OutlinedButton(
-                            onClick = onPress,
-                            shapes = ButtonDefaults.shapes(),
-                            enabled = item.enabled,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (item.enabled) 0.55f else 0.25f)),
-                            contentPadding = contentPadding,
-                            interactionSource = interactionSource,
-                            modifier = itemModifier,
-                        ) {
-                            Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                },
-                menuContent = {},
-            )
+                ExpressiveButtonStyle.OUTLINED_ERROR -> OutlinedButton(
+                    onClick = onPress,
+                    shape = pillShape,
+                    enabled = item.enabled,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (item.enabled) 0.55f else 0.25f)),
+                    contentPadding = contentPadding,
+                    modifier = itemModifier,
+                ) {
+                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveConnectedToggleGroup(
     options: List<String>,
@@ -381,52 +372,45 @@ fun ExpressiveConnectedToggleGroup(
     if (options.isEmpty()) return
     val haptics = rememberAppHaptics()
 
-    ButtonGroup(
-        overflowIndicator = {},
+    Surface(
         modifier = if (fillWidth) modifier.fillMaxWidth() else modifier,
-        expandedRatio = 0.08f,
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
     ) {
-        options.forEachIndexed { index, label ->
-            customItem(
-                buttonGroupContent = {
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val isSelected = index == selectedIndex
-                    val shapes = when {
-                        options.size == 1 -> ToggleButtonDefaults.shapesFor(height)
-                        index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    }
-                    val itemModifier = if (fillWidth) {
-                        Modifier.weight(1f).height(height).animateWidth(interactionSource)
-                    } else {
-                        Modifier.height(height).animateWidth(interactionSource)
-                    }
-                    FilledTonalToggleButton(
-                        checked = isSelected,
-                        onCheckedChange = {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEachIndexed { index, label ->
+                val isSelected = index == selectedIndex
+                val bg = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                val fg = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
+                        .height((height - 6.dp).coerceAtLeast(30.dp))
+                        .clip(RoundedCornerShape(50))
+                        .background(bg)
+                        .clickable {
                             if (!isSelected) {
                                 haptics.click()
                                 onSelected(index)
                             }
-                        },
-                        shapes = shapes,
-                        contentPadding = contentPadding,
-                        interactionSource = interactionSource,
-                        modifier = itemModifier,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                menuContent = {},
-            )
+                        }
+                        .padding(contentPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -455,7 +439,8 @@ fun ExpressiveLoadingIndicator(
 fun BentoCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+    backgroundBrush: Brush? = null,
     cornerRadius: Dp = 26.dp,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     onClick: (() -> Unit)? = null,
@@ -463,6 +448,13 @@ fun BentoCard(
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val border = BorderStroke(1.dp, borderColor)
+    val innerModifier = if (backgroundBrush != null) {
+        Modifier.fillMaxWidth().background(backgroundBrush).padding(contentPadding)
+    } else {
+        Modifier.fillMaxWidth().padding(contentPadding)
+    }
+    val effectiveBg = if (backgroundBrush != null) Color.Transparent else containerColor
+
     if (onClick != null) {
         val haptics = rememberAppHaptics()
         Card(
@@ -472,19 +464,19 @@ fun BentoCard(
             },
             modifier = modifier,
             shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
+            colors = CardDefaults.cardColors(containerColor = effectiveBg),
             border = border,
         ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
+            Column(modifier = innerModifier, content = content)
         }
     } else {
         Card(
             modifier = modifier,
             shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
+            colors = CardDefaults.cardColors(containerColor = effectiveBg),
             border = border,
         ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
+            Column(modifier = innerModifier, content = content)
         }
     }
 }

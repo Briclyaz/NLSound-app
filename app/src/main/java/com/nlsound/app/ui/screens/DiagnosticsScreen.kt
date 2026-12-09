@@ -548,13 +548,23 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
-        // Dolby Atmos Stack Telemetry & param.tee Live Verification
+        // Dolby Atmos Stack Telemetry, Health Check & param.tee Live Verification
+        val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
+            dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
+        }
+        SectionHeader(
+            title = stringResource(R.string.diag_dolby_title),
+            subtitle = stringResource(R.string.diag_dolby_subtitle),
+        )
+        DolbyHealthDiagnosticCard(
+            health = dolbyHealth,
+            extraError = dax.errorMessage,
+            alwaysShowChecklist = true,
+            onRescan = { dax.refreshAll() },
+        )
+
         if (dax.isDolbyDetected) {
             val env = dax.env
-            SectionHeader(
-                title = stringResource(R.string.diag_dolby_title),
-                subtitle = stringResource(R.string.diag_dolby_subtitle),
-            )
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 if (env != null) {
                     val sourceLabel = when (env.externalMod.sourceType) {

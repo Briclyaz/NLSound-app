@@ -64,6 +64,7 @@ fun TuningScreen(
                 TuningSubMode.DOLBY -> DolbyTuningContent(
                     uiState = uiState,
                     dax = dax,
+                    onOpenSystemTuning = { onSubModeChange(TuningSubMode.SYSTEM) },
                 )
             }
         }

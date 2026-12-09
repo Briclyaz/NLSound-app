@@ -62,6 +62,7 @@ import com.nlsound.app.ui.screens.PlanReviewSheet
 import com.nlsound.app.ui.screens.RecoveryCenterScreen
 import com.nlsound.app.ui.screens.RootGateScreen
 import com.nlsound.app.ui.screens.SettingsScreen
+import com.nlsound.app.ui.screens.SplashScreen
 import com.nlsound.app.ui.screens.TuningScreen
 import com.nlsound.app.ui.screens.TuningSubMode
 import com.nlsound.app.ui.theme.DisplayRefreshRateController
@@ -170,6 +171,7 @@ private fun NLSoundAppRoot(
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
     var tuningSubMode by rememberSaveable { mutableStateOf(TuningSubMode.SYSTEM) }
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
+    var splashAnimationDone by rememberSaveable { mutableStateOf(false) }
 
     val exportSystemProfileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -232,10 +234,11 @@ private fun NLSoundAppRoot(
     }
 
     when {
-        uiState.isInitializing -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoadingIndicator(size = 56.dp)
-            }
+        uiState.isInitializing || !splashAnimationDone -> {
+            SplashScreen(
+                stage = uiState.splashStage,
+                onAnimationFinished = { splashAnimationDone = true },
+            )
             return
         }
 
@@ -275,10 +278,12 @@ private fun NLSoundAppRoot(
     )
 
     val dolbyManualPending = if (!dax.autoPersistEnabled) dax.currentDiff.entries.size else 0
-    val contextualCount = if (selectedTab == MainTab.TUNING && tuningSubMode == TuningSubMode.DOLBY && uiState.pendingSystemChangeCount == 0) {
-        dolbyManualPending
-    } else {
-        uiState.pendingSystemChangeCount
+    // On System Tuning tab, pending changes are handled by a dedicated non-jumping docked bar;
+    // keep the toolbar pill stable without squishing/jumping horizontally.
+    val contextualCount = when {
+        selectedTab == MainTab.TUNING && tuningSubMode == TuningSubMode.SYSTEM -> 0
+        selectedTab == MainTab.TUNING && tuningSubMode == TuningSubMode.DOLBY && uiState.pendingSystemChangeCount == 0 -> dolbyManualPending
+        else -> uiState.pendingSystemChangeCount
     }
     val dolbyCommittedMsg = stringResource(R.string.dax_manual_commit_done)
     val usbMicSummary = stringResource(R.string.tx_trigger_usb_tile)
@@ -294,6 +299,11 @@ private fun NLSoundAppRoot(
 
     val pipelineSnapshot = remember(
         uiState.diagnostics,
+        uiState.activeConfig,
+        uiState.draftConfig,
+        uiState.hardware.codecChip,
+        uiState.hardware.ampChip,
+        dax.env,
         dax.isDolbyDetected,
         dax.dolbyProcessingEnabled,
         dax.selectedProfileId,

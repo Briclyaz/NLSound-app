@@ -83,69 +83,69 @@ val JetBrainsMonoFontFamily: FontFamily = FontFamily(
     Font(R.font.jetbrains_mono_variable, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
 )
 
-// Signal Orange fallback brand palette (used when Dynamic Color / Monet is toggled off)
-private val SignalOrangeDarkScheme = darkColorScheme(
-    primary = Color(0xFFFF7242),
-    onPrimary = Color(0xFF3E1000),
-    primaryContainer = Color(0xFF6B2308),
-    onPrimaryContainer = Color(0xFFFFDBD0),
-    secondary = Color(0xFFE7BDB0),
-    onSecondary = Color(0xFF442A21),
-    secondaryContainer = Color(0xFF5D4036),
-    onSecondaryContainer = Color(0xFFFFDBD0),
-    tertiary = Color(0xFF7FD4C6),
-    onTertiary = Color(0xFF003731),
-    tertiaryContainer = Color(0xFF135048),
-    onTertiaryContainer = Color(0xFF9DF2E3),
-    background = Color(0xFF0F1014),
-    onBackground = Color(0xFFEAE7E5),
-    surface = Color(0xFF0F1014),
-    onSurface = Color(0xFFEAE7E5),
-    surfaceVariant = Color(0xFF282423),
-    onSurfaceVariant = Color(0xFFCEC2BD),
-    surfaceContainerLowest = Color(0xFF0A0B0E),
-    surfaceContainerLow = Color(0xFF17181D),
-    surfaceContainer = Color(0xFF1D1F25),
-    surfaceContainerHigh = Color(0xFF262830),
-    surfaceContainerHighest = Color(0xFF30333D),
-    outline = Color(0xFF998C87),
-    outlineVariant = Color(0xFF4D4441),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
+// Signature Midnight Coral + Indigo/Violet dark palette (matching the NLSound 2.0 visual language)
+private val MidnightCoralDarkScheme = darkColorScheme(
+    primary = Color(0xFFFF937A),
+    onPrimary = Color(0xFF2D1215),
+    primaryContainer = Color(0xFF3E2339),
+    onPrimaryContainer = Color(0xFFFFDDD4),
+    secondary = Color(0xFFB5A7F5),
+    onSecondary = Color(0xFF221A44),
+    secondaryContainer = Color(0xFF473E70),
+    onSecondaryContainer = Color(0xFFEEEAFF),
+    tertiary = Color(0xFF79DDF2),
+    onTertiary = Color(0xFF072E38),
+    tertiaryContainer = Color(0xFF193C4B),
+    onTertiaryContainer = Color(0xFFC4F3FF),
+    background = Color(0xFF121324),
+    onBackground = Color(0xFFF1F1FA),
+    surface = Color(0xFF121324),
+    onSurface = Color(0xFFF1F1FA),
+    surfaceVariant = Color(0xFF232540),
+    onSurfaceVariant = Color(0xFFA0A4C8),
+    surfaceContainerLowest = Color(0xFF0C0D1A),
+    surfaceContainerLow = Color(0xFF1A1C32),
+    surfaceContainer = Color(0xFF20223A),
+    surfaceContainerHigh = Color(0xFF272946),
+    surfaceContainerHighest = Color(0xFF323558),
+    outline = Color(0xFF6A6E99),
+    outlineVariant = Color(0xFF34375C),
+    error = Color(0xFFF48EA3),
+    onError = Color(0xFF4A1021),
+    errorContainer = Color(0xFF3C1F34),
+    onErrorContainer = Color(0xFFFFD8E0),
 )
 
-private val SignalOrangeLightScheme = lightColorScheme(
-    primary = Color(0xFFD84A1B),
+private val MidnightCoralLightScheme = lightColorScheme(
+    primary = Color(0xFFD95B43),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDBD0),
-    onPrimaryContainer = Color(0xFF3A0C00),
-    secondary = Color(0xFF77574D),
+    primaryContainer = Color(0xFFFFDDD4),
+    onPrimaryContainer = Color(0xFF3B1209),
+    secondary = Color(0xFF5A4E94),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFDBD0),
-    onSecondaryContainer = Color(0xFF2C160E),
-    tertiary = Color(0xFF006A60),
+    secondaryContainer = Color(0xFFE7E2FF),
+    onSecondaryContainer = Color(0xFF1F164A),
+    tertiary = Color(0xFF00677D),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF9DF2E3),
-    onTertiaryContainer = Color(0xFF00201C),
-    background = Color(0xFFF9F8F6),
-    onBackground = Color(0xFF1D1B1A),
-    surface = Color(0xFFF9F8F6),
-    onSurface = Color(0xFF1D1B1A),
-    surfaceVariant = Color(0xFFF1E4DF),
-    onSurfaceVariant = Color(0xFF53433E),
+    tertiaryContainer = Color(0xFFBDEEFF),
+    onTertiaryContainer = Color(0xFF001F27),
+    background = Color(0xFFF6F5FC),
+    onBackground = Color(0xFF191A2B),
+    surface = Color(0xFFF6F5FC),
+    onSurface = Color(0xFF191A2B),
+    surfaceVariant = Color(0xFFE7E5F5),
+    onSurfaceVariant = Color(0xFF4F5170),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F1EE),
-    surfaceContainer = Color(0xFFEDE9E5),
-    surfaceContainerHigh = Color(0xFFE7E2DD),
-    surfaceContainerHighest = Color(0xFFE0DAD5),
-    outline = Color(0xFF85736D),
-    outlineVariant = Color(0xFFD8C2BA),
-    error = Color(0xFFBA1A1A),
+    surfaceContainerLow = Color(0xFFF0EEF9),
+    surfaceContainer = Color(0xFFE9E7F5),
+    surfaceContainerHigh = Color(0xFFE2DFEF),
+    surfaceContainerHighest = Color(0xFFDAD6E9),
+    outline = Color(0xFF7B7D9E),
+    outlineVariant = Color(0xFFCDCBE0),
+    error = Color(0xFFBA1A3A),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
+    errorContainer = Color(0xFFFFD9DF),
+    onErrorContainer = Color(0xFF41000F),
 )
 
 private val ExpressiveTypography = Typography(
@@ -204,8 +204,8 @@ fun NLSoundTheme(
         useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        isDark -> SignalOrangeDarkScheme
-        else -> SignalOrangeLightScheme
+        isDark -> MidnightCoralDarkScheme
+        else -> MidnightCoralLightScheme
     }
 
     val colorScheme = if (isOled) {
@@ -213,10 +213,11 @@ fun NLSoundTheme(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color(0xFF0C0C0E),
-            surfaceContainer = Color(0xFF131317),
-            surfaceContainerHigh = Color(0xFF1C1C22),
-            surfaceContainerHighest = Color(0xFF26262E),
+            surfaceContainerLow = Color(0xFF0E0F1A),
+            surfaceContainer = Color(0xFF151626),
+            surfaceContainerHigh = Color(0xFF1E2034),
+            surfaceContainerHighest = Color(0xFF282A42),
+            outlineVariant = Color(0xFF2B2D4A),
         )
     } else {
         baseScheme
@@ -224,25 +225,25 @@ fun NLSoundTheme(
 
     val statusPalette = if (isDark) {
         StatusPalette(
-            ok = Color(0xFF69DA8B),
-            okContainer = Color(0xFF103820),
-            warn = Color(0xFFFFC15E),
-            warnContainer = Color(0xFF3D2905),
-            error = Color(0xFFFF897D),
-            errorContainer = Color(0xFF4A1210),
-            info = Color(0xFF7AD0FF),
-            infoContainer = Color(0xFF0A3248),
+            ok = Color(0xFF5CE09B),
+            okContainer = Color(0xFF153E35),
+            warn = Color(0xFFF9C76B),
+            warnContainer = Color(0xFF3E301B),
+            error = Color(0xFFF48EA3),
+            errorContainer = Color(0xFF3C1F34),
+            info = Color(0xFF79B8FF),
+            infoContainer = Color(0xFF192E4E),
         )
     } else {
         StatusPalette(
-            ok = Color(0xFF1B7A3A),
-            okContainer = Color(0xFFD7F5DF),
+            ok = Color(0xFF1B7A46),
+            okContainer = Color(0xFFD7F5E3),
             warn = Color(0xFFB76800),
             warnContainer = Color(0xFFFFECC8),
-            error = Color(0xFFBA1A1A),
-            errorContainer = Color(0xFFFFDAD6),
-            info = Color(0xFF006494),
-            infoContainer = Color(0xFFD3EEFF),
+            error = Color(0xFFBA1A3A),
+            errorContainer = Color(0xFFFFD9DF),
+            info = Color(0xFF1360A8),
+            infoContainer = Color(0xFFD4EAFF),
         )
     }
 
