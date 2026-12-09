@@ -69,14 +69,33 @@ data class TweakConfig(
     val disableLimitersAndDrc: Boolean = false,
     val unlockVendorFeatures: Boolean = false,
     val headphoneHpf4Hz: Boolean = false,
+    /** Dolby-safe AudioFlinger PSD resampler precision & lossless decoder flags. */
     val buildPropEngineTweaks: Boolean = false,
+    /** Separate toggle: AAudio MMAP exclusive & low-latency flags (can bypass AudioFlinger/Dolby for AAudio apps). */
+    val aaudioMmapLowLatency: Boolean = false,
+    /** Separate toggle: Qualcomm/ROM Hi-Fi direct codec path props (can bypass or break Dolby DAP on some ROMs). */
+    val hifiDirectPathProps: Boolean = false,
     val bluetoothOptimization: Boolean = false,
     val directPcmRouting: Boolean = false,
+    /** Granular: disable Android Spatializer without touching Dolby Atmos. */
+    val disableSpatializer: Boolean = false,
+    /** Granular: disable third-party OEM DSP (Dirac, MiSound, DTS, Waves, OReality, Reverb) while preserving Dolby Atmos. */
+    val disableOemEffects: Boolean = false,
+    /** Legacy & full-bypass policy: DISABLE_ALL strips all system effects including Dolby Atmos. */
     val effectsPolicy: EffectsPolicyOption = EffectsPolicyOption.STOCK,
     val hardwareTinymixTweaks: Boolean = false,
     val acdbMode: AcdbModeOption = AcdbModeOption.STOCK,
     val usbDacMicFix: Boolean = false,
 ) {
+    val effectiveDisableSpatializer: Boolean
+        get() = disableSpatializer || effectsPolicy != EffectsPolicyOption.STOCK
+
+    val effectiveDisableOemEffects: Boolean
+        get() = disableOemEffects || effectsPolicy != EffectsPolicyOption.STOCK
+
+    val isDisableAllEffects: Boolean
+        get() = effectsPolicy == EffectsPolicyOption.DISABLE_ALL
+
     val activeCount: Int
         get() = listOf(
             volumeSteps != null,
@@ -88,8 +107,12 @@ data class TweakConfig(
             unlockVendorFeatures,
             headphoneHpf4Hz,
             buildPropEngineTweaks,
+            aaudioMmapLowLatency,
+            hifiDirectPathProps,
             bluetoothOptimization,
             directPcmRouting,
+            disableSpatializer,
+            disableOemEffects,
             effectsPolicy != EffectsPolicyOption.STOCK,
             hardwareTinymixTweaks,
             acdbMode != AcdbModeOption.STOCK,
@@ -152,8 +175,12 @@ data class TweakConfig(
         if (unlockVendorFeatures != other.unlockVendorFeatures) count++
         if (headphoneHpf4Hz != other.headphoneHpf4Hz) count++
         if (buildPropEngineTweaks != other.buildPropEngineTweaks) count++
+        if (aaudioMmapLowLatency != other.aaudioMmapLowLatency) count++
+        if (hifiDirectPathProps != other.hifiDirectPathProps) count++
         if (bluetoothOptimization != other.bluetoothOptimization) count++
         if (directPcmRouting != other.directPcmRouting) count++
+        if (disableSpatializer != other.disableSpatializer) count++
+        if (disableOemEffects != other.disableOemEffects) count++
         if (effectsPolicy != other.effectsPolicy) count++
         if (hardwareTinymixTweaks != other.hardwareTinymixTweaks) count++
         if (acdbMode != other.acdbMode) count++
@@ -190,6 +217,7 @@ object CuratedPresets {
         }
 
         val raw = when (preset) {
+            // 100% Dolby-safe balanced profile: preserves Dolby Atmos while cleaning up DRC, HPF, resampler, and rival OEM DSP
             PresetId.BASIC -> TweakConfig(
                 volumeSteps = 30,
                 bitDepth = targetBits,
@@ -199,8 +227,9 @@ object CuratedPresets {
                 headphoneHpf4Hz = true,
                 buildPropEngineTweaks = true,
                 bluetoothOptimization = true,
-                directPcmRouting = true,
-                effectsPolicy = EffectsPolicyOption.PARTIAL,
+                disableSpatializer = true,
+                disableOemEffects = true,
+                effectsPolicy = EffectsPolicyOption.STOCK,
                 hardwareTinymixTweaks = true,
             )
 
@@ -210,7 +239,11 @@ object CuratedPresets {
                 disableLimitersAndDrc = true,
                 headphoneHpf4Hz = true,
                 buildPropEngineTweaks = true,
+                aaudioMmapLowLatency = true,
+                hifiDirectPathProps = true,
                 directPcmRouting = true,
+                disableSpatializer = true,
+                disableOemEffects = true,
                 effectsPolicy = EffectsPolicyOption.DISABLE_ALL,
                 hardwareTinymixTweaks = true,
             )

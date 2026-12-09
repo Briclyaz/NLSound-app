@@ -473,14 +473,12 @@ object AudioPatchFunctions {
 
     fun patchAudioConfigsDrc(xml: String, hw: DeviceHardwareProfile): String {
         val pairs = listOf(
-            "audio.offload.disable" to "false",
             "audio.offload.min.duration.secs" to "10",
             "audio.offload.video" to "false",
             "vendor.audio.av.streaming.offload.enable" to "true",
             "vendor.audio.offload.track.enable" to "true",
             "vendor.audio.offload.multiple.enabled" to "true",
             "vendor.audio.offload.gapless.enabled" to "true",
-            "vendor.audio.offload.passthrough" to "true",
             "audio_extn_formats_enabled" to "true",
             "hifi_audio_enabled" to "true",
             "keep_alive_enabled" to "true",
@@ -707,7 +705,6 @@ object AudioPatchFunctions {
             "LPI Enable" to "0",
             "HDR34 MUX" to "HDR34",
             "HDR12 MUX" to "HDR12",
-            "DS2 OnOff" to "0",
         )
         for ((k, v) in commonControls) {
             out = out.replace(Regex("""name="${Regex.escape(k)}" value="[^"]*""""), """name="$k" value="$v"""")
@@ -771,6 +768,9 @@ object AudioPatchFunctions {
     }
 
     // --- System Audio Effects ---
+
+    fun patchMixerPathsDisableDolbyDs2(xml: String): String =
+        xml.replace(Regex("""name="DS2 OnOff" value="[^"]*""""), """name="DS2 OnOff" value="0"""")
 
     fun patchDeviceFeaturesDisableDolby(xml: String): String {
         return xml
@@ -945,6 +945,22 @@ object AudioPatchFunctions {
             props["persist.vendor.audio.format.${bw}bit"] = "true"
         }
 
+        // DRC / Limiter & Safe Media Volume Bypass (100% Dolby-safe)
+        if (config.disableLimitersAndDrc) {
+            props["audio.safemedia.csd.force"] = "false"
+            props["audio.safemedia.bypass"] = "true"
+            props["ro.aac_drc_effect_type"] = "-1"
+            props["aac_drc_heavy"] = "0"
+            props["aac_drc_cut"] = "0"
+            props["aac_drc_boost"] = "0"
+            props["aac_drc_enc_target_level"] = "0"
+            props["aac_drc_reference_level"] = "-1"
+            if (hw.isMtk) {
+                props["persist.vendor.audiohal.besloudness_state"] = "0"
+            }
+        }
+
+        // Clean AudioFlinger Resampler Quality & Lossless Decoder Props (100% Dolby-safe)
         if (config.buildPropEngineTweaks) {
             val stopband = if (config.bitDepth == BitDepthOption.BIT_16) "100" else "144"
             val cutoff = config.sampleRate.cutoffPercent
@@ -953,39 +969,38 @@ object AudioPatchFunctions {
             props["ro.audio.resampler.psd.cutoff_percent"] = cutoff
             props["ro.audio.resampler.psd.tbwcheat"] = "0"
             props["ro.audio.flinger_standbytime_ms"] = "3000"
-            props["audio.safemedia.csd.force"] = "false"
-            props["audio.safemedia.bypass"] = "true"
-            props["audio.sys.routing.latency"] = "0"
             props["media.stagefright.audio.cbk"] = "true"
-            props["ro.aac_drc_effect_type"] = "-1"
-            props["aac_drc_heavy"] = "0"
-            props["aac_drc_cut"] = "0"
-            props["aac_drc_boost"] = "0"
-            props["aac_drc_enc_target_level"] = "0"
-            props["aac_drc_reference_level"] = "-1"
-            props["aaudio.mmap_policy"] = "2"
-            props["aaudio.mmap_exclusive_policy"] = "2"
-            props["aaudio.hw_burst_min_usec"] = "4000"
-            props["aaudio.mixer_bursts"] = "2"
-            props["persist.audio.hifi.int_codec"] = "true"
-            props["persist.vendor.audio.hifi.int_codec"] = "true"
-            props["vendor.audio.feature.hifi_audio.enable"] = "true"
             props["vendor.audio.feature.extn_formats.enable"] = "true"
             props["vendor.audio.feature.extn_flac_decoder.enable"] = "true"
             props["vendor.audio.feature.extn_resampler.enable"] = "true"
             props["vendor.qc2audio.per_frame.flac.dec.enabled"] = "true"
             props["vendor.audio.usb.disable.sidetone"] = "true"
-            props["vendor.audio.tunnel.encode"] = "false"
-            props["vendor.audio.playback.dsp.pathdelay"] = "false"
-            props["vendor.audio.adm.buffering.ms"] = "2"
 
             if (hw.isMtk) {
                 props["ro.vendor.mtk_hifiaudio_support"] = "1"
                 props["ro.vendor.mtk_audio_alac_support"] = "1"
                 props["ro.vendor.mtk_audio_ape_support"] = "1"
                 props["ro.vendor.mtk_audio_flac_support"] = "1"
-                props["persist.vendor.audiohal.besloudness_state"] = "0"
             }
+        }
+
+        // Separate Toggle: AAudio MMAP Exclusive & Low Latency (can bypass AudioFlinger / Dolby for AAudio streams)
+        if (config.aaudioMmapLowLatency) {
+            props["aaudio.mmap_policy"] = "2"
+            props["aaudio.mmap_exclusive_policy"] = "2"
+            props["aaudio.hw_burst_min_usec"] = "4000"
+            props["aaudio.mixer_bursts"] = "2"
+            props["audio.sys.routing.latency"] = "0"
+            props["vendor.audio.adm.buffering.ms"] = "2"
+        }
+
+        // Separate Toggle: Hi-Fi Direct Codec Path Props (can bypass or interfere with Dolby DAP on Qualcomm/Xiaomi/OPLUS)
+        if (config.hifiDirectPathProps) {
+            props["persist.audio.hifi.int_codec"] = "true"
+            props["persist.vendor.audio.hifi.int_codec"] = "true"
+            props["vendor.audio.feature.hifi_audio.enable"] = "true"
+            props["vendor.audio.tunnel.encode"] = "false"
+            props["vendor.audio.playback.dsp.pathdelay"] = "false"
         }
 
         if (config.bluetoothOptimization) {
@@ -998,72 +1013,56 @@ object AudioPatchFunctions {
             props["persist.vendor.btstack.absvolfeature"] = "false"
         }
 
-        when (config.effectsPolicy) {
-            EffectsPolicyOption.PARTIAL -> {
-                props["ro.audio.spatializer_enabled"] = "false"
-                props["ro.audio.spatializer_binaural_enabled"] = "false"
-                props["ro.audio.spatializer_transaural_enabled"] = "false"
-                props["persist.vendor.audio.spatializer.enabled"] = "false"
-                props["ro.vendor.audio.sfx.dirac"] = "false"
-                props["persist.vendor.audio.dirac.enable"] = "false"
-                props["vendor.audio.dirac.enable"] = "false"
-                props["ro.vendor.audio.sfx.harmankardon"] = "false"
-                props["ro.vendor.audio.misound.bluetooth.enable"] = "false"
-                props["persist.vendor.audio.misoundasc"] = "false"
-                props["ro.vendor.audio.sfx.audiovisual"] = "false"
-                props["ro.vendor.audio.sfx.oreality"] = "false"
-                props["persist.vendor.audio.oreality.enable"] = "false"
-                props["ro.vendor.audio.dts.sfx"] = "false"
-                props["vendor.audio.dts.sfx"] = "false"
-                props["persist.audio.dts_effects"] = "false"
-                props["ro.vendor.audio.sfx.waves"] = "false"
-                props["persist.vendor.audio.waves.enable"] = "false"
-                props["ro.vendor.audio.sfx.holosound"] = "false"
-                props["persist.vendor.audio.holosound.enable"] = "false"
-            }
-
-            EffectsPolicyOption.DISABLE_ALL -> {
-                props["vendor.audio.hph_mbdrc.enabled"] = "false"
-                props["vendor.audio.vol_based_mbdrc.enabled"] = "false"
-                props["vendor.audio.feature.matrix.limiter.enable"] = "false"
-                props["persist.vendor.audio.playback.mch.downsample"] = "false"
-                props["vendor.audio.playback.mch.downsample"] = "false"
-                props["ro.audio.spatializer_enabled"] = "false"
-                props["ro.audio.spatializer_binaural_enabled"] = "false"
-                props["ro.audio.spatializer_transaural_enabled"] = "false"
+        // Granular Effect Bypass #1: Android Spatializer (Dolby-safe)
+        if (config.effectiveDisableSpatializer) {
+            props["ro.audio.spatializer_enabled"] = "false"
+            props["ro.audio.spatializer_binaural_enabled"] = "false"
+            props["ro.audio.spatializer_transaural_enabled"] = "false"
+            props["persist.vendor.audio.spatializer.enabled"] = "false"
+            if (config.isDisableAllEffects) {
                 props["ro.audio.spatializer.headtracking_enabled"] = "false"
-                props["persist.vendor.audio.spatializer.enabled"] = "false"
                 props["persist.vendor.audio.spatializer.speaker_enabled"] = "false"
-                props["ro.vendor.audio.dolby.dax.support"] = "false"
-                props["ro.vendor.dolby.dax.version"] = "none"
-                props["ro.vendor.audio.dolby.surround.enable"] = "false"
-                props["ro.vendor.audio.nosupport_bt_dolby"] = "true"
-                props["vendor.audio.dolby.ds2.enabled"] = "false"
-                props["persist.vendor.audio.dolby.disable"] = "true"
-                props["ro.vendor.audio.sfx.dirac"] = "false"
-                props["persist.vendor.audio.dirac.enable"] = "false"
-                props["vendor.audio.dirac.enable"] = "false"
-                props["ro.dirac.acs.controller"] = "none"
-                props["persist.dirac.acs.ignore"] = "true"
-                props["ro.vendor.audio.sfx.harmankardon"] = "false"
-                props["ro.vendor.audio.misound.bluetooth.enable"] = "false"
-                props["persist.vendor.audio.misoundasc"] = "false"
-                props["ro.vendor.audio.sfx.audiovisual"] = "false"
-                props["ro.vendor.audio.sfx.oreality"] = "false"
-                props["persist.vendor.audio.oreality.enable"] = "false"
-                props["ro.vendor.audio.dts.sfx"] = "false"
-                props["vendor.audio.dts.sfx"] = "false"
-                props["persist.audio.dts_effects"] = "false"
-                props["vendor.audio.use.dts_eagle"] = "false"
-                props["ro.vendor.audio.sfx.waves"] = "false"
-                props["persist.vendor.audio.waves.enable"] = "false"
-                props["ro.vendor.audio.sfx.holosound"] = "false"
-                props["persist.vendor.audio.holosound.enable"] = "false"
-                props["audio.safx.pbe.enabled"] = "false"
-                props["audio.pp.asphere.enabled"] = "false"
             }
+        }
 
-            EffectsPolicyOption.STOCK -> Unit
+        // Granular Effect Bypass #2: Rival OEM DSP (Dirac / MiSound / DTS / Waves / OReality — Dolby-safe)
+        if (config.effectiveDisableOemEffects) {
+            props["ro.vendor.audio.sfx.dirac"] = "false"
+            props["persist.vendor.audio.dirac.enable"] = "false"
+            props["vendor.audio.dirac.enable"] = "false"
+            props["ro.vendor.audio.sfx.harmankardon"] = "false"
+            props["ro.vendor.audio.misound.bluetooth.enable"] = "false"
+            props["persist.vendor.audio.misoundasc"] = "false"
+            props["ro.vendor.audio.sfx.audiovisual"] = "false"
+            props["ro.vendor.audio.sfx.oreality"] = "false"
+            props["persist.vendor.audio.oreality.enable"] = "false"
+            props["ro.vendor.audio.dts.sfx"] = "false"
+            props["vendor.audio.dts.sfx"] = "false"
+            props["persist.audio.dts_effects"] = "false"
+            props["ro.vendor.audio.sfx.waves"] = "false"
+            props["persist.vendor.audio.waves.enable"] = "false"
+            props["ro.vendor.audio.sfx.holosound"] = "false"
+            props["persist.vendor.audio.holosound.enable"] = "false"
+        }
+
+        // Granular Effect Bypass #3: Full Bypass of ALL Effects (explicitly disables Dolby Atmos too)
+        if (config.isDisableAllEffects) {
+            props["vendor.audio.hph_mbdrc.enabled"] = "false"
+            props["vendor.audio.vol_based_mbdrc.enabled"] = "false"
+            props["vendor.audio.feature.matrix.limiter.enable"] = "false"
+            props["persist.vendor.audio.playback.mch.downsample"] = "false"
+            props["vendor.audio.playback.mch.downsample"] = "false"
+            props["ro.vendor.audio.dolby.dax.support"] = "false"
+            props["ro.vendor.dolby.dax.version"] = "none"
+            props["ro.vendor.audio.dolby.surround.enable"] = "false"
+            props["ro.vendor.audio.nosupport_bt_dolby"] = "true"
+            props["vendor.audio.dolby.ds2.enabled"] = "false"
+            props["persist.vendor.audio.dolby.disable"] = "true"
+            props["ro.dirac.acs.controller"] = "none"
+            props["persist.dirac.acs.ignore"] = "true"
+            props["vendor.audio.use.dts_eagle"] = "false"
+            props["audio.safx.pbe.enabled"] = "false"
+            props["audio.pp.asphere.enabled"] = "false"
         }
 
         return props

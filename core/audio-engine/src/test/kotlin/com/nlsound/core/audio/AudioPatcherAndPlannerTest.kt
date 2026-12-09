@@ -183,4 +183,51 @@ class AudioPatcherAndPlannerTest {
         assertTrue(imported.isSuccess)
         assertEquals(original, imported.getOrThrow().config)
     }
+
+    @Test
+    fun `resampler tweaks, HPF, and OEM effect disable never break Dolby Atmos`() {
+        val hw = DeviceHardwareProfile(model = "TestPhone", deviceCodename = "test", androidRelease = "15")
+
+        val safeConfig = TweakConfig(
+            buildPropEngineTweaks = true,
+            disableLimitersAndDrc = true,
+            headphoneHpf4Hz = true,
+            disableSpatializer = true,
+            disableOemEffects = true,
+        )
+        val safeProps = AudioPatchFunctions.synthesizeSystemProps(safeConfig, hw)
+
+        // Clean resampler props must be present
+        assertEquals("144", safeProps["ro.audio.resampler.psd.stopband"])
+        // Dolby-breaking / bypass props must NOT be set by resampler/safe tweaks
+        assertFalse(safeProps.containsKey("aaudio.mmap_exclusive_policy"))
+        assertFalse(safeProps.containsKey("aaudio.mmap_policy"))
+        assertFalse(safeProps.containsKey("persist.audio.hifi.int_codec"))
+        assertFalse(safeProps.containsKey("vendor.audio.playback.dsp.pathdelay"))
+        assertFalse(safeProps.containsKey("ro.vendor.audio.dolby.dax.support"))
+        assertFalse(safeProps.containsKey("persist.vendor.audio.dolby.disable"))
+
+        // HPF 4Hz must NOT turn off Dolby DS2 OnOff
+        val mixerXml = """<mixer><ctl name="RX0 HPF cut off" value="CF_NEG_3DB_25HZ" /><ctl name="DS2 OnOff" value="1" /></mixer>"""
+        val patchedHpf = AudioPatchFunctions.patchMixerPathsHpfAndAnalog(mixerXml, hw)
+        assertTrue(patchedHpf.contains("""name="RX0 HPF cut off" value="CF_NEG_3DB_4HZ""""))
+        assertTrue(patchedHpf.contains("""name="DS2 OnOff" value="1""""))
+
+        // Separate toggles emit their own props cleanly
+        val bypassProps = AudioPatchFunctions.synthesizeSystemProps(
+            TweakConfig(aaudioMmapLowLatency = true, hifiDirectPathProps = true),
+            hw,
+        )
+        assertEquals("2", bypassProps["aaudio.mmap_exclusive_policy"])
+        assertEquals("true", bypassProps["persist.audio.hifi.int_codec"])
+        assertEquals("false", bypassProps["vendor.audio.playback.dsp.pathdelay"])
+
+        // BASIC preset must be Dolby-safe
+        val basic = CuratedPresets.configFor(PresetId.BASIC, hw)
+        assertFalse(basic.isDisableAllEffects)
+        assertFalse(basic.aaudioMmapLowLatency)
+        assertFalse(basic.hifiDirectPathProps)
+        assertTrue(basic.buildPropEngineTweaks)
+        assertTrue(basic.disableOemEffects)
+    }
 }

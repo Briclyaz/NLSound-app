@@ -25,6 +25,7 @@ data class AudioPipelineNode(
     val primaryMetric: String,
     val secondaryMetric: String,
     val health: PipelineNodeHealth,
+    val branchTags: List<String> = emptyList(),
 )
 
 data class AudioPipelineSnapshot(
@@ -97,6 +98,10 @@ object InfographicMath {
         dolbyDetected: Boolean,
         dolbyEnabled: Boolean,
         dolbyProfileLabel: String,
+        dolbyBroken: Boolean = false,
+        dolbyDegraded: Boolean = false,
+        codecLabel: String = "",
+        ampLabel: String = "",
     ): AudioPipelineSnapshot {
         val af = diag.audioFlinger
         val primary = af.primaryThread
@@ -105,7 +110,7 @@ object InfographicMath {
 
         val srcRate = activeTrack?.sampleRateHz?.let { AudioFlingerParser.formatHz(it) } ?: "—"
         val srcFmt = activeTrack?.formatLabel?.takeIf { it != "—" } ?: "PCM"
-        val srcHealth = if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE
+        val srcHealth = if (af.isPlaybackActive) PipelineNodeHealth.OPTIMAL else PipelineNodeHealth.IDLE
 
         val afMode = primary?.rawType?.ifBlank { "MIXER" } ?: "—"
         val afHealth = when {
@@ -118,26 +123,43 @@ object InfographicMath {
         val afSecondary = when {
             af.isResampling && af.resampledFromHz != null && af.resampledToHz != null ->
                 "${AudioFlingerParser.formatHz(af.resampledFromHz)} → ${AudioFlingerParser.formatHz(af.resampledToHz)}"
-            primary?.latencyMs != null -> "${primary.latencyMs} ms"
+            primary?.latencyMs != null -> buildString {
+                append("${primary.latencyMs} ms")
+                if (primary.fastMixerActive) append(" · FastMixer")
+            }
             else -> if (primary?.fastMixerActive == true) "FastMixer" else "—"
+        }
+        val afTags = buildList {
+            if (primary?.fastMixerActive == true) add("FastMixer")
+            if (af.isResampling) add("Resample")
+            val activeCount = primary?.tracks?.count { it.isActive } ?: 0
+            if (activeCount > 0) add("$activeCount track${if (activeCount > 1) "s" else ""}")
         }
 
         val dspPrimary = when {
+            dolbyBroken -> "Dolby Atmos"
             dolbyDetected && dolbyEnabled -> "Dolby Atmos"
             af.coloringEffects.isNotEmpty() -> af.coloringEffects.first().brandLabel
+            dolbyDetected && !dolbyEnabled -> "Dolby Atmos"
             else -> "Direct / Flat"
         }
         val dspSecondary = when {
-            dolbyDetected && dolbyEnabled -> dolbyProfileLabel.ifBlank { "DAX3" }
+            dolbyBroken -> "Error / Blocked"
+            dolbyDetected && dolbyEnabled -> buildString {
+                append(dolbyProfileLabel.ifBlank { "DAX3" })
+                if (dolbyDegraded) append(" · Warn")
+            }
             dolbyDetected && !dolbyEnabled -> "Bypass"
             af.coloringEffects.size > 1 -> "+${af.coloringEffects.size - 1}"
             else -> "0 DSP"
         }
         val dspHealth = when {
+            dolbyBroken || dolbyDegraded -> PipelineNodeHealth.WARNING
             af.coloringEffects.isEmpty() && (!dolbyDetected || !dolbyEnabled) -> PipelineNodeHealth.OPTIMAL
             dolbyDetected && dolbyEnabled -> PipelineNodeHealth.ACTIVE
             else -> PipelineNodeHealth.WARNING
         }
+        val dspTags = af.effects.filter { it.isEnabled }.map { it.brandLabel.ifBlank { it.rawName } }.distinct().take(3)
 
         val halRate = hwStream?.sampleRate?.takeIf { it != "-" }
             ?: primary?.halSampleRateHz?.let { AudioFlingerParser.formatHz(it) }
@@ -149,6 +171,10 @@ object InfographicMath {
             PipelineNodeHealth.OPTIMAL
         } else {
             PipelineNodeHealth.IDLE
+        }
+        val halTags = buildList {
+            if (codecLabel.isNotBlank()) add(codecLabel)
+            if (hwStream != null) add(hwStream.source)
         }
 
         val outDevice = when {
@@ -167,16 +193,20 @@ object InfographicMath {
             primary?.channelCount != null -> "${primary.channelCount} ch"
             else -> "—"
         }
+        val outTags = buildList {
+            if (ampLabel.isNotBlank() && outDevice == AudioOutputDeviceType.SPEAKER) add(ampLabel)
+            if (diag.bluetooth.isConnected && diag.bluetooth.channelMode.isNotBlank()) add(diag.bluetooth.channelMode)
+        }
 
         val isClean = af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty()
 
         return AudioPipelineSnapshot(
             nodes = listOf(
                 AudioPipelineNode(PipelineNodeStage.SOURCE, srcRate, srcFmt, srcHealth),
-                AudioPipelineNode(PipelineNodeStage.AUDIO_FLINGER, afMode, afSecondary, afHealth),
-                AudioPipelineNode(PipelineNodeStage.DSP_EFFECTS, dspPrimary, dspSecondary, dspHealth),
-                AudioPipelineNode(PipelineNodeStage.HAL_ALSA, halRate, halFmt, halHealth),
-                AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE),
+                AudioPipelineNode(PipelineNodeStage.AUDIO_FLINGER, afMode, afSecondary, afHealth, afTags),
+                AudioPipelineNode(PipelineNodeStage.DSP_EFFECTS, dspPrimary, dspSecondary, dspHealth, dspTags),
+                AudioPipelineNode(PipelineNodeStage.HAL_ALSA, halRate, halFmt, halHealth, halTags),
+                AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE, outTags),
             ),
             isPlaying = af.isPlaybackActive,
             isBitPerfectClean = isClean,

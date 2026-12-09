@@ -140,17 +140,16 @@ class OverlaySynthesizer {
             }
         }
 
-        // System Audio Effects Policy (dynamically disables only actually installed effect packages)
+        // System Audio Effects Policy (granular OEM DSP removal preserves Dolby; DISABLE_ALL disables everything incl. Dolby)
         val packagesToDisable = LinkedHashSet<String>()
-        if (config.effectsPolicy != EffectsPolicyOption.STOCK) {
-            if (config.effectsPolicy == EffectsPolicyOption.DISABLE_ALL) {
-                for (f in inv.deviceFeatures) editText(f) { AudioPatchFunctions.patchDeviceFeaturesDisableDolby(it) }
-                packagesToDisable.addAll(hw.capabilities.installedEffectPackages)
-                for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlFull(it) }
-                for (f in inv.audioEffectsConf) editText(f) { AudioPatchFunctions.patchAudioEffectsConfFull(it) }
-            } else {
-                for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlPartial(it) }
-            }
+        if (config.isDisableAllEffects) {
+            for (f in inv.deviceFeatures) editText(f) { AudioPatchFunctions.patchDeviceFeaturesDisableDolby(it) }
+            for (f in inv.mixerPaths) editText(f) { AudioPatchFunctions.patchMixerPathsDisableDolbyDs2(it) }
+            packagesToDisable.addAll(hw.capabilities.installedEffectPackages)
+            for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlFull(it) }
+            for (f in inv.audioEffectsConf) editText(f) { AudioPatchFunctions.patchAudioEffectsConfFull(it) }
+        } else if (config.effectiveDisableOemEffects) {
+            for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlPartial(it) }
         }
 
         // Dynamic ALSA tinymix rules + sync into mixer_paths

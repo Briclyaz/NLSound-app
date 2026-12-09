@@ -1,5 +1,8 @@
 package com.nlsound.core.audio
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 data class PatchPlan(
     val previousConfig: TweakConfig,
     val targetConfig: TweakConfig,
@@ -31,7 +34,7 @@ class PatchPlanner(
         expertMode: Boolean = true,
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
         stockReader: suspend (String) -> ByteArray?,
-    ): PatchPlan {
+    ): PatchPlan = withContext(Dispatchers.Default) {
         val prevState = synthesizer.synthesize(previousConfig, hw, expertMode, stockReader)
         val nextState = synthesizer.synthesize(targetConfig, hw, expertMode, stockReader, prePatchedAcdbFiles)
 
@@ -149,7 +152,7 @@ class PatchPlanner(
                     it.isExtraPartition
             }
 
-        return PatchPlan(
+        PatchPlan(
             previousConfig = previousConfig,
             targetConfig = nextState.config,
             targetState = nextState,
