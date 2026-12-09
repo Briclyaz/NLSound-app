@@ -89,16 +89,59 @@ object AudioPatchFunctions {
 
     // --- Mixer RX & DEC Volumes ---
 
-    fun patchMixerMediaVolume(xml: String, level: Int): String {
-        var out = xml
-        for (idx in 0..2) {
-            out = out
-                .replace(Regex("""(name="RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                .replace(Regex("""(name="WSA_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                .replace(Regex("""(name="RX_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                .replace(Regex("""(name="RX_RX$idx Mix Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+    private val VOICE_OR_EARPIECE_PATH_REGEX = Regex(
+        """handset|ear|rcv|voice|call|incall|hearing|tty|ultrasound|upd""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PATH_OPEN_REGEX = Regex("""<path\s+[^>]*name="([^"]+)"""")
+
+    /**
+     * Transforms lines of a mixer_paths XML while skipping `<path name="...">` blocks
+     * belonging to earpiece/handset/voice/call/ultrasonic-proximity routes so telephony audio
+     * and call-end tones are never overdriven or distorted.
+     */
+    private fun transformNonVoiceMixerLines(xml: String, transformLine: (String) -> String): String {
+        val out = ArrayList<String>()
+        var voicePathDepth = 0
+        var pathDepth = 0
+        for (line in xml.lines()) {
+            val openMatch = PATH_OPEN_REGEX.find(line)
+            val isSelfClosingPath = openMatch != null && line.contains("/>")
+            if (openMatch != null && !isSelfClosingPath) {
+                pathDepth++
+                if (voicePathDepth > 0 || VOICE_OR_EARPIECE_PATH_REGEX.containsMatchIn(openMatch.groupValues[1])) {
+                    voicePathDepth++
+                }
+                out.add(line)
+                continue
+            }
+            if (line.contains("</path>")) {
+                if (voicePathDepth > 0) voicePathDepth--
+                if (pathDepth > 0) pathDepth--
+                out.add(line)
+                continue
+            }
+            if (voicePathDepth > 0) {
+                out.add(line)
+            } else {
+                out.add(transformLine(line))
+            }
         }
-        return out
+        return out.joinToString("\n")
+    }
+
+    fun patchMixerMediaVolume(xml: String, level: Int): String {
+        return transformNonVoiceMixerLines(xml) { raw ->
+            var line = raw
+            for (idx in 0..2) {
+                line = line
+                    .replace(Regex("""(name="RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+                    .replace(Regex("""(name="WSA_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+                    .replace(Regex("""(name="RX_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+                    .replace(Regex("""(name="RX_RX$idx Mix Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+            }
+            line
+        }
     }
 
     fun patchMixerMicVolume(xml: String, level: Int): String {
@@ -159,16 +202,8 @@ object AudioPatchFunctions {
                 else -> block
             }
         }
-
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out,
-            Regex("""<upd_rx_(handset|speaker)>"""),
-            Regex("""</upd_rx_(handset|speaker)>"""),
-        ) { block ->
-            block
-                .replace(Regex("""bit_width="(16|24|32)""""), """bit_width="$bitWidth"""")
-                .replace(Regex("""bit_fmt="[^"]*""""), """bit_fmt="$resFormat"""")
-        }
+        // Never touch <upd_rx_handset>/<upd_rx_speaker>: those are Ultrasonic Proximity Detection (UPD) paths
+        // used during phone calls; altering their bit depth causes earpiece distortion and harsh call-end tones.
         return out
     }
 
@@ -429,19 +464,11 @@ object AudioPatchFunctions {
                 .replace(Regex("""value="-[0-9.]+""""), """value="0"""")
         }
 
+        // Never touch <upd_rx_handset>/<upd_rx_speaker> (Ultrasonic Proximity Detection) or PAL_DEVICE_OUT_HANDSET
+        // fractional_sr: changing those breaks earpiece voice-call clock sync and call-end tones on Qualcomm PAL/CS35L41.
         out = BlockTextTransformer.transformLineRangeBlocks(
             out,
-            Regex("""<upd_rx_(speaker|handset)>"""),
-            Regex("""</upd_rx_(speaker|handset)>"""),
-        ) { block ->
-            block
-                .replace("""bit_width="16"""", """bit_width="32"""")
-                .replace("""bit_fmt="PAL_AUDIO_FMT_PCM_S16_LE"""", """bit_fmt="PAL_AUDIO_FMT_PCM_S32_LE"""")
-        }
-
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out,
-            Regex("""<id>PAL_DEVICE_OUT_(SPEAKER|HANDSET)</id>"""),
+            Regex("""<id>PAL_DEVICE_OUT_WIRED_(HEADPHONE|HEADSET)</id>"""),
             Regex("""</out-device>"""),
         ) { block ->
             block.replace("<fractional_sr>0</fractional_sr>", "<fractional_sr>1</fractional_sr>")
@@ -608,7 +635,7 @@ object AudioPatchFunctions {
 
     fun patchMixerPathsDrc(xml: String): String {
         val voiceLineRegex = Regex("""EAR|RCV|Handset|voice|ear|rcv|handset""")
-        return xml.lines().joinToString("\n") { rawLine ->
+        return transformNonVoiceMixerLines(xml) { rawLine ->
             var line = rawLine
             if (!voiceLineRegex.containsMatchIn(line)) {
                 line = line
@@ -616,11 +643,12 @@ object AudioPatchFunctions {
                     .replace(Regex("""name="([^"]*MBDRC[^"]*|[^"]*DRC[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
                     .replace(Regex("""name="([^"]*[Ss]oftclip[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
             }
+            // Only zero boolean 0/1 Noise Gate switches — NEVER overwrite Cirrus CS35L41 multi-bit register values (e.g. 51, 16245)!
+            // Never force RX INT0/1 DEM MUX globally: EAR_RDAC (earpiece calls) requires NORMAL_DSM_OUT.
             line
-                .replace(Regex("""name="([^"]*Noise Gate[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
+                .replace(Regex("""name="([^"]*Noise Gate[^"]*)" value="(1|On|on|ON|true)""""), """name="$1" value="0"""")
                 .replace("""name="Boost Class-H Tracking Enable" value="0"""", """name="Boost Class-H Tracking Enable" value="1"""")
                 .replace("""name="DRE DRE Switch" value="0"""", """name="DRE DRE Switch" value="1"""")
-                .replace(Regex("""name="(RX INT[0-9] DEM MUX)" value="NORMAL_DSM_OUT"""")) { """name="${it.groupValues[1]}" value="CLSH_DSM_OUT"""" }
         }
     }
 
@@ -666,26 +694,29 @@ object AudioPatchFunctions {
     // --- Headphone HPF 4Hz & Analog Path (100% Dynamic — ZERO codename/SoC hardcodes) ---
 
     fun patchMixerPathsHpfAndAnalog(xml: String, hw: DeviceHardwareProfile): String {
-        var out = xml
         // Pick exact HPF 4Hz enum token discovered dynamically from ALSA ENUM or XML text
         val hpfToken = hw.capabilities.hpfTarget4HzEnum
-            ?: if (out.contains("MIN_3DB_", ignoreCase = true)) "MIN_3DB_4Hz" else "CF_NEG_3DB_4HZ"
+            ?: if (xml.contains("MIN_3DB_", ignoreCase = true)) "MIN_3DB_4Hz" else "CF_NEG_3DB_4HZ"
 
-        out = out.replace(Regex("""(name="RX[0-9] HPF cut off" value=")[^"]*"""")) {
-            "${it.groupValues[1]}$hpfToken\""
+        // Dynamically validate HPH power/mode enums against live ALSA ENUM options so codecs like WCD938X
+        // (which support LOHIFI / CLS_H_LOHIFI instead of HIFI / CLS_H_HIFI) never receive invalid enum tokens.
+        fun pickValidAlsaEnum(ctrlName: String, vararg preferred: String): String {
+            val ctrl = hw.alsaControls.firstOrNull { it.name.equals(ctrlName, ignoreCase = true) }
+            if (ctrl != null && ctrl.enumOptions.isNotEmpty()) {
+                for (cand in preferred) {
+                    ctrl.enumOptions.firstOrNull { it.equals(cand, ignoreCase = true) }?.let { return it }
+                }
+            }
+            return preferred.first()
         }
 
-        if (hpfToken.equals("MIN_3DB_4Hz", ignoreCase = true)) {
-            out = out
-                .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="HD2"""")
-                .replace(Regex("""name="RX HPH HD2 Mode" value="[^"]*""""), """name="RX HPH HD2 Mode" value="On"""")
+        val pwrModeTarget = pickValidAlsaEnum("RX_HPH_PWR_MODE", "HIFI", "LOHIFI")
+        val hphModeTarget = if (hpfToken.equals("MIN_3DB_4Hz", ignoreCase = true)) {
+            pickValidAlsaEnum("RX HPH Mode", "HD2", "CLS_H_HIFI", "CLS_H_LOHIFI")
         } else {
-            out = out
-                .replace(Regex("""name="RX_HPH_PWR_MODE" value="[^"]*""""), """name="RX_HPH_PWR_MODE" value="HIFI"""")
-                .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="CLS_H_HIFI"""")
-                .replace(Regex("""name="HPH Interpolator Mode" value="[^"]*""""), """name="HPH Interpolator Mode" value="PURE_HIFI"""")
-                .replace(Regex("""name="HPH Type" value="[^"]*""""), """name="HPH Type" value="HQ"""")
+            pickValidAlsaEnum("RX HPH Mode", "CLS_H_HIFI", "CLS_H_LOHIFI", "HD2")
         }
+        val hphHd2Target = pickValidAlsaEnum("RX_HPH HD2 Mode", "ON", "On")
 
         val commonControls = listOf(
             "PowerCtrl" to "0",
@@ -700,51 +731,73 @@ object AudioPatchFunctions {
             "HiFi Filter" to "1",
             "Audiosphere Enable" to "Off",
             "MSM ASphere Set Param" to "0",
-            "RX INT1 DEM MUX" to "CLSH_DSM_OUT",
-            "RX INT0 DEM MUX" to "CLSH_DSM_OUT",
             "LPI Enable" to "0",
-            "HDR34 MUX" to "HDR34",
-            "HDR12 MUX" to "HDR12",
         )
-        for ((k, v) in commonControls) {
-            out = out.replace(Regex("""name="${Regex.escape(k)}" value="[^"]*""""), """name="$k" value="$v"""")
-        }
 
-        // Dynamic SmartPA adjustments purely by detected hardware or XML presence
-        if (hw.hasTfa || Regex("""name="TFA|name="Tfa Enable""", RegexOption.IGNORE_CASE).containsMatchIn(out)) {
-            out = out
-                .replace(Regex("""name="Tfa Enable" value="[^"]*""""), """name="Tfa Enable" value="1"""")
-                .replace(Regex("""name="TFA987X_ALGO_STATUS" value="[^"]*""""), """name="TFA987X_ALGO_STATUS" value="ENABLE"""")
-                .replace(Regex("""name="TFA987X_TX_ENABLE" value="[^"]*""""), """name="TFA987X_TX_ENABLE" value="ENABLE"""")
+        val hasTfaXml = hw.hasTfa || Regex("""name="TFA|name="Tfa Enable""", RegexOption.IGNORE_CASE).containsMatchIn(xml)
+        val hasCirrusXml = hw.hasCirrus || xml.contains("name=\"Cirrus SP", ignoreCase = true)
+        val hasTasXml = hw.hasTas || xml.contains("name=\"TAS25", ignoreCase = true)
+        val hasAwinicXml = hw.hasAwinic || xml.contains("name=\"aw882", ignoreCase = true)
+        val hasMaximXml = hw.hasMaxim || xml.contains("name=\"MAX98", ignoreCase = true)
+        val hasWsaXml = hw.hasWsa || xml.contains("name=\"WSA_RX", ignoreCase = true)
+
+        return transformNonVoiceMixerLines(xml) { rawLine ->
+            var out = rawLine.replace(Regex("""(name="RX[0-9] HPF cut off" value=")[^"]*"""")) {
+                "${it.groupValues[1]}$hpfToken\""
+            }
+            if (hpfToken.equals("MIN_3DB_4Hz", ignoreCase = true)) {
+                out = out
+                    .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="$hphModeTarget"""")
+                    .replace(Regex("""name="RX[_ ]HPH HD2 Mode" value="[^"]*""""), """name="RX_HPH HD2 Mode" value="$hphHd2Target"""")
+            } else {
+                out = out
+                    .replace(Regex("""name="RX_HPH_PWR_MODE" value="[^"]*""""), """name="RX_HPH_PWR_MODE" value="$pwrModeTarget"""")
+                    .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="$hphModeTarget"""")
+                    .replace(Regex("""name="HPH Interpolator Mode" value="[^"]*""""), """name="HPH Interpolator Mode" value="PURE_HIFI"""")
+                    .replace(Regex("""name="HPH Type" value="[^"]*""""), """name="HPH Type" value="HQ"""")
+            }
+
+            for ((k, v) in commonControls) {
+                if (out.contains(k)) {
+                    out = out.replace(Regex("""name="${Regex.escape(k)}" value="[^"]*""""), """name="$k" value="$v"""")
+                }
+            }
+
+            if (hasTfaXml) {
+                out = out
+                    .replace(Regex("""name="Tfa Enable" value="[^"]*""""), """name="Tfa Enable" value="1"""")
+                    .replace(Regex("""name="TFA987X_ALGO_STATUS" value="[^"]*""""), """name="TFA987X_ALGO_STATUS" value="ENABLE"""")
+                    .replace(Regex("""name="TFA987X_TX_ENABLE" value="[^"]*""""), """name="TFA987X_TX_ENABLE" value="ENABLE"""")
+            }
+            if (hasCirrusXml) {
+                out = out
+                    .replace(Regex("""name="Cirrus SP Load Config" value="[^"]*""""), """name="Cirrus SP Load Config" value="Load"""")
+                    .replace(Regex("""name="Cirrus SP Channel Swap Duration" value="[^"]*""""), """name="Cirrus SP Channel Swap Duration" value="9600"""")
+            }
+            if (hasTasXml) {
+                out = out
+                    .replace(Regex("""name="TAS25XX_SMARTPA_ENABLE" value="[^"]*""""), """name="TAS25XX_SMARTPA_ENABLE" value="ENABLE"""")
+                    .replace(Regex("""name="TAS25XX_ALGO_PROFILE" value="[^"]*""""), """name="TAS25XX_ALGO_PROFILE" value="MUSIC"""")
+                    .replace(Regex("""name="TAS256x Profile id" value="[^"]*""""), """name="TAS256x Profile id" value="1"""")
+                    .replace(Regex("""name="TAS2557 ClassD Edge" value="[^"]*""""), """name="TAS2557 ClassD Edge" value="7"""")
+                    .replace(Regex("""name="TAS2557 Volume" value="[^"]*""""), """name="TAS2557 Volume" value="30"""")
+            }
+            if (hasAwinicXml) {
+                out = out
+                    .replace(Regex("""name="aw882_xx_rx_switch" value="[^"]*""""), """name="aw882_xx_rx_switch" value="Enable"""")
+                    .replace(Regex("""name="aw882_xx_tx_switch" value="[^"]*""""), """name="aw882_xx_tx_switch" value="Enable"""")
+                    .replace(Regex("""name="aw882_copp_switch" value="[^"]*""""), """name="aw882_copp_switch" value="Enable"""")
+            }
+            if (hasMaximXml) {
+                out = out.replace(Regex("""name="MAX98373 DSP Enable" value="[^"]*""""), """name="MAX98373 DSP Enable" value="1"""")
+            }
+            if (hasWsaXml) {
+                out = out
+                    .replace(Regex("""name="WSA_Softclip0 Enable" value="[^"]*""""), """name="WSA_Softclip0 Enable" value="0"""")
+                    .replace(Regex("""name="WSA_Softclip1 Enable" value="[^"]*""""), """name="WSA_Softclip1 Enable" value="0"""")
+            }
+            out
         }
-        if (hw.hasCirrus || out.contains("name=\"Cirrus SP", ignoreCase = true)) {
-            out = out
-                .replace(Regex("""name="Cirrus SP Load Config" value="[^"]*""""), """name="Cirrus SP Load Config" value="Load"""")
-                .replace(Regex("""name="Cirrus SP Channel Swap Duration" value="[^"]*""""), """name="Cirrus SP Channel Swap Duration" value="9600"""")
-        }
-        if (hw.hasTas || out.contains("name=\"TAS25", ignoreCase = true)) {
-            out = out
-                .replace(Regex("""name="TAS25XX_SMARTPA_ENABLE" value="[^"]*""""), """name="TAS25XX_SMARTPA_ENABLE" value="ENABLE"""")
-                .replace(Regex("""name="TAS25XX_ALGO_PROFILE" value="[^"]*""""), """name="TAS25XX_ALGO_PROFILE" value="MUSIC"""")
-                .replace(Regex("""name="TAS256x Profile id" value="[^"]*""""), """name="TAS256x Profile id" value="1"""")
-                .replace(Regex("""name="TAS2557 ClassD Edge" value="[^"]*""""), """name="TAS2557 ClassD Edge" value="7"""")
-                .replace(Regex("""name="TAS2557 Volume" value="[^"]*""""), """name="TAS2557 Volume" value="30"""")
-        }
-        if (hw.hasAwinic || out.contains("name=\"aw882", ignoreCase = true)) {
-            out = out
-                .replace(Regex("""name="aw882_xx_rx_switch" value="[^"]*""""), """name="aw882_xx_rx_switch" value="Enable"""")
-                .replace(Regex("""name="aw882_xx_tx_switch" value="[^"]*""""), """name="aw882_xx_tx_switch" value="Enable"""")
-                .replace(Regex("""name="aw882_copp_switch" value="[^"]*""""), """name="aw882_copp_switch" value="Enable"""")
-        }
-        if (hw.hasMaxim || out.contains("name=\"MAX98", ignoreCase = true)) {
-            out = out.replace(Regex("""name="MAX98373 DSP Enable" value="[^"]*""""), """name="MAX98373 DSP Enable" value="1"""")
-        }
-        if (hw.hasWsa || out.contains("name=\"WSA_RX", ignoreCase = true)) {
-            out = out
-                .replace(Regex("""name="WSA_Softclip0 Enable" value="[^"]*""""), """name="WSA_Softclip0 Enable" value="0"""")
-                .replace(Regex("""name="WSA_Softclip1 Enable" value="[^"]*""""), """name="WSA_Softclip1 Enable" value="0"""")
-        }
-        return out
     }
 
     // --- Direct PCM ---
@@ -861,6 +914,13 @@ object AudioPatchFunctions {
 
     // --- Mixer Paths ALSA Sync ---
 
+    // Controls that must NEVER be injected into root <mixer> defaults because earpiece/handset paths
+    // rely on stock root defaults (e.g. RX_RX0 Digital Volume=84, RX INT0 DEM MUX=NORMAL_DSM_OUT).
+    private val ROOT_UNSAFE_MIXER_CTL_REGEX = Regex(
+        """^(RX_?RX[0-2]|WSA_RX[0-2]|RX[0-2])(?:\s+Mix)?\s+Digital Volume$|^RX INT[0-9] DEM MUX$|^EAR.*|^AUX_HPF.*""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun applyTinymixToMixerPaths(xml: String, rules: List<TinymixRule>): String {
         if (rules.isEmpty()) return xml
         val valMap = LinkedHashMap<String, String>()
@@ -875,6 +935,7 @@ object AudioPatchFunctions {
         val out = mutableListOf<String>()
         val inRoot = HashSet<String>()
         var firstPathSeen = false
+        var voicePathDepth = 0
         var idx = 0
 
         while (idx < lines.size) {
@@ -883,8 +944,33 @@ object AudioPatchFunctions {
             if (!firstPathSeen && firstPathOrEndRegex.containsMatchIn(line)) {
                 firstPathSeen = true
                 for ((k, v) in valMap) {
-                    if (k !in inRoot) out.add("""    <ctl name="$k" value="$v" />""")
+                    if (k !in inRoot && !ROOT_UNSAFE_MIXER_CTL_REGEX.matches(k)) {
+                        out.add("""    <ctl name="$k" value="$v" />""")
+                    }
                 }
+            }
+
+            // Track voice/handset/earpiece <path> blocks so telephony paths are never overdriven
+            val pathOpen = PATH_OPEN_REGEX.find(line)
+            val isSelfClosingPath = pathOpen != null && line.contains("/>")
+            if (pathOpen != null && !isSelfClosingPath) {
+                if (voicePathDepth > 0 || VOICE_OR_EARPIECE_PATH_REGEX.containsMatchIn(pathOpen.groupValues[1])) {
+                    voicePathDepth++
+                }
+                out.add(line)
+                idx++
+                continue
+            }
+            if (line.contains("</path>")) {
+                if (voicePathDepth > 0) voicePathDepth--
+                out.add(line)
+                idx++
+                continue
+            }
+            if (voicePathDepth > 0) {
+                out.add(line)
+                idx++
+                continue
             }
 
             if (firstPathSeen && tfaProfileRegex.containsMatchIn(line) && valMap.containsKey("TFA98XX ANA Volume")) {
@@ -915,9 +1001,16 @@ object AudioPatchFunctions {
             if (ctlMatch != null) {
                 val ctlName = ctlMatch.groupValues[1]
                 if (valMap.containsKey(ctlName)) {
-                    if (!firstPathSeen) inRoot.add(ctlName)
-                    val targetVal = valMap.getValue(ctlName)
-                    line = valueAttrRegex.replaceFirst(line, """value="$targetVal"""")
+                    if (!firstPathSeen) {
+                        inRoot.add(ctlName)
+                        if (!ROOT_UNSAFE_MIXER_CTL_REGEX.matches(ctlName)) {
+                            val targetVal = valMap.getValue(ctlName)
+                            line = valueAttrRegex.replaceFirst(line, """value="$targetVal"""")
+                        }
+                    } else {
+                        val targetVal = valMap.getValue(ctlName)
+                        line = valueAttrRegex.replaceFirst(line, """value="$targetVal"""")
+                    }
                 }
             }
             out.add(line)

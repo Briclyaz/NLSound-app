@@ -141,6 +141,7 @@ object AudioCapabilityExtractor {
         val controlsByName = hw.alsaControls.associateBy { it.name }
 
         fun pickEnum(ctrl: AlsaControlInfo, vararg preferred: String): String? {
+            if (ctrl.type != AlsaControlType.ENUM) return null
             if (ctrl.enumOptions.isEmpty()) return preferred.firstOrNull()
             for (cand in preferred) {
                 ctrl.enumOptions.firstOrNull { it.equals(cand, ignoreCase = true) }?.let { return it }
@@ -210,9 +211,9 @@ object AudioCapabilityExtractor {
             if (low.contains("voice") || low.contains("handset") || low.contains("earpiece")) continue
 
             when {
-                // Disable softclip / compander / noise gate / LPI / AUX HPF / Compress playback DSP
+                // Disable softclip / compander / LPI / Compress playback DSP
+                // (Never disable AUX_HPF Enable or force RX INT0/1 DEM MUX globally — EAR_RDAC voice calls depend on them)
                 low.contains("softclip") && low.contains("enable") -> setIfValid(ctrl, "0")
-                low.contains("aux_hpf") && low.contains("enable") -> setIfValid(ctrl, "0")
                 low == "lpi enable" -> setIfValid(ctrl, "0")
                 Regex("""^playback\s+[0-9]+\s+compress$""", RegexOption.IGNORE_CASE).matches(name) -> setIfValid(ctrl, "0")
                 low == "compress gapless playback" -> setIfValid(ctrl, "0")
@@ -228,8 +229,6 @@ object AudioCapabilityExtractor {
                 low == "hph type" -> pickEnum(ctrl, "HQ", "HIFI")?.let { ordered[name] = it }
                 low == "boost class-h tracking enable" -> setIfValid(ctrl, "1")
                 low == "dre dre switch" -> setIfValid(ctrl, "1")
-                Regex("""^rx int[0-9] dem mux$""", RegexOption.IGNORE_CASE).matches(name) ->
-                    pickEnum(ctrl, "CLSH_DSM_OUT")?.let { ordered[name] = it }
 
                 // High-performance ADC microphone recording mode
                 Regex("""^(va_)?dec[0-7]\s+mode$""", RegexOption.IGNORE_CASE).matches(name) ->
