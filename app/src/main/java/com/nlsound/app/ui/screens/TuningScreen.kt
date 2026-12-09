@@ -13,7 +13,6 @@ import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.state.DaxTuneStateHolder
-import com.nlsound.core.audio.PresetId
 import com.nlsound.core.audio.TweakConfig
 
 enum class TuningSubMode {
@@ -28,7 +27,7 @@ fun TuningScreen(
     subMode: TuningSubMode,
     onSubModeChange: (TuningSubMode) -> Unit,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
-    onApplyPreset: (PresetId) -> Unit,
+    onResetDraftToStock: () -> Unit,
     onDiscardDraft: () -> Unit,
     onOpenPlanReview: () -> Unit,
     onCheckRemoteAcdb: () -> Unit,
@@ -55,7 +54,7 @@ fun TuningScreen(
                 TuningSubMode.SYSTEM -> SystemTuningContent(
                     uiState = uiState,
                     onUpdateDraft = onUpdateDraft,
-                    onApplyPreset = onApplyPreset,
+                    onResetDraftToStock = onResetDraftToStock,
                     onDiscardDraft = onDiscardDraft,
                     onOpenPlanReview = onOpenPlanReview,
                     onCheckRemoteAcdb = onCheckRemoteAcdb,

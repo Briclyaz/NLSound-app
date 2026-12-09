@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,8 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
@@ -66,21 +70,24 @@ import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.BitDepthOption
 import com.nlsound.core.audio.EffectsPolicyOption
 import com.nlsound.core.audio.InfographicMath
-import com.nlsound.core.audio.PresetId
 import com.nlsound.core.audio.SampleRateOption
+import com.nlsound.core.audio.TweakCheckId
+import com.nlsound.core.audio.TweakComplianceItem
+import com.nlsound.core.audio.TweakComplianceState
 import com.nlsound.core.audio.TweakConfig
 import kotlin.math.roundToInt
 
 /**
- * Dynamic System Audio Tuning screen built on LazyColumn with stable keys and a docked bottom
- * pending-changes bar so toggling any switch NEVER jumps the scroll position or stalls the UI thread.
+ * Dynamic System Audio Tuning screen built on LazyColumn with stable keys, live per-tweak
+ * system compliance verification, and a docked bottom pending-changes bar so toggling any
+ * switch NEVER jumps the scroll position or stalls the UI thread.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
-    onApplyPreset: (PresetId) -> Unit,
+    onResetDraftToStock: () -> Unit,
     onDiscardDraft: () -> Unit,
     onOpenPlanReview: () -> Unit,
     onCheckRemoteAcdb: () -> Unit,
@@ -89,6 +96,8 @@ fun SystemTuningContent(
     val palette = LocalStatusPalette.current
     val hw = uiState.hardware
     val caps = hw.capabilities
+    val complianceMap = caps.compliance
+    val active = uiState.activeConfig
     val draft = uiState.draftConfig
     val expert = uiState.expertMode
     val pendingCount = uiState.pendingSystemChangeCount
@@ -115,6 +124,15 @@ fun SystemTuningContent(
         }
     }
 
+    val auditSummary = remember(complianceMap) {
+        val visible = complianceMap.values.filter { it.state != TweakComplianceState.UNAVAILABLE }
+        Triple(
+            visible.count { it.state == TweakComplianceState.ALREADY_DONE },
+            visible.count { it.state == TweakComplianceState.PARTIAL },
+            visible.count { it.state == TweakComplianceState.RECOMMENDED },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -126,39 +144,36 @@ fun SystemTuningContent(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Quick presets
-            item(key = "presets") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tuning_quick_presets),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = { haptics.reset(); onApplyPreset(PresetId.STOCK) }) {
-                            Text(stringResource(R.string.preset_stock))
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(
-                            PresetId.BASIC to R.string.preset_basic,
-                            PresetId.NO_DSP to R.string.preset_no_dsp,
-                            PresetId.HIGHER_VOLUME to R.string.preset_higher_vol,
-                            PresetId.BT_AND_DIRECT to R.string.preset_bt_direct,
-                        ).forEach { (preset, labelRes) ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { haptics.click(); onApplyPreset(preset) },
-                                shape = RoundedCornerShape(50),
-                                label = { Text(stringResource(labelRes)) },
-                            )
+            // Live System Audit Summary Card (replaces curated presets)
+            if (complianceMap.isNotEmpty() || !draft.isAllStock) {
+                item(key = "audit_summary") {
+                    val (doneCount, partialCount, recCount) = auditSummary
+                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.compliance_summary_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = stringResource(R.string.compliance_summary_counts, doneCount, partialCount, recCount),
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!draft.isAllStock) {
+                                TextButton(
+                                    onClick = { haptics.reset(); onResetDraftToStock() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(stringResource(R.string.compliance_action_reset_stock))
+                                }
+                            }
                         }
                     }
                 }
@@ -378,7 +393,27 @@ fun SystemTuningContent(
 
             item(key = "format_card") {
                 BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    val stockBitsLabel = remember(caps.supportedBitDepths) {
+                        caps.supportedBitDepths.filter { it != BitDepthOption.STOCK }.joinToString("/") {
+                            when (it) {
+                                BitDepthOption.BIT_16 -> "16"
+                                BitDepthOption.BIT_24 -> "24"
+                                BitDepthOption.BIT_32 -> "32"
+                                BitDepthOption.FLOAT -> "Float"
+                                BitDepthOption.STOCK -> ""
+                            }
+                        } + "-bit"
+                    }
+                    val stockMaxRateLabel = remember(caps.supportedSampleRates) {
+                        val maxHz = caps.supportedSampleRates.mapNotNull { it.hz }.maxOrNull() ?: 48000
+                        if (maxHz % 1000 == 0) "${maxHz / 1000} kHz" else "${maxHz / 1000.0} kHz"
+                    }
                     Text(stringResource(R.string.tweak_bit_depth_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.compliance_stock_format_summary, stockBitsLabel, stockMaxRateLabel),
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(8.dp))
                     val bitsList = caps.supportedBitDepths
                     ExpressiveConnectedToggleGroup(
@@ -426,6 +461,8 @@ fun SystemTuningContent(
                         subtitle = stringResource(R.string.tweak_drc_desc),
                         checked = draft.disableLimitersAndDrc,
                         onChecked = { on -> onUpdateDraft { it.copy(disableLimitersAndDrc = on) } },
+                        compliance = complianceMap[TweakCheckId.DRC_LIMITERS],
+                        isAppliedByNlSound = active.disableLimitersAndDrc,
                     )
 
                     TextButton(
@@ -460,6 +497,8 @@ fun SystemTuningContent(
                             subtitle = stringResource(R.string.tweak_hpf_desc),
                             checked = draft.headphoneHpf4Hz,
                             onChecked = { on -> onUpdateDraft { it.copy(headphoneHpf4Hz = on) } },
+                            compliance = complianceMap[TweakCheckId.HPF_4HZ],
+                            isAppliedByNlSound = active.headphoneHpf4Hz,
                         )
                         TextButton(
                             onClick = { haptics.click(); showHpfChart = !showHpfChart },
@@ -482,6 +521,8 @@ fun SystemTuningContent(
                         subtitle = stringResource(R.string.tweak_tinymix_desc),
                         checked = draft.hardwareTinymixTweaks,
                         onChecked = { on -> onUpdateDraft { it.copy(hardwareTinymixTweaks = on) } },
+                        compliance = complianceMap[TweakCheckId.HARDWARE_TINYMIX],
+                        isAppliedByNlSound = active.hardwareTinymixTweaks,
                     )
                     Spacer(Modifier.height(10.dp))
                     InlineSwitchRow(
@@ -489,6 +530,8 @@ fun SystemTuningContent(
                         subtitle = stringResource(R.string.tweak_buildprop_desc),
                         checked = draft.buildPropEngineTweaks,
                         onChecked = { on -> onUpdateDraft { it.copy(buildPropEngineTweaks = on) } },
+                        compliance = complianceMap[TweakCheckId.BUILDPROP_RESAMPLER],
+                        isAppliedByNlSound = active.buildPropEngineTweaks,
                     )
                     Spacer(Modifier.height(10.dp))
                     InlineSwitchRow(
@@ -496,6 +539,8 @@ fun SystemTuningContent(
                         subtitle = stringResource(R.string.tweak_bluetooth_desc),
                         checked = draft.bluetoothOptimization,
                         onChecked = { on -> onUpdateDraft { it.copy(bluetoothOptimization = on) } },
+                        compliance = complianceMap[TweakCheckId.BLUETOOTH_OPTIMIZATION],
+                        isAppliedByNlSound = active.bluetoothOptimization,
                     )
                     if (hw.inventory.hasVendorFeatures) {
                         Spacer(Modifier.height(10.dp))
@@ -504,6 +549,8 @@ fun SystemTuningContent(
                             subtitle = stringResource(R.string.tweak_vendor_features_desc),
                             checked = draft.unlockVendorFeatures,
                             onChecked = { on -> onUpdateDraft { it.copy(unlockVendorFeatures = on) } },
+                            compliance = complianceMap[TweakCheckId.VENDOR_FEATURES],
+                            isAppliedByNlSound = active.unlockVendorFeatures,
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -512,6 +559,8 @@ fun SystemTuningContent(
                         subtitle = stringResource(R.string.tweak_usb_mic_desc),
                         checked = draft.usbDacMicFix,
                         onChecked = { on -> onUpdateDraft { it.copy(usbDacMicFix = on) } },
+                        compliance = complianceMap[TweakCheckId.USB_DAC_MIC_FIX],
+                        isAppliedByNlSound = active.usbDacMicFix,
                     )
                 }
             }
@@ -539,6 +588,8 @@ fun SystemTuningContent(
                                 )
                             }
                         },
+                        compliance = complianceMap[TweakCheckId.DISABLE_SPATIALIZER],
+                        isAppliedByNlSound = active.effectiveDisableSpatializer,
                     )
                     Spacer(Modifier.height(10.dp))
                     InlineSwitchRow(
@@ -554,6 +605,8 @@ fun SystemTuningContent(
                                 )
                             }
                         },
+                        compliance = complianceMap[TweakCheckId.DISABLE_OEM_EFFECTS],
+                        isAppliedByNlSound = active.effectiveDisableOemEffects,
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -566,6 +619,8 @@ fun SystemTuningContent(
                         checked = draft.aaudioMmapLowLatency,
                         onChecked = { on -> onUpdateDraft { it.copy(aaudioMmapLowLatency = on) } },
                         warningBadge = if (draft.aaudioMmapLowLatency) stringResource(R.string.tweak_dolby_bypass_badge) else null,
+                        compliance = complianceMap[TweakCheckId.AAUDIO_MMAP],
+                        isAppliedByNlSound = active.aaudioMmapLowLatency,
                     )
                     Spacer(Modifier.height(10.dp))
                     InlineSwitchRow(
@@ -574,6 +629,8 @@ fun SystemTuningContent(
                         checked = draft.hifiDirectPathProps,
                         onChecked = { on -> onUpdateDraft { it.copy(hifiDirectPathProps = on) } },
                         warningBadge = if (draft.hifiDirectPathProps) stringResource(R.string.tweak_dolby_risk_badge) else null,
+                        compliance = complianceMap[TweakCheckId.HIFI_DIRECT_PATH],
+                        isAppliedByNlSound = active.hifiDirectPathProps,
                     )
                     if (hw.inventory.hasDirectPcmPolicies) {
                         Spacer(Modifier.height(10.dp))
@@ -582,6 +639,8 @@ fun SystemTuningContent(
                             subtitle = stringResource(R.string.tweak_direct_pcm_desc),
                             checked = draft.directPcmRouting,
                             onChecked = { on -> onUpdateDraft { it.copy(directPcmRouting = on) } },
+                            compliance = complianceMap[TweakCheckId.DIRECT_PCM_ROUTING],
+                            isAppliedByNlSound = active.directPcmRouting,
                         )
                     }
 
@@ -601,6 +660,8 @@ fun SystemTuningContent(
                             }
                         },
                         warningBadge = if (draft.isDisableAllEffects) stringResource(R.string.effects_disable_dolby_note) else null,
+                        compliance = complianceMap[TweakCheckId.DISABLE_ALL_EFFECTS],
+                        isAppliedByNlSound = active.isDisableAllEffects,
                     )
                 }
             }
@@ -795,9 +856,15 @@ private fun InlineSwitchRow(
     onChecked: (Boolean) -> Unit,
     enabled: Boolean = true,
     warningBadge: String? = null,
+    compliance: TweakComplianceItem? = null,
+    isAppliedByNlSound: Boolean = false,
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
+    val isLockedByStock = compliance?.state == TweakComplianceState.ALREADY_DONE && !isAppliedByNlSound
+    val effectiveEnabled = enabled && !isLockedByStock
+    val effectiveChecked = if (isLockedByStock) true else checked
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -814,29 +881,182 @@ private fun InlineSwitchRow(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (effectiveEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = subtitle,
+                    text = if (isLockedByStock) stringResource(R.string.compliance_desc_done_rom) else subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Switch(
-                checked = checked,
-                enabled = enabled,
+                checked = effectiveChecked,
+                enabled = effectiveEnabled,
                 onCheckedChange = { next ->
                     haptics.toggle(next)
                     onChecked(next)
                 },
             )
         }
+
+        if (compliance != null && compliance.state != TweakComplianceState.UNAVAILABLE) {
+            TweakComplianceIndicator(
+                compliance = compliance,
+                isLockedByStock = isLockedByStock,
+                isAppliedByNlSound = isAppliedByNlSound,
+            )
+        }
+
         if (!warningBadge.isNullOrBlank()) {
             StatusPill(
                 text = warningBadge,
                 color = palette.warn,
                 containerColor = palette.warnContainer,
             )
+        }
+    }
+}
+
+@Composable
+private fun TweakComplianceIndicator(
+    compliance: TweakComplianceItem,
+    isLockedByStock: Boolean,
+    isAppliedByNlSound: Boolean,
+) {
+    val palette = LocalStatusPalette.current
+
+    when {
+        isLockedByStock -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPill(
+                    text = "✓ ${stringResource(R.string.compliance_badge_done_rom)}",
+                    color = palette.ok,
+                    containerColor = palette.okContainer,
+                )
+                if (compliance.evidence.isNotBlank()) {
+                    Text(
+                        text = compliance.evidence,
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        isAppliedByNlSound && compliance.state == TweakComplianceState.ALREADY_DONE -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPill(
+                    text = "✓ ${stringResource(R.string.compliance_badge_done_nlsound)}",
+                    color = palette.ok,
+                    containerColor = palette.okContainer,
+                )
+                if (compliance.evidence.isNotBlank()) {
+                    Text(
+                        text = compliance.evidence,
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        compliance.isMultiParam -> {
+            val fraction = compliance.progressFraction
+            val barColor = when {
+                fraction >= 0.75f -> palette.ok
+                fraction > 0f -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outline
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (compliance.satisfiedCount > 0) {
+                            stringResource(
+                                R.string.compliance_progress_label,
+                                compliance.satisfiedCount,
+                                compliance.totalCount,
+                                compliance.percent,
+                            )
+                        } else {
+                            stringResource(R.string.compliance_recommended_multi, compliance.totalCount)
+                        },
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        fontWeight = FontWeight.Medium,
+                        color = if (compliance.satisfiedCount > 0) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (compliance.evidence.isNotBlank()) {
+                        Text(
+                            text = compliance.evidence,
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction.coerceIn(0.03f, 1f))
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(barColor),
+                        )
+                    }
+                }
+            }
+        }
+
+        else -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.compliance_recommended_single),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                )
+                if (compliance.evidence.isNotBlank()) {
+                    Text(
+                        text = "· ${compliance.evidence}",
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

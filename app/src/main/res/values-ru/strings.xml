@@ -536,4 +536,16 @@
     <string name="msg_profile_exported">Системный профиль экспортирован</string>
     <string name="msg_profile_imported">Системный профиль загружен в черновик</string>
     <string name="msg_profile_invalid">Не удалось прочитать JSON системного профиля</string>
+
+    <!-- Live Per-Tweak Compliance Audit -->
+    <string name="compliance_summary_title">Аудит системы</string>
+    <string name="compliance_summary_counts">Выполнено: %1$d · Частично: %2$d · Рекомендуется: %3$d</string>
+    <string name="compliance_action_reset_stock">Сбросить в сток</string>
+    <string name="compliance_badge_done_rom">Выполнено в прошивке</string>
+    <string name="compliance_badge_done_nlsound">Активно (NLSound)</string>
+    <string name="compliance_desc_done_rom">Все параметры уже настроены в системе — установка этого пункта не требуется.</string>
+    <string name="compliance_progress_label">Выполнено %1$d из %2$d (%3$d%%)</string>
+    <string name="compliance_recommended_single">Не применено · Рекомендуется к установке</string>
+    <string name="compliance_recommended_multi">Не применено · 0 из %1$d параметров</string>
+    <string name="compliance_stock_format_summary">В прошивке доступны: %1$s · до %2$s</string>
 </resources>

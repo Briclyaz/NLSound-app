@@ -49,7 +49,6 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AudioPipelineSnapshot
-import com.nlsound.core.audio.PresetId
 import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.RootManagerType
 
@@ -62,7 +61,6 @@ fun OverviewScreen(
     onOpenDolbyStudio: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenRecoveryCenter: () -> Unit,
-    onApplyPreset: (PresetId) -> Unit,
     onToggleUsbMic: () -> Unit,
     onDisableConflict: (String) -> Unit,
     onRefreshScan: () -> Unit,
@@ -526,50 +524,6 @@ fun OverviewScreen(
                         }
                     },
                 )
-            }
-
-            // 9. Quick System Presets
-            item(key = "presets_hdr") {
-                SectionHeader(
-                    title = stringResource(R.string.overview_presets_title),
-                    subtitle = stringResource(R.string.overview_presets_subtitle),
-                )
-            }
-            item(key = "presets_card") {
-                BentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.preset_basic),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    onClick = { onApplyPreset(PresetId.BASIC) },
-                                ),
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.preset_no_dsp),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    onClick = { onApplyPreset(PresetId.NO_DSP) },
-                                ),
-                            ),
-                            height = 42.dp,
-                        )
-                        ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.preset_higher_vol),
-                                    style = ExpressiveButtonStyle.OUTLINED,
-                                    onClick = { onApplyPreset(PresetId.HIGHER_VOLUME) },
-                                ),
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.preset_bt_direct),
-                                    style = ExpressiveButtonStyle.OUTLINED,
-                                    onClick = { onApplyPreset(PresetId.BT_AND_DIRECT) },
-                                ),
-                            ),
-                            height = 42.dp,
-                        )
-                    }
-                }
             }
         }
     }

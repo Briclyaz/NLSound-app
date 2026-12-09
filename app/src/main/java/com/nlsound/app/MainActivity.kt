@@ -345,11 +345,6 @@ private fun NLSoundAppRoot(
                         },
                         onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
                         onOpenRecoveryCenter = { subRoute = SubRoute.RECOVERY_CENTER },
-                        onApplyPreset = { preset ->
-                            viewModel.applyCuratedPreset(preset)
-                            tuningSubMode = TuningSubMode.SYSTEM
-                            selectedTab = MainTab.TUNING
-                        },
                         onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
                         onDisableConflict = viewModel::disableConflictingModule,
                         onRefreshScan = { viewModel.refreshHardwareAndState() },
@@ -361,7 +356,7 @@ private fun NLSoundAppRoot(
                         subMode = tuningSubMode,
                         onSubModeChange = { tuningSubMode = it },
                         onUpdateDraft = viewModel::updateDraft,
-                        onApplyPreset = viewModel::applyCuratedPreset,
+                        onResetDraftToStock = viewModel::resetDraftToStock,
                         onDiscardDraft = viewModel::discardDraftChanges,
                         onOpenPlanReview = viewModel::openPlanReviewSheet,
                         onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,

@@ -16,12 +16,10 @@ import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.AudioCapabilityExtractor
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.AuditTransactionDetail
-import com.nlsound.core.audio.CuratedPresets
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
 import com.nlsound.core.audio.InfographicMath
 import com.nlsound.core.audio.PatchPlan
-import com.nlsound.core.audio.PresetId
 import com.nlsound.core.audio.ProfileSerializer
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
@@ -296,12 +294,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         schedulePlanRebuild()
     }
 
-    fun applyCuratedPreset(preset: PresetId) {
-        val st = _uiState.value
-        val next = CuratedPresets.configFor(preset, st.hardware, st.expertMode)
-        _uiState.update { it.copy(draftConfig = next) }
+    fun resetDraftToStock() {
+        _uiState.update { it.copy(draftConfig = TweakConfig()) }
         schedulePlanRebuild()
-        _messages.tryEmit(UiMessage.Res(R.string.msg_preset_staged))
     }
 
     fun discardDraftChanges() {

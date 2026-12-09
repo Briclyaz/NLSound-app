@@ -536,4 +536,16 @@
     <string name="msg_profile_exported">System profile exported</string>
     <string name="msg_profile_imported">System profile imported to draft</string>
     <string name="msg_profile_invalid">Could not parse system profile JSON</string>
+
+    <!-- Live Per-Tweak Compliance Audit -->
+    <string name="compliance_summary_title">Live System Audit</string>
+    <string name="compliance_summary_counts">Done: %1$d · Partial: %2$d · Recommended: %3$d</string>
+    <string name="compliance_action_reset_stock">Reset to stock</string>
+    <string name="compliance_badge_done_rom">Already done in ROM</string>
+    <string name="compliance_badge_done_nlsound">Active (NLSound)</string>
+    <string name="compliance_desc_done_rom">All target parameters are already satisfied in your ROM — installing this tweak is unnecessary.</string>
+    <string name="compliance_progress_label">Satisfied %1$d of %2$d (%3$d%%)</string>
+    <string name="compliance_recommended_single">Not applied · Recommended to install</string>
+    <string name="compliance_recommended_multi">Not applied · 0 of %1$d parameters</string>
+    <string name="compliance_stock_format_summary">Stock ROM supports: %1$s · up to %2$s</string>
 </resources>
