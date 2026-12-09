@@ -8,8 +8,10 @@ object AudioPathCategorizer {
     private val OPLUS_FEATURE_REGEX = Regex(
         ".*/(oplus\\.product\\.features?.*|realme_product_rom_(oplus_)?feature.*|oplus_feature_config|com\\.(oplus|oppo|realme)\\.features.*|com\\.oplus\\.(app-features|oplus-feature))\\.xml$"
     )
+    // Strictly never touch /etc/permissions/* (platform.xml, handheld_core_hardware.xml, privapp-permissions-*.xml):
+    // overlaying /system/etc/permissions on Pixel / Android 14-17 breaks system_server privileged permission allowlists.
     private val GENERIC_FEATURES_REGEX = Regex(
-        ".*/(DeviceFeatures|handheld_core_hardware|platform|android\\.hardware\\.audio\\.pro)\\.xml$"
+        ".*/DeviceFeatures\\.xml$"
     )
     private val VOLUME_TABLE_REGEX = Regex(
         ".*/(.*audio_policy_volumes.*|.*default_volume_tables.*|.*volume_tables.*)\\.xml$"
@@ -26,6 +28,7 @@ object AudioPathCategorizer {
     )
 
     fun isAudioCandidateName(nameLower: String, pathLower: String): Boolean {
+        if (pathLower.contains("/etc/permissions/")) return false
         return nameLower.contains("audio") ||
             nameLower.contains("mixer_paths") ||
             nameLower.contains("volume_tables") ||
@@ -40,7 +43,6 @@ object AudioPathCategorizer {
             nameLower.contains("devicefeatures") ||
             nameLower.contains("oplus") ||
             nameLower.contains("realme_product_rom") ||
-            nameLower.contains("handheld_core_hardware") ||
             nameLower.endsWith(".acdb") ||
             (nameLower.startsWith("tfa") && nameLower.endsWith(".cnt")) ||
             pathLower.contains("/device_features/")
@@ -88,6 +90,8 @@ object AudioPathCategorizer {
         for (raw in paths) {
             val file = raw.trim().replace("//", "/")
             if (!file.startsWith("/")) continue
+            // Never categorize or overlay any /etc/permissions/* XML (protects Pixel/AOSP system_server allowlists)
+            if (file.lowercase().contains("/etc/permissions/")) continue
             val name = file.substringAfterLast('/')
             when {
                 name.startsWith("audio_configs") && name.endsWith(".xml") -> audioConfigs += file

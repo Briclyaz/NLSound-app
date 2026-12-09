@@ -73,6 +73,24 @@ class AudioPatcherAndPlannerTest {
     }
 
     @Test
+    fun `audio path categorizer strictly excludes etc permissions XMLs to prevent Pixel bootloops`() {
+        val forbidden = listOf(
+            "/system/etc/permissions/platform.xml",
+            "/system/etc/permissions/handheld_core_hardware.xml",
+            "/system/etc/permissions/privapp-permissions-platform.xml",
+            "/vendor/etc/permissions/android.hardware.audio.pro.xml",
+            "/vendor/etc/permissions/handheld_core_hardware.xml",
+        )
+        for (path in forbidden) {
+            val name = path.substringAfterLast('/').lowercase()
+            assertFalse("Must exclude $path", AudioPathCategorizer.isAudioCandidateName(name, path.lowercase()))
+        }
+        val inv = AudioPathCategorizer.categorize(paths = forbidden)
+        assertEquals(0, inv.totalDiscoveredFiles)
+        assertFalse(inv.hasVendorFeatures)
+    }
+
+    @Test
     fun `overlay synthesizer and patch planner produce deterministic diffs and props`() = runTest {
         val mixerStock = """
             <mixer>
