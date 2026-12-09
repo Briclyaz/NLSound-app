@@ -247,6 +247,17 @@ class DemoRootBackend : RootBackend {
                     "headphone" to "headphone_music",
                     "bluetooth" to "bluetooth_music",
                 ),
+                health = DolbyHealthReport(
+                    severity = if (demoDapEnabled) DolbyHealthSeverity.OK else DolbyHealthSeverity.BYPASSED,
+                    xmlFound = true,
+                    libsFound = true,
+                    halRunning = true,
+                    audioEffectAttached = true,
+                    effectsXmlHasDap = true,
+                    issues = if (demoDapEnabled) emptyList() else listOf(
+                        DolbyHealthIssue(DolbyIssueCode.DOLBY_BYPASSED_BY_USER, DolbyHealthSeverity.BYPASSED),
+                    ),
+                ),
             ),
         )
     }

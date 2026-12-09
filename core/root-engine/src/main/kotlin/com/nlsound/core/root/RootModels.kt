@@ -68,6 +68,52 @@ data class ExternalModInfo(
         get() = sourceType != ConfigSourceType.OEM_STOCK && sourceType != ConfigSourceType.NLSOUND_OVERLAY
 }
 
+@Serializable
+enum class DolbyHealthSeverity {
+    OK,
+    BYPASSED,
+    DEGRADED,
+    BROKEN,
+    ABSENT,
+}
+
+@Serializable
+enum class DolbyIssueCode {
+    NO_XML_AND_NO_LIBS,
+    EFFECT_NOT_LOADED_IN_AUDIOFLINGER,
+    HAL_SERVICE_NOT_RUNNING,
+    BLOCKING_SYSTEM_PROPS,
+    EFFECTS_XML_STRIPPED,
+    DOLBY_PACKAGE_DISABLED,
+    NLSOUND_DISABLE_ALL_EFFECTS,
+    NLSOUND_BYPASS_PROPS_ACTIVE,
+    DIRECT_PCM_BYPASS_WARNING,
+    EXTERNAL_MOD_CONFLICT,
+    DOLBY_BYPASSED_BY_USER,
+}
+
+@Serializable
+data class DolbyHealthIssue(
+    val code: DolbyIssueCode,
+    val severity: DolbyHealthSeverity,
+    val details: String = "",
+)
+
+@Serializable
+data class DolbyHealthReport(
+    val severity: DolbyHealthSeverity = DolbyHealthSeverity.OK,
+    val xmlFound: Boolean = false,
+    val libsFound: Boolean = false,
+    val halRunning: Boolean = false,
+    val audioEffectAttached: Boolean = false,
+    val audioEffectError: String = "",
+    val effectsXmlHasDap: Boolean = true,
+    val blockingProps: List<String> = emptyList(),
+    val bypassProps: List<String> = emptyList(),
+    val disabledDolbyPackages: List<String> = emptyList(),
+    val issues: List<DolbyHealthIssue> = emptyList(),
+)
+
 data class DolbyDeviceEnvironment(
     val rootUid: Int = -1,
     val rootPid: Int = -1,
@@ -90,6 +136,7 @@ data class DolbyDeviceEnvironment(
     val oemPropVersion: String = "",
     val customBinaryModId: String = "",
     val activeTuningsByPort: Map<String, String> = emptyMap(),
+    val health: DolbyHealthReport = DolbyHealthReport(),
 ) {
     val isDolbyDetected: Boolean
         get() = activeXmlPath.isNotBlank() || daxVersion.isNotBlank()

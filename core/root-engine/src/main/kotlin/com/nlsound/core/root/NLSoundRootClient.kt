@@ -270,6 +270,9 @@ class NLSoundRootClient(private val context: Context) {
                 oemPropVersion = b.getString(NLSoundRootService.KEY_OEM_PROP_VERSION, ""),
                 customBinaryModId = b.getString(NLSoundRootService.KEY_CUSTOM_BIN_MOD, ""),
                 activeTuningsByPort = parseTuningPortMap(b),
+                health = b.getString(NLSoundRootService.KEY_HEALTH_JSON, "").takeIf { it.isNotBlank() }?.let { raw ->
+                    runCatching { json.decodeFromString(DolbyHealthReport.serializer(), raw) }.getOrNull()
+                } ?: DolbyHealthReport(),
             )
         }
 

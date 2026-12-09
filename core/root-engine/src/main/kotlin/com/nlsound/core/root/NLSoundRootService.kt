@@ -176,8 +176,8 @@ class NLSoundRootService : RootService() {
 
             // --- Dolby Atmos DAX3 Commands ---
             MSG_PROBE_DOLBY -> {
-                val liveDapVer = effectTransport.queryDapCoreVersion()
-                val env = PureKotlinRootOps.probeDolbyEnvironment(liveDapVer)
+                val (liveDapVer, effectErr) = effectTransport.probeEffectStatus()
+                val env = PureKotlinRootOps.probeDolbyEnvironment(liveDapVer, effectErr)
                 Bundle().apply {
                     putBoolean(KEY_OK, true)
                     putInt(KEY_UID, env.rootUid)
@@ -208,6 +208,7 @@ class NLSoundRootService : RootService() {
                     putBoolean(KEY_MODULE_INSTALLED, env.dolbyOverlayInstalled)
                     putStringArrayList(KEY_TUNING_PORTS, ArrayList(env.activeTuningsByPort.keys))
                     putStringArrayList(KEY_TUNING_NAMES, ArrayList(env.activeTuningsByPort.values))
+                    putString(KEY_HEALTH_JSON, json.encodeToString(DolbyHealthReport.serializer(), env.health))
                 }
             }
 
@@ -464,5 +465,6 @@ class NLSoundRootService : RootService() {
         const val KEY_BYPASS_FLAG = "bypass_flag"
         const val KEY_PROFILE_ID = "profile_id"
         const val KEY_PROFILE_NAME = "profile_name"
+        const val KEY_HEALTH_JSON = "health_json"
     }
 }

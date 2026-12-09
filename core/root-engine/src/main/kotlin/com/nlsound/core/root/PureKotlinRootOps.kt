@@ -464,7 +464,10 @@ object PureKotlinRootOps {
 
     // --- Unified Dolby Atmos Operations (Adapted from DaxTune) ---
 
-    fun probeDolbyEnvironment(liveDapVersion: String = ""): DolbyDeviceEnvironment {
+    fun probeDolbyEnvironment(
+        liveDapVersion: String = "",
+        effectAttachError: String = "",
+    ): DolbyDeviceEnvironment {
         val uid = Os.getuid()
         val pid = Process.myPid()
         val selinux = runCatching {
@@ -485,6 +488,7 @@ object PureKotlinRootOps {
         val (xmlFmtParsed, xmlToolVersion) = readXmlHeaderVersions(activeXmlPath)
         val xmlFormatVersion = xmlFmtParsed.ifBlank { dbMeta.xmlVersion }
         val loadedLibs = findLoadedDolbyLibraries()
+        val diskLibsPresent = hasDolbyLibsOnDisk()
         val customBinaryModId = detectCustomDolbyBinaryMod(loadedLibs)
         val resolvedDapCore = liveDapVersion.ifBlank { extractDapCoreVersionFromLoadedLib(loadedLibs) }
         val dapCoreClean = formatDapCoreVersion(resolvedDapCore)
@@ -502,6 +506,18 @@ object PureKotlinRootOps {
         val goldenExists = File(RootPaths.DOLBY_GOLDEN_DIR, "golden_metadata.txt").exists()
         val dolbyOverlayInstalled = File(RootPaths.DOLBY_PAYLOAD_FILE).isFile &&
             !File(RootPaths.COMPANION_DIR, "disable").exists()
+
+        val health = evaluateDolbyHealth(
+            activeXmlPath = activeXmlPath,
+            loadedLibs = loadedLibs.paths,
+            diskLibsPresent = diskLibsPresent,
+            halInfo = halInfo,
+            dmsPid = findDolbyDmsPid(),
+            liveDapVersion = liveDapVersion,
+            effectAttachError = effectAttachError,
+            dapEnabled = dbMeta.dapEnabled,
+            externalMod = externalMod,
+        )
 
         return DolbyDeviceEnvironment(
             rootUid = uid,
@@ -525,6 +541,203 @@ object PureKotlinRootOps {
             oemPropVersion = oemPropVersion,
             customBinaryModId = customBinaryModId,
             activeTuningsByPort = dbMeta.activeTuningsByPort,
+            health = health,
+        )
+    }
+
+    private fun hasDolbyLibsOnDisk(): Boolean {
+        val dirs = listOf(
+            "/vendor/lib64/soundfx",
+            "/vendor/lib/soundfx",
+            "/odm/lib64/soundfx",
+            "/odm/lib/soundfx",
+            "/system_ext/lib64/soundfx",
+            "/vendor/lib64",
+            "/odm/lib64",
+        )
+        return dirs.any { dirPath ->
+            val dir = File(dirPath)
+            dir.isDirectory && dir.listFiles()?.any { f ->
+                val n = f.name.lowercase()
+                (n.startsWith("libswdap") || n.startsWith("libhwdap") || n.startsWith("libdlbdsservice")) && n.endsWith(".so")
+            } == true
+        }
+    }
+
+    private fun checkAudioEffectsXmlHasDap(): Boolean {
+        val candidates = listOf(
+            "/odm/etc/audio_effects.xml",
+            "/my_product/etc/audio_effects.xml",
+            "/vendor/etc/audio_effects.xml",
+            "/system/etc/audio_effects.xml",
+            "/vendor/etc/audio_effects.conf",
+        ).map { File(it) }.filter { it.isFile }
+        if (candidates.isEmpty()) return true
+        return candidates.any { file ->
+            val text = runCatching { file.readText() }.getOrDefault("")
+            text.contains("9d4921da-8225-4f29-aefa-39537a04bcaa", ignoreCase = true) ||
+                text.contains("libswdap", ignoreCase = true) ||
+                text.contains("libhwdap", ignoreCase = true) ||
+                text.contains("""name="dap"""", ignoreCase = true)
+        }
+    }
+
+    private fun findDisabledDolbyPackages(): List<String> {
+        val out = runShell("pm list packages -d 2>/dev/null")
+        if (out.isBlank()) return emptyList()
+        return out.lines().mapNotNull { line ->
+            val pkg = line.trim().removePrefix("package:").trim()
+            if (pkg.isEmpty()) return@mapNotNull null
+            val low = pkg.lowercase()
+            if (low.contains("dolby") || low.contains("daxappui") || low.contains("daxservice")) pkg else null
+        }.distinct().sorted()
+    }
+
+    private fun evaluateDolbyHealth(
+        activeXmlPath: String,
+        loadedLibs: Set<String>,
+        diskLibsPresent: Boolean,
+        halInfo: String,
+        dmsPid: Int?,
+        liveDapVersion: String,
+        effectAttachError: String,
+        dapEnabled: Boolean,
+        externalMod: ExternalModInfo,
+    ): DolbyHealthReport {
+        val xmlFound = activeXmlPath.isNotBlank()
+        val libsFound = loadedLibs.isNotEmpty() || diskLibsPresent
+        val halRunning = dmsPid != null || halInfo.startsWith("HIDL:") || halInfo.startsWith("AIDL:")
+        val effectAttached = effectAttachError.isBlank()
+        val effectsHasDap = checkAudioEffectsXmlHasDap()
+        val disabledPkgs = findDisabledDolbyPackages()
+
+        val blockingPropChecks = listOf(
+            "ro.vendor.audio.dolby.dax.support" to "false",
+            "ro.vendor.dolby.dax.version" to "none",
+            "ro.vendor.audio.dolby.surround.enable" to "false",
+            "vendor.audio.dolby.ds2.enabled" to "false",
+            "persist.vendor.audio.dolby.disable" to "true",
+        )
+        val blockingProps = buildList {
+            for ((k, badVal) in blockingPropChecks) {
+                val cur = getSystemProperty(k)
+                if (cur.equals(badVal, ignoreCase = true)) add("$k=$cur")
+            }
+        }
+
+        val bypassPropChecks = listOf(
+            "aaudio.mmap_exclusive_policy" to "2",
+            "aaudio.mmap_policy" to "2",
+            "persist.audio.hifi.int_codec" to "true",
+            "persist.vendor.audio.hifi.int_codec" to "true",
+            "vendor.audio.playback.dsp.pathdelay" to "false",
+            "vendor.audio.offload.passthrough" to "true",
+        )
+        val bypassProps = buildList {
+            for ((k, riskyVal) in bypassPropChecks) {
+                val cur = getSystemProperty(k)
+                if (cur.equals(riskyVal, ignoreCase = true)) add("$k=$cur")
+            }
+        }
+
+        val issues = mutableListOf<DolbyHealthIssue>()
+
+        if (!xmlFound && !libsFound && !halRunning && !effectAttached) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.NO_XML_AND_NO_LIBS,
+                severity = DolbyHealthSeverity.ABSENT,
+                details = effectAttachError,
+            )
+            return DolbyHealthReport(
+                severity = DolbyHealthSeverity.ABSENT,
+                xmlFound = false,
+                libsFound = false,
+                halRunning = false,
+                audioEffectAttached = false,
+                audioEffectError = effectAttachError,
+                effectsXmlHasDap = effectsHasDap,
+                blockingProps = blockingProps,
+                bypassProps = bypassProps,
+                disabledDolbyPackages = disabledPkgs,
+                issues = issues,
+            )
+        }
+
+        if (blockingProps.isNotEmpty()) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.BLOCKING_SYSTEM_PROPS,
+                severity = DolbyHealthSeverity.BROKEN,
+                details = blockingProps.joinToString(", "),
+            )
+        }
+        if (!effectsHasDap) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.EFFECTS_XML_STRIPPED,
+                severity = DolbyHealthSeverity.BROKEN,
+                details = "audio_effects.xml missing DAP UUID 9d4921da / libswdap",
+            )
+        }
+        if (disabledPkgs.isNotEmpty()) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.DOLBY_PACKAGE_DISABLED,
+                severity = DolbyHealthSeverity.BROKEN,
+                details = disabledPkgs.joinToString(", "),
+            )
+        }
+        if (!effectAttached) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.EFFECT_NOT_LOADED_IN_AUDIOFLINGER,
+                severity = DolbyHealthSeverity.BROKEN,
+                details = effectAttachError.ifBlank { "AudioEffect UUID 9d4921da unavailable" },
+            )
+        }
+        if (!halRunning && (xmlFound || libsFound)) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.HAL_SERVICE_NOT_RUNNING,
+                severity = if (effectAttached) DolbyHealthSeverity.DEGRADED else DolbyHealthSeverity.BROKEN,
+                details = halInfo,
+            )
+        }
+        if (bypassProps.isNotEmpty()) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE,
+                severity = DolbyHealthSeverity.DEGRADED,
+                details = bypassProps.joinToString(", "),
+            )
+        }
+        if (externalMod.conflictWithOverlay) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.EXTERNAL_MOD_CONFLICT,
+                severity = DolbyHealthSeverity.DEGRADED,
+                details = externalMod.moduleId.ifBlank { externalMod.sourceType.name },
+            )
+        }
+        if (!dapEnabled && effectAttached && issues.none { it.severity == DolbyHealthSeverity.BROKEN }) {
+            issues += DolbyHealthIssue(
+                code = DolbyIssueCode.DOLBY_BYPASSED_BY_USER,
+                severity = DolbyHealthSeverity.BYPASSED,
+            )
+        }
+
+        val overall = when {
+            issues.any { it.severity == DolbyHealthSeverity.BROKEN } -> DolbyHealthSeverity.BROKEN
+            issues.any { it.severity == DolbyHealthSeverity.DEGRADED } -> DolbyHealthSeverity.DEGRADED
+            issues.any { it.severity == DolbyHealthSeverity.BYPASSED } -> DolbyHealthSeverity.BYPASSED
+            else -> DolbyHealthSeverity.OK
+        }
+
+        return DolbyHealthReport(
+            severity = overall,
+            xmlFound = xmlFound,
+            libsFound = libsFound,
+            halRunning = halRunning,
+            audioEffectAttached = effectAttached,
+            audioEffectError = effectAttachError,
+            effectsXmlHasDap = effectsHasDap,
+            blockingProps = blockingProps,
+            bypassProps = bypassProps,
+            disabledDolbyPackages = disabledPkgs,
+            issues = issues,
         )
     }
 

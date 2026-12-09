@@ -114,14 +114,22 @@ class DapAudioEffectTransport {
     }
 
     @Synchronized
-    fun queryDapCoreVersion(): String {
+    fun queryDapCoreVersion(): String = probeEffectStatus().first
+
+    /**
+     * Probes live Dolby DAP AudioEffect attachment in AudioFlinger.
+     * Returns `(versionString, attachError)` — `attachError` is empty when AudioEffect
+     * attached cleanly to the global output session.
+     */
+    @Synchronized
+    fun probeEffectStatus(): Pair<String, String> {
         var fx: AudioEffect? = null
         return try {
             fx = ctor.newInstance(EFFECT_TYPE_DAP, EFFECT_UUID_DAP, 0, GLOBAL_SESSION_ID)
             val key = DapEffectPacketEncoder.int32ToLeBytes(EFFECT_PARAM_VERSION)
             val out = ByteArray(64)
             val rc = (getParamMethod.invoke(fx, key, out) as? Int) ?: -1
-            if (rc > 0) {
+            val version = if (rc > 0) {
                 val limit = rc.coerceAtMost(out.size)
                 var end = 0
                 while (end < limit && out[end] != 0.toByte()) end++
@@ -131,8 +139,10 @@ class DapAudioEffectTransport {
             } else {
                 ""
             }
-        } catch (_: Throwable) {
-            ""
+            version to ""
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            "" to "${cause.javaClass.simpleName}: ${cause.message ?: "init failed"}"
         } finally {
             runCatching { fx?.release() }
         }
