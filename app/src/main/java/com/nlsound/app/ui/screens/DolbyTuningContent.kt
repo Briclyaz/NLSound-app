@@ -140,13 +140,13 @@ fun DolbyTuningContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Show rich health banner whenever Dolby is BROKEN or DEGRADED
+        // Collapsible health banner when Dolby is BROKEN or DEGRADED (never pushes subtabs off-screen!)
         if (health.severity == DolbyHealthSeverity.BROKEN || health.severity == DolbyHealthSeverity.DEGRADED) {
             DolbyHealthDiagnosticCard(
                 health = health,
                 extraError = dax.errorMessage,
                 alwaysShowChecklist = health.severity == DolbyHealthSeverity.BROKEN,
-                compactBanner = health.severity == DolbyHealthSeverity.DEGRADED,
+                compactBanner = true,
                 onRescan = { dax.refreshAll() },
                 onOpenSystemTuning = onOpenSystemTuning,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

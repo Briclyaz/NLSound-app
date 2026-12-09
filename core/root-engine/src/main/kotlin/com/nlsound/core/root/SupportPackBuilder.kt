@@ -54,6 +54,13 @@ class SupportPackBuilder(
                     appendLine("Active SHA256: ${dolbyEnv.externalMod.activeSha256}")
                     appendLine("OEM SHA256: ${dolbyEnv.externalMod.oemStockSha256}")
                     appendLine("Golden Backup: ${dolbyEnv.goldenBackupExists}")
+                    appendLine("Health Severity: ${dolbyEnv.health.severity}")
+                    appendLine("Health Checks: xml=${dolbyEnv.health.xmlFound} libs=${dolbyEnv.health.libsFound} hal=${dolbyEnv.health.halRunning} effect=${dolbyEnv.health.audioEffectAttached} fxXml=${dolbyEnv.health.effectsXmlHasDap}")
+                    if (dolbyEnv.health.audioEffectError.isNotBlank()) appendLine("Effect Attach Error: ${dolbyEnv.health.audioEffectError}")
+                    if (dolbyEnv.health.issues.isNotEmpty()) {
+                        appendLine("Health Issues:")
+                        dolbyEnv.health.issues.forEach { appendLine("  - [${it.severity}] ${it.code}: ${it.details}") }
+                    }
                 }
             }
 

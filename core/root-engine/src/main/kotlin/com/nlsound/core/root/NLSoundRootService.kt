@@ -117,7 +117,7 @@ class NLSoundRootService : RootService() {
                 val target = File(req.getString(KEY_PATH, ""))
                 val ipcIn = File(req.getString(KEY_IPC_FILE, ""))
                 val modeOctal = req.getString(KEY_MODE, "0644")
-                target.parentFile?.mkdirs()
+                ensureReadableDirs(target.parentFile)
                 ipcIn.inputStream().use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
@@ -137,7 +137,7 @@ class NLSoundRootService : RootService() {
 
             MSG_FILE_MKDIRS -> {
                 val target = File(req.getString(KEY_PATH, ""))
-                val ok = target.isDirectory || target.mkdirs()
+                val ok = ensureReadableDirs(target)
                 Bundle().apply { putBoolean(KEY_OK, ok) }
             }
 
@@ -353,6 +353,24 @@ class NLSoundRootService : RootService() {
                 putString(KEY_MESSAGE, "Unknown command $what")
             }
         }
+    }
+
+    private fun ensureReadableDirs(dir: File?): Boolean {
+        if (dir == null) return false
+        if (dir.isDirectory) return true
+        val missing = mutableListOf<File>()
+        var cur: File? = dir
+        while (cur != null && !cur.exists()) {
+            missing += cur
+            cur = cur.parentFile
+        }
+        val ok = dir.mkdirs() || dir.isDirectory
+        if (ok) {
+            for (created in missing.asReversed()) {
+                runCatching { Os.chmod(created.absolutePath, 0b111101101) } // 0755
+            }
+        }
+        return ok
     }
 
     override fun onBind(intent: Intent): IBinder = messenger.binder

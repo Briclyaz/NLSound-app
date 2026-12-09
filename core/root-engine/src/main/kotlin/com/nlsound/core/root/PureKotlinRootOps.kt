@@ -36,6 +36,10 @@ object PureKotlinRootOps {
     private val dolbyXmlSearchDirs = listOf(
         "/odm/etc/dolby",
         "/my_product/etc/dolby",
+        "/my_product/vendor/etc/dolby",
+        "/my_stock/etc/dolby",
+        "/mi_ext/etc/dolby",
+        "/vgc/etc/dolby",
         "/vendor/etc/dolby",
         "/system_ext/etc/dolby",
         "/system/etc/dolby",
@@ -515,9 +519,12 @@ object PureKotlinRootOps {
             dmsPid = findDolbyDmsPid(),
             liveDapVersion = liveDapVersion,
             effectAttachError = effectAttachError,
+            sqliteDbExists = dbFile.exists(),
             dapEnabled = dbMeta.dapEnabled,
             externalMod = externalMod,
         )
+
+        val resolvedDapEnabled = if (dbFile.exists()) dbMeta.dapEnabled else effectAttachError.isBlank()
 
         return DolbyDeviceEnvironment(
             rootUid = uid,
@@ -531,7 +538,7 @@ object PureKotlinRootOps {
             sqliteDbSizeKb = dbSizeKb,
             sqliteSignatureMd5 = dbMeta.signatureMd5,
             activeProfileId = dbMeta.profileId,
-            dapEnabled = dbMeta.dapEnabled,
+            dapEnabled = resolvedDapEnabled,
             externalMod = externalMod,
             goldenBackupExists = goldenExists,
             dolbyOverlayInstalled = dolbyOverlayInstalled,
@@ -551,6 +558,7 @@ object PureKotlinRootOps {
             "/vendor/lib/soundfx",
             "/odm/lib64/soundfx",
             "/odm/lib/soundfx",
+            "/my_product/lib64/soundfx",
             "/system_ext/lib64/soundfx",
             "/vendor/lib64",
             "/odm/lib64",
@@ -559,25 +567,81 @@ object PureKotlinRootOps {
             val dir = File(dirPath)
             dir.isDirectory && dir.listFiles()?.any { f ->
                 val n = f.name.lowercase()
-                (n.startsWith("libswdap") || n.startsWith("libhwdap") || n.startsWith("libdlbdsservice")) && n.endsWith(".so")
+                (
+                    n.startsWith("libswdap") ||
+                        n.startsWith("libhwdap") ||
+                        n.startsWith("libdlbdap") ||
+                        n.startsWith("libdlbdsservice") ||
+                        n.startsWith("libdax")
+                    ) && n.endsWith(".so")
             } == true
         }
     }
 
+    /**
+     * Collects property keys explicitly overridden by active Magisk/KSU/APatch modules' `system.prop`
+     * files so stock OEM ROM properties (e.g., Vivo Hi-Fi DAC or stock Android AAudio policy)
+     * never produce false-positive bypass warnings.
+     */
+    private fun collectModuleOverriddenProps(): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        val root = File(RootPaths.MODULES_ROOT)
+        if (!root.isDirectory) return result
+        val modules = root.listFiles()?.filter {
+            it.isDirectory && !File(it, "disable").exists() && !File(it, "remove").exists()
+        }.orEmpty()
+        for (mod in modules) {
+            val propFile = File(mod, "system.prop")
+            if (!propFile.isFile) continue
+            runCatching {
+                propFile.readLines().forEach { raw ->
+                    val line = raw.trim()
+                    if (line.isEmpty() || line.startsWith("#")) return@forEach
+                    val eq = line.indexOf('=')
+                    if (eq <= 0) return@forEach
+                    val key = line.substring(0, eq).trim()
+                    val value = line.substring(eq + 1).trim()
+                    if (key.isNotEmpty()) result[key] = value
+                }
+            }
+        }
+        return result
+    }
+
     private fun checkAudioEffectsXmlHasDap(): Boolean {
-        val candidates = listOf(
-            "/odm/etc/audio_effects.xml",
-            "/my_product/etc/audio_effects.xml",
-            "/vendor/etc/audio_effects.xml",
-            "/system/etc/audio_effects.xml",
-            "/vendor/etc/audio_effects.conf",
-        ).map { File(it) }.filter { it.isFile }
-        if (candidates.isEmpty()) return true
-        return candidates.any { file ->
+        val discovered = mutableListOf<File>()
+        val roots = listOf(
+            "/odm/etc",
+            "/my_product/etc",
+            "/mi_ext/etc",
+            "/vendor/etc",
+            "/system_ext/etc",
+            "/product/etc",
+            "/system/etc",
+        )
+        for (rootPath in roots) {
+            val rootDir = File(rootPath)
+            if (!rootDir.isDirectory) continue
+            runCatching {
+                rootDir.walkTopDown().maxDepth(4).forEach { f ->
+                    if (!f.isFile) return@forEach
+                    val name = f.name.lowercase()
+                    if (name.contains("audio_effects") && (name.endsWith(".xml") || name.endsWith(".conf"))) {
+                        discovered += f
+                    }
+                }
+            }
+        }
+        if (discovered.isEmpty()) return true
+        return discovered.any { file ->
             val text = runCatching { file.readText() }.getOrDefault("")
             text.contains("9d4921da-8225-4f29-aefa-39537a04bcaa", ignoreCase = true) ||
                 text.contains("libswdap", ignoreCase = true) ||
                 text.contains("libhwdap", ignoreCase = true) ||
+                text.contains("libdlbdap", ignoreCase = true) ||
+                text.contains("dap_offload", ignoreCase = true) ||
+                text.contains("dap_sw", ignoreCase = true) ||
+                text.contains("dap_hw", ignoreCase = true) ||
                 text.contains("""name="dap"""", ignoreCase = true)
         }
     }
@@ -601,6 +665,7 @@ object PureKotlinRootOps {
         dmsPid: Int?,
         liveDapVersion: String,
         effectAttachError: String,
+        sqliteDbExists: Boolean,
         dapEnabled: Boolean,
         externalMod: ExternalModInfo,
     ): DolbyHealthReport {
@@ -608,26 +673,37 @@ object PureKotlinRootOps {
         val libsFound = loadedLibs.isNotEmpty() || diskLibsPresent
         val halRunning = dmsPid != null || halInfo.startsWith("HIDL:") || halInfo.startsWith("AIDL:")
         val effectAttached = effectAttachError.isBlank()
-        val effectsHasDap = checkAudioEffectsXmlHasDap()
+        // Ground truth: if AudioEffect already attached to AudioFlinger, DAP is definitely registered in active effects config
+        val effectsHasDap = effectAttached || checkAudioEffectsXmlHasDap()
         val disabledPkgs = findDisabledDolbyPackages()
+        val moduleProps = collectModuleOverriddenProps()
 
-        val blockingPropChecks = listOf(
+        // Explicit runtime kill-switches are always blocking; ro.* capability flags are only blocking when AudioEffect failed to load
+        val runtimeKillProps = listOf(
+            "persist.vendor.audio.dolby.disable" to "true",
+            "vendor.audio.dolby.ds2.hardbypass" to "true",
+        )
+        val bootDisableProps = listOf(
             "ro.vendor.audio.dolby.dax.support" to "false",
             "ro.vendor.dolby.dax.version" to "none",
-            "ro.vendor.audio.dolby.surround.enable" to "false",
-            "vendor.audio.dolby.ds2.enabled" to "false",
-            "persist.vendor.audio.dolby.disable" to "true",
         )
         val blockingProps = buildList {
-            for ((k, badVal) in blockingPropChecks) {
+            for ((k, badVal) in runtimeKillProps) {
                 val cur = getSystemProperty(k)
                 if (cur.equals(badVal, ignoreCase = true)) add("$k=$cur")
             }
+            if (!effectAttached) {
+                for ((k, badVal) in bootDisableProps) {
+                    val cur = getSystemProperty(k)
+                    if (cur.equals(badVal, ignoreCase = true)) add("$k=$cur")
+                }
+            }
         }
 
+        // Only flag DSP-bypassing props when overridden by an active root module (never false-positive on stock OEM Vivo/OPPO/Xiaomi props)
         val bypassPropChecks = listOf(
-            "aaudio.mmap_exclusive_policy" to "2",
-            "aaudio.mmap_policy" to "2",
+            "aaudio.mmap_exclusive_policy" to "3",
+            "aaudio.mmap_policy" to "3",
             "persist.audio.hifi.int_codec" to "true",
             "persist.vendor.audio.hifi.int_codec" to "true",
             "vendor.audio.playback.dsp.pathdelay" to "false",
@@ -635,6 +711,7 @@ object PureKotlinRootOps {
         )
         val bypassProps = buildList {
             for ((k, riskyVal) in bypassPropChecks) {
+                if (!moduleProps.containsKey(k)) continue
                 val cur = getSystemProperty(k)
                 if (cur.equals(riskyVal, ignoreCase = true)) add("$k=$cur")
             }
@@ -677,7 +754,9 @@ object PureKotlinRootOps {
                 details = "audio_effects.xml missing DAP UUID 9d4921da / libswdap",
             )
         }
-        if (disabledPkgs.isNotEmpty()) {
+        // Only treat disabled Dolby packages as BROKEN when AudioEffect actually failed to attach
+        // (OPLUS/OPPO/OnePlus/Realme/Vivo ROMs often keep legacy daxappui stubs disabled while native Dolby works via OReality/Settings)
+        if (disabledPkgs.isNotEmpty() && !effectAttached) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.DOLBY_PACKAGE_DISABLED,
                 severity = DolbyHealthSeverity.BROKEN,
@@ -691,10 +770,11 @@ object PureKotlinRootOps {
                 details = effectAttachError.ifBlank { "AudioEffect UUID 9d4921da unavailable" },
             )
         }
-        if (!halRunning && (xmlFound || libsFound)) {
+        // Only flag missing DMS HAL when AudioEffect is also not attached (Samsung/some OPLUS/Moto ROMs run DAP without vendor.dolby.hardware.dms)
+        if (!halRunning && !effectAttached && (xmlFound || libsFound)) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.HAL_SERVICE_NOT_RUNNING,
-                severity = if (effectAttached) DolbyHealthSeverity.DEGRADED else DolbyHealthSeverity.BROKEN,
+                severity = DolbyHealthSeverity.BROKEN,
                 details = halInfo,
             )
         }
@@ -712,7 +792,8 @@ object PureKotlinRootOps {
                 details = externalMod.moduleId.ifBlank { externalMod.sourceType.name },
             )
         }
-        if (!dapEnabled && effectAttached && issues.none { it.severity == DolbyHealthSeverity.BROKEN }) {
+        // Only report user bypass when SQLite DB actually exists and reports State=false (avoids false BYPASSED on ROMs without dax_sqlite3.db)
+        if (sqliteDbExists && !dapEnabled && effectAttached && issues.none { it.severity == DolbyHealthSeverity.BROKEN }) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.DOLBY_BYPASSED_BY_USER,
                 severity = DolbyHealthSeverity.BYPASSED,
@@ -829,9 +910,24 @@ object PureKotlinRootOps {
             payloadFile.writeBytes(content)
 
             runShell(
-                "chmod 0644 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} && " +
-                    "(chcon --reference=${shellQuote(targetXmlPath)} ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || " +
-                    "chcon u:object_r:vendor_configs_file:s0 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || true)",
+                """
+                chmod 0644 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)}
+                (chcon --reference=${shellQuote(targetXmlPath)} ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || chcon u:object_r:vendor_configs_file:s0 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || true)
+                if [ -d ${shellQuote("${modRoot.absolutePath}/system")} ]; then
+                  find ${shellQuote("${modRoot.absolutePath}/system")} -type d 2>/dev/null | while IFS= read -r d; do
+                    chmod 0755 "${'$'}d" 2>/dev/null
+                    chown 0:0 "${'$'}d" 2>/dev/null
+                    rel="${'$'}{d#${modRoot.absolutePath}/system}"
+                    if [ -n "${'$'}rel" ] && [ -d "${'$'}rel" ]; then
+                      chcon --reference="${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                    elif [ -d "/system${'$'}rel" ]; then
+                      chcon --reference="/system${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                    else
+                      chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                    fi
+                  done
+                fi
+                """.trimIndent(),
             )
 
             ensureCompanionCoreFiles(modRoot, appVersionName, appVersionCode)

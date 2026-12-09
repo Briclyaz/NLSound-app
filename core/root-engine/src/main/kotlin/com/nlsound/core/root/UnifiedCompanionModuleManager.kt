@@ -156,8 +156,15 @@ class UnifiedCompanionModuleManager(
             backend.deleteRecursive(overlayFull)
         }
 
+        // Heal any legacy /etc/permissions overlays that can break system_server allowlists on Pixel/Android 14-17
+        backend.deleteRecursive("$modDir/system/etc/permissions")
+        backend.deleteRecursive("$modDir/system/vendor/etc/permissions")
+        backend.deleteRecursive("$modDir/system/product/etc/permissions")
+        backend.deleteRecursive("$modDir/system/system_ext/etc/permissions")
+
         for ((_, file) in state.files) {
             if (file.originalPath == protectedDolbyTarget) continue
+            if (file.originalPath.lowercase().contains("/etc/permissions/")) continue
             val dst = "$modDir${file.overlayRelPath}"
             val ok = backend.writeBytes(dst, file.patchedBytes, "0644")
             if (!ok) return false
@@ -169,8 +176,26 @@ class UnifiedCompanionModuleManager(
             }
         }
 
+        // Ensure every overlay directory has 0755 + root:root + matching real system SELinux context
+        // so OverlayFS/MagicMount never exposes unreadable adb_data_file directories to system_server or audioserver
         backend.exec(
-            "find ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")} -type d -empty -delete 2>/dev/null || true",
+            """
+            find ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")} -type d -empty -delete 2>/dev/null || true
+            if [ -d ${shellQuote("$modDir/system")} ]; then
+              find ${shellQuote("$modDir/system")} -type d 2>/dev/null | while IFS= read -r d; do
+                chmod 0755 "${'$'}d" 2>/dev/null
+                chown 0:0 "${'$'}d" 2>/dev/null
+                rel="${'$'}{d#${modDir}/system}"
+                if [ -n "${'$'}rel" ] && [ -d "${'$'}rel" ]; then
+                  chcon --reference="${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                elif [ -d "/system${'$'}rel" ]; then
+                  chcon --reference="/system${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                else
+                  chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
+                fi
+              done
+            fi
+            """.trimIndent(),
         )
 
         val hasDolbyOverlay = backend.exists(RootPaths.DOLBY_PAYLOAD_FILE)
