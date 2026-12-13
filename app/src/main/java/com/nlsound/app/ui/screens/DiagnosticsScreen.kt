@@ -3,7 +3,7 @@ package com.nlsound.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +22,9 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,8 +32,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,8 +63,15 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.ExpressiveScreenTopBar
+import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
+import com.nlsound.app.ui.components.ExpressiveSegmentedItem
+import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
+import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressiveEntrance
+import com.nlsound.app.ui.components.expressiveSubTabTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.AudioPipelineDiagramCard
 import com.nlsound.app.ui.infographics.TinymixVerificationGauge
@@ -70,6 +83,7 @@ import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.TinymixCheckStatus
 import com.nlsound.core.root.ConfigSourceType
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DiagnosticsScreen(
     uiState: AppUiState,
@@ -80,49 +94,93 @@ fun DiagnosticsScreen(
     onRestartAudio: () -> Unit,
     onExportSupportPack: () -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var selectedTab by remember { mutableIntStateOf(0) }
+    val screenKey = "diagnostics"
 
-    AdaptiveContentContainer {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ExpressiveConnectedToggleGroup(
-                options = listOf(
-                    stringResource(R.string.diag_tab_overview),
-                    stringResource(R.string.diag_tab_raw_dump),
-                ),
-                selectedIndex = selectedTab,
-                onSelected = { selectedTab = it },
-                height = 42.dp,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    RememberScreenFirstOpenEffect(screenKey)
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveScreenTopBar(
+                title = stringResource(R.string.nav_diagnostics),
+                subtitle = stringResource(R.string.diag_live_telemetry),
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    if (uiState.isRefreshingDiagnostics) {
+                        ExpressiveLoadingIndicator(size = 28.dp, contained = false)
+                        Spacer(Modifier.width(8.dp))
+                    } else {
+                        IconButton(
+                            onClick = {
+                                haptics.click()
+                                onRefresh()
+                            },
+                        ) {
+                            Icon(AppIcons.Refresh, contentDescription = stringResource(R.string.action_rescan))
+                        }
+                    }
+                },
             )
+        },
+    ) { innerPadding ->
+        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ExpressiveConnectedToggleGroup(
+                    options = listOf(
+                        stringResource(R.string.diag_tab_overview),
+                        stringResource(R.string.diag_tab_raw_dump),
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelected = { selectedTab = it },
+                    height = 42.dp,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .expressiveEntrance(0, screenKey),
+                )
 
-            if (selectedTab == 0) {
-                DiagnosticsOverviewTab(
-                    uiState = uiState,
-                    dax = dax,
-                    pipelineSnapshot = pipelineSnapshot,
-                    onRefresh = onRefresh,
-                    onToggleLivePoll = onToggleLivePoll,
-                    onRestartAudio = onRestartAudio,
-                    onExportSupportPack = onExportSupportPack,
-                )
-            } else {
-                DiagnosticsRawDumpTab(
-                    uiState = uiState,
-                    dax = dax,
-                )
+                val motion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = { expressiveSubTabTransition(targetState - initialState, motion) },
+                    label = "diagSubTabTransition",
+                ) { tab ->
+                    if (tab == 0) {
+                        DiagnosticsOverviewTab(
+                            uiState = uiState,
+                            dax = dax,
+                            pipelineSnapshot = pipelineSnapshot,
+                            screenKey = screenKey,
+                            onRefresh = onRefresh,
+                            onToggleLivePoll = onToggleLivePoll,
+                            onRestartAudio = onRestartAudio,
+                            onExportSupportPack = onExportSupportPack,
+                        )
+                    } else {
+                        DiagnosticsRawDumpTab(
+                            uiState = uiState,
+                            dax = dax,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DiagnosticsOverviewTab(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
     pipelineSnapshot: AudioPipelineSnapshot,
+    screenKey: String,
     onRefresh: () -> Unit,
     onToggleLivePoll: (Boolean) -> Unit,
     onRestartAudio: () -> Unit,
@@ -130,6 +188,7 @@ private fun DiagnosticsOverviewTab(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
+    val hw = uiState.hardware
     val diag = uiState.diagnostics
     val af = diag.audioFlinger
     var tinymixFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Mismatch, 2=OK, 3=Absent
@@ -144,7 +203,9 @@ private fun DiagnosticsOverviewTab(
     ) {
         // Quick Controls Bar
         BentoCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .expressiveEntrance(1, screenKey),
             contentPadding = PaddingValues(14.dp),
         ) {
             Row(
@@ -221,14 +282,65 @@ private fun DiagnosticsOverviewTab(
         AudioPipelineDiagramCard(
             snapshot = pipelineSnapshot,
             compact = false,
+            modifier = Modifier.expressiveEntrance(2, screenKey),
         )
+
+        // Device & Hardware Identity (Marketing Name, Technical SKU, SoC, Codec & SmartPA)
+        SectionHeader(
+            title = stringResource(R.string.diag_device_identity_title),
+            subtitle = stringResource(R.string.diag_device_identity_subtitle),
+            modifier = Modifier.expressiveEntrance(3, screenKey),
+        )
+        ExpressiveSegmentedColumn(
+            modifier = Modifier.expressiveEntrance(4, screenKey),
+        ) {
+            ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_device_name),
+                    value = hw.displayName,
+                )
+            }
+            if (hw.model.isNotBlank() && !hw.model.equals(hw.displayName, ignoreCase = true)) {
+                ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                    AdaptiveKeyValueRow(
+                        label = stringResource(R.string.diag_device_sku),
+                        value = hw.model,
+                        monoValue = true,
+                    )
+                }
+            }
+            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_device_platform),
+                    value = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
+                        .filter { it.isNotBlank() && it != "Android " }
+                        .joinToString(" · "),
+                    monoValue = true,
+                )
+            }
+            ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_device_audio_hw),
+                    value = listOfNotNull(
+                        hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
+                        hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
+                    ).joinToString(" · ").ifBlank { stringResource(R.string.overview_hw_integrated) },
+                    monoValue = true,
+                )
+            }
+        }
 
         // AudioFlinger Alignment & Active Output Thread
         SectionHeader(
             title = stringResource(R.string.diag_af_title),
             subtitle = stringResource(R.string.diag_af_subtitle),
+            modifier = Modifier.expressiveEntrance(5, screenKey),
         )
-        BentoCard(modifier = Modifier.fillMaxWidth()) {
+        BentoCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .expressiveEntrance(6, screenKey),
+        ) {
             val primary = af.primaryThread
             if (!af.isAvailable || primary == null) {
                 Text(
@@ -289,8 +401,7 @@ private fun DiagnosticsOverviewTab(
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = palette.warnContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, palette.warn.copy(alpha = 0.45f)),
+                        color = palette.warnContainer.copy(alpha = 0.72f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -626,7 +737,7 @@ private fun DiagnosticsOverviewTab(
                             )
                             OutlinedButton(
                                 onClick = { showRawTee = !showRawTee },
-                                shape = RoundedCornerShape(50),
+                                shapes = ButtonDefaults.shapes(),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             ) {
                                 Text(
@@ -757,7 +868,6 @@ private fun DiagnosticsRawDumpTab(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
             val vScroll = rememberScrollState()

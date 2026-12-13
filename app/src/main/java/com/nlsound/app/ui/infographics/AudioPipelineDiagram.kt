@@ -1,12 +1,12 @@
 package com.nlsound.app.ui.infographics
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,16 +21,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,9 +48,9 @@ import com.nlsound.core.audio.PipelineNodeHealth
 import com.nlsound.core.audio.PipelineNodeStage
 
 /**
- * Infographic Suite #1: Real-time Vertical Tree Audio Signal Pipeline Diagram
+ * Infographic Suite #1: Material 3 Expressive Real-time Vertical Tree Audio Signal Pipeline Diagram
  * (`Source -> AudioFlinger -> [DSP / Dolby] -> HAL / ALSA -> Output`)
- * Zero horizontal scrolling, intuitive vertical tree hierarchy, and zero idle animation overhead.
+ * Uses borderless tonal containers, spring color transitions, and zero idle animation overhead.
  */
 @Composable
 fun AudioPipelineDiagramCard(
@@ -67,7 +68,7 @@ fun AudioPipelineDiagramCard(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "pulsePos",
@@ -139,7 +140,7 @@ fun AudioPipelineDiagramCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PipelineTreeRow(
     node: AudioPipelineNode,
@@ -151,18 +152,29 @@ private fun PipelineTreeRow(
     compact: Boolean,
 ) {
     val palette = LocalStatusPalette.current
-    val (accent, container) = when {
+    val (targetAccent, targetContainer) = when {
         node.stage == PipelineNodeStage.DSP_EFFECTS && node.health == PipelineNodeHealth.ACTIVE ->
-            MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
         node.health == PipelineNodeHealth.OPTIMAL ->
-            palette.ok to palette.okContainer.copy(alpha = 0.52f)
+            palette.ok to palette.okContainer.copy(alpha = 0.56f)
         node.health == PipelineNodeHealth.ACTIVE ->
-            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
         node.health == PipelineNodeHealth.WARNING ->
-            palette.warn to palette.warnContainer.copy(alpha = 0.52f)
+            palette.warn to palette.warnContainer.copy(alpha = 0.56f)
         else ->
-            MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+            MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f)
     }
+
+    val accent by animateColorAsState(
+        targetValue = targetAccent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "nodeAccent",
+    )
+    val container by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "nodeContainer",
+    )
 
     val stageTitle = when (node.stage) {
         PipelineNodeStage.SOURCE -> stringResource(R.string.pipeline_stage_source)
@@ -172,8 +184,8 @@ private fun PipelineTreeRow(
         PipelineNodeStage.OUTPUT -> stringResource(R.string.pipeline_stage_output)
     }
 
-    val trunkColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-    val activeLineColor = if (isPlaying) accent.copy(alpha = 0.75f) else trunkColor
+    val trunkColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val activeLineColor = if (isPlaying) accent.copy(alpha = 0.78f) else trunkColor
     val pulseAccent = MaterialTheme.colorScheme.primary
     val pulseStateRef = rememberUpdatedState(pulseState)
 
@@ -189,16 +201,15 @@ private fun PipelineTreeRow(
                 .width(if (isNestedBranch) 44.dp else 26.dp)
                 .fillMaxHeight(),
         ) {
-            val strokeW = 2.dp.toPx()
+            val strokeW = 2.2.dp.toPx()
             val trunkX = 11.dp.toPx()
             val cy = size.height / 2f
 
-            // Main vertical trunk line
             val lineTop = if (isFirst) cy else 0f
             val lineBottom = if (isLast) cy else size.height
             if (lineBottom > lineTop) {
                 drawLine(
-                    color = if (isPlaying) activeLineColor.copy(alpha = 0.55f) else trunkColor,
+                    color = if (isPlaying) activeLineColor.copy(alpha = 0.6f) else trunkColor,
                     start = Offset(trunkX, lineTop),
                     end = Offset(trunkX, lineBottom),
                     strokeWidth = strokeW,
@@ -207,7 +218,6 @@ private fun PipelineTreeRow(
             }
 
             if (isNestedBranch) {
-                // Indented child branch connector (├─▶ DSP / Dolby)
                 val branchEndX = size.width - 7.dp.toPx()
                 drawLine(
                     color = activeLineColor,
@@ -217,7 +227,7 @@ private fun PipelineTreeRow(
                     cap = StrokeCap.Round,
                 )
                 drawCircle(
-                    color = accent.copy(alpha = 0.25f),
+                    color = accent.copy(alpha = 0.24f),
                     radius = 7.dp.toPx(),
                     center = Offset(branchEndX, cy),
                 )
@@ -227,11 +237,10 @@ private fun PipelineTreeRow(
                     center = Offset(branchEndX, cy),
                 )
             } else {
-                // Trunk node dot with soft glow halo
-                val dotRadius = if (isFirst || isLast) 4.6.dp.toPx() else 4.dp.toPx()
+                val dotRadius = if (isFirst || isLast) 4.8.dp.toPx() else 4.dp.toPx()
                 drawCircle(
                     color = accent.copy(alpha = 0.24f),
-                    radius = dotRadius + 3.2.dp.toPx(),
+                    radius = dotRadius + 3.4.dp.toPx(),
                     center = Offset(trunkX, cy),
                 )
                 drawCircle(
@@ -241,31 +250,29 @@ private fun PipelineTreeRow(
                 )
             }
 
-            // Animated flowing signal packet along vertical trunk when playing
             val pVal = pulseStateRef.value?.value
             if (pVal != null && !isLast) {
                 val py = cy + (size.height - cy) * pVal
                 drawCircle(
                     color = pulseAccent,
-                    radius = 2.8.dp.toPx(),
+                    radius = 3.dp.toPx(),
                     center = Offset(trunkX, py),
                 )
             }
         }
 
-        // Right Node Card
+        // Right Tonal Node Surface (borderless MD3 Expressive)
         Surface(
-            shape = RoundedCornerShape(if (compact) 16.dp else 18.dp),
+            shape = RoundedCornerShape(if (compact) 18.dp else 20.dp),
             color = container,
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = if (compact) 3.5.dp else 4.5.dp),
+                .padding(vertical = if (compact) 3.dp else 4.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
+                    .padding(horizontal = 13.dp, vertical = if (compact) 8.5.dp else 10.5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(
@@ -326,8 +333,7 @@ private fun PipelineTreeRow(
                         node.branchTags.forEach { tag ->
                             Surface(
                                 shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f),
-                                border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
                             ) {
                                 Text(
                                     text = tag,

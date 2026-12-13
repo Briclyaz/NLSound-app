@@ -26,7 +26,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveSlider
+import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.tabularMono
 import java.util.Locale
@@ -590,12 +590,9 @@ fun EqualizerCardHeader(
                 }
             }
             if (checked != null && onCheckedChange != null) {
-                Switch(
+                ExpressiveSwitch(
                     checked = checked,
-                    onCheckedChange = { next ->
-                        haptics.toggle(next)
-                        onCheckedChange(next)
-                    },
+                    onCheckedChange = onCheckedChange,
                 )
             }
         }

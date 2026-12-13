@@ -1,5 +1,10 @@
 package com.nlsound.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,17 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,9 +46,17 @@ import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
+import com.nlsound.app.ui.components.ExpressiveScreenTopBar
+import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
+import com.nlsound.app.ui.components.ExpressiveSegmentedItem
+import com.nlsound.app.ui.components.ExpressiveShapeBadge
+import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.ReadableDiffView
+import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
+import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.LocalStatusPalette
@@ -52,11 +67,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RecoveryCenterScreen(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
-    onBack: () -> Unit,
     onUndoTransaction: (AuditTransactionDetail) -> Unit,
     onRestoreToTransaction: (AuditTransactionDetail) -> Unit,
     onClearDolbyOnly: () -> Unit,
@@ -65,6 +80,11 @@ fun RecoveryCenterScreen(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val screenKey = "recovery"
+
+    RememberScreenFirstOpenEffect(screenKey)
+
     var expandedTxId by remember { mutableStateOf<Long?>(null) }
     var showFullStockDialog by remember { mutableStateOf(false) }
     var showClearDolbyDialog by remember { mutableStateOf(false) }
@@ -196,274 +216,301 @@ fun RecoveryCenterScreen(
         )
     }
 
-    AdaptiveContentContainer {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Top bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveScreenTopBar(
+                title = stringResource(R.string.recovery_center_title),
+                subtitle = stringResource(R.string.recovery_center_subtitle),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                IconButton(
-                    onClick = {
-                        haptics.click()
-                        onBack()
-                    },
+                // SHA-256 Backups & Dolby Golden Stock Segmented Group
+                val backup = uiState.publicBackupStatus
+                val goldenReady = dax.env?.goldenBackupExists == true || backup.dolbyGoldenExists
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(0, screenKey),
                 ) {
-                    Icon(AppIcons.ArrowBack, contentDescription = null)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ExpressiveShapeBadge(
+                                icon = AppIcons.Archive,
+                                kind = ExpressiveShapeKind.FLOWER,
+                                containerColor = palette.okContainer,
+                                contentColor = palette.ok,
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                            )
+                            Text(
+                                text = stringResource(R.string.recovery_backups_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        StatusPill(
+                            text = "SHA-256",
+                            color = palette.ok,
+                            containerColor = palette.okContainer,
+                            mono = true,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.recovery_backup_path),
+                            value = backup.displayRootPath,
+                            monoValue = true,
+                        )
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.recovery_stock_files),
+                            value = backup.stockFileCount.toString(),
+                            monoValue = true,
+                        )
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.recovery_snapshots_count),
+                            value = backup.snapshotCount.toString(),
+                            monoValue = true,
+                        )
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.recovery_dolby_golden),
+                            value = stringResource(if (goldenReady) R.string.state_on else R.string.state_off),
+                            valueColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+
+                // Unified Reset & Reboot Controls
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(1, screenKey),
+                    containerColor = palette.errorContainer.copy(alpha = 0.34f),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ExpressiveShapeBadge(
+                            icon = AppIcons.Restore,
+                            kind = ExpressiveShapeKind.SOFT_BURST,
+                            containerColor = palette.error.copy(alpha = 0.2f),
+                            contentColor = palette.error,
+                            size = 40.dp,
+                            iconSize = 20.dp,
+                        )
+                        Text(
+                            text = stringResource(R.string.recovery_reset_section_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.error,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = stringResource(R.string.recovery_center_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = stringResource(R.string.recovery_center_subtitle),
+                        text = stringResource(R.string.recovery_reset_section_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-
-            // SHA-256 Backups & Dolby Golden Stock Status Card
-            val backup = uiState.publicBackupStatus
-            val goldenReady = dax.env?.goldenBackupExists == true || backup.dolbyGoldenExists
-            BentoCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(AppIcons.Archive, contentDescription = null, tint = palette.ok, modifier = Modifier.size(22.dp))
-                        Text(
-                            text = stringResource(R.string.recovery_backups_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                    Spacer(Modifier.height(14.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ExpressiveActionButtonGroup(
+                            items = listOf(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.recovery_clear_dolby_action),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode && dax.isDolbyDetected,
+                                    onClick = { showClearDolbyDialog = true },
+                                ),
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.recovery_reboot_action),
+                                    style = ExpressiveButtonStyle.OUTLINED,
+                                    enabled = !uiState.rootStatus.isDemoMode,
+                                    onClick = { showRebootDialog = true },
+                                ),
+                            ),
+                            height = 42.dp,
+                        )
+                        ExpressiveActionButtonGroup(
+                            items = listOf(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.recovery_full_stock_action),
+                                    style = ExpressiveButtonStyle.OUTLINED_ERROR,
+                                    isDestructive = true,
+                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                    onClick = { showFullStockDialog = true },
+                                ),
+                            ),
+                            height = 44.dp,
                         )
                     }
-                    StatusPill(
-                        text = "SHA-256",
-                        color = palette.ok,
-                        containerColor = palette.okContainer,
-                        mono = true,
-                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.recovery_backup_path),
-                        value = backup.displayRootPath,
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.recovery_stock_files),
-                        value = backup.stockFileCount.toString(),
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.recovery_snapshots_count),
-                        value = backup.snapshotCount.toString(),
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.recovery_dolby_golden),
-                        value = stringResource(if (goldenReady) R.string.state_on else R.string.state_off),
-                        valueColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
 
-            // Unified Reset & Reboot Controls
-            BentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = palette.errorContainer.copy(alpha = 0.28f),
-                borderColor = palette.error.copy(alpha = 0.42f),
-            ) {
-                Text(
-                    text = stringResource(R.string.recovery_reset_section_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.error,
+                // Transaction Audit History (Segmented Expressive List)
+                SectionHeader(
+                    title = stringResource(R.string.recovery_history_title),
+                    subtitle = stringResource(R.string.recovery_history_subtitle, uiState.history.size),
+                    modifier = Modifier.expressiveEntrance(2, screenKey),
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.recovery_reset_section_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExpressiveActionButtonGroup(
-                        items = listOf(
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.recovery_clear_dolby_action),
-                                style = ExpressiveButtonStyle.TONAL,
-                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode && dax.isDolbyDetected,
-                                onClick = { showClearDolbyDialog = true },
-                            ),
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.recovery_reboot_action),
-                                style = ExpressiveButtonStyle.OUTLINED,
-                                enabled = !uiState.rootStatus.isDemoMode,
-                                onClick = { showRebootDialog = true },
-                            ),
-                        ),
-                        height = 42.dp,
-                    )
-                    ExpressiveActionButtonGroup(
-                        items = listOf(
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.recovery_full_stock_action),
-                                style = ExpressiveButtonStyle.OUTLINED_ERROR,
-                                isDestructive = true,
-                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
-                                onClick = { showFullStockDialog = true },
-                            ),
-                        ),
-                        height = 44.dp,
-                    )
-                }
-            }
 
-            // Transaction Audit History
-            SectionHeader(
-                title = stringResource(R.string.recovery_history_title),
-                subtitle = stringResource(R.string.recovery_history_subtitle, uiState.history.size),
-            )
-
-            if (uiState.history.isEmpty()) {
-                BentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.recovery_history_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                uiState.history.forEach { tx ->
-                    val expanded = expandedTxId == tx.id
-                    val triggerLabel = when (tx.trigger) {
-                        TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
-                        TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
-                        TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
-                        TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
-                        TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
-                        TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
-                        TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
-                    }
-
+                if (uiState.history.isEmpty()) {
                     BentoCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { expandedTxId = if (expanded) null else tx.id },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressiveEntrance(3, screenKey),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusPill(
-                                text = triggerLabel,
-                                color = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            )
-                            Text(
-                                text = dateFormatter.format(Date(tx.timestampMillis)),
-                                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = tx.summary.ifBlank { "#${tx.id}" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.recovery_tx_counts,
-                                tx.fileChanges.size,
-                                tx.propChanges.size,
-                                tx.alsaChanges.size + tx.sysfsChanges.size,
-                            ),
-                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            text = stringResource(R.string.recovery_history_empty),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                } else {
+                    ExpressiveSegmentedColumn(
+                        modifier = Modifier.expressiveEntrance(3, screenKey),
+                    ) {
+                        uiState.history.forEachIndexed { idx, tx ->
+                            val pos = when {
+                                uiState.history.size == 1 -> SegmentedPosition.SINGLE
+                                idx == 0 -> SegmentedPosition.FIRST
+                                idx == uiState.history.lastIndex -> SegmentedPosition.LAST
+                                else -> SegmentedPosition.MIDDLE
+                            }
+                            val expanded = expandedTxId == tx.id
+                            val triggerLabel = when (tx.trigger) {
+                                TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
+                                TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
+                                TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
+                                TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
+                                TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
+                                TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
+                                TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
+                            }
 
-                        if (expanded) {
-                            Spacer(Modifier.height(10.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            Spacer(Modifier.height(10.dp))
-
-                            tx.fileChanges.forEach { fc ->
+                            ExpressiveSegmentedItem(
+                                position = pos,
+                                onClick = { expandedTxId = if (expanded) null else tx.id },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    StatusPill(
+                                        text = triggerLabel,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    )
+                                    Text(
+                                        text = dateFormatter.format(Date(tx.timestampMillis)),
+                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "${fc.action}: ${fc.originalPath}",
-                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = tx.summary.ifBlank { "#${tx.id}" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
                                 )
-                                if (fc.unifiedDiff.isNotBlank()) {
-                                    Spacer(Modifier.height(4.dp))
-                                    ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 40)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-
-                            if (tx.propChanges.isNotEmpty()) {
-                                tx.propChanges.forEach { p ->
-                                    Text(
-                                        text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-
-                            if (tx.alsaChanges.isNotEmpty()) {
-                                tx.alsaChanges.forEach { a ->
-                                    Text(
-                                        text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-
-                            ExpressiveActionButtonGroup(
-                                items = listOf(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.recovery_undo_tx_action),
-                                        style = ExpressiveButtonStyle.OUTLINED,
-                                        enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
-                                        onClick = { confirmUndoTx = tx },
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.recovery_tx_counts,
+                                        tx.fileChanges.size,
+                                        tx.propChanges.size,
+                                        tx.alsaChanges.size + tx.sysfsChanges.size,
                                     ),
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.recovery_restore_tx_action),
-                                        style = ExpressiveButtonStyle.TONAL,
-                                        enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
-                                        onClick = { confirmRestoreTx = tx },
-                                    ),
-                                ),
-                                height = 40.dp,
-                            )
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                AnimatedVisibility(
+                                    visible = expanded,
+                                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                                ) {
+                                    Column {
+                                        Spacer(Modifier.height(10.dp))
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                        Spacer(Modifier.height(10.dp))
+
+                                        tx.fileChanges.forEach { fc ->
+                                            Text(
+                                                text = "${fc.action}: ${fc.originalPath}",
+                                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (fc.unifiedDiff.isNotBlank()) {
+                                                Spacer(Modifier.height(4.dp))
+                                                ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 40)
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
+
+                                        if (tx.propChanges.isNotEmpty()) {
+                                            tx.propChanges.forEach { p ->
+                                                Text(
+                                                    text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
+                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
+
+                                        if (tx.alsaChanges.isNotEmpty()) {
+                                            tx.alsaChanges.forEach { a ->
+                                                Text(
+                                                    text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
+                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
+
+                                        ExpressiveActionButtonGroup(
+                                            items = listOf(
+                                                ExpressiveActionItem(
+                                                    label = stringResource(R.string.recovery_undo_tx_action),
+                                                    style = ExpressiveButtonStyle.OUTLINED,
+                                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                    onClick = { confirmUndoTx = tx },
+                                                ),
+                                                ExpressiveActionItem(
+                                                    label = stringResource(R.string.recovery_restore_tx_action),
+                                                    style = ExpressiveButtonStyle.TONAL,
+                                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                    onClick = { confirmRestoreTx = tx },
+                                                ),
+                                            ),
+                                            height = 40.dp,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
+            }
         }
     }
 }

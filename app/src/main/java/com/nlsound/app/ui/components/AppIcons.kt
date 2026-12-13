@@ -475,6 +475,25 @@ object AppIcons {
         }
     }
 
+    val Palette: ImageVector by lazy {
+        vec("Palette") {
+            moveTo(12f, 3f)
+            curveTo(7.03f, 3f, 3f, 7.03f, 3f, 12f)
+            curveTo(3f, 16.97f, 7.03f, 21f, 12f, 21f)
+            curveTo(13.1f, 21f, 14f, 20.1f, 14f, 19f)
+            curveTo(14f, 18.48f, 13.8f, 18.01f, 13.48f, 17.65f)
+            curveTo(13.17f, 17.31f, 12.99f, 16.86f, 12.99f, 16.36f)
+            curveTo(12.99f, 15.26f, 13.89f, 14.36f, 14.99f, 14.36f)
+            horizontalLineTo(17f)
+            curveTo(19.76f, 14.36f, 22f, 12.12f, 22f, 9.36f)
+            curveTo(22f, 5.85f, 17.52f, 3f, 12f, 3f); close()
+            moveTo(6.5f, 12f); curveTo(5.67f, 12f, 5f, 11.33f, 5f, 10.5f); curveTo(5f, 9.67f, 5.67f, 9f, 6.5f, 9f); curveTo(7.33f, 9f, 8f, 9.67f, 8f, 10.5f); curveTo(8f, 11.33f, 7.33f, 12f, 6.5f, 12f); close()
+            moveTo(9.5f, 8f); curveTo(8.67f, 8f, 8f, 7.33f, 8f, 6.5f); curveTo(8f, 5.67f, 8.67f, 5f, 9.5f, 5f); curveTo(10.33f, 5f, 11f, 5.67f, 11f, 6.5f); curveTo(11f, 7.33f, 10.33f, 8f, 9.5f, 8f); close()
+            moveTo(14.5f, 8f); curveTo(13.67f, 8f, 13f, 7.33f, 13f, 6.5f); curveTo(13f, 5.67f, 13.67f, 5f, 14.5f, 5f); curveTo(15.33f, 5f, 16f, 5.67f, 16f, 6.5f); curveTo(16f, 7.33f, 15.33f, 8f, 14.5f, 8f); close()
+            moveTo(17.5f, 12f); curveTo(16.67f, 12f, 16f, 11.33f, 16f, 10.5f); curveTo(16f, 9.67f, 16.67f, 9f, 17.5f, 9f); curveTo(18.33f, 9f, 19f, 9.67f, 19f, 10.5f); curveTo(19f, 11.33f, 18.33f, 12f, 17.5f, 12f); close()
+        }
+    }
+
     private fun vec(
         name: String,
         build: androidx.compose.ui.graphics.vector.PathBuilder.() -> Unit,

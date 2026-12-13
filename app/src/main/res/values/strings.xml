@@ -9,8 +9,11 @@
 
     <!-- Navigation -->
     <string name="nav_overview">Overview</string>
+    <string name="nav_sound">Sound</string>
+    <string name="nav_dolby">Dolby</string>
     <string name="nav_tuning">Tuning</string>
     <string name="nav_diagnostics">Diagnostics</string>
+    <string name="nav_recovery">Backup</string>
     <string name="nav_settings">Settings</string>
 
     <!-- Common Actions -->
@@ -354,6 +357,12 @@
     <string name="diag_tab_overview">Pipeline</string>
     <string name="diag_tab_raw_dump">Raw Dump</string>
     <string name="diag_live_telemetry">Real-time audio telemetry</string>
+    <string name="diag_device_identity_title">Device &amp; Hardware</string>
+    <string name="diag_device_identity_subtitle">Marketing name, hardware SKU, platform, and audio chips</string>
+    <string name="diag_device_name">Device</string>
+    <string name="diag_device_sku">Model SKU</string>
+    <string name="diag_device_platform">Platform</string>
+    <string name="diag_device_audio_hw">Audio hardware</string>
     <string name="diag_live_poll">Live 3s</string>
     <string name="diag_export_pack">Support Pack</string>
     <string name="diag_restart_audio">Restart Audio</string>
@@ -405,8 +414,24 @@
     <string name="diag_raw_empty">No matching dump output.</string>
 
     <!-- Settings Screen -->
-    <string name="settings_appearance_title">Appearance &amp; Display</string>
-    <string name="settings_appearance_subtitle">Material 3 Expressive theming, typography, and refresh rate</string>
+    <string name="settings_theme_studio_title">Theme Studio</string>
+    <string name="settings_theme_studio_subtitle">Choose a visual personality and color palette</string>
+    <string name="theme_preset_midnight_coral">Midnight Coral</string>
+    <string name="theme_preset_midnight_coral_sub">Signature coral</string>
+    <string name="theme_preset_monet">Monet</string>
+    <string name="theme_preset_monet_sub">Wallpaper dynamic</string>
+    <string name="theme_preset_miuix">MIUIX</string>
+    <string name="theme_preset_miuix_sub">HyperOS clean</string>
+    <string name="theme_preset_warm_tube">Warm Tube</string>
+    <string name="theme_preset_warm_tube_sub">Analog Hi-Fi</string>
+    <string name="theme_preset_studio_mono">Studio Mono</string>
+    <string name="theme_preset_studio_mono_sub">Mastering grey</string>
+    <string name="theme_preset_emerald_matcha">Matcha</string>
+    <string name="theme_preset_emerald_matcha_sub">Botanical sage</string>
+    <string name="theme_preset_velvet_rose">Velvet Rose</string>
+    <string name="theme_preset_velvet_rose_sub">Expressive berry</string>
+    <string name="settings_appearance_title">Display &amp; Feedback</string>
+    <string name="settings_appearance_subtitle">Material 3 Expressive themes, palettes, and refresh rate</string>
     <string name="settings_theme_label">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>

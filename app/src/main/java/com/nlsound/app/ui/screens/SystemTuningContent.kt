@@ -23,16 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,12 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
@@ -56,10 +60,14 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSlider
+import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ReadableDiffView
+import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.BitDepthDrcChart
 import com.nlsound.app.ui.infographics.HpfResponseChart
@@ -82,7 +90,7 @@ import kotlin.math.roundToInt
  * system compliance verification, and a docked bottom pending-changes bar so toggling any
  * switch NEVER jumps the scroll position or stalls the UI thread.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
@@ -94,6 +102,8 @@ fun SystemTuningContent(
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val screenKey = "sound"
     val hw = uiState.hardware
     val caps = hw.capabilities
     val complianceMap = caps.compliance
@@ -101,6 +111,8 @@ fun SystemTuningContent(
     val draft = uiState.draftConfig
     val expert = uiState.expertMode
     val pendingCount = uiState.pendingSystemChangeCount
+
+    RememberScreenFirstOpenEffect(screenKey)
 
     var showVolumeChart by remember { mutableStateOf(false) }
     var showHpfChart by remember { mutableStateOf(false) }
@@ -133,89 +145,122 @@ fun SystemTuningContent(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 6.dp,
-                bottom = if (pendingCount > 0) 136.dp else 18.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Live System Audit Summary Card (replaces curated presets)
-            if (complianceMap.isNotEmpty() || !draft.isAllStock) {
-                item(key = "audit_summary") {
-                    val (doneCount, partialCount, recCount) = auditSummary
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveScreenTopBar(
+                title = stringResource(R.string.tuning_tab_system),
+                subtitle = stringResource(R.string.tuning_section_gain_sub),
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    if (!draft.isAllStock) {
+                        TextButton(
+                            onClick = {
+                                haptics.reset()
+                                onResetDraftToStock()
+                            },
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.compliance_summary_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = stringResource(R.string.compliance_summary_counts, doneCount, partialCount, recCount),
-                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (!draft.isAllStock) {
-                                TextButton(
-                                    onClick = { haptics.reset(); onResetDraftToStock() },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            Text(stringResource(R.string.action_reset), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = if (pendingCount > 0) 144.dp else 20.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // Live System Audit Summary Card
+                    if (complianceMap.isNotEmpty() || !draft.isAllStock) {
+                        item(key = "audit_summary") {
+                            val (doneCount, partialCount, recCount) = auditSummary
+                            BentoCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .expressiveEntrance(0, screenKey),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(stringResource(R.string.compliance_action_reset_stock))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.compliance_summary_title),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.compliance_summary_counts, doneCount, partialCount, recCount),
+                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (!draft.isAllStock) {
+                                        TextButton(
+                                            onClick = { haptics.reset(); onResetDraftToStock() },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(stringResource(R.string.compliance_action_reset_stock))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            // === SECTION 1: Volume & Hardware Gain ===
-            item(key = "gain_header") {
-                SectionHeader(
-                    title = stringResource(R.string.tuning_section_gain),
-                    subtitle = stringResource(R.string.tuning_section_gain_sub),
-                )
-            }
+                    // === SECTION 1: Volume & Hardware Gain ===
+                    item(key = "gain_header") {
+                        SectionHeader(
+                            title = stringResource(R.string.tuning_section_gain),
+                            subtitle = stringResource(R.string.tuning_section_gain_sub),
+                            modifier = Modifier.expressiveEntrance(1, screenKey),
+                        )
+                    }
 
-            if (caps.hasRxVolumeControl || hw.inventory.mixerPaths.isNotEmpty()) {
-                item(key = "rx_gain") {
-                    val rxMax = if (expert) caps.rxVolumeMax else caps.rxSafeCap.coerceAtMost(caps.rxVolumeMax)
-                    val rxEnabled = draft.mediaVolumeGain != null
-                    val rxVal = (draft.mediaVolumeGain ?: caps.stockRxVolume).coerceIn(caps.rxVolumeMin, rxMax)
-                    var localRx by remember(rxVal) { mutableFloatStateOf(rxVal.toFloat()) }
+                    if (caps.hasRxVolumeControl || hw.inventory.mixerPaths.isNotEmpty()) {
+                        item(key = "rx_gain") {
+                            val rxMax = if (expert) caps.rxVolumeMax else caps.rxSafeCap.coerceAtMost(caps.rxVolumeMax)
+                            val rxEnabled = draft.mediaVolumeGain != null
+                            val rxVal = (draft.mediaVolumeGain ?: caps.stockRxVolume).coerceIn(caps.rxVolumeMin, rxMax)
+                            var localRx by remember(rxVal) { mutableFloatStateOf(rxVal.toFloat()) }
 
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(stringResource(R.string.tweak_rx_gain_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockRxVolume, caps.rxVolumeMin, rxMax),
-                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = rxEnabled,
-                                onCheckedChange = { on ->
-                                    haptics.toggle(on)
-                                    onUpdateDraft { it.copy(mediaVolumeGain = if (on) (caps.stockRxVolume + 6).coerceIn(caps.rxVolumeMin, rxMax) else null) }
-                                },
-                            )
-                        }
+                            BentoCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .expressiveEntrance(2, screenKey),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.tweak_rx_gain_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockRxVolume, caps.rxVolumeMin, rxMax),
+                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    ExpressiveSwitch(
+                                        checked = rxEnabled,
+                                        onCheckedChange = { on ->
+                                            onUpdateDraft { it.copy(mediaVolumeGain = if (on) (caps.stockRxVolume + 6).coerceIn(caps.rxVolumeMin, rxMax) else null) }
+                                        },
+                                    )
+                                }
                         if (rxEnabled) {
                             Spacer(Modifier.height(8.dp))
                             val displayRx = localRx.roundToInt()
@@ -258,7 +303,11 @@ fun SystemTuningContent(
                     val micVal = (draft.micSensitivityGain ?: caps.stockMicVolume).coerceIn(caps.micVolumeMin, micMax)
                     var localMic by remember(micVal) { mutableFloatStateOf(micVal.toFloat()) }
 
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    BentoCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressiveEntrance(3, screenKey),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -272,10 +321,9 @@ fun SystemTuningContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = micEnabled,
                                 onCheckedChange = { on ->
-                                    haptics.toggle(on)
                                     onUpdateDraft { it.copy(micSensitivityGain = if (on) (caps.stockMicVolume + 4).coerceIn(caps.micVolumeMin, micMax) else null) }
                                 },
                             )
@@ -328,10 +376,9 @@ fun SystemTuningContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = volEnabled,
                                 onCheckedChange = { on ->
-                                    haptics.toggle(on)
                                     onUpdateDraft { it.copy(volumeSteps = if (on) 30 else null) }
                                 },
                             )
@@ -761,18 +808,17 @@ fun SystemTuningContent(
         // Docked Pending Changes Action Bar — pinned cleanly at the bottom so toggling NEVER shifts scroll position!
         AnimatedVisibility(
             visible = pendingCount > 0,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+            enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shadowElevation = 10.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)),
             ) {
                 Column(
                     modifier = Modifier
@@ -845,6 +891,8 @@ fun SystemTuningContent(
                 }
             }
         }
+            }
+        }
     }
 }
 
@@ -859,7 +907,6 @@ private fun InlineSwitchRow(
     compliance: TweakComplianceItem? = null,
     isAppliedByNlSound: Boolean = false,
 ) {
-    val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
     val isLockedByStock = compliance?.state == TweakComplianceState.ALREADY_DONE && !isAppliedByNlSound
     val effectiveEnabled = enabled && !isLockedByStock
@@ -889,13 +936,10 @@ private fun InlineSwitchRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            ExpressiveSwitch(
                 checked = effectiveChecked,
                 enabled = effectiveEnabled,
-                onCheckedChange = { next ->
-                    haptics.toggle(next)
-                    onChecked(next)
-                },
+                onCheckedChange = onChecked,
             )
         }
 

@@ -2,7 +2,13 @@ package com.nlsound.app.ui
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +17,7 @@ import com.nlsound.app.R
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
+import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.AudioCapabilityExtractor
@@ -89,7 +96,7 @@ data class AppUiState(
     val history: List<AuditTransactionDetail> = emptyList(),
     val publicBackupStatus: PublicBackupStatus = PublicBackupStatus(),
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val useDynamicColor: Boolean = false,
+    val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
     val hapticsEnabled: Boolean = true,
     val expertMode: Boolean = false,
@@ -111,10 +118,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var backend: RootBackend = container.createRealBackend()
     private var pollingJob: Job? = null
+    private var livePipelineJob: Job? = null
+    private var playbackCallbackDebounceJob: Job? = null
     private var planDebounceJob: Job? = null
     private var cachedPrePatchedAcdb: Map<String, ByteArray> = emptyMap()
     private val stockBytesCache = ConcurrentHashMap<String, ByteArray>()
     private val missingStockPaths = ConcurrentHashMap.newKeySet<String>()
+    private var isAppForeground: Boolean = true
+    private var isPipelineVisible: Boolean = true
+    private var liveRefreshInFlight: Boolean = false
+
+    private val audioManager: AudioManager? =
+        app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            triggerDebouncedLivePipelineRefresh()
+        }
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            triggerDebouncedLivePipelineRefresh()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            triggerDebouncedLivePipelineRefresh()
+        }
+    }
 
     private val _uiState = MutableStateFlow(loadInitialPreferences())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -138,6 +170,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(history = details) }
             }
         }
+        runCatching {
+            audioManager?.registerAudioPlaybackCallback(playbackCallback, mainHandler)
+            audioManager?.registerAudioDeviceCallback(deviceCallback, mainHandler)
+        }
         bootstrapEnvironment()
     }
 
@@ -145,12 +181,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val theme = runCatching {
             AppThemeMode.valueOf(prefs.getString("theme_mode", AppThemeMode.DARK.name)!!)
         }.getOrDefault(AppThemeMode.DARK)
+        val savedPreset = prefs.getString("theme_preset", null)
+        val preset = if (savedPreset != null) {
+            runCatching { AppThemePreset.valueOf(savedPreset) }.getOrDefault(AppThemePreset.MIDNIGHT_CORAL)
+        } else if (prefs.getBoolean("use_dynamic_color", false)) {
+            AppThemePreset.DYNAMIC_MONET
+        } else {
+            AppThemePreset.MIDNIGHT_CORAL
+        }
         val rr = runCatching {
             RefreshRateMode.valueOf(prefs.getString("refresh_rate", RefreshRateMode.MAX_HIGH.name)!!)
         }.getOrDefault(RefreshRateMode.MAX_HIGH)
         return AppUiState(
             themeMode = theme,
-            useDynamicColor = prefs.getBoolean("use_dynamic_color", false),
+            themePreset = preset,
             refreshRateMode = rr,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
@@ -595,7 +639,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Diagnostics & Support Pack ---
+    // --- Real-time Pipeline Reactivity & Diagnostics ---
+
+    fun updateLivePipelineVisibility(foreground: Boolean, pipelineScreenVisible: Boolean) {
+        val changed = isAppForeground != foreground || isPipelineVisible != pipelineScreenVisible
+        isAppForeground = foreground
+        isPipelineVisible = pipelineScreenVisible
+        if (!changed) return
+
+        livePipelineJob?.cancel()
+        if (foreground && pipelineScreenVisible) {
+            livePipelineJob = viewModelScope.launch {
+                // Immediate catch-up on resume / tab switch
+                refreshLivePipelineSilently()
+                while (isActive) {
+                    delay(2500L)
+                    refreshLivePipelineSilently()
+                }
+            }
+        }
+    }
+
+    private fun triggerDebouncedLivePipelineRefresh() {
+        if (!isAppForeground || !isPipelineVisible) return
+        playbackCallbackDebounceJob?.cancel()
+        playbackCallbackDebounceJob = viewModelScope.launch {
+            delay(280L)
+            refreshLivePipelineSilently()
+        }
+    }
+
+    private suspend fun refreshLivePipelineSilently() {
+        val st = _uiState.value
+        if (st.isInitializing || st.isRootBlocked || liveRefreshInFlight) return
+        liveRefreshInFlight = true
+        try {
+            val updated = backend.collectLivePipelineDiagnostics(
+                activeConfig = st.activeConfig,
+                previous = st.diagnostics,
+            )
+            _uiState.update { it.copy(diagnostics = updated) }
+        } finally {
+            liveRefreshInFlight = false
+        }
+    }
 
     fun refreshDiagnostics() {
         viewModelScope.launch {
@@ -691,9 +778,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(themeMode = mode) }
     }
 
-    fun setUseDynamicColor(enabled: Boolean) {
-        prefs.edit().putBoolean("use_dynamic_color", enabled).apply()
-        _uiState.update { it.copy(useDynamicColor = enabled) }
+    fun setThemePreset(preset: AppThemePreset) {
+        prefs.edit()
+            .putString("theme_preset", preset.name)
+            .putBoolean("use_dynamic_color", preset == AppThemePreset.DYNAMIC_MONET)
+            .apply()
+        _uiState.update { it.copy(themePreset = preset) }
     }
 
     fun setRefreshRateMode(mode: RefreshRateMode) {
@@ -723,7 +813,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         pollingJob?.cancel()
+        livePipelineJob?.cancel()
+        playbackCallbackDebounceJob?.cancel()
         planDebounceJob?.cancel()
+        runCatching {
+            audioManager?.unregisterAudioPlaybackCallback(playbackCallback)
+            audioManager?.unregisterAudioDeviceCallback(deviceCallback)
+        }
         dax.flushPendingAutoPersist()
         dax.release()
         backend.release()

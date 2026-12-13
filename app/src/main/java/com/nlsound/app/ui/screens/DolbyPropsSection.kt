@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +35,7 @@ import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSlider
-import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.DolbySystemProperty
@@ -186,7 +185,6 @@ private fun DolbyPropCard(
     onDirectValueChange: (String) -> Unit,
     onTapStringEdit: () -> Unit,
 ) {
-    val haptics = rememberAppHaptics()
     val isInactive = prop.status == PropVerificationStatus.UNVERIFIED_PLACEBO
     val isBoolFlag = !isInactive && !prop.isReadOnly &&
         (prop.valueKind == PropValueKind.BOOL_ZERO_ONE || prop.valueKind == PropValueKind.BOOL_TRUE_FALSE)
@@ -209,10 +207,9 @@ private fun DolbyPropCard(
         ) {
             Text(prop.name, style = MaterialTheme.typography.labelLarge.tabularMono(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             when {
-                isBoolFlag -> Switch(
+                isBoolFlag -> ExpressiveSwitch(
                     checked = boolChecked,
                     onCheckedChange = { on ->
-                        haptics.toggle(on)
                         val v = if (prop.valueKind == PropValueKind.BOOL_TRUE_FALSE) on.toString() else if (on) "1" else "0"
                         onDirectValueChange(v)
                     },

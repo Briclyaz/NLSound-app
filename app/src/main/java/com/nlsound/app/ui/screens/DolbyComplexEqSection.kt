@@ -31,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -63,6 +62,7 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
+import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.ComplexEqEditorCanvas
@@ -314,11 +314,10 @@ fun DolbyComplexEqSection(
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    Switch(
+                    ExpressiveSwitch(
                         checked = active.enabled,
                         enabled = !isLocked,
                         onCheckedChange = { en ->
-                            haptics.toggle(en)
                             pushState(state.copy(filters = state.filters.map { if (it.id == active.id) it.copy(enabled = en) else it }))
                         },
                     )

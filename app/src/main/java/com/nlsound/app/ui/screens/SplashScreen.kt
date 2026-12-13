@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,21 +30,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.SplashStage
+import com.nlsound.app.ui.components.ExpressiveShapeKind
+import com.nlsound.app.ui.components.ExpressiveWavyLinearProgress
 import com.nlsound.app.ui.components.NLMonogramLogo
+import com.nlsound.app.ui.components.expressivePolygonShape
 import com.nlsound.app.ui.theme.tabularMono
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Animated launch splash screen that draws the NL monogram while the app runs real
- * Root, hardware/ALSA discovery, Dolby Atmos health check, and config loading in the background.
+ * Material 3 Expressive animated launch splash screen drawing the NL monogram inside a
+ * `MaterialShapes.Cookie9Sided` geometric container with an animated wavy progress indicator.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SplashScreen(
     stage: SplashStage,
@@ -97,7 +100,7 @@ fun SplashScreen(
 
     val animatedProgress by animateFloatAsState(
         targetValue = stage.progress,
-        animationSpec = tween(durationMillis = 260),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "splashProgress",
     )
 
@@ -112,7 +115,7 @@ fun SplashScreen(
 
     val bgBrush = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f),
             MaterialTheme.colorScheme.background,
             MaterialTheme.colorScheme.background,
         ),
@@ -131,21 +134,29 @@ fun SplashScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            NLMonogramLogo(
-                size = 108.dp,
-                progressN = progressN.value,
-                progressL = progressL.value,
-                dotScale = dotScale.value,
-                showBadgeBackground = true,
-                monogramColor = MaterialTheme.colorScheme.onBackground,
-                accentColor = MaterialTheme.colorScheme.primary,
-                badgeColor = MaterialTheme.colorScheme.surfaceContainer,
-            )
+            Box(
+                modifier = Modifier
+                    .size(134.dp)
+                    .clip(expressivePolygonShape(ExpressiveShapeKind.COOKIE_9))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                NLMonogramLogo(
+                    size = 94.dp,
+                    progressN = progressN.value,
+                    progressL = progressL.value,
+                    dotScale = dotScale.value,
+                    showBadgeBackground = false,
+                    monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    badgeColor = MaterialTheme.colorScheme.surfaceContainer,
+                )
+            }
             Spacer(Modifier.height(22.dp))
             Text(
                 text = "NLSound",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.alpha(wordmarkAlpha.value),
             )
@@ -158,17 +169,13 @@ fun SplashScreen(
                 .padding(bottom = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LinearProgressIndicator(
+            ExpressiveWavyLinearProgress(
                 progress = { animatedProgress },
-                modifier = Modifier
-                    .width(196.dp)
-                    .height(4.dp)
-                    .clip(CircleShape),
+                modifier = Modifier.width(216.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                strokeCap = StrokeCap.Round,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
                 text = stageLabel,
                 style = MaterialTheme.typography.labelMedium.tabularMono(),

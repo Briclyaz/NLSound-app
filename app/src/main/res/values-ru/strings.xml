@@ -9,8 +9,11 @@
 
     <!-- Navigation -->
     <string name="nav_overview">Обзор</string>
+    <string name="nav_sound">Звук</string>
+    <string name="nav_dolby">Dolby</string>
     <string name="nav_tuning">Тюнинг</string>
     <string name="nav_diagnostics">Диагностика</string>
+    <string name="nav_recovery">Бэкап</string>
     <string name="nav_settings">Настройки</string>
 
     <!-- Common Actions -->
@@ -354,6 +357,12 @@
     <string name="diag_tab_overview">Обзор тракта</string>
     <string name="diag_tab_raw_dump">Сырой дамп</string>
     <string name="diag_live_telemetry">Телеметрия аудиотракта</string>
+    <string name="diag_device_identity_title">Устройство и железо</string>
+    <string name="diag_device_identity_subtitle">Маркетинговое имя, код модели (SKU), платформа и аудиочипы</string>
+    <string name="diag_device_name">Устройство</string>
+    <string name="diag_device_sku">Код модели (SKU)</string>
+    <string name="diag_device_platform">Платформа</string>
+    <string name="diag_device_audio_hw">Аудиожелезо</string>
     <string name="diag_live_poll">Авто 3с</string>
     <string name="diag_export_pack">Архив логов</string>
     <string name="diag_restart_audio">Перезапуск аудио</string>
@@ -405,8 +414,24 @@
     <string name="diag_raw_empty">Совпадений не найдено.</string>
 
     <!-- Settings Screen -->
-    <string name="settings_appearance_title">Внешний вид и экран</string>
-    <string name="settings_appearance_subtitle">Темы Material 3 Expressive, цвета Monet и частота обновления</string>
+    <string name="settings_theme_studio_title">Студия тем</string>
+    <string name="settings_theme_studio_subtitle">Выберите визуальный стиль и цветовую палитру приложения</string>
+    <string name="theme_preset_midnight_coral">Midnight Coral</string>
+    <string name="theme_preset_midnight_coral_sub">Фирменный коралл</string>
+    <string name="theme_preset_monet">Monet</string>
+    <string name="theme_preset_monet_sub">Цвета обоев</string>
+    <string name="theme_preset_miuix">MIUIX</string>
+    <string name="theme_preset_miuix_sub">Стиль HyperOS</string>
+    <string name="theme_preset_warm_tube">Warm Tube</string>
+    <string name="theme_preset_warm_tube_sub">Ламповый Hi-Fi</string>
+    <string name="theme_preset_studio_mono">Studio Mono</string>
+    <string name="theme_preset_studio_mono_sub">Строгий графит</string>
+    <string name="theme_preset_emerald_matcha">Matcha</string>
+    <string name="theme_preset_emerald_matcha_sub">Мягкий изумруд</string>
+    <string name="theme_preset_velvet_rose">Velvet Rose</string>
+    <string name="theme_preset_velvet_rose_sub">Ягодный экспрессив</string>
+    <string name="settings_appearance_title">Экран и отклик</string>
+    <string name="settings_appearance_subtitle">Темы Material 3 Expressive, палитры и частота обновления</string>
     <string name="settings_theme_label">Тема оформления</string>
     <string name="settings_theme_system">Система</string>
     <string name="settings_theme_light">Светлая</string>

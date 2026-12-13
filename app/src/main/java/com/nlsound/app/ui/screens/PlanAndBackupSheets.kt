@@ -18,12 +18,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
@@ -43,9 +41,12 @@ import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
+import com.nlsound.app.ui.components.ExpressiveShapeBadge
+import com.nlsound.app.ui.components.ExpressiveShapeKind
+import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.ExpressiveWavyLinearProgress
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.PatchPlan
@@ -62,7 +63,6 @@ fun PlanReviewSheet(
     onConfirmApply: (hotRestartAudio: Boolean) -> Unit,
 ) {
     val palette = LocalStatusPalette.current
-    val haptics = rememberAppHaptics()
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     var hotRestartAudio by remember(plan) { mutableStateOf(!plan.requiresReboot) }
     var expandedFilePath by remember { mutableStateOf<String?>(null) }
@@ -273,12 +273,9 @@ fun PlanReviewSheet(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                Switch(
+                ExpressiveSwitch(
                     checked = hotRestartAudio,
-                    onCheckedChange = {
-                        haptics.toggle(it)
-                        hotRestartAudio = it
-                    },
+                    onCheckedChange = { hotRestartAudio = it },
                 )
             }
 
@@ -330,8 +327,15 @@ fun BackupConfirmSheet(
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(AppIcons.Shield, contentDescription = null, tint = palette.ok, modifier = Modifier.size(26.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpressiveShapeBadge(
+                    icon = AppIcons.Shield,
+                    kind = ExpressiveShapeKind.FLOWER,
+                    containerColor = palette.okContainer,
+                    contentColor = palette.ok,
+                    size = 42.dp,
+                    iconSize = 20.dp,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.backup_confirm_title),
@@ -385,7 +389,7 @@ fun BackupConfirmSheet(
                     val progress = if (pending.progressTotal > 0) {
                         (pending.progressDone.toFloat() / pending.progressTotal.toFloat()).coerceIn(0f, 1f)
                     } else 0f
-                    LinearProgressIndicator(
+                    ExpressiveWavyLinearProgress(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth(),
                     )
