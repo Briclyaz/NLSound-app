@@ -93,6 +93,7 @@ fun SettingsScreen(
     onSetRefreshRateMode: (RefreshRateMode) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
     onSetExpertMode: (Boolean) -> Unit,
+    onSetIntegrityNotifications: (Boolean) -> Unit,
     onSetLanguageTag: (String) -> Unit,
     onExportSystemProfile: () -> Unit,
     onImportSystemProfile: () -> Unit,
@@ -276,7 +277,7 @@ fun SettingsScreen(
                     modifier = Modifier.expressiveEntrance(5, screenKey),
                 ) {
                     ExpressiveSegmentedItem(
-                        position = SegmentedPosition.SINGLE,
+                        position = SegmentedPosition.FIRST,
                         containerColor = if (uiState.expertMode) palette.warnContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
                         SettingsSwitchRow(
@@ -290,6 +291,14 @@ fun SettingsScreen(
                                     onSetExpertMode(false)
                                 }
                             },
+                        )
+                    }
+                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_integrity_notif_title),
+                            subtitle = stringResource(R.string.settings_integrity_notif_desc),
+                            checked = uiState.integrityNotificationsEnabled,
+                            onCheckedChange = onSetIntegrityNotifications,
                         )
                     }
                 }

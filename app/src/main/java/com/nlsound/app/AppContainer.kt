@@ -8,6 +8,7 @@ import com.nlsound.core.root.AuditTransactionRecorder
 import com.nlsound.core.root.BaselineStore
 import com.nlsound.core.root.DemoRootBackend
 import com.nlsound.core.root.GitHubAcdbFetcher
+import com.nlsound.core.root.IntegrityGuardEngine
 import com.nlsound.core.root.PublicBackupManager
 import com.nlsound.core.root.RealRootBackend
 import com.nlsound.core.root.RollbackCoordinator
@@ -31,12 +32,14 @@ class AppContainer(context: Context) {
         appVersionCode = BuildConfig.VERSION_CODE,
     )
     val baselineStore = BaselineStore()
+    val integrityGuard = IntegrityGuardEngine()
     val publicBackupManager = PublicBackupManager(baselineStore)
     val patchPlanner = PatchPlanner()
     val transactionExecutor = TransactionExecutor(
         auditRecorder = auditRecorder,
         baselineStore = baselineStore,
         companionManager = companionManager,
+        integrityGuard = integrityGuard,
     )
     val rollbackCoordinator = RollbackCoordinator(
         auditRecorder = auditRecorder,

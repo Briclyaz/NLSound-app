@@ -77,6 +77,7 @@ class DaxTuneStateHolder(
     private val scope: CoroutineScope,
     initialBackend: RootBackend,
     private val onBanner: (String) -> Unit,
+    private val onModuleMutated: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("nlsound_dax_prefs", Context.MODE_PRIVATE)
@@ -1352,6 +1353,7 @@ class DaxTuneStateHolder(
             appVersionCode = BuildConfig.VERSION_CODE,
         ).onSuccess {
             if (env?.dolbyOverlayInstalled != true) env = env?.copy(dolbyOverlayInstalled = true)
+            onModuleMutated()
             if (firstInstallBanner != null) onBanner(firstInstallBanner)
         }.onFailure { err ->
             err.message?.let(onBanner)
@@ -1369,6 +1371,7 @@ class DaxTuneStateHolder(
         autoApplyDeclinedForSession = false
         scope.launch {
             backend.clearDolbyOverlayOnly().onSuccess { msg ->
+                onModuleMutated()
                 onDone(msg)
                 refreshAll()
             }.onFailure { err ->
@@ -1410,7 +1413,10 @@ class DaxTuneStateHolder(
             ).onSuccess { msg ->
                 onBanner(msg)
                 scanDolbyProperties()
-                if (persistToModule) refreshAll()
+                if (persistToModule) {
+                    onModuleMutated()
+                    refreshAll()
+                }
             }.onFailure { err ->
                 err.message?.let(onBanner)
             }

@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import com.nlsound.app.NLSoundApplication
 import com.nlsound.app.R
 import com.nlsound.app.core.rollback.AuditMapper
+import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
@@ -31,7 +32,10 @@ import com.nlsound.core.audio.ProfileSerializer
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.root.DolbyHealthSeverity
+import com.nlsound.core.root.IntegrityReport
+import com.nlsound.core.root.IntegrityStatus
 import com.nlsound.core.root.PublicBackupStatus
+import com.nlsound.core.root.RepairCulpritStrategy
 import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.RootStatus
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +99,11 @@ data class AppUiState(
     val diagnostics: DiagnosticsSnapshot = DiagnosticsSnapshot(),
     val history: List<AuditTransactionDetail> = emptyList(),
     val publicBackupStatus: PublicBackupStatus = PublicBackupStatus(),
+    val integrityReport: IntegrityReport = IntegrityReport(),
+    val isCheckingIntegrity: Boolean = false,
+    val isRepairingIntegrity: Boolean = false,
+    val showIntegritySheet: Boolean = false,
+    val integrityNotificationsEnabled: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
@@ -127,6 +136,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var isAppForeground: Boolean = true
     private var isPipelineVisible: Boolean = true
     private var liveRefreshInFlight: Boolean = false
+    private var lastIntegrityCheckAtMs: Long = 0L
 
     private val audioManager: AudioManager? =
         app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -159,6 +169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         initialBackend = backend,
         onBanner = { msg -> _messages.tryEmit(UiMessage.Raw(msg)) },
+        onModuleMutated = { refreshManifestAfterDolbyMutation() },
     ).apply {
         setExpertMode(_uiState.value.expertMode)
     }
@@ -198,6 +209,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshRateMode = rr,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
+            integrityNotificationsEnabled = prefs.getBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, true),
             languageTag = prefs.getString("language_tag", "").orEmpty(),
         )
     }
@@ -270,6 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isInitializing = false,
                 )
             }
+            runIntegrityCheck(silent = true)
         }
     }
 
@@ -309,6 +322,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             dax.refreshAll()
             refreshDiagnostics()
+            runIntegrityCheck(silent = true)
         }
     }
 
@@ -642,9 +656,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Real-time Pipeline Reactivity & Diagnostics ---
 
     fun updateLivePipelineVisibility(foreground: Boolean, pipelineScreenVisible: Boolean) {
+        val wasForeground = isAppForeground
         val changed = isAppForeground != foreground || isPipelineVisible != pipelineScreenVisible
         isAppForeground = foreground
         isPipelineVisible = pipelineScreenVisible
+        if (!wasForeground && foreground && !_uiState.value.isInitializing && _uiState.value.rootStatus.isRootGranted) {
+            val now = System.currentTimeMillis()
+            if (now - lastIntegrityCheckAtMs >= 20_000L) {
+                runIntegrityCheck(silent = true)
+            }
+        }
         if (!changed) return
 
         livePipelineJob?.cancel()
@@ -769,6 +790,193 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _messages.tryEmit(UiMessage.Res(R.string.msg_profile_invalid))
             }
         }
+    }
+
+    // --- Integrity Guard & Self-Healing ---
+
+    fun openIntegritySheet() {
+        _uiState.update { it.copy(showIntegritySheet = true) }
+    }
+
+    fun closeIntegritySheet() {
+        _uiState.update { it.copy(showIntegritySheet = false) }
+    }
+
+    fun runIntegrityCheck(silent: Boolean = false) {
+        if (backend.isReadOnlyDemo) {
+            _uiState.update { it.copy(integrityReport = IntegrityReport(status = IntegrityStatus.IDLE)) }
+            return
+        }
+        viewModelScope.launch {
+            if (!silent) _uiState.update { it.copy(isCheckingIntegrity = true) }
+            lastIntegrityCheckAtMs = System.currentTimeMillis()
+            val report = withContext(Dispatchers.IO) {
+                val guard = container.integrityGuard
+                val manifest = guard.loadManifest(backend)
+                val currentFp = backend.getProp("ro.build.fingerprint")
+                val checkOem = manifest.romFingerprint.isNotBlank() &&
+                    currentFp.isNotBlank() &&
+                    manifest.romFingerprint != currentFp
+                val probe = backend.collectIntegrityProbe(
+                    targetPaths = manifest.managedTargets.map { it.targetPath },
+                    managedPropKeys = manifest.managedProps.keys.toList(),
+                    checkOemStock = checkOem,
+                )
+                guard.verify(backend, _uiState.value.activeConfig, probe)
+            }
+            if (!report.hasAlert) {
+                IntegrityNotificationHelper.cancelAlert(app)
+            }
+            _uiState.update { it.copy(integrityReport = report, isCheckingIntegrity = false) }
+            if (!silent) {
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        if (report.hasAlert) R.string.integrity_msg_issues_found else R.string.integrity_msg_healthy,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun refreshManifestAfterDolbyMutation() {
+        if (backend.isReadOnlyDemo) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val romFp = backend.getProp("ro.build.fingerprint")
+            container.integrityGuard.captureAndSaveManifest(
+                backend = backend,
+                activeConfig = _uiState.value.activeConfig,
+                romFingerprint = romFp,
+            )
+            runIntegrityCheck(silent = true)
+        }
+    }
+
+    fun repairIntegrity(strategy: RepairCulpritStrategy) {
+        if (backend.isReadOnlyDemo) {
+            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRepairingIntegrity = true) }
+            val st = _uiState.value
+            val result = withContext(Dispatchers.IO) {
+                val bootId = backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
+                val romFp = backend.getProp("ro.build.fingerprint")
+                container.integrityGuard.repairIntegrity(
+                    backend = backend,
+                    hw = st.hardware,
+                    activeConfig = st.activeConfig,
+                    report = st.integrityReport,
+                    strategy = strategy,
+                    expertMode = st.expertMode,
+                    currentRomFingerprint = romFp,
+                    currentBootId = bootId,
+                    baselineStore = container.baselineStore,
+                    planner = container.patchPlanner,
+                    executor = container.transactionExecutor,
+                    companionManager = container.companionManager,
+                )
+            }
+            _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }
+            if (result.success) {
+                IntegrityNotificationHelper.cancelAlert(app)
+                clearStockFileCache()
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        if (result.requiresReboot) R.string.integrity_msg_repaired_reboot else R.string.integrity_msg_repaired_ok,
+                    ),
+                )
+                refreshHardwareAndState()
+            } else {
+                _messages.tryEmit(UiMessage.Raw(result.errorMessage ?: "Repair failed"))
+            }
+        }
+    }
+
+    fun rebaseAfterOta() {
+        if (backend.isReadOnlyDemo) {
+            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRepairingIntegrity = true) }
+            val st = _uiState.value
+            val result = withContext(Dispatchers.IO) {
+                val bootId = backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
+                val romFp = backend.getProp("ro.build.fingerprint")
+                container.integrityGuard.rebaseAfterOta(
+                    backend = backend,
+                    hw = st.hardware,
+                    activeConfig = st.activeConfig,
+                    expertMode = st.expertMode,
+                    currentRomFingerprint = romFp,
+                    currentBootId = bootId,
+                    baselineStore = container.baselineStore,
+                    planner = container.patchPlanner,
+                    executor = container.transactionExecutor,
+                    companionManager = container.companionManager,
+                    trueOemStockReader = { path -> backend.readTrueOemStockBytes(path) },
+                )
+            }
+            _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }
+            if (result.success) {
+                IntegrityNotificationHelper.cancelAlert(app)
+                clearStockFileCache()
+                _messages.tryEmit(UiMessage.Res(R.string.integrity_msg_ota_rebased))
+                refreshHardwareAndState()
+            } else {
+                _messages.tryEmit(UiMessage.Raw(result.errorMessage ?: "OTA rebase failed"))
+            }
+        }
+    }
+
+    fun ignoreCurrentIntegrityIssues() {
+        val issues = _uiState.value.integrityReport.activeIssues
+        if (issues.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                container.integrityGuard.ignoreIssues(backend, issues)
+            }
+            IntegrityNotificationHelper.cancelAlert(app)
+            _uiState.update { it.copy(showIntegritySheet = false) }
+            _messages.tryEmit(UiMessage.Res(R.string.integrity_msg_ignored))
+            runIntegrityCheck(silent = true)
+        }
+    }
+
+    fun removeIgnoredIntegrity(fingerprint: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                container.integrityGuard.removeIgnoredEntry(backend, fingerprint)
+            }
+            runIntegrityCheck(silent = true)
+        }
+    }
+
+    fun clearIgnoredIntegrity() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                container.integrityGuard.clearIgnoredEntries(backend)
+            }
+            _messages.tryEmit(UiMessage.Res(R.string.integrity_msg_ignores_cleared))
+            runIntegrityCheck(silent = true)
+        }
+    }
+
+    fun setForcePriorityOnBoot(enabled: Boolean) {
+        if (backend.isReadOnlyDemo) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                container.integrityGuard.setForcePriorityOnBoot(backend, enabled)
+            }
+            runIntegrityCheck(silent = true)
+        }
+    }
+
+    fun setIntegrityNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, enabled).apply()
+        if (!enabled) IntegrityNotificationHelper.cancelAlert(app)
+        _uiState.update { it.copy(integrityNotificationsEnabled = enabled) }
     }
 
     // --- Unified Settings ---

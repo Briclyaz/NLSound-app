@@ -1,5 +1,6 @@
 package com.nlsound.app
 
+import android.Manifest
 import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
@@ -58,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.MainViewModel
 import com.nlsound.app.ui.UiMessage
 import com.nlsound.app.ui.components.AppIcons
@@ -74,6 +76,7 @@ import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.BackupConfirmSheet
 import com.nlsound.app.ui.screens.DiagnosticsScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
+import com.nlsound.app.ui.screens.IntegrityRepairSheet
 import com.nlsound.app.ui.screens.OverviewScreen
 import com.nlsound.app.ui.screens.PlanReviewSheet
 import com.nlsound.app.ui.screens.RecoveryCenterScreen
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -149,6 +153,20 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(IntegrityNotificationHelper.EXTRA_OPEN_INTEGRITY_SHEET, false) == true) {
+            intent.removeExtra(IntegrityNotificationHelper.EXTRA_OPEN_INTEGRITY_SHEET)
+            viewModel.runIntegrityCheck(silent = true)
+            viewModel.openIntegritySheet()
         }
     }
 
@@ -228,6 +246,12 @@ private fun NLSoundAppRoot(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) viewModel.importSystemProfileFromUri(uri)
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.setIntegrityNotificationsEnabled(granted)
     }
 
     LaunchedEffect(Unit) {
@@ -444,7 +468,7 @@ private fun NLSoundAppRoot(
                                                 onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
                                                 onOpenRecoveryCenter = { selectedTab = MainTab.RECOVERY },
                                                 onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
-                                                onDisableConflict = viewModel::disableConflictingModule,
+                                                onOpenIntegritySheet = viewModel::openIntegritySheet,
                                                 onRefreshScan = { viewModel.refreshHardwareAndState() },
                                             )
 
@@ -481,6 +505,10 @@ private fun NLSoundAppRoot(
                                                 onClearDolbyOnly = { dax.clearDolbyOverlayOnly() },
                                                 onFullStockRestore = viewModel::fullStockRestore,
                                                 onRebootDevice = viewModel::rebootDevice,
+                                                onRunIntegrityCheck = { viewModel.runIntegrityCheck(silent = false) },
+                                                onOpenIntegritySheet = viewModel::openIntegritySheet,
+                                                onClearIgnoredIntegrity = viewModel::clearIgnoredIntegrity,
+                                                onSetForcePriorityOnBoot = viewModel::setForcePriorityOnBoot,
                                             )
 
                                             MainTab.SETTINGS -> SettingsScreen(
@@ -492,6 +520,15 @@ private fun NLSoundAppRoot(
                                                 onSetRefreshRateMode = viewModel::setRefreshRateMode,
                                                 onSetHapticsEnabled = viewModel::setHapticsEnabled,
                                                 onSetExpertMode = viewModel::setExpertMode,
+                                                onSetIntegrityNotifications = { enabled ->
+                                                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                        !IntegrityNotificationHelper.hasNotificationPermission(context)
+                                                    ) {
+                                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    } else {
+                                                        viewModel.setIntegrityNotificationsEnabled(enabled)
+                                                    }
+                                                },
                                                 onSetLanguageTag = onApplyLanguage,
                                                 onExportSystemProfile = {
                                                     exportSystemProfileLauncher.launch("nlsound_profile_${uiState.hardware.deviceCodename.ifBlank { "device" }}.json")
@@ -572,6 +609,19 @@ private fun NLSoundAppRoot(
                             pending = pending,
                             onDismiss = viewModel::dismissBackupConfirmation,
                             onConfirm = viewModel::confirmBackupAndApply,
+                        )
+                    }
+
+                    // Integrity Guard Tamper / AML / OTA Repair Sheet
+                    if (uiState.showIntegritySheet) {
+                        IntegrityRepairSheet(
+                            report = uiState.integrityReport,
+                            isRepairing = uiState.isRepairingIntegrity,
+                            isDemoMode = uiState.rootStatus.isDemoMode,
+                            onDismiss = viewModel::closeIntegritySheet,
+                            onRepair = viewModel::repairIntegrity,
+                            onRebaseOta = viewModel::rebaseAfterOta,
+                            onIgnoreCurrent = viewModel::ignoreCurrentIntegrityIssues,
                         )
                     }
                 }

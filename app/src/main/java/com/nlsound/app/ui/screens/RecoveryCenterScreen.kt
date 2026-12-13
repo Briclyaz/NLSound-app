@@ -63,6 +63,7 @@ import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.TransactionTrigger
+import com.nlsound.core.root.IntegrityStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,6 +78,10 @@ fun RecoveryCenterScreen(
     onClearDolbyOnly: () -> Unit,
     onFullStockRestore: () -> Unit,
     onRebootDevice: () -> Unit,
+    onRunIntegrityCheck: () -> Unit,
+    onOpenIntegritySheet: () -> Unit,
+    onClearIgnoredIntegrity: () -> Unit,
+    onSetForcePriorityOnBoot: (Boolean) -> Unit,
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
@@ -295,6 +300,113 @@ fun RecoveryCenterScreen(
                     }
                 }
 
+                // Integrity Guard Status & Ignored Exceptions Card
+                val integrity = uiState.integrityReport
+                val (intLabel, intFg, intBg) = when (integrity.status) {
+                    IntegrityStatus.HEALTHY -> Triple(stringResource(R.string.integrity_status_ok), palette.ok, palette.okContainer)
+                    IntegrityStatus.IDLE -> Triple(stringResource(R.string.integrity_status_idle), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
+                    IntegrityStatus.PENDING_REBOOT -> Triple(stringResource(R.string.integrity_status_pending_reboot), palette.info, palette.infoContainer)
+                    IntegrityStatus.OTA_DETECTED -> Triple(stringResource(R.string.integrity_badge_ota), palette.info, palette.infoContainer)
+                    IntegrityStatus.AML_MERGED -> Triple("AML", palette.warn, palette.warnContainer)
+                    IntegrityStatus.LEGACY_CONFLICT -> Triple(stringResource(R.string.integrity_badge_legacy), palette.warn, palette.warnContainer)
+                    IntegrityStatus.WATCHDOG_DISABLED -> Triple("Watchdog", palette.error, palette.errorContainer)
+                    IntegrityStatus.TAMPERED -> Triple(stringResource(R.string.integrity_badge_tampered), palette.error, palette.errorContainer)
+                }
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(1, screenKey),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ExpressiveShapeBadge(
+                                icon = AppIcons.Shield,
+                                kind = ExpressiveShapeKind.COOKIE_7,
+                                containerColor = intBg,
+                                contentColor = intFg,
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                            )
+                            Text(
+                                text = stringResource(R.string.integrity_card_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        StatusPill(text = intLabel, color = intFg, containerColor = intBg, mono = true)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.integrity_active_issues_label),
+                            value = integrity.totalActiveIssueCount.toString(),
+                            monoValue = true,
+                            valueColor = if (integrity.hasAlert) palette.error else palette.ok,
+                        )
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.integrity_ignored_count_label),
+                            value = integrity.ignoredEntries.size.toString(),
+                            monoValue = true,
+                        )
+                        AdaptiveKeyValueRow(
+                            label = stringResource(R.string.integrity_force_priority_label),
+                            value = stringResource(if (integrity.forcePriorityOnBoot) R.string.state_on else R.string.state_off),
+                            valueColor = if (integrity.forcePriorityOnBoot) palette.warn else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    ExpressiveActionButtonGroup(
+                        items = buildList {
+                            add(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.integrity_action_check_now),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    enabled = !uiState.isCheckingIntegrity && !uiState.rootStatus.isDemoMode,
+                                    onClick = onRunIntegrityCheck,
+                                ),
+                            )
+                            if (integrity.hasAlert) {
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.integrity_action_repair_short),
+                                        style = ExpressiveButtonStyle.FILLED,
+                                        enabled = !uiState.isRepairingIntegrity && !uiState.rootStatus.isDemoMode,
+                                        onClick = onOpenIntegritySheet,
+                                    ),
+                                )
+                            } else if (integrity.ignoredEntries.isNotEmpty()) {
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.integrity_action_clear_ignores),
+                                        style = ExpressiveButtonStyle.OUTLINED,
+                                        enabled = !uiState.rootStatus.isDemoMode,
+                                        onClick = onClearIgnoredIntegrity,
+                                    ),
+                                )
+                            }
+                        },
+                        height = 42.dp,
+                    )
+                    if (integrity.forcePriorityOnBoot) {
+                        Spacer(Modifier.height(8.dp))
+                        ExpressiveActionButtonGroup(
+                            items = listOf(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.integrity_action_disable_force_priority),
+                                    style = ExpressiveButtonStyle.OUTLINED,
+                                    enabled = !uiState.rootStatus.isDemoMode,
+                                    onClick = { onSetForcePriorityOnBoot(false) },
+                                ),
+                            ),
+                            height = 38.dp,
+                        )
+                    }
+                }
+
                 // Unified Reset & Reboot Controls
                 BentoCard(
                     modifier = Modifier
@@ -397,6 +509,8 @@ fun RecoveryCenterScreen(
                                 TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
                                 TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
                                 TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
+                                TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
+                                TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
                             }
 
                             ExpressiveSegmentedItem(

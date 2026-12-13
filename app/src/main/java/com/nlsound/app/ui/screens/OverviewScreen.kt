@@ -62,6 +62,7 @@ import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.root.DolbyHealthSeverity
+import com.nlsound.core.root.IntegrityStatus
 import com.nlsound.core.root.RootManagerType
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -75,7 +76,7 @@ fun OverviewScreen(
     onOpenDiagnostics: () -> Unit,
     onOpenRecoveryCenter: () -> Unit,
     onToggleUsbMic: () -> Unit,
-    onDisableConflict: (String) -> Unit,
+    onOpenIntegritySheet: () -> Unit,
     onRefreshScan: () -> Unit,
 ) {
     val palette = LocalStatusPalette.current
@@ -179,55 +180,97 @@ fun OverviewScreen(
                     }
                 }
 
-                // 2. Conflicting modules banner
-                if (root.conflictingModules.isNotEmpty()) {
+                // 2. Integrity Guard alert banner (shown ONLY on verified tampering, AML, OTA, or legacy conflict)
+                val integrity = uiState.integrityReport
+                if (integrity.hasAlert) {
                     val idx = animIdx++
-                    item(key = "conflicts") {
+                    val isOta = integrity.status == IntegrityStatus.OTA_DETECTED
+                    val isAml = integrity.status == IntegrityStatus.AML_MERGED
+                    val accent = when {
+                        isOta -> palette.info
+                        isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warn
+                        else -> palette.error
+                    }
+                    val container = when {
+                        isOta -> palette.infoContainer.copy(alpha = 0.78f)
+                        isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warnContainer.copy(alpha = 0.78f)
+                        else -> palette.errorContainer.copy(alpha = 0.80f)
+                    }
+                    val culpritLabel = integrity.culpritModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
+                        ?: integrity.legacyModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
+                    item(key = "integrity_alert") {
                         BentoCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .expressiveEntrance(idx, screenKey),
-                            containerColor = palette.warnContainer.copy(alpha = 0.78f),
+                            containerColor = container,
+                            onClick = onOpenIntegritySheet,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(AppIcons.Warning, contentDescription = null, tint = palette.warn, modifier = Modifier.size(20.dp))
-                                Text(
-                                    text = stringResource(R.string.overview_conflicts_title, root.conflictingModules.size),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.warn,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                ExpressiveShapeBadge(
+                                    icon = if (isOta) AppIcons.Info else AppIcons.Warning,
+                                    kind = ExpressiveShapeKind.SOFT_BURST,
+                                    containerColor = accent.copy(alpha = 0.2f),
+                                    contentColor = accent,
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
                                 )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.overview_conflicts_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            root.conflictingModules.forEach { mod ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(mod.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(mod.moduleId, style = MaterialTheme.typography.labelSmall.tabularMono(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            haptics.click()
-                                            onDisableConflict(mod.moduleId)
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = when {
+                                            isOta -> stringResource(R.string.integrity_banner_title_ota)
+                                            isAml -> stringResource(R.string.integrity_banner_title_aml)
+                                            integrity.status == IntegrityStatus.LEGACY_CONFLICT ->
+                                                stringResource(R.string.integrity_banner_title_legacy)
+                                            else -> stringResource(R.string.integrity_banner_title_tampered)
                                         },
-                                        shapes = ButtonDefaults.shapes(),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(stringResource(R.string.action_disable_module), style = MaterialTheme.typography.labelMedium)
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                    )
+                                    val desc = when {
+                                        isOta -> stringResource(R.string.integrity_banner_desc_ota)
+                                        isAml -> stringResource(R.string.integrity_banner_desc_aml)
+                                        culpritLabel != null -> stringResource(
+                                            R.string.integrity_banner_desc_culprit,
+                                            culpritLabel,
+                                            integrity.totalActiveIssueCount,
+                                        )
+                                        else -> stringResource(
+                                            R.string.integrity_banner_desc_generic,
+                                            integrity.affectedFileCount,
+                                            integrity.affectedPropCount,
+                                        )
                                     }
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
                             }
+                            Spacer(Modifier.height(12.dp))
+                            ExpressiveActionButtonGroup(
+                                items = listOf(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.integrity_action_details),
+                                        style = ExpressiveButtonStyle.OUTLINED,
+                                        onClick = onOpenIntegritySheet,
+                                    ),
+                                    ExpressiveActionItem(
+                                        label = stringResource(
+                                            if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
+                                        ),
+                                        style = ExpressiveButtonStyle.FILLED,
+                                        enabled = !uiState.isRepairingIntegrity && !root.isDemoMode,
+                                        onClick = onOpenIntegritySheet,
+                                    ),
+                                ),
+                                height = 40.dp,
+                            )
                         }
                     }
                 }

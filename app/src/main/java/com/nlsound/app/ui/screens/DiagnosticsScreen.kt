@@ -771,6 +771,24 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
+        if (uiState.integrityReport.passiveAudioModules.isNotEmpty()) {
+            SectionHeader(
+                title = stringResource(R.string.diag_other_audio_mods_title),
+                subtitle = stringResource(R.string.diag_other_audio_mods_subtitle),
+            )
+            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    uiState.integrityReport.passiveAudioModules.forEach { mod ->
+                        AdaptiveKeyValueRow(
+                            label = mod.name,
+                            value = mod.moduleId,
+                            monoValue = true,
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
     }
 }

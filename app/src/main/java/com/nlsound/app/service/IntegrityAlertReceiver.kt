@@ -1,0 +1,84 @@
+package com.nlsound.app.service
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.nlsound.app.NLSoundApplication
+import com.nlsound.core.root.IntegrityStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Receives post-boot Integrity Guard alerts:
+ * 1. Direct broadcast from `service.sh` (`ACTION_INTEGRITY_BOOT_ALERT`) — works even on OEM ROMs
+ *    that restrict standard `BOOT_COMPLETED` auto-start (HyperOS / ColorOS).
+ * 2. Standard `BOOT_COMPLETED` fallback — catches cases where `nlsound_engine` itself was externally
+ *    disabled or deleted before boot (so `service.sh` could not execute).
+ */
+class IntegrityAlertReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (!IntegrityNotificationHelper.isEnabled(context)) return
+
+        when (action) {
+            IntegrityNotificationHelper.ACTION_INTEGRITY_BOOT_ALERT -> {
+                val count = intent.getIntExtra("mismatch_count", 0)
+                val pendingResult = goAsync()
+                verifyAndNotifyAsync(context.applicationContext, fallbackCount = count, pendingResult = pendingResult)
+            }
+
+            Intent.ACTION_BOOT_COMPLETED -> {
+                val pendingResult = goAsync()
+                verifyAndNotifyAsync(context.applicationContext, fallbackCount = 0, pendingResult = pendingResult)
+            }
+        }
+    }
+
+    private fun verifyAndNotifyAsync(
+        appContext: Context,
+        fallbackCount: Int,
+        pendingResult: PendingResult,
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
+            val app = appContext as? NLSoundApplication
+            val backend = app?.container?.createRealBackend()
+            try {
+                if (app == null || backend == null) {
+                    if (fallbackCount > 0) IntegrityNotificationHelper.postTamperAlert(appContext, fallbackCount)
+                    return@launch
+                }
+                val rootStatus = backend.detectRootStatus()
+                if (!rootStatus.isRootGranted) return@launch
+
+                val guard = app.container.integrityGuard
+                val activeCfg = app.container.transactionExecutor.loadActiveConfig(backend)
+                val manifest = guard.loadManifest(backend)
+                val probe = backend.collectIntegrityProbe(
+                    targetPaths = manifest.managedTargets.map { it.targetPath },
+                    managedPropKeys = manifest.managedProps.keys.toList(),
+                    checkOemStock = false,
+                )
+                val report = guard.verify(backend, activeCfg, probe)
+                if (report.hasAlert) {
+                    IntegrityNotificationHelper.postTamperAlert(
+                        context = appContext,
+                        mismatchCount = report.totalActiveIssueCount.coerceAtLeast(fallbackCount),
+                    )
+                } else if (report.status == IntegrityStatus.HEALTHY || report.status == IntegrityStatus.IDLE) {
+                    IntegrityNotificationHelper.cancelAlert(appContext)
+                }
+            } catch (_: Throwable) {
+                if (fallbackCount > 0) {
+                    IntegrityNotificationHelper.postTamperAlert(appContext, fallbackCount)
+                }
+            } finally {
+                backend?.release()
+                pendingResult.finish()
+            }
+        }
+    }
+}
