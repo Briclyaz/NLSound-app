@@ -126,7 +126,7 @@ fun SystemTuningContent(
             if (!hw.inventory.hasVendorFeatures) add(R.string.tweak_vendor_features_title)
             if (!caps.hasHpfSupport && hw.inventory.mixerPaths.isEmpty()) add(R.string.tweak_hpf_title)
             if (!hw.inventory.hasDirectPcmPolicies) add(R.string.tweak_direct_pcm_title)
-            if (hw.inventory.acdbFiles.isEmpty()) add(R.string.tweak_acdb_title)
+            if (hw.inventory.acdbFiles.isEmpty() && !hw.supportsPrePatchedAcdb) add(R.string.tweak_acdb_title)
         }
     }
 
@@ -685,7 +685,7 @@ fun SystemTuningContent(
             }
 
             // === SECTION 5: ACDB Calibration ===
-            if (hw.inventory.acdbFiles.isNotEmpty()) {
+            if (hw.inventory.acdbFiles.isNotEmpty() || hw.supportsPrePatchedAcdb) {
                 item(key = "acdb_card") {
                     BentoCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -716,9 +716,11 @@ fun SystemTuningContent(
                         Spacer(Modifier.height(8.dp))
                         val acdbOptions = buildList {
                             add(AcdbModeOption.STOCK to R.string.option_stock)
-                            add(AcdbModeOption.ZERO_BASIC to R.string.acdb_zero_basic)
-                            add(AcdbModeOption.ZERO_GENERAL to R.string.acdb_zero_general)
-                            if (expert) add(AcdbModeOption.ZERO_SPEAKER to R.string.acdb_zero_speaker)
+                            if (hw.inventory.hasLegacyAcdbFiles) {
+                                add(AcdbModeOption.ZERO_BASIC to R.string.acdb_zero_basic)
+                                add(AcdbModeOption.ZERO_GENERAL to R.string.acdb_zero_general)
+                                if (expert) add(AcdbModeOption.ZERO_SPEAKER to R.string.acdb_zero_speaker)
+                            }
                             if (hw.supportsPrePatchedAcdb) add(AcdbModeOption.PREPATCHED_GITHUB to R.string.acdb_prepatched)
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

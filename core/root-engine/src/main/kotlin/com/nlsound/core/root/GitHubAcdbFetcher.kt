@@ -48,13 +48,14 @@ class GitHubAcdbFetcher(
             val body = conn.inputStream.bufferedReader().readText()
             conn.disconnect()
             val items = json.decodeFromString(ListSerializer(GitHubContentItem.serializer()), body)
-            items.firstOrNull { item ->
-                item.type == "file" &&
-                    item.name.endsWith(".zip", ignoreCase = true) &&
-                    item.name.lowercase().removeSuffix(".zip").let { stem ->
-                        stem == code || stem.startsWith("${code}_") || stem.endsWith("_$code")
-                    }
-            }?.name
+            val zips = items.filter { it.type == "file" && it.name.endsWith(".zip", ignoreCase = true) }
+            zips.firstOrNull { it.name.lowercase().removeSuffix(".zip") == code }?.name
+                ?: zips.firstOrNull { item ->
+                    val stem = item.name.lowercase().removeSuffix(".zip")
+                    (stem.length >= 3 && code.startsWith(stem)) ||
+                        stem.startsWith("${code}_") ||
+                        stem.endsWith("_$code")
+                }?.name
         }.getOrNull()
     }
 
@@ -84,9 +85,9 @@ class GitHubAcdbFetcher(
                 while (entry != null) {
                     val name = entry.name.replace('\\', '/').trimStart('/')
                     if (!entry.isDirectory && !name.contains("..") && name.endsWith(".acdb", ignoreCase = true)) {
-                        val fileName = name.substringAfterLast('/')
-                        if (fileName.isNotEmpty()) {
-                            extracted[fileName] = zis.readBytes()
+                        val relPath = name.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
+                        if (relPath.isNotEmpty()) {
+                            extracted[relPath] = zis.readBytes()
                         }
                     }
                     zis.closeEntry()

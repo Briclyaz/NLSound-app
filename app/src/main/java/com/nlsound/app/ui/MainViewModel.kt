@@ -306,6 +306,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             runIntegrityCheck(silent = true)
+            if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
+                checkRemoteAcdb(silent = true)
+            }
         }
     }
 
@@ -351,6 +354,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dax.refreshAll()
             refreshDiagnostics()
             runIntegrityCheck(silent = true)
+            if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
+                checkRemoteAcdb(silent = true)
+            }
         }
     }
 
@@ -553,14 +559,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Dynamic Remote ACDB Discovery (Zero Static Catalog) ---
 
     fun checkRemoteAcdbAvailability() {
+        checkRemoteAcdb(silent = false)
+    }
+
+    private fun checkRemoteAcdb(silent: Boolean) {
         val code = _uiState.value.hardware.deviceCodename
         if (_uiState.value.isCheckingRemoteAcdb) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingRemoteAcdb = true) }
             val archive = container.acdbFetcher.discoverRemoteArchiveForDevice(code)
+            val savedPrePatched = if (!archive.isNullOrBlank()) {
+                withContext(Dispatchers.IO) {
+                    container.transactionExecutor.loadActiveConfig(backend).acdbMode == AcdbModeOption.PREPATCHED_GITHUB
+                }
+            } else {
+                false
+            }
             _uiState.update { st ->
+                val updatedActive = if (savedPrePatched) st.activeConfig.copy(acdbMode = AcdbModeOption.PREPATCHED_GITHUB) else st.activeConfig
+                val updatedDraft = if (savedPrePatched && st.draftConfig == st.activeConfig) updatedActive else st.draftConfig
                 st.copy(
                     isCheckingRemoteAcdb = false,
+                    activeConfig = updatedActive,
+                    draftConfig = updatedDraft,
                     hardware = st.hardware.copy(
                         capabilities = st.hardware.capabilities.copy(
                             supportsPrePatchedAcdb = !archive.isNullOrBlank(),
@@ -569,10 +590,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
             }
-            if (!archive.isNullOrBlank()) {
-                _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_found, listOf(archive)))
-            } else {
-                _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_not_found))
+            if (!silent) {
+                if (!archive.isNullOrBlank()) {
+                    _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_found, listOf(archive)))
+                } else {
+                    _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_not_found))
+                }
             }
         }
     }

@@ -168,6 +168,9 @@ data class AudioFileInventory(
 
     val hasVolumeTables: Boolean
         get() = volumeTables.isNotEmpty() || audioPolicies.isNotEmpty()
+
+    val hasLegacyAcdbFiles: Boolean
+        get() = acdbFiles.any { AudioPathCategorizer.LEGACY_ACDB_REGEX.matches(it) }
 }
 
 @Serializable

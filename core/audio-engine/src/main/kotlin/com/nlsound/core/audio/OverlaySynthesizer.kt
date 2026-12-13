@@ -240,18 +240,25 @@ class OverlaySynthesizer {
             AcdbModeOption.PREPATCHED_GITHUB -> {
                 for ((entryName, bytes) in prePatchedAcdbFiles) {
                     val cleanName = entryName.trimStart('/')
-                    val targetPath = "/vendor/etc/acdbdata/$cleanName"
-                    val origBytes = readStockBytes(targetPath) ?: ByteArray(0)
-                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
-                    synthesizedFiles[targetPath] = SynthesizedFile(
-                        originalPath = targetPath,
-                        overlayRelPath = relOverlay,
-                        isExtraPartition = isExtra,
-                        originalBytes = origBytes,
-                        patchedBytes = bytes,
-                        isBinary = true,
-                        action = "PREPATCHED_ACDB",
-                    )
+                    val matchedTargets = if (!cleanName.contains('/')) {
+                        inv.acdbFiles.filter { it.substringAfterLast('/').equals(cleanName, ignoreCase = true) }
+                    } else {
+                        emptyList()
+                    }
+                    val targetPaths = matchedTargets.ifEmpty { listOf("/vendor/etc/acdbdata/$cleanName") }
+                    for (targetPath in targetPaths) {
+                        val origBytes = readStockBytes(targetPath) ?: ByteArray(0)
+                        val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
+                        synthesizedFiles[targetPath] = SynthesizedFile(
+                            originalPath = targetPath,
+                            overlayRelPath = relOverlay,
+                            isExtraPartition = isExtra,
+                            originalBytes = origBytes,
+                            patchedBytes = bytes,
+                            isBinary = true,
+                            action = "PREPATCHED_ACDB",
+                        )
+                    }
                 }
             }
 

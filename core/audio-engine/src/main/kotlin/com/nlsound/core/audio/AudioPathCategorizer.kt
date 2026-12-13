@@ -20,7 +20,7 @@ object AudioPathCategorizer {
         ".*/(.*audio_policy_configuration.*|primary_audio_policy.*)\\.xml$"
     )
     private val DOLBY_DAX_REGEX = Regex(".*/(dap-.*|dax-.*|.*dolby_dax.*)\\.xml$")
-    private val ACDB_REGEX = Regex(
+    val LEGACY_ACDB_REGEX = Regex(
         ".*/.*(Headset_cal|Hdmi_cal|Bluetooth_cal|Speaker_cal|General_cal|Global_cal)\\.acdb$"
     )
 
@@ -110,7 +110,7 @@ object AudioPathCategorizer {
                 name.contains("aurisys_config") && name.endsWith(".xml") -> aurisysConfigs += file
                 name.contains("AudioParamOptions") && name.endsWith(".xml") -> audioParamOptions += file
                 name.contains("backend_conf") && name.endsWith(".xml") -> backendConfs += file
-                ACDB_REGEX.matches(file) -> acdbFiles += file
+                name.endsWith(".acdb", ignoreCase = true) -> acdbFiles += file
                 name.startsWith("tfa") && name.endsWith(".cnt") -> tfaContainers += file
                 name == "maximum_substreams" -> substreamsSysfs += file
                 name == "high_perf_mode" || name == "impedance_detect_en" -> highPerfSysfs += file

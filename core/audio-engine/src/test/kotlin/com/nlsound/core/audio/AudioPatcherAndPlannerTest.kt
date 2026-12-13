@@ -547,4 +547,39 @@ class AudioPatcherAndPlannerTest {
             AudioPatchFunctions.normalizeOverlayPath("/system/etc/audio_effects.xml"),
         )
     }
+
+    @Test
+    fun `audioreach acdb is discovered, blocks zero modes, and maps prepatched archive to real stock path`() = runTest {
+        val stockPath = "/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb"
+        val inv = AudioPathCategorizer.categorize(listOf(stockPath), deviceCodename = "ishtar")
+        assertEquals(listOf(stockPath), inv.acdbFiles)
+        assertFalse(inv.hasLegacyAcdbFiles)
+
+        val hw = DeviceHardwareProfile(
+            deviceCodename = "ishtar",
+            inventory = inv,
+            capabilities = AudioCapabilities(supportsPrePatchedAcdb = true, remoteAcdbArchiveName = "ishtar.zip"),
+        )
+        assertEquals(
+            AcdbModeOption.STOCK,
+            TweakConfig(acdbMode = AcdbModeOption.ZERO_BASIC).sanitizedForHardware(hw, expertMode = true).acdbMode,
+        )
+        assertEquals(
+            AcdbModeOption.PREPATCHED_GITHUB,
+            TweakConfig(acdbMode = AcdbModeOption.PREPATCHED_GITHUB).sanitizedForHardware(hw, expertMode = false).acdbMode,
+        )
+
+        val state = OverlaySynthesizer().synthesize(
+            rawConfig = TweakConfig(acdbMode = AcdbModeOption.PREPATCHED_GITHUB),
+            hw = hw,
+            readStockBytes = { null },
+            prePatchedAcdbFiles = mapOf(
+                "IDP_UPD_acdb_cal.acdb" to byteArrayOf(1, 2, 3),
+                "sub/extra_cal.acdb" to byteArrayOf(4, 5),
+            ),
+        )
+        assertTrue(state.files.containsKey(stockPath))
+        assertEquals("PREPATCHED_ACDB", state.files.getValue(stockPath).action)
+        assertTrue(state.files.containsKey("/vendor/etc/acdbdata/sub/extra_cal.acdb"))
+    }
 }

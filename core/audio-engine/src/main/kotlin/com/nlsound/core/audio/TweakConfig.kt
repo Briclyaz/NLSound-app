@@ -144,12 +144,12 @@ data class TweakConfig(
             AcdbModeOption.PREPATCHED_GITHUB ->
                 if (hw.supportsPrePatchedAcdb) acdbMode else AcdbModeOption.STOCK
             AcdbModeOption.ZERO_SPEAKER ->
-                if (hw.inventory.acdbFiles.isNotEmpty() && expertMode) acdbMode
-                else if (hw.inventory.acdbFiles.isNotEmpty()) AcdbModeOption.ZERO_GENERAL
+                if (hw.inventory.hasLegacyAcdbFiles && expertMode) acdbMode
+                else if (hw.inventory.hasLegacyAcdbFiles) AcdbModeOption.ZERO_GENERAL
                 else AcdbModeOption.STOCK
             AcdbModeOption.ZERO_BASIC,
             AcdbModeOption.ZERO_GENERAL,
-            -> if (hw.inventory.acdbFiles.isNotEmpty()) acdbMode else AcdbModeOption.STOCK
+            -> if (hw.inventory.hasLegacyAcdbFiles) acdbMode else AcdbModeOption.STOCK
             AcdbModeOption.STOCK -> AcdbModeOption.STOCK
         }
 
