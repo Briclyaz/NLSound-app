@@ -27,14 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +56,6 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
 import com.nlsound.app.ui.components.ExpressiveShapeBadge
@@ -82,7 +77,7 @@ import com.nlsound.app.ui.theme.previewColorsFor
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.PersistenceStrategy
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     uiState: AppUiState,
@@ -102,7 +97,6 @@ fun SettingsScreen(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showExpertConfirmDialog by remember { mutableStateOf(false) }
     val screenKey = "settings"
 
@@ -140,25 +134,14 @@ fun SettingsScreen(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.nav_settings),
-                subtitle = stringResource(R.string.settings_appearance_subtitle),
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+    AdaptiveContentContainer {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 // 1. Visual Theme Studio (7 Curated Themes with Live Mini-UI Preview Carousel)
                 SectionHeader(
                     title = stringResource(R.string.settings_theme_studio_title),
@@ -490,7 +473,6 @@ fun SettingsScreen(
                 Spacer(Modifier.height(14.dp))
             }
         }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

@@ -16,15 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +42,6 @@ import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
 import com.nlsound.app.ui.components.ExpressiveShapeBadge
@@ -68,7 +63,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RecoveryCenterScreen(
     uiState: AppUiState,
@@ -85,7 +80,6 @@ fun RecoveryCenterScreen(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val screenKey = "recovery"
 
     RememberScreenFirstOpenEffect(screenKey)
@@ -221,25 +215,14 @@ fun RecoveryCenterScreen(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.recovery_center_title),
-                subtitle = stringResource(R.string.recovery_center_subtitle),
-                scrollBehavior = scrollBehavior,
-            )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+    AdaptiveContentContainer {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 // SHA-256 Backups & Dolby Golden Stock Segmented Group
                 val backup = uiState.publicBackupStatus
                 val goldenReady = dax.env?.goldenBackupExists == true || backup.dolbyGoldenExists
@@ -626,5 +609,4 @@ fun RecoveryCenterScreen(
                 Spacer(Modifier.height(14.dp))
             }
         }
-    }
 }

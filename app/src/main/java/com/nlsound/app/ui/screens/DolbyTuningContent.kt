@@ -41,12 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +74,6 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
@@ -106,15 +102,13 @@ import kotlin.math.roundToInt
 private enum class DolbySubTab { REMOTE, DSP, PRESETS }
 private enum class DspSection { EQ, PEQ, IEQ, OPTIMIZER, BASS, DYNAMICS, REGULATOR, PROPS }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DolbyTuningContent(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
     onOpenSystemTuning: () -> Unit = {},
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val haptics = rememberAppHaptics()
     var subTab by remember { mutableStateOf(DolbySubTab.REMOTE) }
     val screenKey = "dolby"
 
@@ -124,48 +118,18 @@ fun DolbyTuningContent(
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.dolby_title),
-                subtitle = dax.env?.daxVersion?.takeIf { it.isNotBlank() } ?: stringResource(R.string.dax_subtab_dsp),
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (dax.isDolbyDetected) {
-                        ExpressiveSwitch(
-                            checked = dax.dolbyProcessingEnabled,
-                            enabled = !dax.isTogglingDolby && health.severity != DolbyHealthSeverity.BROKEN,
-                            onCheckedChange = { dax.toggleDolbyProcessing(it) },
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
-                    } else {
-                        IconButton(
-                            onClick = {
-                                haptics.click()
-                                dax.refreshAll()
-                            },
-                        ) {
-                            Icon(AppIcons.Refresh, contentDescription = stringResource(R.string.action_rescan))
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            if (dax.isLoading && dax.workingDocument == null) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    ExpressiveLoadingIndicator(size = 56.dp)
-                    Text(stringResource(R.string.dax_status_probing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                return@AdaptiveContentContainer
+    AdaptiveContentContainer {
+        if (dax.isLoading && dax.workingDocument == null) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ExpressiveLoadingIndicator(size = 56.dp)
+                Text(stringResource(R.string.dax_status_probing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            return@AdaptiveContentContainer
+        }
 
             if (!dax.isDolbyDetected) {
                 Column(
@@ -214,7 +178,7 @@ fun DolbyTuningContent(
                     onSelected = { subTab = DolbySubTab.entries[it] },
                     height = 40.dp,
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
                         .expressiveEntrance(1, screenKey),
                 )
 
@@ -233,7 +197,6 @@ fun DolbyTuningContent(
                 }
             }
         }
-    }
 }
 
 @Composable

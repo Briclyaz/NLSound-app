@@ -23,18 +23,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +56,6 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ReadableDiffView
@@ -90,7 +85,7 @@ import kotlin.math.roundToInt
  * system compliance verification, and a docked bottom pending-changes bar so toggling any
  * switch NEVER jumps the scroll position or stalls the UI thread.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
@@ -102,7 +97,6 @@ fun SystemTuningContent(
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val screenKey = "sound"
     val hw = uiState.hardware
     val caps = hw.capabilities
@@ -145,41 +139,18 @@ fun SystemTuningContent(
         )
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.tuning_tab_system),
-                subtitle = stringResource(R.string.tuning_section_gain_sub),
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (!draft.isAllStock) {
-                        TextButton(
-                            onClick = {
-                                haptics.reset()
-                                onResetDraftToStock()
-                            },
-                        ) {
-                            Text(stringResource(R.string.action_reset), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = if (pendingCount > 0) 144.dp else 20.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+    AdaptiveContentContainer {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = if (pendingCount > 0) 144.dp else 20.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                     // Live System Audit Summary Card
                     if (complianceMap.isNotEmpty() || !draft.isAllStock) {
                         item(key = "audit_summary") {
@@ -891,7 +862,6 @@ fun SystemTuningContent(
                 }
             }
         }
-            }
         }
     }
 }

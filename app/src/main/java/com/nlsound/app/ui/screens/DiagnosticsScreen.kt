@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -32,10 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +59,6 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
 import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
@@ -83,7 +78,7 @@ import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.TinymixCheckStatus
 import com.nlsound.core.root.ConfigSourceType
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DiagnosticsScreen(
     uiState: AppUiState,
@@ -94,56 +89,28 @@ fun DiagnosticsScreen(
     onRestartAudio: () -> Unit,
     onExportSupportPack: () -> Unit,
 ) {
-    val haptics = rememberAppHaptics()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var selectedTab by remember { mutableIntStateOf(0) }
     val screenKey = "diagnostics"
 
     RememberScreenFirstOpenEffect(screenKey)
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.nav_diagnostics),
-                subtitle = stringResource(R.string.diag_live_telemetry),
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (uiState.isRefreshingDiagnostics) {
-                        ExpressiveLoadingIndicator(size = 28.dp, contained = false)
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        IconButton(
-                            onClick = {
-                                haptics.click()
-                                onRefresh()
-                            },
-                        ) {
-                            Icon(AppIcons.Refresh, contentDescription = stringResource(R.string.action_rescan))
-                        }
-                    }
-                },
+    AdaptiveContentContainer {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ExpressiveConnectedToggleGroup(
+                options = listOf(
+                    stringResource(R.string.diag_tab_overview),
+                    stringResource(R.string.diag_tab_raw_dump),
+                ),
+                selectedIndex = selectedTab,
+                onSelected = { selectedTab = it },
+                height = 42.dp,
+                modifier = Modifier
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+                    .expressiveEntrance(0, screenKey),
             )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ExpressiveConnectedToggleGroup(
-                    options = listOf(
-                        stringResource(R.string.diag_tab_overview),
-                        stringResource(R.string.diag_tab_raw_dump),
-                    ),
-                    selectedIndex = selectedTab,
-                    onSelected = { selectedTab = it },
-                    height = 42.dp,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .expressiveEntrance(0, screenKey),
-                )
 
                 val motion = MaterialTheme.motionScheme
                 AnimatedContent(
@@ -171,7 +138,6 @@ fun DiagnosticsScreen(
                 }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

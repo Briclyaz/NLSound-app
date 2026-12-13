@@ -14,23 +14,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +40,6 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveShapeBadge
 import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.ExpressiveSwitch
@@ -65,7 +59,7 @@ import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.IntegrityStatus
 import com.nlsound.core.root.RootManagerType
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OverviewScreen(
     uiState: AppUiState,
@@ -84,7 +78,6 @@ fun OverviewScreen(
     val haptics = rememberAppHaptics()
     val hw = uiState.hardware
     val root = uiState.rootStatus
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val screenKey = "overview"
 
     RememberScreenFirstOpenEffect(screenKey)
@@ -109,47 +102,12 @@ fun OverviewScreen(
         else -> "—"
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ExpressiveScreenTopBar(
-                title = stringResource(R.string.app_name),
-                subtitle = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
-                scrollBehavior = scrollBehavior,
-                actions = {
-                    if (uiState.isScanningHardware) {
-                        ExpressiveLoadingIndicator(size = 32.dp, contained = false)
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        StatusPill(
-                            text = rootLabel,
-                            color = if (root.isDemoMode) palette.warn else palette.ok,
-                            containerColor = if (root.isDemoMode) palette.warnContainer else palette.okContainer,
-                            mono = true,
-                        )
-                        IconButton(
-                            onClick = {
-                                haptics.click()
-                                onRefreshScan()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Refresh,
-                                contentDescription = stringResource(R.string.action_rescan),
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+    AdaptiveContentContainer {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 var animIdx = 0
 
                 // 1. Watchdog alert banner
@@ -313,6 +271,16 @@ fun OverviewScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (uiState.isScanningHardware) {
+                                ExpressiveLoadingIndicator(size = 32.dp, contained = false)
+                            } else {
+                                StatusPill(
+                                    text = rootLabel,
+                                    color = if (root.isDemoMode) palette.warn else palette.ok,
+                                    containerColor = if (root.isDemoMode) palette.warnContainer else palette.okContainer,
+                                    mono = true,
                                 )
                             }
                         }
@@ -654,7 +622,6 @@ fun OverviewScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
