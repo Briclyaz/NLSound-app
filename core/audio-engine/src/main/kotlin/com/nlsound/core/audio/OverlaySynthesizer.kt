@@ -112,8 +112,9 @@ class OverlaySynthesizer {
             for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerDrc(it, config) }
             for (f in inv.audioPolicies) editText(f) { AudioPatchFunctions.patchAudioPolicyDrc(it) }
             for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsDrc(it, hw) }
-            for (f in inv.mediaCodecs) editText(f) { AudioPatchFunctions.patchMediaCodecsDrc(it) }
-            for (f in inv.micCharacteristics) editText(f) { AudioPatchFunctions.patchMicCharacteristicsDrc(it) }
+            // Never overlay media_codecs_*audio.xml or microphone_characteristics*.xml:
+            // modifying MediaCodec limits or microphone array metadata breaks stock Camera / MediaRecorder
+            // (e.g., Xiaomi 13 Ultra / HyperOS 3 CamX & 4-mic directional recording) and is unrelated to DRC.
             for (f in inv.aurisysConfigs) editText(f) { AudioPatchFunctions.patchAurisysConfigDrc(it) }
             for (f in inv.audioDevices) editText(f) { AudioPatchFunctions.patchAudioDeviceDrc(it) }
             for (f in inv.audioParamOptions) editText(f) { AudioPatchFunctions.patchAudioParamOptionsDrc(it) }

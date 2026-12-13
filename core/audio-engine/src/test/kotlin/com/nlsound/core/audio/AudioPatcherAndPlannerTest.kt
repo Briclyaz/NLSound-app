@@ -394,4 +394,82 @@ class AudioPatcherAndPlannerTest {
         assertEquals(2, report[TweakCheckId.DIRECT_PCM_ROUTING]?.totalCount)
         assertEquals(TweakComplianceState.RECOMMENDED, report[TweakCheckId.AAUDIO_MMAP]?.state)
     }
+
+    @Test
+    fun `camera-critical media_codecs and microphone_characteristics XMLs are never categorized or overlaid by DRC`() = runTest {
+        val cameraSensitivePaths = listOf(
+            "/vendor/etc/media_codecs_c2_audio.xml",
+            "/vendor/etc/media_codecs_google_audio.xml",
+            "/vendor/etc/media_codecs_google_c2_audio.xml",
+            "/vendor/etc/microphone_characteristics.xml",
+            "/odm/etc/microphone_characteristics_kalama.xml",
+        )
+        for (path in cameraSensitivePaths) {
+            val name = path.substringAfterLast('/').lowercase()
+            assertFalse("Must exclude $path", AudioPathCategorizer.isAudioCandidateName(name, path.lowercase()))
+        }
+        val inv = AudioPathCategorizer.categorize(
+            paths = cameraSensitivePaths + listOf(
+                "/vendor/etc/media_codecs_dolby_audio.xml",
+                "/vendor/etc/mixer_paths_kalama_mtp.xml",
+            ),
+        )
+        assertTrue(inv.mediaCodecs.isEmpty())
+        assertTrue(inv.micCharacteristics.isEmpty())
+        assertEquals(listOf("/vendor/etc/media_codecs_dolby_audio.xml"), inv.dolbyCodecs)
+        assertEquals(listOf("/vendor/etc/mixer_paths_kalama_mtp.xml"), inv.mixerPaths)
+
+        // Even if mediaCodecs / micCharacteristics are injected into inventory directly,
+        // OverlaySynthesizer must never modify or overlay them when enabling mediaVol + micVol + DRC.
+        val codecXml = """
+            <MediaCodecs>
+                <MediaCodec name="c2.android.aac.encoder" type="audio/mp4a-latm">
+                    <Limit name="channel-count" max="2" />
+                    <Limit name="bitrate" range="8000-256000" />
+                </MediaCodec>
+            </MediaCodecs>
+        """.trimIndent()
+        val micXml = """
+            <microphone_characteristics>
+                <microphone id="bottom" max_spl="120.0" min_spl="30.0" sensitivity="-37.0" channel_mapping="AUDIO_MICROPHONE_CHANNEL_MAPPING_PROCESSED" />
+            </microphone_characteristics>
+        """.trimIndent()
+        val mixerXml = """
+            <mixer>
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+                <ctl name="TX_DEC0 Volume" value="84" />
+                <ctl name="RX_Softclip Enable" value="1" />
+                <path name="speaker">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+            </mixer>
+        """.trimIndent()
+        val stock = mapOf(
+            "/vendor/etc/media_codecs_c2_audio.xml" to codecXml.toByteArray(),
+            "/vendor/etc/microphone_characteristics.xml" to micXml.toByteArray(),
+            "/vendor/etc/mixer_paths_kalama_mtp.xml" to mixerXml.toByteArray(),
+        )
+        val hw = DeviceHardwareProfile(
+            model = "Xiaomi 13 Ultra",
+            deviceCodename = "ishtar",
+            androidRelease = "16",
+            inventory = AudioFileInventory(
+                mixerPaths = listOf("/vendor/etc/mixer_paths_kalama_mtp.xml"),
+                mediaCodecs = listOf("/vendor/etc/media_codecs_c2_audio.xml"),
+                micCharacteristics = listOf("/vendor/etc/microphone_characteristics.xml"),
+            ),
+        )
+        val state = OverlaySynthesizer().synthesize(
+            rawConfig = TweakConfig(
+                mediaVolumeGain = 92,
+                micSensitivityGain = 90,
+                disableLimitersAndDrc = true,
+            ),
+            hw = hw,
+            readStockBytes = { stock[it] },
+        )
+        assertFalse(state.files.containsKey("/vendor/etc/media_codecs_c2_audio.xml"))
+        assertFalse(state.files.containsKey("/vendor/etc/microphone_characteristics.xml"))
+        assertTrue(state.files.containsKey("/vendor/etc/mixer_paths_kalama_mtp.xml"))
+    }
 }

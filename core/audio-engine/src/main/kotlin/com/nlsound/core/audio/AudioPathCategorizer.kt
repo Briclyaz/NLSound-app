@@ -19,9 +19,6 @@ object AudioPathCategorizer {
     private val AUDIO_POLICY_REGEX = Regex(
         ".*/(.*audio_policy_configuration.*|primary_audio_policy.*)\\.xml$"
     )
-    private val MEDIA_CODECS_REGEX = Regex(
-        ".*/(media_codecs_c2_audio|media_codecs_google_audio|media_codecs_google_c2_audio)\\.xml$"
-    )
     private val DOLBY_DAX_REGEX = Regex(".*/(dap-.*|dax-.*|.*dolby_dax.*)\\.xml$")
     private val ACDB_REGEX = Regex(
         ".*/.*(Headset_cal|Hdmi_cal|Bluetooth_cal|Speaker_cal|General_cal|Global_cal)\\.acdb$"
@@ -29,14 +26,15 @@ object AudioPathCategorizer {
 
     fun isAudioCandidateName(nameLower: String, pathLower: String): Boolean {
         if (pathLower.contains("/etc/permissions/")) return false
+        // Never touch media_codecs_*audio.xml or microphone_characteristics*.xml (breaks Camera/MediaRecorder on HyperOS 3 / Android 15-16)
+        if (nameLower.startsWith("microphone_characteristics")) return false
+        if (nameLower.startsWith("media_codecs") && nameLower != "media_codecs_dolby_audio.xml") return false
         return nameLower.contains("audio") ||
             nameLower.contains("mixer_paths") ||
             nameLower.contains("volume_tables") ||
             nameLower.contains("resourcemanager") ||
             nameLower.contains("backend_conf") ||
             nameLower.contains("aurisys_config") ||
-            nameLower.contains("microphone_characteristics") ||
-            nameLower.contains("media_codecs") ||
             nameLower.contains("dax") ||
             nameLower.contains("dap-") ||
             nameLower.contains("dolby") ||
@@ -99,7 +97,6 @@ object AudioPathCategorizer {
                 GENERIC_FEATURES_REGEX.matches(file) -> deviceFeaturesNew += file
                 VOLUME_TABLE_REGEX.matches(file) -> volumeTables += file
                 AUDIO_POLICY_REGEX.matches(file) -> audioPolicies += file
-                MEDIA_CODECS_REGEX.matches(file) -> mediaCodecs += file
                 name == "media_codecs_dolby_audio.xml" -> dolbyCodecs += file
                 name == "audio_io_policy.conf" -> ioPolicies += file
                 name == "audio_output_policy.conf" -> outputPolicies += file
@@ -109,7 +106,6 @@ object AudioPathCategorizer {
                 name.startsWith("audio_platform_info") && name.endsWith(".xml") -> platformInfos += file
                 name.startsWith("audio_effects") && name.endsWith(".conf") -> audioEffectsConf += file
                 name.startsWith("audio_effects") && name.endsWith(".xml") -> audioEffectsXml += file
-                name.startsWith("microphone_characteristics") && name.endsWith(".xml") -> micCharacteristics += file
                 name.contains("audio_device") && name.endsWith(".xml") -> audioDevices += file
                 name.contains("aurisys_config") && name.endsWith(".xml") -> aurisysConfigs += file
                 name.contains("AudioParamOptions") && name.endsWith(".xml") -> audioParamOptions += file

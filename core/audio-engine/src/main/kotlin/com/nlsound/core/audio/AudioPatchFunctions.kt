@@ -525,7 +525,6 @@ object AudioPatchFunctions {
             "qti_flac_decoder" to "true",
             "vendor.audio.use.sw.alac.decoder" to "true",
             "vendor.audio.use.sw.ape.decoder" to "true",
-            "vendor.audio.hw.aac.encoder" to "true",
             "vendor.audio.parser.ip.buffer.size" to "262144",
             "usb_offload_burst_mode" to "true",
         )
