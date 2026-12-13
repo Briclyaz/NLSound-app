@@ -89,39 +89,44 @@ object AudioPatchFunctions {
 
     // --- Mixer RX & DEC Volumes ---
 
-    private val VOICE_OR_EARPIECE_PATH_REGEX = Regex(
-        """handset|ear|rcv|voice|call|incall|hearing|tty|ultrasound|upd""",
+    private val PROTECTED_MIXER_PATH_REGEX = Regex(
+        """handset|ear|rcv|voice|call|incall|hearing|tty|ultrasound|upd|camera|camcorder|video-rec|haptic|vibrat|sound-trigger|vi-feedback|echo-reference|sidetone""",
         RegexOption.IGNORE_CASE,
     )
     private val PATH_OPEN_REGEX = Regex("""<path\s+[^>]*name="([^"]+)"""")
 
     /**
      * Transforms lines of a mixer_paths XML while skipping `<path name="...">` blocks
-     * belonging to earpiece/handset/voice/call/ultrasonic-proximity routes so telephony audio
-     * and call-end tones are never overdriven or distorted.
+     * belonging to earpiece/handset/voice/call/ultrasonic-proximity/camera/haptics routes so telephony
+     * audio, call-end tones, and Camera/CamX audio graphs are never overdriven or broken.
+     * When [skipRoot] is true, root `<mixer>` default `<ctl>` entries outside any `<path>` are also preserved.
      */
-    private fun transformNonVoiceMixerLines(xml: String, transformLine: (String) -> String): String {
+    private fun transformNonVoiceMixerLines(
+        xml: String,
+        skipRoot: Boolean = false,
+        transformLine: (String) -> String,
+    ): String {
         val out = ArrayList<String>()
-        var voicePathDepth = 0
+        var protectedPathDepth = 0
         var pathDepth = 0
         for (line in xml.lines()) {
             val openMatch = PATH_OPEN_REGEX.find(line)
             val isSelfClosingPath = openMatch != null && line.contains("/>")
             if (openMatch != null && !isSelfClosingPath) {
                 pathDepth++
-                if (voicePathDepth > 0 || VOICE_OR_EARPIECE_PATH_REGEX.containsMatchIn(openMatch.groupValues[1])) {
-                    voicePathDepth++
+                if (protectedPathDepth > 0 || PROTECTED_MIXER_PATH_REGEX.containsMatchIn(openMatch.groupValues[1])) {
+                    protectedPathDepth++
                 }
                 out.add(line)
                 continue
             }
             if (line.contains("</path>")) {
-                if (voicePathDepth > 0) voicePathDepth--
+                if (protectedPathDepth > 0) protectedPathDepth--
                 if (pathDepth > 0) pathDepth--
                 out.add(line)
                 continue
             }
-            if (voicePathDepth > 0) {
+            if (protectedPathDepth > 0 || (skipRoot && pathDepth == 0)) {
                 out.add(line)
             } else {
                 out.add(transformLine(line))
@@ -131,7 +136,9 @@ object AudioPatchFunctions {
     }
 
     fun patchMixerMediaVolume(xml: String, level: Int): String {
-        return transformNonVoiceMixerLines(xml) { raw ->
+        // Preserve root <mixer> RX defaults and protected (voice/earpiece/UPD/camera/haptics) paths:
+        // overwriting global RX defaults breaks handset/UPD/CamX audio init on HyperOS 3+ / Android 16.
+        return transformNonVoiceMixerLines(xml, skipRoot = true) { raw ->
             var line = raw
             for (idx in 0..2) {
                 line = line
@@ -949,11 +956,11 @@ object AudioPatchFunctions {
                 }
             }
 
-            // Track voice/handset/earpiece <path> blocks so telephony paths are never overdriven
+            // Track protected (voice/handset/earpiece/UPD/camera/haptics) <path> blocks so they are never overdriven
             val pathOpen = PATH_OPEN_REGEX.find(line)
             val isSelfClosingPath = pathOpen != null && line.contains("/>")
             if (pathOpen != null && !isSelfClosingPath) {
-                if (voicePathDepth > 0 || VOICE_OR_EARPIECE_PATH_REGEX.containsMatchIn(pathOpen.groupValues[1])) {
+                if (voicePathDepth > 0 || PROTECTED_MIXER_PATH_REGEX.containsMatchIn(pathOpen.groupValues[1])) {
                     voicePathDepth++
                 }
                 out.add(line)

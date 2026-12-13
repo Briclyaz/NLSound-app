@@ -172,7 +172,11 @@ object AudioCapabilityExtractor {
             }
         }
 
-        // 1. Dynamic Media Volume Gain (only on RX controls that exist on this device)
+        if (!config.hardwareTinymixTweaks) {
+            return emptyList()
+        }
+
+        // 1. Dynamic Media Volume Gain (only on RX controls that exist on this device, when hardwareTinymixTweaks is enabled)
         config.mediaVolumeGain?.let { vol ->
             val existingRx = hw.alsaControls.filter { RX_VOL_REGEX.matches(it.name) }
             if (existingRx.isNotEmpty()) {
@@ -189,10 +193,6 @@ object AudioCapabilityExtractor {
         config.micSensitivityGain?.let { mic ->
             hw.alsaControls.filter { MIC_VOL_REGEX.matches(it.name) }
                 .forEach { setIfValid(it, mic.toString()) }
-        }
-
-        if (!config.hardwareTinymixTweaks) {
-            return ordered.entries.map { TinymixRule(it.key, it.value) }
         }
 
         val targetAlsaFormat = config.bitDepth.alsaFormat

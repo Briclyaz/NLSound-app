@@ -203,6 +203,9 @@ class UnifiedRootEngineTest {
             <mixer>
                 <ctl name="RX_RX0 Digital Volume" value="84" />
                 <ctl name="RX_Softclip Enable" value="1" />
+                <path name="speaker">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
             </mixer>
         """.trimIndent()
         backend.writeText("/vendor/etc/mixer_paths.xml", stockMixer)

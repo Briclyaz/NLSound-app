@@ -306,8 +306,10 @@ class AudioPatcherAndPlannerTest {
         assertFalse("INT control HPH Type must not receive ENUM string", rules.any { it.control == "HPH Type" })
 
         val synced = AudioPatchFunctions.applyTinymixToMixerPaths(volPatched, rules)
+        val rootSection = synced.substringBefore("""<path """)
         val handsetBlock = synced.substringAfter("""<path name="handset">""").substringBefore("</path>")
         val headphonesBlock = synced.substringAfter("""<path name="headphones">""").substringBefore("</path>")
+        assertTrue(rootSection.contains("""name="RX_RX0 Digital Volume" value="84""""))
         assertTrue(handsetBlock.contains("""name="RX_RX0 Digital Volume" value="84""""))
         assertTrue(headphonesBlock.contains("""name="RX_RX0 Digital Volume" value="94""""))
 
@@ -471,5 +473,58 @@ class AudioPatcherAndPlannerTest {
         assertFalse(state.files.containsKey("/vendor/etc/media_codecs_c2_audio.xml"))
         assertFalse(state.files.containsKey("/vendor/etc/microphone_characteristics.xml"))
         assertTrue(state.files.containsKey("/vendor/etc/mixer_paths_kalama_mtp.xml"))
+    }
+
+    @Test
+    fun `mediaVolumeGain preserves root RX defaults, skips camera and haptics paths, and omits live tinymix without flag`() = runTest {
+        val mixerXml = """
+            <mixer>
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+                <ctl name="WSA_RX0 Digital Volume" value="84" />
+                <path name="speaker">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+                <path name="camcorder-mic">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+                <path name="camera-shutter">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+                <path name="haptics-playback">
+                    <ctl name="WSA_RX0 Digital Volume" value="84" />
+                </path>
+                <path name="ultrasound-rx">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+            </mixer>
+        """.trimIndent()
+        val hw = DeviceHardwareProfile(
+            model = "Xiaomi 13 Ultra",
+            deviceCodename = "ishtar",
+            androidRelease = "16",
+            alsaControls = listOf(
+                AlsaControlInfo(0, "RX_RX0 Digital Volume", AlsaControlType.INT, "84", 0, 124),
+                AlsaControlInfo(1, "WSA_RX0 Digital Volume", AlsaControlType.INT, "84", 0, 124),
+            ),
+            inventory = AudioFileInventory(
+                mixerPaths = listOf("/vendor/etc/mixer_paths_kalama_mtp.xml"),
+            ),
+        )
+        val state = OverlaySynthesizer().synthesize(
+            rawConfig = TweakConfig(mediaVolumeGain = 92, hardwareTinymixTweaks = false),
+            hw = hw,
+            readStockBytes = { if (it == "/vendor/etc/mixer_paths_kalama_mtp.xml") mixerXml.toByteArray() else null },
+        )
+
+        assertTrue("Must not emit live tinymix rules when hardwareTinymixTweaks is disabled", state.tinymixRules.isEmpty())
+        val patched = state.files.getValue("/vendor/etc/mixer_paths_kalama_mtp.xml").patchedBytes.toString(Charsets.UTF_8)
+        val rootPart = patched.substringBefore("<path ")
+        assertTrue(rootPart.contains("""name="RX_RX0 Digital Volume" value="84""""))
+        assertTrue(rootPart.contains("""name="WSA_RX0 Digital Volume" value="84""""))
+        assertTrue(patched.substringAfter("""<path name="speaker">""").substringBefore("</path>").contains("""value="92""""))
+        assertTrue(patched.substringAfter("""<path name="camcorder-mic">""").substringBefore("</path>").contains("""value="84""""))
+        assertTrue(patched.substringAfter("""<path name="camera-shutter">""").substringBefore("</path>").contains("""value="84""""))
+        assertTrue(patched.substringAfter("""<path name="haptics-playback">""").substringBefore("</path>").contains("""value="84""""))
+        assertTrue(patched.substringAfter("""<path name="ultrasound-rx">""").substringBefore("</path>").contains("""value="84""""))
     }
 }

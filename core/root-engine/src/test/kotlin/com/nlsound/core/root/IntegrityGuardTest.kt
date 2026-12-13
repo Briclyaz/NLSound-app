@@ -102,6 +102,9 @@ class IntegrityGuardTest {
         <mixer>
             <ctl name="RX_RX0 Digital Volume" value="84" />
             <ctl name="RX_Softclip Enable" value="1" />
+            <path name="speaker">
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+            </path>
         </mixer>
     """.trimIndent()
 
@@ -353,6 +356,9 @@ class IntegrityGuardTest {
                 <ctl name="RX_RX0 Digital Volume" value="88" />
                 <ctl name="RX_Softclip Enable" value="1" />
                 <ctl name="NewOtaControl" value="1" />
+                <path name="speaker">
+                    <ctl name="RX_RX0 Digital Volume" value="88" />
+                </path>
             </mixer>
         """.trimIndent()
         backend.props["ro.build.fingerprint"] = newRomFp
