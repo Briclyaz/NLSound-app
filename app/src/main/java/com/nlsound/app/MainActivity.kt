@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.MainViewModel
 import com.nlsound.app.ui.UiMessage
+import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.AppWindowWidthClass
 import com.nlsound.app.ui.components.ExpressiveFloatingToolbar
@@ -85,8 +86,12 @@ import com.nlsound.app.ui.screens.RootGateScreen
 import com.nlsound.app.ui.screens.SettingsScreen
 import com.nlsound.app.ui.screens.SplashScreen
 import com.nlsound.app.ui.screens.SystemTuningContent
+import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.DisplayRefreshRateController
+import com.nlsound.app.ui.theme.LocalMiuixBackdrop
 import com.nlsound.app.ui.theme.NLSoundTheme
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.util.Locale
@@ -143,6 +148,8 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalHapticEnabled provides uiState.hapticsEnabled) {
                 NLSoundTheme(
+                    uiStyle = uiState.uiStyle,
+                    miuixUseMonet = uiState.miuixUseMonet,
                     themeMode = uiState.themeMode,
                     themePreset = uiState.themePreset,
                 ) {
@@ -288,21 +295,14 @@ private fun NLSoundAppRoot(
     // Dolby first-time auto-persist into unified `nlsound_engine` confirmation dialog
     if (dax.showFirstAutoApplyDialog) {
         val installedMsg = stringResource(R.string.dax_first_persist_done)
-        AlertDialog(
-            onDismissRequest = { dax.dismissFirstAutoApply() },
-            icon = { Icon(AppIcons.SurroundSound, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text(stringResource(R.string.dax_first_persist_title)) },
-            text = { Text(stringResource(R.string.dax_first_persist_body)) },
-            confirmButton = {
-                TextButton(onClick = { dax.confirmFirstAutoApply(installedMsg) }) {
-                    Text(stringResource(R.string.action_apply), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { dax.dismissFirstAutoApply() }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+        AppAdaptiveDialog(
+            title = stringResource(R.string.dax_first_persist_title),
+            text = stringResource(R.string.dax_first_persist_body),
+            confirmLabel = stringResource(R.string.action_apply),
+            onConfirm = { dax.confirmFirstAutoApply(installedMsg) },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { dax.dismissFirstAutoApply() },
+            icon = AppIcons.SurroundSound,
         )
     }
 
@@ -519,6 +519,8 @@ private fun NLSoundAppRoot(
                                                 uiState = uiState,
                                                 dax = dax,
                                                 maxRefreshRateHz = maxRefreshRateHz,
+                                                onSetUiStyle = viewModel::setUiStyle,
+                                                onSetMiuixUseMonet = viewModel::setMiuixUseMonet,
                                                 onSetThemeMode = viewModel::setThemeMode,
                                                 onSetThemePreset = viewModel::setThemePreset,
                                                 onSetRefreshRateMode = viewModel::setRefreshRateMode,
@@ -550,34 +552,12 @@ private fun NLSoundAppRoot(
                         }
                     }
 
-                    if (useRail) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (subRoute == null) {
-                                ExpressiveNavigationRail(
-                                    items = navItems,
-                                    selectedId = selectedTab.id,
-                                    onSelect = { id -> selectedTab = MainTab.entries.first { it.id == id } },
-                                    contextualFabCount = contextualCount,
-                                    contextualFabContentDescription = stringResource(R.string.action_review_apply),
-                                    onContextualFabClick = onContextualFab,
-                                )
-                            }
-                            Scaffold(
-                                snackbarHost = { SnackbarHost(snackbarHostState) },
-                                containerColor = MaterialTheme.colorScheme.background,
-                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            ) { innerPadding ->
-                                contentBlock(Modifier.padding(innerPadding))
-                            }
-                        }
-                    } else {
-                        Scaffold(
-                            snackbarHost = { SnackbarHost(snackbarHostState) },
-                            containerColor = MaterialTheme.colorScheme.background,
-                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            bottomBar = {
+                    val miuixBackdrop = if (uiState.uiStyle == AppUiStyle.MIUIX) rememberLayerBackdrop() else null
+                    CompositionLocalProvider(LocalMiuixBackdrop provides miuixBackdrop) {
+                        if (useRail) {
+                            Row(modifier = Modifier.fillMaxSize()) {
                                 if (subRoute == null) {
-                                    ExpressiveFloatingToolbar(
+                                    ExpressiveNavigationRail(
                                         items = navItems,
                                         selectedId = selectedTab.id,
                                         onSelect = { id -> selectedTab = MainTab.entries.first { it.id == id } },
@@ -586,9 +566,39 @@ private fun NLSoundAppRoot(
                                         onContextualFabClick = onContextualFab,
                                     )
                                 }
-                            },
-                        ) { innerPadding ->
-                            contentBlock(Modifier.padding(innerPadding))
+                                Scaffold(
+                                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                                    containerColor = MaterialTheme.colorScheme.background,
+                                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                ) { innerPadding ->
+                                    contentBlock(Modifier.padding(innerPadding))
+                                }
+                            }
+                        } else {
+                            Scaffold(
+                                snackbarHost = { SnackbarHost(snackbarHostState) },
+                                containerColor = MaterialTheme.colorScheme.background,
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                bottomBar = {
+                                    if (subRoute == null) {
+                                        ExpressiveFloatingToolbar(
+                                            items = navItems,
+                                            selectedId = selectedTab.id,
+                                            onSelect = { id -> selectedTab = MainTab.entries.first { it.id == id } },
+                                            contextualFabCount = contextualCount,
+                                            contextualFabContentDescription = stringResource(R.string.action_review_apply),
+                                            onContextualFabClick = onContextualFab,
+                                        )
+                                    }
+                                },
+                            ) { innerPadding ->
+                                val bgMod = if (miuixBackdrop != null) {
+                                    Modifier.padding(innerPadding).layerBackdrop(miuixBackdrop)
+                                } else {
+                                    Modifier.padding(innerPadding)
+                                }
+                                contentBlock(bgMod)
+                            }
                         }
                     }
 

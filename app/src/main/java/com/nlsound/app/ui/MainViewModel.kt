@@ -19,6 +19,7 @@ import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
+import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.AudioCapabilityExtractor
@@ -104,6 +105,8 @@ data class AppUiState(
     val isRepairingIntegrity: Boolean = false,
     val showIntegritySheet: Boolean = false,
     val integrityNotificationsEnabled: Boolean = true,
+    val uiStyle: AppUiStyle = AppUiStyle.MATERIAL_EXPRESSIVE,
+    val miuixUseMonet: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
@@ -192,8 +195,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val theme = runCatching {
             AppThemeMode.valueOf(prefs.getString("theme_mode", AppThemeMode.DARK.name)!!)
         }.getOrDefault(AppThemeMode.DARK)
+        val savedStyle = prefs.getString("ui_style", null)
         val savedPreset = prefs.getString("theme_preset", null)
-        val preset = if (savedPreset != null) {
+        val uiStyle = when {
+            savedStyle != null -> runCatching { AppUiStyle.valueOf(savedStyle) }.getOrDefault(AppUiStyle.MATERIAL_EXPRESSIVE)
+            savedPreset == "MIUIX_HYPEROS" -> AppUiStyle.MIUIX
+            else -> AppUiStyle.MATERIAL_EXPRESSIVE
+        }
+        val miuixUseMonet = prefs.getBoolean("miuix_use_monet", false)
+        val preset = if (savedPreset != null && savedPreset != "MIUIX_HYPEROS") {
             runCatching { AppThemePreset.valueOf(savedPreset) }.getOrDefault(AppThemePreset.MIDNIGHT_CORAL)
         } else if (prefs.getBoolean("use_dynamic_color", false)) {
             AppThemePreset.DYNAMIC_MONET
@@ -204,6 +214,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             RefreshRateMode.valueOf(prefs.getString("refresh_rate", RefreshRateMode.MAX_HIGH.name)!!)
         }.getOrDefault(RefreshRateMode.MAX_HIGH)
         return AppUiState(
+            uiStyle = uiStyle,
+            miuixUseMonet = miuixUseMonet,
             themeMode = theme,
             themePreset = preset,
             refreshRateMode = rr,
@@ -980,6 +992,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Unified Settings ---
+
+    fun setUiStyle(style: AppUiStyle) {
+        prefs.edit().putString("ui_style", style.name).apply()
+        _uiState.update { it.copy(uiStyle = style) }
+    }
+
+    fun setMiuixUseMonet(enabled: Boolean) {
+        prefs.edit().putBoolean("miuix_use_monet", enabled).apply()
+        _uiState.update { it.copy(miuixUseMonet = enabled) }
+    }
 
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit().putString("theme_mode", mode.name).apply()

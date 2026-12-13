@@ -14,16 +14,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.PendingBackupConfirmation
+import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -52,7 +49,7 @@ import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.root.PublicBackupManager
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PlanReviewSheet(
     plan: PatchPlan,
@@ -63,15 +60,11 @@ fun PlanReviewSheet(
     onConfirmApply: (hotRestartAudio: Boolean) -> Unit,
 ) {
     val palette = LocalStatusPalette.current
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     var hotRestartAudio by remember(plan) { mutableStateOf(!plan.requiresReboot) }
     var expandedFilePath by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(
+    AppAdaptiveBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier
@@ -300,7 +293,7 @@ fun PlanReviewSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BackupConfirmSheet(
     pending: PendingBackupConfirmation,
@@ -308,16 +301,12 @@ fun BackupConfirmSheet(
     onConfirm: () -> Unit,
 ) {
     val palette = LocalStatusPalette.current
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     val files = remember(pending.plan) {
         pending.plan.fileChanges.filter { it.action != "REMOVED_OVERLAY" }.map { it.originalPath }
     }
 
-    ModalBottomSheet(
+    AppAdaptiveBottomSheet(
         onDismissRequest = { if (!pending.isApplying) onDismiss() },
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
             modifier = Modifier

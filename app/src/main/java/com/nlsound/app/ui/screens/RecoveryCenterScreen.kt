@@ -15,13 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +35,7 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AdaptiveKeyValueRow
+import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
@@ -94,124 +93,82 @@ fun RecoveryCenterScreen(
     val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
 
     if (showFullStockDialog) {
-        AlertDialog(
-            onDismissRequest = { showFullStockDialog = false },
-            icon = { Icon(AppIcons.Warning, contentDescription = null, tint = palette.error) },
-            title = { Text(stringResource(R.string.recovery_full_stock_title)) },
-            text = { Text(stringResource(R.string.recovery_full_stock_confirm)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.reset()
-                        showFullStockDialog = false
-                        onFullStockRestore()
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_full_stock_action), color = palette.error, fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_full_stock_title),
+            text = stringResource(R.string.recovery_full_stock_confirm),
+            confirmLabel = stringResource(R.string.recovery_full_stock_action),
+            onConfirm = {
+                haptics.reset()
+                showFullStockDialog = false
+                onFullStockRestore()
             },
-            dismissButton = {
-                TextButton(onClick = { showFullStockDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showFullStockDialog = false },
+            icon = AppIcons.Warning,
+            isDestructive = true,
         )
     }
 
     if (showClearDolbyDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDolbyDialog = false },
-            icon = { Icon(AppIcons.Restore, contentDescription = null, tint = palette.warn) },
-            title = { Text(stringResource(R.string.recovery_clear_dolby_title)) },
-            text = { Text(stringResource(R.string.recovery_clear_dolby_confirm)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.reset()
-                        showClearDolbyDialog = false
-                        onClearDolbyOnly()
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_clear_dolby_action), color = palette.warn, fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_clear_dolby_title),
+            text = stringResource(R.string.recovery_clear_dolby_confirm),
+            confirmLabel = stringResource(R.string.recovery_clear_dolby_action),
+            onConfirm = {
+                haptics.reset()
+                showClearDolbyDialog = false
+                onClearDolbyOnly()
             },
-            dismissButton = {
-                TextButton(onClick = { showClearDolbyDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showClearDolbyDialog = false },
+            icon = AppIcons.Restore,
+            isDestructive = true,
         )
     }
 
     if (showRebootDialog) {
-        AlertDialog(
-            onDismissRequest = { showRebootDialog = false },
-            title = { Text(stringResource(R.string.recovery_reboot_title)) },
-            text = { Text(stringResource(R.string.recovery_reboot_confirm)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.reset()
-                        showRebootDialog = false
-                        onRebootDevice()
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_reboot_action), color = palette.error, fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_reboot_title),
+            text = stringResource(R.string.recovery_reboot_confirm),
+            confirmLabel = stringResource(R.string.recovery_reboot_action),
+            onConfirm = {
+                haptics.reset()
+                showRebootDialog = false
+                onRebootDevice()
             },
-            dismissButton = {
-                TextButton(onClick = { showRebootDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showRebootDialog = false },
+            isDestructive = true,
         )
     }
 
     confirmUndoTx?.let { tx ->
-        AlertDialog(
-            onDismissRequest = { confirmUndoTx = null },
-            title = { Text(stringResource(R.string.recovery_undo_tx_title)) },
-            text = { Text(stringResource(R.string.recovery_undo_tx_confirm, tx.summary)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.reset()
-                        confirmUndoTx = null
-                        onUndoTransaction(tx)
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_undo_tx_action), fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_undo_tx_title),
+            text = stringResource(R.string.recovery_undo_tx_confirm, tx.summary),
+            confirmLabel = stringResource(R.string.recovery_undo_tx_action),
+            onConfirm = {
+                haptics.reset()
+                confirmUndoTx = null
+                onUndoTransaction(tx)
             },
-            dismissButton = {
-                TextButton(onClick = { confirmUndoTx = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { confirmUndoTx = null },
         )
     }
 
     confirmRestoreTx?.let { tx ->
-        AlertDialog(
-            onDismissRequest = { confirmRestoreTx = null },
-            title = { Text(stringResource(R.string.recovery_restore_tx_title)) },
-            text = { Text(stringResource(R.string.recovery_restore_tx_confirm, tx.summary)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.click()
-                        confirmRestoreTx = null
-                        onRestoreToTransaction(tx)
-                    },
-                ) {
-                    Text(stringResource(R.string.recovery_restore_tx_action), fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_restore_tx_title),
+            text = stringResource(R.string.recovery_restore_tx_confirm, tx.summary),
+            confirmLabel = stringResource(R.string.recovery_restore_tx_action),
+            onConfirm = {
+                haptics.click()
+                confirmRestoreTx = null
+                onRestoreToTransaction(tx)
             },
-            dismissButton = {
-                TextButton(onClick = { confirmRestoreTx = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { confirmRestoreTx = null },
         )
     }
 

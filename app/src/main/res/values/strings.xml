@@ -443,6 +443,12 @@
     <string name="settings_rr_max">Max (%1$d Hz)</string>
     <string name="settings_rr_system">System default</string>
     <string name="settings_language_label">App language</string>
+    <string name="settings_ui_style_title">Interface engine</string>
+    <string name="settings_ui_style_subtitle">Switch the entire UI framework between Material 3 Expressive and native MIUIX (HyperOS)</string>
+    <string name="settings_ui_style_material">Material 3</string>
+    <string name="settings_ui_style_miuix">MIUIX (HyperOS)</string>
+    <string name="settings_miuix_monet_title">Dynamic Monet colors</string>
+    <string name="settings_miuix_monet_subtitle">Adapt MIUIX accents to system wallpaper instead of classic HyperOS blue.</string>
     <string name="settings_lang_system">System</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>

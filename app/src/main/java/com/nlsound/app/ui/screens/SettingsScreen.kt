@@ -51,6 +51,7 @@ import com.nlsound.app.BuildConfig
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -71,6 +72,7 @@ import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
+import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.app.ui.theme.previewColorsFor
@@ -83,6 +85,8 @@ fun SettingsScreen(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
     maxRefreshRateHz: Int,
+    onSetUiStyle: (AppUiStyle) -> Unit,
+    onSetMiuixUseMonet: (Boolean) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemePreset: (AppThemePreset) -> Unit,
     onSetRefreshRateMode: (RefreshRateMode) -> Unit,
@@ -110,27 +114,19 @@ fun SettingsScreen(
     val previewOled = uiState.themeMode == AppThemeMode.OLED
 
     if (showExpertConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showExpertConfirmDialog = false },
-            icon = { Icon(AppIcons.Warning, contentDescription = null, tint = palette.warn) },
-            title = { Text(stringResource(R.string.settings_expert_dialog_title)) },
-            text = { Text(stringResource(R.string.settings_expert_dialog_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        haptics.toggle(true)
-                        showExpertConfirmDialog = false
-                        onSetExpertMode(true)
-                    },
-                ) {
-                    Text(stringResource(R.string.settings_expert_enable), color = palette.warn, fontWeight = FontWeight.Bold)
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.settings_expert_dialog_title),
+            text = stringResource(R.string.settings_expert_dialog_body),
+            confirmLabel = stringResource(R.string.settings_expert_enable),
+            onConfirm = {
+                haptics.toggle(true)
+                showExpertConfirmDialog = false
+                onSetExpertMode(true)
             },
-            dismissButton = {
-                TextButton(onClick = { showExpertConfirmDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showExpertConfirmDialog = false },
+            icon = AppIcons.Warning,
+            isDestructive = true,
         )
     }
 
@@ -142,31 +138,70 @@ fun SettingsScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // 1. Visual Theme Studio (7 Curated Themes with Live Mini-UI Preview Carousel)
+                // 0. UI Design System Engine (Material 3 Expressive vs Native MIUIX / HyperOS)
                 SectionHeader(
-                    title = stringResource(R.string.settings_theme_studio_title),
-                    subtitle = stringResource(R.string.settings_theme_studio_subtitle),
+                    title = stringResource(R.string.settings_ui_style_title),
+                    subtitle = stringResource(R.string.settings_ui_style_subtitle),
                     modifier = Modifier.expressiveEntrance(0, screenKey),
                 )
-
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(1, screenKey),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ExpressiveSegmentedColumn(
+                    modifier = Modifier.expressiveEntrance(1, screenKey),
                 ) {
-                    items(AppThemePreset.entries, key = { it.name }) { preset ->
-                        ThemePresetPreviewCard(
-                            preset = preset,
-                            selected = preset == uiState.themePreset,
-                            isDark = previewDark,
-                            isOled = previewOled,
-                            onSelect = {
-                                haptics.click()
-                                onSetThemePreset(preset)
-                            },
+                    val isMiuix = uiState.uiStyle == AppUiStyle.MIUIX
+                    ExpressiveSegmentedItem(
+                        position = if (isMiuix) SegmentedPosition.FIRST else SegmentedPosition.SINGLE,
+                    ) {
+                        val styles = listOf(AppUiStyle.MATERIAL_EXPRESSIVE, AppUiStyle.MIUIX)
+                        ExpressiveConnectedToggleGroup(
+                            options = listOf(
+                                stringResource(R.string.settings_ui_style_material),
+                                stringResource(R.string.settings_ui_style_miuix),
+                            ),
+                            selectedIndex = styles.indexOf(uiState.uiStyle).coerceAtLeast(0),
+                            onSelected = { idx -> onSetUiStyle(styles[idx]) },
+                            height = 42.dp,
                         )
+                    }
+                    if (isMiuix) {
+                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_miuix_monet_title),
+                                subtitle = stringResource(R.string.settings_miuix_monet_subtitle),
+                                checked = uiState.miuixUseMonet,
+                                enabled = uiState.themeMode != AppThemeMode.OLED,
+                                onCheckedChange = onSetMiuixUseMonet,
+                            )
+                        }
+                    }
+                }
+
+                // 1. Visual Theme Studio (Material 3 Expressive Color Presets)
+                if (uiState.uiStyle == AppUiStyle.MATERIAL_EXPRESSIVE) {
+                    SectionHeader(
+                        title = stringResource(R.string.settings_theme_studio_title),
+                        subtitle = stringResource(R.string.settings_theme_studio_subtitle),
+                        modifier = Modifier.expressiveEntrance(2, screenKey),
+                    )
+
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressiveEntrance(3, screenKey),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                    ) {
+                        items(AppThemePreset.entries, key = { it.name }) { preset ->
+                            ThemePresetPreviewCard(
+                                preset = preset,
+                                selected = preset == uiState.themePreset,
+                                isDark = previewDark,
+                                isOled = previewOled,
+                                onSelect = {
+                                    haptics.click()
+                                    onSetThemePreset(preset)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -492,7 +527,6 @@ private fun ThemePresetPreviewCard(
     val titleRes = when (preset) {
         AppThemePreset.MIDNIGHT_CORAL -> R.string.theme_preset_midnight_coral
         AppThemePreset.DYNAMIC_MONET -> R.string.theme_preset_monet
-        AppThemePreset.MIUIX_HYPEROS -> R.string.theme_preset_miuix
         AppThemePreset.WARM_TUBE -> R.string.theme_preset_warm_tube
         AppThemePreset.STUDIO_MONOCHROME -> R.string.theme_preset_studio_mono
         AppThemePreset.EMERALD_MATCHA -> R.string.theme_preset_emerald_matcha
@@ -501,7 +535,6 @@ private fun ThemePresetPreviewCard(
     val subtitleRes = when (preset) {
         AppThemePreset.MIDNIGHT_CORAL -> R.string.theme_preset_midnight_coral_sub
         AppThemePreset.DYNAMIC_MONET -> R.string.theme_preset_monet_sub
-        AppThemePreset.MIUIX_HYPEROS -> R.string.theme_preset_miuix_sub
         AppThemePreset.WARM_TUBE -> R.string.theme_preset_warm_tube_sub
         AppThemePreset.STUDIO_MONOCHROME -> R.string.theme_preset_studio_mono_sub
         AppThemePreset.EMERALD_MATCHA -> R.string.theme_preset_emerald_matcha_sub
@@ -581,7 +614,7 @@ private fun ThemePresetPreviewCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(30.dp)
-                            .clip(RoundedCornerShape(if (preset == AppThemePreset.MIUIX_HYPEROS) 8.dp else 10.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(preview.primaryContainer)
                             .padding(horizontal = 7.dp, vertical = 6.dp),
                     ) {
