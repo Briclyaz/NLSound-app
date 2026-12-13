@@ -198,7 +198,17 @@ fun DspCurveCanvas(
             color = chartBgColor,
             border = BorderStroke(1.5.dp, borderColor),
         ) {
-            Canvas(
+            val basePath = remember { Path() }
+        val linePath = remember { Path() }
+        val fillPath = remember { Path() }
+        val baseDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+        val fillBrush = remember(accentColor) {
+            Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentColor.copy(alpha = 0.03f)))
+        }
+        val curveStroke = remember { Stroke(width = 5f, cap = StrokeCap.Round) }
+        val baseStroke = remember(baseDashEffect) { Stroke(width = 2.5f, pathEffect = baseDashEffect) }
+
+        Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(215.dp)
@@ -311,7 +321,7 @@ fun DspCurveCanvas(
                 )
 
                 if (basePoints.size >= 2) {
-                    val basePath = Path()
+                    basePath.reset()
                     basePoints.forEachIndexed { idx, pt ->
                         val x = indexToX(idx, basePoints.size, w)
                         val y = rawToY(pt.rawValue, minRaw, maxRaw, h)
@@ -325,13 +335,13 @@ fun DspCurveCanvas(
                     drawPath(
                         path = basePath,
                         color = baseLineColor,
-                        style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)),
+                        style = baseStroke,
                     )
                 }
 
                 if (count >= 2) {
-                    val linePath = Path()
-                    val fillPath = Path()
+                    linePath.reset()
+                    fillPath.reset()
                     val zeroY = rawToY(0.coerceIn(minRaw, maxRaw), minRaw, maxRaw, h)
                     workingPoints.indices.forEach { idx ->
                         val x = indexToX(idx, count, w)
@@ -352,11 +362,8 @@ fun DspCurveCanvas(
                             fillPath.close()
                         }
                     }
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(listOf(accentColor.copy(alpha = 0.28f), accentColor.copy(alpha = 0.03f))),
-                    )
-                    drawPath(path = linePath, color = accentColor, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                    drawPath(path = fillPath, brush = fillBrush)
+                    drawPath(path = linePath, color = accentColor, style = curveStroke)
                 }
 
                 workingPoints.forEachIndexed { idx, pt ->

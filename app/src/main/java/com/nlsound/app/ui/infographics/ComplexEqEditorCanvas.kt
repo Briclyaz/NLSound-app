@@ -200,7 +200,13 @@ fun ComplexEqEditorCanvas(
         border = BorderStroke(1.5.dp, leftColor.copy(alpha = if (isLocked) 0.25f else 0.55f)),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Canvas(
+            val reusableLinePath = remember { Path() }
+        val reusableFilterPath = remember { Path() }
+        val reusableFillPath = remember { Path() }
+        val reusableLeftPath = remember { Path() }
+        val reusableLeftFillPath = remember { Path() }
+
+        Canvas(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
@@ -377,61 +383,60 @@ fun ComplexEqEditorCanvas(
                     )
                 }
 
-                fun build77Path(values: List<Float>, mapY: (Float) -> Float): Path {
-                    val path = Path()
-                    if (values.isEmpty()) return path
-                    path.moveTo(0f, mapY(values[0]))
-                    for (i in values.indices) path.lineTo(fracToX(binXFracs[i]), mapY(values[i]))
-                    path.lineTo(size.width, mapY(values.last()))
-                    return path
+                fun build77PathInto(target: Path, values: List<Float>, mapY: (Float) -> Float): Path {
+                    target.reset()
+                    if (values.isEmpty()) return target
+                    target.moveTo(0f, mapY(values[0]))
+                    for (i in values.indices) target.lineTo(fracToX(binXFracs[i]), mapY(values[i]))
+                    target.lineTo(size.width, mapY(values.last()))
+                    return target
                 }
 
                 if (oemLeftDb.size == ComplexEqEngine.BIN_COUNT && oemLeftDb.any { abs(it) > 0.15f }) {
                     drawPath(
-                        path = build77Path(oemLeftDb, ::dbToY),
+                        path = build77PathInto(reusableLinePath, oemLeftDb, ::dbToY),
                         color = oemColor,
                         style = Stroke(width = 1.4.dp.toPx(), pathEffect = oemDash, cap = StrokeCap.Round),
                     )
                 }
 
                 if (selectedFilterCurve.size >= 2) {
-                    val fPath = Path()
-                    val fillPath = Path()
+                    reusableFilterPath.reset()
+                    reusableFillPath.reset()
                     selectedFilterCurve.forEachIndexed { idx, (xf, db) ->
                         val x = fracToX(xf)
                         val y = dbToY(db)
                         if (idx == 0) {
-                            fPath.moveTo(x, y)
-                            fillPath.moveTo(x, zeroY)
-                            fillPath.lineTo(x, y)
+                            reusableFilterPath.moveTo(x, y)
+                            reusableFillPath.moveTo(x, zeroY)
+                            reusableFillPath.lineTo(x, y)
                         } else {
-                            fPath.lineTo(x, y)
-                            fillPath.lineTo(x, y)
+                            reusableFilterPath.lineTo(x, y)
+                            reusableFillPath.lineTo(x, y)
                         }
                     }
-                    fillPath.lineTo(fracToX(selectedFilterCurve.last().first), zeroY)
-                    fillPath.close()
-                    drawPath(fillPath, color = filterPreviewColor.copy(alpha = 0.14f * activeAlpha))
-                    drawPath(fPath, color = filterPreviewColor.copy(alpha = 0.65f * activeAlpha), style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
+                    reusableFillPath.lineTo(fracToX(selectedFilterCurve.last().first), zeroY)
+                    reusableFillPath.close()
+                    drawPath(reusableFillPath, color = filterPreviewColor.copy(alpha = 0.14f * activeAlpha))
+                    drawPath(reusableFilterPath, color = filterPreviewColor.copy(alpha = 0.65f * activeAlpha), style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
                 }
 
                 if (showPhase && leftPhaseDeg.size == ComplexEqEngine.BIN_COUNT) {
-                    drawPath(build77Path(leftPhaseDeg, ::phaseToY), color = phaseColor, style = Stroke(width = 1.3.dp.toPx(), pathEffect = phaseDash, cap = StrokeCap.Round))
+                    drawPath(build77PathInto(reusableLinePath, leftPhaseDeg, ::phaseToY), color = phaseColor, style = Stroke(width = 1.3.dp.toPx(), pathEffect = phaseDash, cap = StrokeCap.Round))
                     if (rightPhaseDeg.size == ComplexEqEngine.BIN_COUNT && leftPhaseDeg.indices.any { abs(leftPhaseDeg[it] - rightPhaseDeg[it]) > 1.5f }) {
-                        drawPath(build77Path(rightPhaseDeg, ::phaseToY), color = rightColor.copy(alpha = 0.55f * activeAlpha), style = Stroke(width = 1.2.dp.toPx(), pathEffect = phaseDash, cap = StrokeCap.Round))
+                        drawPath(build77PathInto(reusableLinePath, rightPhaseDeg, ::phaseToY), color = rightColor.copy(alpha = 0.55f * activeAlpha), style = Stroke(width = 1.2.dp.toPx(), pathEffect = phaseDash, cap = StrokeCap.Round))
                     }
                 }
 
                 if (leftDb.size >= 2) {
-                    val pathL = build77Path(leftDb, ::dbToY)
-                    val fillL = Path().apply {
-                        addPath(pathL)
-                        lineTo(size.width, zeroY)
-                        lineTo(0f, zeroY)
-                        close()
-                    }
+                    val pathL = build77PathInto(reusableLeftPath, leftDb, ::dbToY)
+                    reusableLeftFillPath.reset()
+                    reusableLeftFillPath.addPath(pathL)
+                    reusableLeftFillPath.lineTo(size.width, zeroY)
+                    reusableLeftFillPath.lineTo(0f, zeroY)
+                    reusableLeftFillPath.close()
                     drawPath(
-                        path = fillL,
+                        path = reusableLeftFillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(leftColor.copy(alpha = 0.22f * activeAlpha), leftColor.copy(alpha = 0.03f * activeAlpha)),
                             startY = padTopPx,
@@ -442,7 +447,7 @@ fun ComplexEqEditorCanvas(
                 }
 
                 if (channelsDiffer && rightDb.size >= 2) {
-                    drawPath(build77Path(rightDb, ::dbToY), color = rightColor.copy(alpha = activeAlpha), style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    drawPath(build77PathInto(reusableLinePath, rightDb, ::dbToY), color = rightColor.copy(alpha = activeAlpha), style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
 
                 cursorXFrac?.let { cx ->

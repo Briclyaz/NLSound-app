@@ -1,5 +1,7 @@
 package com.nlsound.app.ui.components
 
+import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -7,22 +9,93 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+fun rememberSystemAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+}
+
+/**
+ * Odometer-style vertical slide+fade numeric counter that respects Android's system animator scale
+ * and renders zero overhead when idle or when animations are disabled.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AnimatedNumericText(
+    value: String,
+    style: TextStyle,
+    color: Color,
+    fontWeight: FontWeight? = null,
+    modifier: Modifier = Modifier,
+) {
+    val animEnabled = rememberSystemAnimationsEnabled()
+    if (!animEnabled) {
+        Text(
+            text = value,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+            modifier = modifier,
+        )
+        return
+    }
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = value,
+        transitionSpec = {
+            val prevNum = initialState.filter { it.isDigit() || it == '-' }.toLongOrNull()
+            val nextNum = targetState.filter { it.isDigit() || it == '-' }.toLongOrNull()
+            val up = if (prevNum != null && nextNum != null) nextNum >= prevNum else true
+            (slideInVertically(motion.fastSpatialSpec()) { h -> if (up) h / 2 else -h / 2 } +
+                fadeIn(motion.fastEffectsSpec()))
+                .togetherWith(
+                    slideOutVertically(motion.fastSpatialSpec()) { h -> if (up) -h / 2 else h / 2 } +
+                        fadeOut(motion.fastEffectsSpec()),
+                )
+        },
+        modifier = modifier,
+        label = "odometerNumeric",
+    ) { target ->
+        Text(
+            text = target,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
 
 /**
  * Tracks screen IDs whose first-open staggered entrance has already played in this session,
@@ -66,8 +139,9 @@ fun Modifier.expressiveEntrance(
     staggerDelayMs: Long = 38L,
 ): Modifier = composed {
     val registry = LocalVisitedScreens.current
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val alreadyVisited = remember(screenKey) { registry.isVisited(screenKey) }
-    if (alreadyVisited || index > 7) return@composed this
+    if (!animationsEnabled || alreadyVisited || index > 7) return@composed this
 
     val density = LocalDensity.current
     val slideOffsetPx = with(density) { 20.dp.toPx() }

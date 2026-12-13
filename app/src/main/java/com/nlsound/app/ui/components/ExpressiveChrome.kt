@@ -876,9 +876,20 @@ fun ExpressiveActionButtonGroup(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            val pressScale by animateFloatAsState(
+                targetValue = if (isPressed && item.enabled) 0.972f else 1f,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "btnPressScale",
+            )
             val itemModifier = Modifier
                 .weight(item.weight)
                 .heightIn(min = height)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
             val onPress: () -> Unit = {
                 if (item.isDestructive) haptics.reset() else haptics.click()
                 item.onClick()
@@ -888,6 +899,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
@@ -904,6 +916,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -924,6 +937,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     contentPadding = contentPadding,
                     modifier = itemModifier,
@@ -941,6 +955,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (item.enabled) 0.55f else 0.25f)),
                     contentPadding = contentPadding,
@@ -1028,12 +1043,27 @@ fun ExpressiveConnectedToggleGroup(
                 bottomEnd = endCorner,
             )
 
+            val segInteraction = remember { MutableInteractionSource() }
+            val segPressed by segInteraction.collectIsPressedAsState()
+            val segScale by animateFloatAsState(
+                targetValue = if (segPressed) 0.965f else 1f,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "toggleScale",
+            )
             Box(
                 modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
                     .heightIn(min = height)
+                    .graphicsLayer {
+                        scaleX = segScale
+                        scaleY = segScale
+                    }
                     .clip(segShape)
                     .background(bg)
-                    .clickable(role = Role.RadioButton) {
+                    .clickable(
+                        interactionSource = segInteraction,
+                        indication = null,
+                        role = Role.RadioButton,
+                    ) {
                         if (!isSelected) {
                             haptics.click()
                             onSelected(index)

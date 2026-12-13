@@ -1,5 +1,8 @@
 package com.nlsound.app.ui.infographics
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +153,19 @@ fun VolumeCurveChart(
                 )
             }
 
+            val stockPath = remember { Path() }
+            val pPath = remember { Path() }
+            val fillPath = remember { Path() }
+            val stockDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) }
+            val patchFillBrush = remember(accent) {
+                Brush.verticalGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent))
+            }
+            val patchReveal by animateFloatAsState(
+                targetValue = if (isPatchedActive) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                label = "volPatchReveal",
+            )
+
             Canvas(modifier = Modifier.fillMaxWidth().height(116.dp)) {
                 val padX = 10.dp.toPx()
                 val padY = 10.dp.toPx()
@@ -170,7 +187,7 @@ fun VolumeCurveChart(
                 }
 
                 // Stock curve (dashed)
-                val stockPath = Path()
+                stockPath.reset()
                 stockPoints.forEachIndexed { i, pt ->
                     val p = mapPt(pt)
                     if (i == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
@@ -180,15 +197,15 @@ fun VolumeCurveChart(
                     color = stockColor,
                     style = Stroke(
                         width = 2.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f)),
+                        pathEffect = stockDash,
                         cap = StrokeCap.Round,
                     ),
                 )
 
-                // Patched curve (solid + soft gradient)
-                if (isPatchedActive && patchedPoints.size >= 2) {
-                    val pPath = Path()
-                    val fillPath = Path()
+                // Patched curve (solid + soft gradient with spring reveal)
+                if (patchReveal > 0.02f && patchedPoints.size >= 2) {
+                    pPath.reset()
+                    fillPath.reset()
                     patchedPoints.forEachIndexed { i, pt ->
                         val p = mapPt(pt)
                         if (i == 0) {
@@ -204,13 +221,14 @@ fun VolumeCurveChart(
                             fillPath.close()
                         }
                     }
+                    drawPath(path = fillPath, brush = patchFillBrush, alpha = patchReveal)
                     drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent)),
+                        path = pPath,
+                        color = accent.copy(alpha = patchReveal),
+                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
                     )
-                    drawPath(path = pPath, color = accent, style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round))
                     patchedPoints.forEach { pt ->
-                        drawCircle(color = accent, radius = 3.5.dp.toPx(), center = mapPt(pt))
+                        drawCircle(color = accent.copy(alpha = patchReveal), radius = 3.5.dp.toPx() * patchReveal, center = mapPt(pt))
                     }
                 }
             }
@@ -265,6 +283,19 @@ fun HpfResponseChart(
                 )
             }
 
+            val path25 = remember { Path() }
+            val path4 = remember { Path() }
+            val fill4 = remember { Path() }
+            val hpfDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) }
+            val hpfFillBrush = remember(accent) {
+                Brush.verticalGradient(listOf(accent.copy(alpha = 0.25f), Color.Transparent))
+            }
+            val activeMorph by animateFloatAsState(
+                targetValue = if (is4HzActive) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                label = "hpfMorph",
+            )
+
             Canvas(modifier = Modifier.fillMaxWidth().height(112.dp)) {
                 val padX = 10.dp.toPx()
                 val padY = 10.dp.toPx()
@@ -291,24 +322,24 @@ fun HpfResponseChart(
                 }
 
                 // Stock 25 Hz curve
-                val path25 = Path()
+                path25.reset()
                 curve25.forEachIndexed { idx, (f, db) ->
                     val p = mapPoint(f, db)
                     if (idx == 0) path25.moveTo(p.x, p.y) else path25.lineTo(p.x, p.y)
                 }
                 drawPath(
                     path = path25,
-                    color = if (is4HzActive) warnColor.copy(alpha = 0.55f) else warnColor,
+                    color = warnColor.copy(alpha = 1f - 0.45f * activeMorph),
                     style = Stroke(
-                        width = if (is4HzActive) 2.dp.toPx() else 2.6.dp.toPx(),
-                        pathEffect = if (is4HzActive) PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) else null,
+                        width = (2.6f - 0.6f * activeMorph).dp.toPx(),
+                        pathEffect = if (is4HzActive) hpfDash else null,
                         cap = StrokeCap.Round,
                     ),
                 )
 
                 // Patched 4 Hz curve
-                val path4 = Path()
-                val fill4 = Path()
+                path4.reset()
+                fill4.reset()
                 curve4.forEachIndexed { idx, (f, db) ->
                     val p = mapPoint(f, db)
                     if (idx == 0) {
@@ -324,16 +355,13 @@ fun HpfResponseChart(
                         fill4.close()
                     }
                 }
-                if (is4HzActive) {
-                    drawPath(
-                        path = fill4,
-                        brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.25f), Color.Transparent)),
-                    )
+                if (activeMorph > 0.02f) {
+                    drawPath(path = fill4, brush = hpfFillBrush, alpha = activeMorph)
                 }
                 drawPath(
                     path = path4,
-                    color = if (is4HzActive) accent else accent.copy(alpha = 0.45f),
-                    style = Stroke(width = if (is4HzActive) 2.8.dp.toPx() else 1.8.dp.toPx(), cap = StrokeCap.Round),
+                    color = accent.copy(alpha = 0.45f + 0.55f * activeMorph),
+                    style = Stroke(width = (1.8f + 1.0f * activeMorph).dp.toPx(), cap = StrokeCap.Round),
                 )
             }
 
@@ -384,6 +412,11 @@ fun BitDepthDrcChart(
                     fontWeight = FontWeight.Bold,
                 )
             }
+            val animatedFill by animateFloatAsState(
+                targetValue = fillFrac,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
+                label = "bitDepthFill",
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -393,7 +426,7 @@ fun BitDepthDrcChart(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fillFrac)
+                        .fillMaxWidth(animatedFill.coerceIn(0.05f, 1f))
                         .height(10.dp)
                         .clip(RoundedCornerShape(50))
                         .background(

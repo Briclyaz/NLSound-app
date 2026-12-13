@@ -1,20 +1,23 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -24,9 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +88,7 @@ fun RecoveryCenterScreen(
 
     RememberScreenFirstOpenEffect(screenKey)
 
+    var historyExpanded by rememberSaveable { mutableStateOf(false) }
     var expandedTxId by remember { mutableStateOf<Long?>(null) }
     var showFullStockDialog by remember { mutableStateOf(false) }
     var showClearDolbyDialog by remember { mutableStateOf(false) }
@@ -173,14 +179,13 @@ fun RecoveryCenterScreen(
     }
 
     AdaptiveContentContainer {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // SHA-256 Backups & Dolby Golden Stock Segmented Group
+            // SHA-256 Backups & Dolby Golden Stock Segmented Group
+            item(key = "backups") {
                 val backup = uiState.publicBackupStatus
                 val goldenReady = dax.env?.goldenBackupExists == true || backup.dolbyGoldenExists
                 BentoCard(
@@ -239,8 +244,10 @@ fun RecoveryCenterScreen(
                         )
                     }
                 }
+            }
 
-                // Integrity Guard Status & Ignored Exceptions Card
+            // Integrity Guard Status & Ignored Exceptions Card
+            item(key = "integrity") {
                 val integrity = uiState.integrityReport
                 val (intLabel, intFg, intBg) = when (integrity.status) {
                     IntegrityStatus.HEALTHY -> Triple(stringResource(R.string.integrity_status_ok), palette.ok, palette.okContainer)
@@ -346,8 +353,10 @@ fun RecoveryCenterScreen(
                         )
                     }
                 }
+            }
 
-                // Unified Reset & Reboot Controls
+            // Unified Reset & Reboot Controls
+            item(key = "reset_controls") {
                 BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -409,161 +418,224 @@ fun RecoveryCenterScreen(
                         )
                     }
                 }
+            }
 
-                // Transaction Audit History (Segmented Expressive List)
-                SectionHeader(
-                    title = stringResource(R.string.recovery_history_title),
-                    subtitle = stringResource(R.string.recovery_history_subtitle, uiState.history.size),
-                    modifier = Modifier.expressiveEntrance(2, screenKey),
+            // Collapsible Transaction Audit History Header
+            item(key = "history_header") {
+                val chevronRotation by animateFloatAsState(
+                    targetValue = if (historyExpanded) 180f else 0f,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "historyChevron",
                 )
-
-                if (uiState.history.isEmpty()) {
-                    BentoCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expressiveEntrance(3, screenKey),
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(2, screenKey),
+                    onClick = { historyExpanded = !historyExpanded },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.recovery_history_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    ExpressiveSegmentedColumn(
-                        modifier = Modifier.expressiveEntrance(3, screenKey),
-                    ) {
-                        uiState.history.forEachIndexed { idx, tx ->
-                            val pos = when {
-                                uiState.history.size == 1 -> SegmentedPosition.SINGLE
-                                idx == 0 -> SegmentedPosition.FIRST
-                                idx == uiState.history.lastIndex -> SegmentedPosition.LAST
-                                else -> SegmentedPosition.MIDDLE
-                            }
-                            val expanded = expandedTxId == tx.id
-                            val triggerLabel = when (tx.trigger) {
-                                TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
-                                TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
-                                TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
-                                TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
-                                TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
-                                TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
-                                TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
-                                TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
-                                TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
-                            }
-
-                            ExpressiveSegmentedItem(
-                                position = pos,
-                                onClick = { expandedTxId = if (expanded) null else tx.id },
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    StatusPill(
-                                        text = triggerLabel,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    )
-                                    Text(
-                                        text = dateFormatter.format(Date(tx.timestampMillis)),
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            ExpressiveShapeBadge(
+                                icon = AppIcons.History,
+                                kind = ExpressiveShapeKind.COOKIE_7,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = tx.summary.ifBlank { "#${tx.id}" },
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = stringResource(R.string.recovery_history_title),
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = stringResource(
-                                        R.string.recovery_tx_counts,
-                                        tx.fileChanges.size,
-                                        tx.propChanges.size,
-                                        tx.alsaChanges.size + tx.sysfsChanges.size,
-                                    ),
+                                    text = stringResource(R.string.recovery_history_subtitle, uiState.history.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StatusPill(
+                                text = uiState.history.size.toString(),
+                                color = MaterialTheme.colorScheme.primary,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                mono = true,
+                            )
+                            Icon(
+                                imageVector = AppIcons.ChevronDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (historyExpanded) {
+                if (uiState.history.isEmpty()) {
+                    item(key = "history_empty") {
+                        BentoCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.recovery_history_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        items = uiState.history,
+                        key = { _, tx -> "tx_${tx.id}" },
+                    ) { idx, tx ->
+                        val pos = when {
+                            uiState.history.size == 1 -> SegmentedPosition.SINGLE
+                            idx == 0 -> SegmentedPosition.FIRST
+                            idx == uiState.history.lastIndex -> SegmentedPosition.LAST
+                            else -> SegmentedPosition.MIDDLE
+                        }
+                        val expanded = expandedTxId == tx.id
+                        val triggerLabel = when (tx.trigger) {
+                            TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
+                            TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
+                            TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
+                            TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
+                            TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
+                            TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
+                            TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
+                            TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
+                            TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
+                        }
+
+                        ExpressiveSegmentedItem(
+                            position = pos,
+                            modifier = Modifier.animateItem(),
+                            onClick = { expandedTxId = if (expanded) null else tx.id },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StatusPill(
+                                    text = triggerLabel,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                )
+                                Text(
+                                    text = dateFormatter.format(Date(tx.timestampMillis)),
                                     style = MaterialTheme.typography.labelSmall.tabularMono(),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = tx.summary.ifBlank { "#${tx.id}" },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.recovery_tx_counts,
+                                    tx.fileChanges.size,
+                                    tx.propChanges.size,
+                                    tx.alsaChanges.size + tx.sysfsChanges.size,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
 
-                                AnimatedVisibility(
-                                    visible = expanded,
-                                    enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-                                ) {
-                                    Column {
-                                        Spacer(Modifier.height(10.dp))
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                                        Spacer(Modifier.height(10.dp))
+                            AnimatedVisibility(
+                                visible = expanded,
+                                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                                exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                            ) {
+                                Column {
+                                    Spacer(Modifier.height(10.dp))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                    Spacer(Modifier.height(10.dp))
 
-                                        tx.fileChanges.forEach { fc ->
-                                            Text(
-                                                text = "${fc.action}: ${fc.originalPath}",
-                                                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (fc.unifiedDiff.isNotBlank()) {
-                                                Spacer(Modifier.height(4.dp))
-                                                ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 40)
-                                            }
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-
-                                        if (tx.propChanges.isNotEmpty()) {
-                                            tx.propChanges.forEach { p ->
-                                                Text(
-                                                    text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-
-                                        if (tx.alsaChanges.isNotEmpty()) {
-                                            tx.alsaChanges.forEach { a ->
-                                                Text(
-                                                    text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Spacer(Modifier.height(8.dp))
-                                        }
-
-                                        ExpressiveActionButtonGroup(
-                                            items = listOf(
-                                                ExpressiveActionItem(
-                                                    label = stringResource(R.string.recovery_undo_tx_action),
-                                                    style = ExpressiveButtonStyle.OUTLINED,
-                                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
-                                                    onClick = { confirmUndoTx = tx },
-                                                ),
-                                                ExpressiveActionItem(
-                                                    label = stringResource(R.string.recovery_restore_tx_action),
-                                                    style = ExpressiveButtonStyle.TONAL,
-                                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
-                                                    onClick = { confirmRestoreTx = tx },
-                                                ),
-                                            ),
-                                            height = 40.dp,
+                                    tx.fileChanges.forEach { fc ->
+                                        Text(
+                                            text = "${fc.action}: ${fc.originalPath}",
+                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (fc.unifiedDiff.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 40)
+                                        }
+                                        Spacer(Modifier.height(8.dp))
                                     }
+
+                                    if (tx.propChanges.isNotEmpty()) {
+                                        tx.propChanges.forEach { p ->
+                                            Text(
+                                                text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
+                                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+
+                                    if (tx.alsaChanges.isNotEmpty()) {
+                                        tx.alsaChanges.forEach { a ->
+                                            Text(
+                                                text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
+                                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+
+                                    ExpressiveActionButtonGroup(
+                                        items = listOf(
+                                            ExpressiveActionItem(
+                                                label = stringResource(R.string.recovery_undo_tx_action),
+                                                style = ExpressiveButtonStyle.OUTLINED,
+                                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                onClick = { confirmUndoTx = tx },
+                                            ),
+                                            ExpressiveActionItem(
+                                                label = stringResource(R.string.recovery_restore_tx_action),
+                                                style = ExpressiveButtonStyle.TONAL,
+                                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                onClick = { confirmRestoreTx = tx },
+                                            ),
+                                        ),
+                                        height = 40.dp,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-
-                Spacer(Modifier.height(14.dp))
             }
         }
+    }
 }

@@ -1,5 +1,8 @@
 package com.nlsound.app.ui.infographics
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
+import com.nlsound.app.ui.components.AnimatedNumericText
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.TinymixCheckReport
@@ -46,6 +53,18 @@ fun TinymixVerificationGauge(
     val absent = report.absentCount
     val pct = if (total > 0) ((ok * 100f) / total).toInt() else 0
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val animEnabled = rememberSystemAnimationsEnabled()
+    val revealProgress = remember { Animatable(if (animEnabled) 0f else 1f) }
+    LaunchedEffect(total, ok, mismatch, absent, animEnabled) {
+        if (!animEnabled) {
+            revealProgress.snapTo(1f)
+        } else {
+            revealProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
+            )
+        }
+    }
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -72,7 +91,7 @@ fun TinymixVerificationGauge(
                 )
 
                 if (total > 0) {
-                    val sweepTotal = 270f
+                    val sweepTotal = 270f * revealProgress.value
                     var cursor = 135f
                     val parts = listOf(
                         ok to palette.ok,
@@ -97,8 +116,8 @@ fun TinymixVerificationGauge(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (total > 0) "$pct%" else "—",
+                AnimatedNumericText(
+                    value = if (total > 0) "$pct%" else "—",
                     style = MaterialTheme.typography.titleLarge.tabularMono(),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,

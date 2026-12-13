@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -160,14 +161,13 @@ private fun DiagnosticsOverviewTab(
     var tinymixFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Mismatch, 2=OK, 3=Absent
     var showRawTee by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Quick Controls Bar
+        item(key = "quick_controls") {
         BentoCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -244,14 +244,20 @@ private fun DiagnosticsOverviewTab(
             )
         }
 
+        }
+
         // Infographic Suite #1: Full 5-Stage Live Audio Signal Pipeline
+        item(key = "pipeline") {
         AudioPipelineDiagramCard(
             snapshot = pipelineSnapshot,
             compact = false,
             modifier = Modifier.expressiveEntrance(2, screenKey),
         )
+        }
 
         // Device & Hardware Identity (Marketing Name, Technical SKU, SoC, Codec & SmartPA)
+        item(key = "device_hw") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(
             title = stringResource(R.string.diag_device_identity_title),
             subtitle = stringResource(R.string.diag_device_identity_subtitle),
@@ -296,7 +302,12 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
+        }
+        }
+
         // AudioFlinger Alignment & Active Output Thread
+        item(key = "audioflinger") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(
             title = stringResource(R.string.diag_af_title),
             subtitle = stringResource(R.string.diag_af_subtitle),
@@ -460,7 +471,11 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
+        }
+        }
+
         // Active PCM Streams & Bluetooth A2DP Bento Pair
+        item(key = "streams_bt") {
         AdaptiveBentoPair(
             first = { mod ->
                 BentoCard(modifier = mod) {
@@ -541,7 +556,11 @@ private fun DiagnosticsOverviewTab(
             },
         )
 
+        }
+
         // Infographic Suite #5: ALSA tinymix Verification Gauge + Filterable Table
+        item(key = "tinymix") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(
             title = stringResource(R.string.diag_tinymix_title),
             subtitle = stringResource(R.string.diag_tinymix_subtitle, diag.tinymix.cardId),
@@ -625,7 +644,12 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
+        }
+        }
+
         // Dolby Atmos Stack Telemetry, Health Check & param.tee Live Verification
+        item(key = "dolby_stack") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
             dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
         }
@@ -736,26 +760,30 @@ private fun DiagnosticsOverviewTab(
                 }
             }
         }
+        }
+        }
 
         if (uiState.integrityReport.passiveAudioModules.isNotEmpty()) {
-            SectionHeader(
-                title = stringResource(R.string.diag_other_audio_mods_title),
-                subtitle = stringResource(R.string.diag_other_audio_mods_subtitle),
-            )
-            BentoCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    uiState.integrityReport.passiveAudioModules.forEach { mod ->
-                        AdaptiveKeyValueRow(
-                            label = mod.name,
-                            value = mod.moduleId,
-                            monoValue = true,
-                        )
+            item(key = "passive_modules") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.diag_other_audio_mods_title),
+                        subtitle = stringResource(R.string.diag_other_audio_mods_subtitle),
+                    )
+                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            uiState.integrityReport.passiveAudioModules.forEach { mod ->
+                                AdaptiveKeyValueRow(
+                                    label = mod.name,
+                                    value = mod.moduleId,
+                                    monoValue = true,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(12.dp))
     }
 }
 

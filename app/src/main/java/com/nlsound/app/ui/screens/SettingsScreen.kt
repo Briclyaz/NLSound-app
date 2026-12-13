@@ -18,13 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -131,14 +129,14 @@ fun SettingsScreen(
     }
 
     AdaptiveContentContainer {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-                // 0. UI Design System Engine (Material 3 Expressive vs Native MIUIX / HyperOS)
+            // 0. UI Design System Engine (Material 3 Expressive vs Native MIUIX / HyperOS)
+            item(key = "ui_style") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_ui_style_title),
                     subtitle = stringResource(R.string.settings_ui_style_subtitle),
@@ -164,7 +162,7 @@ fun SettingsScreen(
                     }
                     if (isMiuix) {
                         ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsToggleRow(
+                            SettingsSwitchRow(
                                 title = stringResource(R.string.settings_miuix_monet_title),
                                 subtitle = stringResource(R.string.settings_miuix_monet_subtitle),
                                 checked = uiState.miuixUseMonet,
@@ -174,38 +172,46 @@ fun SettingsScreen(
                         }
                     }
                 }
+                }
+            }
 
-                // 1. Visual Theme Studio (Material 3 Expressive Color Presets)
-                if (uiState.uiStyle == AppUiStyle.MATERIAL_EXPRESSIVE) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_theme_studio_title),
-                        subtitle = stringResource(R.string.settings_theme_studio_subtitle),
-                        modifier = Modifier.expressiveEntrance(2, screenKey),
-                    )
+            // 1. Visual Theme Studio (Material 3 Expressive Color Presets)
+            if (uiState.uiStyle == AppUiStyle.MATERIAL_EXPRESSIVE) {
+                item(key = "theme_studio") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionHeader(
+                            title = stringResource(R.string.settings_theme_studio_title),
+                            subtitle = stringResource(R.string.settings_theme_studio_subtitle),
+                            modifier = Modifier.expressiveEntrance(2, screenKey),
+                        )
 
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expressiveEntrance(3, screenKey),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp),
-                    ) {
-                        items(AppThemePreset.entries, key = { it.name }) { preset ->
-                            ThemePresetPreviewCard(
-                                preset = preset,
-                                selected = preset == uiState.themePreset,
-                                isDark = previewDark,
-                                isOled = previewOled,
-                                onSelect = {
-                                    haptics.click()
-                                    onSetThemePreset(preset)
-                                },
-                            )
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressiveEntrance(3, screenKey),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(AppThemePreset.entries, key = { it.name }) { preset ->
+                                ThemePresetPreviewCard(
+                                    preset = preset,
+                                    selected = preset == uiState.themePreset,
+                                    isDark = previewDark,
+                                    isOled = previewOled,
+                                    onSelect = {
+                                        haptics.click()
+                                        onSetThemePreset(preset)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
+            }
 
-                // 2. Display, Brightness, Refresh Rate, Language & Haptics (Android 16 Segmented List)
+            // 2. Display, Brightness, Refresh Rate, Language & Haptics (Android 16 Segmented List)
+            item(key = "appearance") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_appearance_title),
                     modifier = Modifier.expressiveEntrance(2, screenKey),
@@ -284,8 +290,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
+            }
 
-                // 3. Safety & Expert Mode
+            // 3. Safety & Expert Mode
+            item(key = "safety") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_safety_title),
                     subtitle = stringResource(R.string.settings_safety_subtitle),
@@ -320,8 +330,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
+            }
 
-                // 4. Dolby Atmos Engine Behavior (Segmented List)
+            // 4. Dolby Atmos Engine Behavior (Segmented List)
+            item(key = "dolby_engine") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_dolby_title),
                     subtitle = stringResource(R.string.settings_dolby_subtitle),
@@ -392,8 +406,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
+            }
 
-                // 5. System Profile JSON Backup / Portability
+            // 5. System Profile JSON Backup / Portability
+            item(key = "profile_io") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_profiles_title),
                     subtitle = stringResource(R.string.settings_profiles_subtitle),
@@ -417,8 +435,12 @@ fun SettingsScreen(
                         )
                     }
                 }
+                }
+            }
 
-                // 6. Recovery Center & About (Segmented Group)
+            // 6. Recovery Center & About (Segmented Group)
+            item(key = "more") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(title = stringResource(R.string.settings_more_title))
                 ExpressiveSegmentedColumn {
                     ExpressiveSegmentedItem(position = SegmentedPosition.FIRST, onClick = onOpenRecoveryCenter) {
@@ -505,9 +527,10 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                }
             }
         }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -771,6 +794,7 @@ private fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -791,6 +815,6 @@ private fun SettingsSwitchRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        ExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        ExpressiveSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }

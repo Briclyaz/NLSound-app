@@ -36,6 +36,7 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.AnimatedNumericText
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
@@ -645,13 +646,11 @@ private fun HeroMetricChip(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Text(
-                text = value,
+            AnimatedNumericText(
+                value = value,
                 style = MaterialTheme.typography.headlineMedium.tabularMono(),
                 fontWeight = FontWeight.ExtraBold,
                 color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
             )
             Text(
                 text = label,

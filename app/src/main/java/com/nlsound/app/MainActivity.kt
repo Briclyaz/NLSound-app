@@ -93,6 +93,8 @@ import com.nlsound.app.ui.theme.NLSoundTheme
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.util.Locale
 
@@ -114,6 +116,15 @@ private enum class RootGateState {
     ROOT_BLOCKED,
     MAIN,
 }
+
+private data class AppChromeThemeSlice(
+    val uiStyle: AppUiStyle,
+    val miuixUseMonet: Boolean,
+    val themeMode: com.nlsound.app.ui.theme.AppThemeMode,
+    val themePreset: com.nlsound.app.ui.theme.AppThemePreset,
+    val refreshRateMode: com.nlsound.app.ui.theme.RefreshRateMode,
+    val hapticsEnabled: Boolean,
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -139,19 +150,43 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val initial = viewModel.uiState.value
+            val initialSlice = remember {
+                AppChromeThemeSlice(
+                    uiStyle = initial.uiStyle,
+                    miuixUseMonet = initial.miuixUseMonet,
+                    themeMode = initial.themeMode,
+                    themePreset = initial.themePreset,
+                    refreshRateMode = initial.refreshRateMode,
+                    hapticsEnabled = initial.hapticsEnabled,
+                )
+            }
+            val themeSlice by remember(viewModel) {
+                viewModel.uiState
+                    .map { st ->
+                        AppChromeThemeSlice(
+                            uiStyle = st.uiStyle,
+                            miuixUseMonet = st.miuixUseMonet,
+                            themeMode = st.themeMode,
+                            themePreset = st.themePreset,
+                            refreshRateMode = st.refreshRateMode,
+                            hapticsEnabled = st.hapticsEnabled,
+                        )
+                    }
+                    .distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = initialSlice)
             var maxRefreshRateHz by remember { mutableIntStateOf(60) }
 
-            LaunchedEffect(uiState.refreshRateMode) {
-                maxRefreshRateHz = DisplayRefreshRateController.apply(this@MainActivity, uiState.refreshRateMode)
+            LaunchedEffect(themeSlice.refreshRateMode) {
+                maxRefreshRateHz = DisplayRefreshRateController.apply(this@MainActivity, themeSlice.refreshRateMode)
             }
 
-            CompositionLocalProvider(LocalHapticEnabled provides uiState.hapticsEnabled) {
+            CompositionLocalProvider(LocalHapticEnabled provides themeSlice.hapticsEnabled) {
                 NLSoundTheme(
-                    uiStyle = uiState.uiStyle,
-                    miuixUseMonet = uiState.miuixUseMonet,
-                    themeMode = uiState.themeMode,
-                    themePreset = uiState.themePreset,
+                    uiStyle = themeSlice.uiStyle,
+                    miuixUseMonet = themeSlice.miuixUseMonet,
+                    themeMode = themeSlice.themeMode,
+                    themePreset = themeSlice.themePreset,
                 ) {
                     NLSoundAppRoot(
                         viewModel = viewModel,
@@ -552,7 +587,11 @@ private fun NLSoundAppRoot(
                         }
                     }
 
-                    val miuixBackdrop = if (uiState.uiStyle == AppUiStyle.MIUIX) rememberLayerBackdrop() else null
+                    val miuixBackdrop = if (uiState.uiStyle == AppUiStyle.MIUIX && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                        rememberLayerBackdrop()
+                    } else {
+                        null
+                    }
                     CompositionLocalProvider(LocalMiuixBackdrop provides miuixBackdrop) {
                         if (useRail) {
                             Row(modifier = Modifier.fillMaxSize()) {
