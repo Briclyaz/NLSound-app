@@ -1218,7 +1218,7 @@ object PureKotlinRootOps {
         return ExternalModInfo(ConfigSourceType.OEM_STOCK, "", activeXmlPath, activeSha, oemSha, conflict, lastCommittedSha)
     }
 
-    private fun readTrueOemStockBytes(activeXmlPath: String): ByteArray? {
+    fun readTrueOemStockBytes(activeXmlPath: String): ByteArray? {
         val segments = activeXmlPath.removePrefix("/").split("/")
         if (segments.size < 2) return null
         val partition = "/${segments[0]}"
@@ -1475,6 +1475,158 @@ object PureKotlinRootOps {
             }
             ""
         }.getOrDefault("")
+    }
+
+    // --- Integrity Guard UID-0 Probe ---
+
+    fun collectIntegrityProbe(
+        targetPaths: List<String>,
+        managedPropKeys: List<String>,
+        checkOemStock: Boolean,
+    ): IntegrityProbeSnapshot {
+        val currentBootId = readBootId()
+        val currentRomFp = getSystemProperty("ro.build.fingerprint")
+        val bootAlert = runCatching { File(RootPaths.INTEGRITY_BOOT_ALERT_FILE).readText().trim() }.getOrDefault("")
+
+        val root = File(RootPaths.MODULES_ROOT)
+        val activeModuleDirs = if (root.isDirectory) {
+            root.listFiles()?.filter {
+                it.isDirectory &&
+                    it.name != RootPaths.COMPANION_MODULE_ID &&
+                    !File(it, "disable").exists() &&
+                    !File(it, "remove").exists()
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val activeModules = activeModuleDirs.map { mod ->
+            val id = mod.name
+            val propName = parseModulePropName(File(mod, "module.prop")) ?: id
+            val isLegacyNl = id.equals(RootPaths.LEGACY_NLSOUND_MODULE_ID, ignoreCase = true) ||
+                propName.contains("nlsound", ignoreCase = true)
+            val isStandaloneDax = id.equals(RootPaths.STANDALONE_DAXTUNE_MODULE_ID, ignoreCase = true)
+            val isAml = id.equals(RootPaths.AML_MODULE_ID, ignoreCase = true) ||
+                propName.contains("audio modification library", ignoreCase = true)
+            val touchesAudio = isLegacyNl || isStandaloneDax || isAml || mod.walkTopDown().maxDepth(5).any { f ->
+                if (!f.isFile) return@any false
+                val n = f.name.lowercase()
+                n.contains("mixer_paths") ||
+                    n.contains("audio_policy") ||
+                    n.contains("audio_effects") ||
+                    n.contains("resourcemanager") ||
+                    n.contains("dax-default") ||
+                    n.contains("dax_default") ||
+                    n.endsWith(".acdb")
+            }
+            val modProps = LinkedHashMap<String, String>()
+            val propFile = File(mod, "system.prop")
+            if (propFile.isFile) {
+                runCatching {
+                    propFile.readLines().forEach { raw ->
+                        val line = raw.trim()
+                        if (line.isEmpty() || line.startsWith("#")) return@forEach
+                        val eq = line.indexOf('=')
+                        if (eq <= 0) return@forEach
+                        val k = line.substring(0, eq).trim()
+                        val v = line.substring(eq + 1).trim()
+                        if (k.isNotEmpty()) modProps[k] = v
+                    }
+                }
+            }
+            IntegrityModuleSummary(
+                moduleId = id,
+                name = propName,
+                isLegacyNlsound = isLegacyNl,
+                isStandaloneDaxTune = isStandaloneDax,
+                isAml = isAml,
+                touchesAudioFiles = touchesAudio,
+                overriddenPropKeys = modProps,
+            )
+        }
+        val nameById = activeModules.associate { it.moduleId to it.name }
+
+        val mountLines = runCatching { File("/proc/1/mountinfo").readLines() }.getOrDefault(emptyList())
+        val attributions = LinkedHashMap<String, TargetAttributionInfo>()
+
+        for (targetPath in targetPaths) {
+            val file = File(targetPath)
+            val liveBytes = runCatching { if (file.isFile) file.readBytes() else null }.getOrNull()
+            val liveSha = liveBytes?.sha256Hex().orEmpty()
+            val oemSha = if (checkOemStock) {
+                readTrueOemStockBytes(targetPath)?.sha256Hex().orEmpty()
+            } else {
+                ""
+            }
+
+            var sourceType = "OEM_STOCK"
+            var culpritId = ""
+
+            for (line in mountLines) {
+                val parts = line.split(" ")
+                if (parts.size < 5) continue
+                val mountPoint = parts[4]
+                if (mountPoint == targetPath) {
+                    val modId = extractModuleIdFromPath(parts[3])
+                    sourceType = if (modId == RootPaths.COMPANION_MODULE_ID) "NLSOUND_OVERLAY" else "BIND_MOUNT"
+                    culpritId = if (modId == "unknown") "" else modId
+                    break
+                }
+                if (targetPath.startsWith("$mountPoint/") && line.contains(" - overlay ")) {
+                    sourceType = "OVERLAYFS"
+                    if (liveSha.isNotEmpty()) {
+                        culpritId = findAnyModuleMatchingFileSha(activeModuleDirs, file.name, liveSha) ?: ""
+                    }
+                    break
+                }
+            }
+
+            if (culpritId.isEmpty() && liveSha.isNotEmpty()) {
+                val matched = findAnyModuleMatchingFileSha(activeModuleDirs, file.name, liveSha)
+                if (matched != null) {
+                    culpritId = matched
+                    if (sourceType == "OEM_STOCK") sourceType = "MODULE_OVERLAY"
+                }
+            }
+
+            attributions[targetPath] = TargetAttributionInfo(
+                targetPath = targetPath,
+                liveSha256 = liveSha,
+                oemStockSha256 = oemSha,
+                sourceType = sourceType,
+                culpritModuleId = culpritId,
+                culpritModuleName = nameById[culpritId].orEmpty(),
+            )
+        }
+
+        val liveProps = LinkedHashMap<String, String>()
+        for (key in managedPropKeys) {
+            liveProps[key] = getSystemProperty(key)
+        }
+
+        return IntegrityProbeSnapshot(
+            currentBootId = currentBootId,
+            currentRomFingerprint = currentRomFp,
+            activeModules = activeModules,
+            targetAttributions = attributions,
+            liveProps = liveProps,
+            bootAlertSummary = bootAlert,
+        )
+    }
+
+    private fun findAnyModuleMatchingFileSha(
+        moduleDirs: List<File>,
+        fileName: String,
+        targetSha: String,
+    ): String? {
+        for (mod in moduleDirs) {
+            val match = mod.walkTopDown().maxDepth(6).firstOrNull { f ->
+                f.isFile && f.name == fileName &&
+                    runCatching { f.readBytes().sha256Hex() == targetSha }.getOrDefault(false)
+            }
+            if (match != null) return mod.name
+        }
+        return null
     }
 
     private fun readBootId(): String =

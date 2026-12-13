@@ -24,6 +24,7 @@ class TransactionExecutor(
     private val auditRecorder: AuditTransactionRecorder? = null,
     private val baselineStore: BaselineStore = BaselineStore(),
     private val companionManager: UnifiedCompanionModuleManager = UnifiedCompanionModuleManager(),
+    private val integrityGuard: IntegrityGuardEngine = IntegrityGuardEngine(),
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
 ) {
 
@@ -176,8 +177,27 @@ class TransactionExecutor(
             if (cmds.isNotEmpty()) backend.execLines(cmds)
         }
 
-        // 8. Persist active config & audit journal
+        // 8. Persist active config, Integrity Guard manifest & audit journal
         saveActiveConfig(backend, plan.targetConfig)
+
+        val hotMountedPaths = if (hotRestartAudio) {
+            plan.targetState.files.values.filter { !it.isBinary }.mapTo(HashSet()) { it.originalPath }
+        } else {
+            emptySet()
+        }
+        val romFp = backend.getProp("ro.build.fingerprint").ifBlank { meta.romFingerprint }
+        if (romFp.isNotBlank() && meta.romFingerprint.isBlank()) {
+            meta.romFingerprint = romFp
+            baselineStore.saveMeta(backend, meta)
+        }
+        integrityGuard.captureAndSaveManifest(
+            backend = backend,
+            activeConfig = plan.targetConfig,
+            synthesizedState = plan.targetState,
+            hotMountedPaths = hotMountedPaths,
+            romFingerprint = romFp,
+            nowMillis = nowMillis,
+        )
 
         val detail = AuditTransactionDetail(
             id = 0L,

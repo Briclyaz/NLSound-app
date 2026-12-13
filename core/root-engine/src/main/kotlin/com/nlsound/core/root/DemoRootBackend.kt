@@ -96,6 +96,17 @@ class DemoRootBackend : RootBackend {
     override suspend fun saveSystemPropsAndRebuildMerged(systemProps: Map<String, String>): Boolean = false
     override suspend fun rebuildUnifiedPostFsData(): Boolean = false
 
+    override suspend fun collectIntegrityProbe(
+        targetPaths: List<String>,
+        managedPropKeys: List<String>,
+        checkOemStock: Boolean,
+    ): IntegrityProbeSnapshot = IntegrityProbeSnapshot(
+        currentBootId = "demo-boot-0001",
+        currentRomFingerprint = "Xiaomi/ishtar_demo/ishtar:15/AP3A.240905.015/demo:user/release-keys",
+    )
+
+    override suspend fun readTrueOemStockBytes(systemPath: String): ByteArray? = demoStockFiles[systemPath]
+
     override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile {
         val alsa = readLiveAlsaControls()
         val caps = AudioCapabilityExtractor.extract(

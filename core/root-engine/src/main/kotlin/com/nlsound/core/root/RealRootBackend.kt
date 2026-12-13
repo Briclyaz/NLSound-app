@@ -152,6 +152,17 @@ class RealRootBackend(
     override suspend fun rebuildUnifiedPostFsData(): Boolean =
         client.rebuildUnifiedPostFsData()
 
+    override suspend fun collectIntegrityProbe(
+        targetPaths: List<String>,
+        managedPropKeys: List<String>,
+        checkOemStock: Boolean,
+    ): IntegrityProbeSnapshot =
+        client.collectIntegrityProbe(targetPaths, managedPropKeys, checkOemStock)
+            .getOrDefault(IntegrityProbeSnapshot())
+
+    override suspend fun readTrueOemStockBytes(systemPath: String): ByteArray? =
+        client.readTrueOemStockBytes(systemPath)
+
     // --- Dynamic Hardware Scanning (100% Pure Kotlin + Real Live Capabilities, Zero Codenames) ---
 
     override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile =

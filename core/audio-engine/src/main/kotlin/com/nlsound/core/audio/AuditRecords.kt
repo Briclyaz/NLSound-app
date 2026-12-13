@@ -11,6 +11,8 @@ enum class TransactionTrigger {
     FULL_STOCK_RESTORE,
     USB_MIC_TILE,
     DOLBY_COMMIT,
+    INTEGRITY_REPAIR,
+    OTA_REBASE,
 }
 
 @Serializable
@@ -64,6 +66,7 @@ data class BaselineSnapshotMeta(
     val originalSysfs: MutableMap<String, String?> = mutableMapOf(),
     val originallyEnabledPackages: MutableSet<String> = mutableSetOf(),
     val disabledByUsPackages: MutableSet<String> = mutableSetOf(),
+    var romFingerprint: String = "",
 )
 
 @Serializable

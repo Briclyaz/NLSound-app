@@ -174,6 +174,38 @@ class NLSoundRootService : RootService() {
                 Bundle().apply { putBoolean(KEY_OK, true) }
             }
 
+            MSG_COLLECT_INTEGRITY_PROBE -> {
+                val ipcOut = File(req.getString(KEY_IPC_FILE, ""))
+                val targets = req.getStringArrayList(KEY_TARGET_PATHS).orEmpty()
+                val propKeys = req.getStringArrayList(KEY_PROP_NAMES).orEmpty()
+                val checkOem = req.getBoolean(KEY_CHECK_OEM_STOCK, false)
+                val snapshot = PureKotlinRootOps.collectIntegrityProbe(targets, propKeys, checkOem)
+                ipcOut.parentFile?.mkdirs()
+                ipcOut.writeText(json.encodeToString(IntegrityProbeSnapshot.serializer(), snapshot))
+                PureKotlinRootOps.makeWorldReadableInAppDir(ipcOut)
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_IPC_FILE, ipcOut.absolutePath)
+                }
+            }
+
+            MSG_READ_OEM_STOCK -> {
+                val path = req.getString(KEY_PATH, "")
+                val ipcOut = File(req.getString(KEY_IPC_FILE, ""))
+                val bytes = PureKotlinRootOps.readTrueOemStockBytes(path)
+                if (bytes == null) {
+                    Bundle().apply { putBoolean(KEY_OK, false) }
+                } else {
+                    ipcOut.parentFile?.mkdirs()
+                    ipcOut.writeBytes(bytes)
+                    PureKotlinRootOps.makeWorldReadableInAppDir(ipcOut)
+                    Bundle().apply {
+                        putBoolean(KEY_OK, true)
+                        putString(KEY_IPC_FILE, ipcOut.absolutePath)
+                    }
+                }
+            }
+
             // --- Dolby Atmos DAX3 Commands ---
             MSG_PROBE_DOLBY -> {
                 val (liveDapVer, effectErr) = effectTransport.probeEffectStatus()
@@ -395,6 +427,8 @@ class NLSoundRootService : RootService() {
         const val MSG_FILE_LIST = 115
         const val MSG_SAVE_MERGED_SYSTEM_PROPS = 120
         const val MSG_BUILD_UNIFIED_POST_FS = 121
+        const val MSG_COLLECT_INTEGRITY_PROBE = 122
+        const val MSG_READ_OEM_STOCK = 123
 
         // Dolby DAX3 commands
         const val MSG_PROBE_DOLBY = 200
@@ -484,5 +518,7 @@ class NLSoundRootService : RootService() {
         const val KEY_PROFILE_ID = "profile_id"
         const val KEY_PROFILE_NAME = "profile_name"
         const val KEY_HEALTH_JSON = "health_json"
+        const val KEY_TARGET_PATHS = "target_paths"
+        const val KEY_CHECK_OEM_STOCK = "check_oem_stock"
     }
 }

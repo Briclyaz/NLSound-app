@@ -66,6 +66,15 @@ interface RootBackend {
     suspend fun saveSystemPropsAndRebuildMerged(systemProps: Map<String, String>): Boolean
     suspend fun rebuildUnifiedPostFsData(): Boolean
 
+    // --- Integrity Guard ---
+    suspend fun collectIntegrityProbe(
+        targetPaths: List<String>,
+        managedPropKeys: List<String>,
+        checkOemStock: Boolean = false,
+    ): IntegrityProbeSnapshot = IntegrityProbeSnapshot()
+
+    suspend fun readTrueOemStockBytes(systemPath: String): ByteArray? = null
+
     // --- Dolby Atmos DAX3 Engine ---
     suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment>
     suspend fun loadDolbyXmlLayers(activeXmlPath: String): Result<XmlLayersResult>

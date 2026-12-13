@@ -230,6 +230,47 @@ class NLSoundRootClient(private val context: Context) {
         sendRequest(NLSoundRootService.MSG_BUILD_UNIFIED_POST_FS)
             .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
 
+    suspend fun collectIntegrityProbe(
+        targetPaths: List<String>,
+        managedPropKeys: List<String>,
+        checkOemStock: Boolean,
+    ): Result<IntegrityProbeSnapshot> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcOut = File(ipcDir, "integrity_probe_${nextId.getAndIncrement()}.json")
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcOut.absolutePath)
+            putStringArrayList(NLSoundRootService.KEY_TARGET_PATHS, ArrayList(targetPaths))
+            putStringArrayList(NLSoundRootService.KEY_PROP_NAMES, ArrayList(managedPropKeys))
+            putBoolean(NLSoundRootService.KEY_CHECK_OEM_STOCK, checkOemStock)
+        }
+        try {
+            sendRequest(NLSoundRootService.MSG_COLLECT_INTEGRITY_PROBE, req).mapCatching { b ->
+                if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                    error(b.getString(NLSoundRootService.KEY_MESSAGE, "Integrity probe failed"))
+                }
+                json.decodeFromString(IntegrityProbeSnapshot.serializer(), ipcOut.readText())
+            }
+        } finally {
+            ipcOut.delete()
+        }
+    }
+
+    suspend fun readTrueOemStockBytes(systemPath: String): ByteArray? = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcOut = File(ipcDir, "oem_stock_${nextId.getAndIncrement()}.bin")
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_PATH, systemPath)
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcOut.absolutePath)
+        }
+        try {
+            val ok = sendRequest(NLSoundRootService.MSG_READ_OEM_STOCK, req)
+                .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+            if (ok && ipcOut.isFile) ipcOut.readBytes() else null
+        } finally {
+            ipcOut.delete()
+        }
+    }
+
     // --- Dolby Atmos DAX3 Operations ---
 
     suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment> =

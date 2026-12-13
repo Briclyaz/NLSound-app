@@ -54,6 +54,23 @@ class BaselineStore(
         return currentBytes
     }
 
+    /**
+     * Overwrites the saved stock original for [systemPath] (used exclusively during OTA rebase
+     * when the underlying ROM partition changed).
+     */
+    suspend fun overwriteOriginalBytes(
+        backend: RootBackend,
+        systemPath: String,
+        freshStockBytes: ByteArray,
+        meta: BaselineSnapshotMeta? = null,
+    ) {
+        if (backend.isReadOnlyDemo) return
+        val backupPath = encodedBackupPath(systemPath)
+        backend.mkdirs(RootPaths.ORIGINALS_DIR)
+        backend.writeBytes(backupPath, freshStockBytes, "0600")
+        meta?.fileSha256?.put(systemPath, freshStockBytes.sha256Hex())
+    }
+
     suspend fun ensurePropBaseline(
         backend: RootBackend,
         key: String,

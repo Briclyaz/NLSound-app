@@ -13,6 +13,7 @@ object RootPaths {
     // Legacy or standalone conflicting module IDs offered for 1-tap disabling
     const val LEGACY_NLSOUND_MODULE_ID = "NLSound"
     const val STANDALONE_DAXTUNE_MODULE_ID = "zz_daxtune_overlay"
+    const val AML_MODULE_ID = "aml"
 
     // Unified persistent private state directory
     const val STATE_DIR = "/data/adb/nlsound_state"
@@ -25,6 +26,14 @@ object RootPaths {
     const val BOOT_ATTEMPTS_FILE = "$STATE_DIR/boot_attempts"
     const val WATCHDOG_REPORT_FILE = "$STATE_DIR/watchdog_triggered.txt"
     const val JOURNAL_FILE = "$STATE_DIR/journal.jsonl"
+
+    // Integrity Guard state files
+    const val INTEGRITY_MANIFEST_FILE = "$STATE_DIR/integrity_manifest.json"
+    const val INTEGRITY_TSV_FILE = "$STATE_DIR/integrity_manifest.tsv"
+    const val INTEGRITY_IGNORED_FILE = "$STATE_DIR/integrity_ignored.json"
+    const val INTEGRITY_FORCE_PRIORITY_FILE = "$STATE_DIR/force_priority_on_boot"
+    const val INTEGRITY_BOOT_ALERT_FILE = "$STATE_DIR/boot_integrity_alert.txt"
+    const val INTEGRITY_LAST_BOOT_CHECK_FILE = "$STATE_DIR/last_boot_check_id"
 
     // Companion module markers & hooks
     const val SYSTEM_PROP_FILE = "$COMPANION_DIR/system.prop"

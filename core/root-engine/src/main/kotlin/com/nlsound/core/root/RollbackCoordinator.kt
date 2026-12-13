@@ -161,6 +161,10 @@ class RollbackCoordinator(
 
         baselineStore.saveMeta(backend, meta)
         executor.saveActiveConfig(backend, stockConfig)
+        backend.deleteRecursive(RootPaths.INTEGRITY_MANIFEST_FILE)
+        backend.deleteRecursive(RootPaths.INTEGRITY_TSV_FILE)
+        backend.deleteRecursive(RootPaths.INTEGRITY_FORCE_PRIORITY_FILE)
+        backend.deleteRecursive(RootPaths.INTEGRITY_BOOT_ALERT_FILE)
 
         val detail = AuditTransactionDetail(
             id = 0L,
