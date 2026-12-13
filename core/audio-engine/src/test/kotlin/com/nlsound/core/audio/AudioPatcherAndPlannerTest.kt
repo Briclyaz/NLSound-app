@@ -527,4 +527,24 @@ class AudioPatcherAndPlannerTest {
         assertTrue(patched.substringAfter("""<path name="haptics-playback">""").substringBefore("</path>").contains("""value="84""""))
         assertTrue(patched.substringAfter("""<path name="ultrasound-rx">""").substringBefore("</path>").contains("""value="84""""))
     }
+
+    @Test
+    fun `vendor and odm paths route to extra_partitions for file-level bind-mount`() {
+        assertEquals(
+            "/extra_partitions/vendor/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml" to true,
+            AudioPatchFunctions.normalizeOverlayPath("/vendor/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml"),
+        )
+        assertEquals(
+            "/extra_partitions/vendor/etc/audio_policy_configuration.xml" to true,
+            AudioPatchFunctions.normalizeOverlayPath("/system/vendor/etc/audio_policy_configuration.xml"),
+        )
+        assertEquals(
+            "/extra_partitions/odm/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml" to true,
+            AudioPatchFunctions.normalizeOverlayPath("/odm/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml"),
+        )
+        assertEquals(
+            "/system/etc/audio_effects.xml" to false,
+            AudioPatchFunctions.normalizeOverlayPath("/system/etc/audio_effects.xml"),
+        )
+    }
 }

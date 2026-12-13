@@ -230,6 +230,10 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive("$modDir/system/product/etc/permissions")
         backend.deleteRecursive("$modDir/system/system_ext/etc/permissions")
 
+        // Remove any legacy system/vendor overlay tree so KernelSU/HybridMount never mounts OverlayFS
+        // over /vendor/etc (all /vendor files use file-level bind-mounts via extra_partitions/vendor).
+        backend.deleteRecursive("$modDir/system/vendor")
+
         // Heal any legacy camera/codec-impacting overlays (media_codecs*audio.xml, microphone_characteristics*.xml):
         // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder recovers cleanly.
         backend.exec(

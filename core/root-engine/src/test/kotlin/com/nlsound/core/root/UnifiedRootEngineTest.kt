@@ -262,7 +262,8 @@ class UnifiedRootEngineTest {
         val execRes = executor.execute(backend, plan, TransactionTrigger.MANUAL, "Apply dynamic gain")
         assertTrue(execRes.success)
 
-        val overlayMixer = backend.readText("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml")!!
+        val overlayMixer = backend.readText("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml")!!
+        assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml"))
         assertTrue(overlayMixer.contains("""name="RX_RX0 Digital Volume" value="94""""))
         assertTrue(overlayMixer.contains("""name="RX_Softclip Enable" value="0""""))
         assertEquals("true", backend.props["persist.bluetooth.disableabsvol"])
@@ -274,7 +275,7 @@ class UnifiedRootEngineTest {
         assertEquals("false", backend.props["persist.bluetooth.disableabsvol"])
         assertNull(backend.props["persist.bluetooth.sbc_hd_higher_bitrate"])
         assertTrue("com.android.musicfx" in backend.enabledPackages)
-        assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml"))
+        assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml"))
         assertEquals(TweakConfig(), executor.loadActiveConfig(backend))
     }
 

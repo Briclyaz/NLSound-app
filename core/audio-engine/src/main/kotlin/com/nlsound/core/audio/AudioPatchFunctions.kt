@@ -1169,19 +1169,22 @@ object AudioPatchFunctions {
 
     /**
      * Maps an absolute system path into the unified companion module relative destination path.
-     * Supports standard Magisk/KSU/APatch/Mountify/NoMount `system/...` layout and marks
-     * `/odm`, `/my_product`, `/mi_ext` as extra partitions for adaptive bind-mount fallback.
+     * Routes `/vendor`, `/odm`, `/my_product`, and `/mi_ext` through `extra_partitions/...` for
+     * file-level `mount -o bind` in `post-fs-data.sh`, avoiding OverlayFS/HybridMount directory
+     * overlays on `/vendor/etc` (which break `vendor.camera-provider` / CamX on HyperOS 3+ / Android 16).
      */
     fun normalizeOverlayPath(originalPath: String): Pair<String, Boolean> {
         val clean = originalPath.replace("//", "/")
         return when {
-            clean.startsWith("/system/odm/") || clean.startsWith("/system/mi_ext/") || clean.startsWith("/system/my_product/") ->
+            clean.startsWith("/system/odm/") || clean.startsWith("/system/mi_ext/") ||
+                clean.startsWith("/system/my_product/") || clean.startsWith("/system/vendor/") ->
                 "/extra_partitions${clean.removePrefix("/system")}" to true
-            clean.startsWith("/odm/") || clean.startsWith("/mi_ext/") || clean.startsWith("/my_product/") ->
+            clean.startsWith("/odm/") || clean.startsWith("/mi_ext/") ||
+                clean.startsWith("/my_product/") || clean.startsWith("/vendor/") ->
                 "/extra_partitions$clean" to true
-            clean.startsWith("/system/vendor/") || clean.startsWith("/system/product/") || clean.startsWith("/system/system_ext/") ->
+            clean.startsWith("/system/product/") || clean.startsWith("/system/system_ext/") ->
                 clean to false
-            clean.startsWith("/vendor/") || clean.startsWith("/product/") || clean.startsWith("/system_ext/") ->
+            clean.startsWith("/product/") || clean.startsWith("/system_ext/") ->
                 "/system$clean" to false
             clean.startsWith("/system/") ->
                 clean to false

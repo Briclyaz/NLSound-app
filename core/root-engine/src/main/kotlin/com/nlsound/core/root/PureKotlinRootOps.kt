@@ -941,12 +941,19 @@ object PureKotlinRootOps {
             val bootId = readBootId()
             if (bootId.isNotEmpty()) File(RootPaths.DOLBY_COMMIT_BOOT_ID_FILE).writeText("$bootId\n")
 
-            // Mirror into system/<rel> for Magisk / KSU / APatch / Mountify / NoMount
-            val relPath = targetXmlPath.removePrefix("/")
-            val systemRelPath = if (relPath.startsWith("system/")) relPath else "system/$relPath"
-            val overlayTarget = File(modRoot, systemRelPath)
+            // Route /vendor, /odm, /mi_ext, /my_product into extra_partitions/... for file-level bind-mount
+            // so KernelSU/HybridMount never overlays /vendor/etc (which breaks CamX / vendor.camera-provider).
+            val (normalizedRel, _) = com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(targetXmlPath)
+            val overlayTarget = File(modRoot, normalizedRel.removePrefix("/"))
             overlayTarget.parentFile?.mkdirs()
             overlayTarget.writeBytes(content)
+
+            // Clean any legacy system/vendor mirror of the same file
+            val legacyRel = targetXmlPath.removePrefix("/")
+            val legacySystemFile = File(modRoot, if (legacyRel.startsWith("system/")) legacyRel else "system/$legacyRel")
+            if (legacySystemFile.absolutePath != overlayTarget.absolutePath && legacySystemFile.exists()) {
+                legacySystemFile.delete()
+            }
 
             // Canonical payload for adaptive post-fs-data.sh fallback
             val payloadFile = File(RootPaths.DOLBY_PAYLOAD_FILE)
@@ -976,6 +983,8 @@ object PureKotlinRootOps {
         return try {
             val targetPath = runCatching { File(RootPaths.DOLBY_TARGET_PATH_FILE).readText().trim() }.getOrDefault("")
             if (targetPath.isNotEmpty()) {
+                val (normalizedRel, _) = com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(targetPath)
+                File(RootPaths.COMPANION_DIR, normalizedRel.removePrefix("/")).delete()
                 val relPath = targetPath.removePrefix("/")
                 val systemRelPath = if (relPath.startsWith("system/")) relPath else "system/$relPath"
                 File(RootPaths.COMPANION_DIR, systemRelPath).delete()

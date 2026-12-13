@@ -191,7 +191,7 @@ class IntegrityGuardTest {
         assertTrue(report1.pendingRebootCount > 0)
 
         // Now someone tampers directly with a file INSIDE /data/adb/modules/nlsound_engine before reboot -> MUST alert!
-        backend.writeText("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml", "<mixer><!-- hacked --></mixer>")
+        backend.writeText("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml", "<mixer><!-- hacked --></mixer>")
         val report2 = guard.verify(backend, cfg, probeBeforeReboot)
         assertEquals(IntegrityStatus.TAMPERED, report2.status)
         assertTrue(report2.hasAlert)
@@ -369,7 +369,7 @@ class IntegrityGuardTest {
             targetAttributions = mapOf(
                 "/vendor/etc/mixer_paths.xml" to TargetAttributionInfo(
                     targetPath = "/vendor/etc/mixer_paths.xml",
-                    liveSha256 = backend.readBytes("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml")!!.sha256Hex(),
+                    liveSha256 = backend.readBytes("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml")!!.sha256Hex(),
                     oemStockSha256 = newOemStock.toByteArray().sha256Hex(),
                     sourceType = "NLSOUND_OVERLAY",
                 ),
@@ -397,7 +397,7 @@ class IntegrityGuardTest {
         assertTrue(rebaseRes.success)
 
         // Overlay must now contain the new ROM's NewOtaControl PLUS our patched volume=94!
-        val rebuiltOverlay = backend.readText("${RootPaths.COMPANION_DIR}/system/vendor/etc/mixer_paths.xml")!!
+        val rebuiltOverlay = backend.readText("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml")!!
         assertTrue(rebuiltOverlay.contains("NewOtaControl"))
         assertTrue(rebuiltOverlay.contains("""name="RX_RX0 Digital Volume" value="94""""))
         assertEquals(newRomFp, guard.loadManifest(backend).romFingerprint)
