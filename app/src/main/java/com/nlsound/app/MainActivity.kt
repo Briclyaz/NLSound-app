@@ -632,7 +632,7 @@ private fun NLSoundAppRoot(
                                 },
                             ) { innerPadding ->
                                 val bgMod = if (miuixBackdrop != null) {
-                                    Modifier.padding(innerPadding).layerBackdrop(miuixBackdrop)
+                                    Modifier.layerBackdrop(miuixBackdrop).padding(innerPadding)
                                 } else {
                                     Modifier.padding(innerPadding)
                                 }

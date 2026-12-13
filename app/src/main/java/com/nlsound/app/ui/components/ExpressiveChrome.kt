@@ -227,77 +227,75 @@ fun ExpressiveFloatingToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
-                MiuixFloatingNavigationBar(
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(
-                            if (backdrop != null) {
-                                Modifier.textureBlur(
-                                    backdrop = backdrop,
-                                    shape = pillShape,
-                                    blurRadius = 24f,
-                                    colors = BlurColors(
-                                        blendColors = listOf(BlendColorEntry(blurBg)),
-                                    ),
-                                )
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    color = if (backdrop != null) Color.Transparent else blurBg,
-                    cornerRadius = 28.dp,
-                    horizontalOutSidePadding = 0.dp,
-                    defaultWindowInsetsPadding = false,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                Box(modifier = Modifier.weight(1f)) {
+                    MiuixFloatingNavigationBar(
+                        modifier = if (backdrop != null) {
+                            Modifier.textureBlur(
+                                backdrop = backdrop,
+                                shape = pillShape,
+                                blurRadius = 24f,
+                                colors = BlurColors(
+                                    blendColors = listOf(BlendColorEntry(blurBg)),
+                                ),
+                            )
+                        } else {
+                            Modifier
+                        },
+                        color = if (backdrop != null) Color.Transparent else blurBg,
+                        cornerRadius = 28.dp,
+                        horizontalOutSidePadding = 0.dp,
+                        defaultWindowInsetsPadding = false,
                     ) {
-                        items.forEach { item ->
-                            val selected = item.id == selectedId
-                            val tint by animateColorAsState(
-                                targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                label = "miuixNavTint",
-                            )
-                            val activeBg by animateColorAsState(
-                                targetValue = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
-                                label = "miuixNavBg",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(activeBg)
-                                    .clickable(
-                                        role = Role.Tab,
-                                        onClick = {
-                                            if (!selected) {
-                                                haptics.click()
-                                                onSelect(item.id)
-                                            }
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = item.icon,
-                                        contentDescription = item.label,
-                                        tint = tint,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                    if (item.badgeCount > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(MiuixTheme.colorScheme.primary),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items.forEach { item ->
+                                val selected = item.id == selectedId
+                                val tint by animateColorAsState(
+                                    targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    label = "miuixNavTint",
+                                )
+                                val activeBg by animateColorAsState(
+                                    targetValue = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                                    label = "miuixNavBg",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(activeBg)
+                                        .clickable(
+                                            role = Role.Tab,
+                                            onClick = {
+                                                if (!selected) {
+                                                    haptics.click()
+                                                    onSelect(item.id)
+                                                }
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = item.icon,
+                                            contentDescription = item.label,
+                                            tint = tint,
+                                            modifier = Modifier.size(22.dp),
                                         )
+                                        if (item.badgeCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MiuixTheme.colorScheme.primary),
+                                            )
+                                        }
                                     }
                                 }
                             }
