@@ -11,6 +11,8 @@ import android.system.Os
 import com.topjohnwu.superuser.ipc.RootService
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Single unified UID-0 RootService for NLSound 2.0.
@@ -21,33 +23,55 @@ import java.io.File
 class NLSoundRootService : RootService() {
 
     private lateinit var workerThread: HandlerThread
+    private lateinit var interactiveExecutor: ExecutorService
+    private lateinit var telemetryExecutor: ExecutorService
     private lateinit var messenger: Messenger
     private val effectTransport = DapAudioEffectTransport()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     override fun onCreate() {
         super.onCreate()
-        workerThread = HandlerThread("NLSoundRootWorker").apply { start() }
+        workerThread = HandlerThread("NLSoundRootDispatch").apply { start() }
+        interactiveExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "NLSoundRootInteractive").apply { isDaemon = true }
+        }
+        telemetryExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "NLSoundRootTelemetry").apply { isDaemon = true }
+        }
         messenger = Messenger(object : Handler(workerThread.looper) {
             override fun handleMessage(msg: Message) {
                 val replyTo = msg.replyTo
+                val what = msg.what
                 val reqId = msg.arg1
-                val replyBundle = try {
-                    handleCommand(msg.what, msg.data)
-                } catch (t: Throwable) {
-                    Bundle().apply {
-                        putBoolean(KEY_OK, false)
-                        putString(KEY_MESSAGE, "${t.javaClass.simpleName}: ${t.message}")
+                val reqData = Bundle(msg.data)
+                val targetExecutor = if (isTelemetryCommand(what)) telemetryExecutor else interactiveExecutor
+                targetExecutor.execute {
+                    val replyBundle = try {
+                        handleCommand(what, reqData)
+                    } catch (t: Throwable) {
+                        Bundle().apply {
+                            putBoolean(KEY_OK, false)
+                            putString(KEY_MESSAGE, "${t.javaClass.simpleName}: ${t.message}")
+                        }
                     }
-                }
-                if (replyTo != null) {
-                    val reply = Message.obtain(null, msg.what, reqId, 0).apply {
-                        data = replyBundle
+                    if (replyTo != null) {
+                        val reply = Message.obtain(null, what, reqId, 0).apply {
+                            data = replyBundle
+                        }
+                        runCatching { replyTo.send(reply) }
                     }
-                    runCatching { replyTo.send(reply) }
                 }
             }
         })
+    }
+
+    private fun isTelemetryCommand(what: Int): Boolean = when (what) {
+        MSG_SCAN_HARDWARE_FILES,
+        MSG_READ_ALSA_STREAMS,
+        MSG_DETECT_CONFLICTS,
+        MSG_COLLECT_INTEGRITY_PROBE,
+        -> true
+        else -> false
     }
 
     private fun handleCommand(what: Int, req: Bundle): Bundle {
@@ -409,6 +433,8 @@ class NLSoundRootService : RootService() {
 
     override fun onDestroy() {
         effectTransport.release()
+        if (::interactiveExecutor.isInitialized) interactiveExecutor.shutdownNow()
+        if (::telemetryExecutor.isInitialized) telemetryExecutor.shutdownNow()
         if (::workerThread.isInitialized) workerThread.quitSafely()
         super.onDestroy()
     }

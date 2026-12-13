@@ -41,6 +41,8 @@ import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.RootStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -270,13 +272,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName)
 
             _uiState.update { it.copy(hardware = hw, splashStage = SplashStage.PROBING_DOLBY) }
-            dax.refreshAllAndAwait()
-
-            _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
-            val activeCfg = container.transactionExecutor.loadActiveConfig(backend)
-                .sanitizedForHardware(hw, _uiState.value.expertMode)
-            val backupStatus = container.publicBackupManager.inspectStatus(backend)
-            val rules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
+            val (activeCfg, backupStatus) = coroutineScope {
+                val daxJob = async { dax.refreshAllAndAwait() }
+                val activeJob = async(Dispatchers.IO) {
+                    container.transactionExecutor.loadActiveConfig(backend)
+                        .sanitizedForHardware(hw, _uiState.value.expertMode)
+                }
+                val backupJob = async(Dispatchers.IO) {
+                    container.publicBackupManager.inspectStatus(backend)
+                }
+                daxJob.await()
+                _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
+                activeJob.await() to backupJob.await()
+            }
+            val rules = withContext(Dispatchers.Default) {
+                AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
+            }
             val diag = backend.collectDiagnostics(rules, activeCfg)
 
             _uiState.update {
@@ -315,11 +326,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             clearStockFileCache()
             _uiState.update { it.copy(isScanningHardware = true) }
-            val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = remoteAcdbName)
-            val activeCfg = container.transactionExecutor.loadActiveConfig(backend)
-                .sanitizedForHardware(hw, _uiState.value.expertMode)
-            val backupStatus = container.publicBackupManager.inspectStatus(backend)
-            val status = backend.detectRootStatus()
+            val (hw, backupStatus, status) = coroutineScope {
+                val hwJob = async { backend.scanHardwareProfile(remoteAcdbArchiveName = remoteAcdbName) }
+                val backupJob = async(Dispatchers.IO) { container.publicBackupManager.inspectStatus(backend) }
+                val statusJob = async { backend.detectRootStatus() }
+                Triple(hwJob.await(), backupJob.await(), statusJob.await())
+            }
+            val activeCfg = withContext(Dispatchers.IO) {
+                container.transactionExecutor.loadActiveConfig(backend)
+                    .sanitizedForHardware(hw, _uiState.value.expertMode)
+            }
 
             _uiState.update {
                 it.copy(
@@ -394,15 +410,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             emptyMap()
         }
-        val plan = container.patchPlanner.buildPlan(
-            hw = st.hardware,
-            previousConfig = st.activeConfig,
-            targetConfig = st.draftConfig,
-            baselineMeta = meta,
-            expertMode = st.expertMode,
-            prePatchedAcdbFiles = acdbBytes,
-            stockReader = ::readCachedStockBytes,
-        )
+        val plan = withContext(Dispatchers.Default) {
+            container.patchPlanner.buildPlan(
+                hw = st.hardware,
+                previousConfig = st.activeConfig,
+                targetConfig = st.draftConfig,
+                baselineMeta = meta,
+                expertMode = st.expertMode,
+                prePatchedAcdbFiles = acdbBytes,
+                stockReader = ::readCachedStockBytes,
+            )
+        }
         _uiState.update { it.copy(pendingPlan = plan, isBuildingPlan = false) }
         return plan
     }
