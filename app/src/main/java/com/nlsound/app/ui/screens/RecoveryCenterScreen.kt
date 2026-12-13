@@ -470,7 +470,7 @@ fun RecoveryCenterScreen(
                         ) {
                             StatusPill(
                                 text = uiState.history.size.toString(),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 mono = true,
                             )

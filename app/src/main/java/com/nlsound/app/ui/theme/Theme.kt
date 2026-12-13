@@ -752,17 +752,36 @@ fun NLSoundTheme(
             else -> ColorSchemeMode.Light
         }
         val miuixDark = if (isOled) {
-            miuixDarkColorScheme(
-                surface = Color.Black,
-                background = Color.Black,
-                surfaceContainer = Color(0xFF141416),
-                surfaceContainerHigh = Color(0xFF1E1E22),
-                surfaceContainerHighest = Color(0xFF28282E),
-            )
+            if (miuixUseMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val dyn = dynamicDarkColorScheme(context)
+                miuixDarkColorScheme(
+                    primary = dyn.primary,
+                    onPrimary = dyn.onPrimary,
+                    primaryContainer = dyn.primaryContainer,
+                    onPrimaryContainer = dyn.onPrimaryContainer,
+                    secondary = dyn.secondary,
+                    onSecondary = dyn.onSecondary,
+                    secondaryContainer = dyn.secondaryContainer,
+                    onSecondaryContainer = dyn.onSecondaryContainer,
+                    surface = Color.Black,
+                    background = Color.Black,
+                    surfaceContainer = Color(0xFF141416),
+                    surfaceContainerHigh = Color(0xFF1E1E22),
+                    surfaceContainerHighest = Color(0xFF28282E),
+                )
+            } else {
+                miuixDarkColorScheme(
+                    surface = Color.Black,
+                    background = Color.Black,
+                    surfaceContainer = Color(0xFF141416),
+                    surfaceContainerHigh = Color(0xFF1E1E22),
+                    surfaceContainerHighest = Color(0xFF28282E),
+                )
+            }
         } else {
             miuixDarkColorScheme()
         }
-        val controller = androidx.compose.runtime.remember(miuixSchemeMode, isOled) {
+        val controller = androidx.compose.runtime.remember(miuixSchemeMode, isOled, miuixUseMonet) {
             ThemeController(
                 colorSchemeMode = miuixSchemeMode,
                 lightColors = miuixLightColorScheme(),

@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -833,7 +835,9 @@ fun ExpressiveActionButtonGroup(
     val haptics = rememberAppHaptics()
     if (LocalUiStyle.current == AppUiStyle.MIUIX) {
         Row(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -842,26 +846,35 @@ fun ExpressiveActionButtonGroup(
                     if (item.isDestructive) haptics.reset() else haptics.click()
                     item.onClick()
                 }
-                val colors = when (item.style) {
-                    ExpressiveButtonStyle.FILLED -> MiuixButtonDefaults.textButtonColorsPrimary()
-                    ExpressiveButtonStyle.OUTLINED_ERROR -> MiuixButtonDefaults.textButtonColors(
+                val (btnColors, labelColor) = when (item.style) {
+                    ExpressiveButtonStyle.FILLED -> MiuixButtonDefaults.buttonColorsPrimary() to MiuixTheme.colorScheme.onPrimary
+                    ExpressiveButtonStyle.OUTLINED_ERROR -> MiuixButtonDefaults.buttonColors(
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                        textColor = MaterialTheme.colorScheme.error,
-                    )
-                    ExpressiveButtonStyle.TONAL, ExpressiveButtonStyle.OUTLINED -> MiuixButtonDefaults.textButtonColors()
+                    ) to MaterialTheme.colorScheme.error
+                    ExpressiveButtonStyle.TONAL, ExpressiveButtonStyle.OUTLINED -> MiuixButtonDefaults.buttonColors() to MiuixTheme.colorScheme.onSecondaryContainer
                 }
-                MiuixTextButton(
-                    text = item.label,
+                MiuixButton(
                     onClick = onPress,
                     enabled = item.enabled,
                     cornerRadius = 14.dp,
                     minHeight = height,
-                    colors = colors,
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = btnColors,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(item.weight)
-                        .height(height),
-                )
+                        .fillMaxHeight()
+                        .heightIn(min = height),
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (item.style == ExpressiveButtonStyle.FILLED) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (item.enabled) labelColor else labelColor.copy(alpha = 0.45f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         return

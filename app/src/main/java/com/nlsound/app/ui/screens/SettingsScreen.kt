@@ -166,7 +166,6 @@ fun SettingsScreen(
                                 title = stringResource(R.string.settings_miuix_monet_title),
                                 subtitle = stringResource(R.string.settings_miuix_monet_subtitle),
                                 checked = uiState.miuixUseMonet,
-                                enabled = uiState.themeMode != AppThemeMode.OLED,
                                 onCheckedChange = onSetMiuixUseMonet,
                             )
                         }
