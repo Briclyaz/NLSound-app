@@ -106,11 +106,46 @@ object InfographicMath {
         val af = diag.audioFlinger
         val primary = af.primaryThread
         val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
+            ?: af.threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }
         val hwStream = diag.streams.firstOrNull { it.source != "AudioFlinger" }
 
-        val srcRate = activeTrack?.sampleRateHz?.let { AudioFlingerParser.formatHz(it) } ?: "—"
-        val srcFmt = activeTrack?.formatLabel?.takeIf { it != "—" } ?: "PCM"
-        val srcHealth = if (af.isPlaybackActive) PipelineNodeHealth.OPTIMAL else PipelineNodeHealth.IDLE
+        val isPlaying = af.isPlaybackActive ||
+            af.activeSourceApp.isNotBlank() ||
+            af.activeSourcePackage.isNotBlank() ||
+            hwStream != null
+
+        val sourceApp = af.activeSourceApp.ifBlank {
+            activeTrack?.clientAppLabel.orEmpty()
+        }.ifBlank {
+            af.activeSourcePackage.substringAfterLast('.').replaceFirstChar { it.uppercase() }.takeIf { af.activeSourcePackage.isNotBlank() }.orEmpty()
+        }
+        val resolvedSrcRateHz = activeTrack?.sampleRateHz
+            ?: af.activeSourceSampleRateHz
+            ?: primary?.halSampleRateHz?.takeIf { isPlaying }
+        val srcRate = resolvedSrcRateHz?.let { AudioFlingerParser.formatHz(it) }
+            ?: hwStream?.sampleRate?.takeIf { it != "-" }
+            ?: "—"
+        val srcFmt = activeTrack?.formatLabel?.takeIf { it != "—" && it.isNotBlank() }
+            ?: af.activeSourceFormat.takeIf { it.isNotBlank() }
+            ?: primary?.halFormatLabel?.takeIf { isPlaying && it != "—" }
+            ?: if (isPlaying) "PCM" else "—"
+
+        val srcPrimary = when {
+            sourceApp.isNotBlank() -> sourceApp
+            isPlaying -> srcRate
+            else -> "—"
+        }
+        val srcSecondary = when {
+            sourceApp.isNotBlank() -> listOf(srcRate, srcFmt).filter { it.isNotBlank() && it != "—" }.joinToString(" · ").ifBlank { "Active" }
+            isPlaying -> srcFmt
+            else -> "—"
+        }
+        val srcTags = buildList {
+            if (sourceApp.isNotBlank() && srcRate != "—") add(srcRate)
+            if (srcFmt != "—" && srcFmt.isNotBlank()) add(srcFmt)
+            if (primary?.threadType == OutputThreadType.OFFLOAD && isPlaying) add("Offload")
+        }
+        val srcHealth = if (isPlaying) PipelineNodeHealth.OPTIMAL else PipelineNodeHealth.IDLE
 
         val afMode = primary?.rawType?.ifBlank { "MIXER" } ?: "—"
         val afHealth = when {
@@ -198,17 +233,17 @@ object InfographicMath {
             if (diag.bluetooth.isConnected && diag.bluetooth.channelMode.isNotBlank()) add(diag.bluetooth.channelMode)
         }
 
-        val isClean = af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty()
+        val isClean = isPlaying && af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty()
 
         return AudioPipelineSnapshot(
             nodes = listOf(
-                AudioPipelineNode(PipelineNodeStage.SOURCE, srcRate, srcFmt, srcHealth),
+                AudioPipelineNode(PipelineNodeStage.SOURCE, srcPrimary, srcSecondary, srcHealth, srcTags),
                 AudioPipelineNode(PipelineNodeStage.AUDIO_FLINGER, afMode, afSecondary, afHealth, afTags),
                 AudioPipelineNode(PipelineNodeStage.DSP_EFFECTS, dspPrimary, dspSecondary, dspHealth, dspTags),
                 AudioPipelineNode(PipelineNodeStage.HAL_ALSA, halRate, halFmt, halHealth, halTags),
-                AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, if (af.isPlaybackActive) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE, outTags),
+                AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, if (isPlaying) PipelineNodeHealth.ACTIVE else PipelineNodeHealth.IDLE, outTags),
             ),
-            isPlaying = af.isPlaybackActive,
+            isPlaying = isPlaying,
             isBitPerfectClean = isClean,
             isResampling = af.isResampling,
             outputDevice = outDevice,

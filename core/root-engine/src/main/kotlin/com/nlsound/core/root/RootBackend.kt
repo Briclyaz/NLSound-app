@@ -49,6 +49,15 @@ interface RootBackend {
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,
     ): DiagnosticsSnapshot
+
+    /**
+     * Lightweight real-time refresh for the live audio signal pipeline (AudioFlinger + active
+     * playback app + ALSA/USB streams + Bluetooth A2DP) without blocking on slow `tinymix` dumps.
+     */
+    suspend fun collectLivePipelineDiagnostics(
+        activeConfig: TweakConfig,
+        previous: DiagnosticsSnapshot,
+    ): DiagnosticsSnapshot = collectDiagnostics(emptyList(), activeConfig)
     suspend fun readLiveAlsaControls(): List<AlsaControlInfo>
     suspend fun readActiveStreams(): List<ActiveAudioStream>
     suspend fun readBluetoothStatus(): BluetoothAudioStatus

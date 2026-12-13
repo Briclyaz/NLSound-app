@@ -108,6 +108,35 @@ object PureKotlinRootOps {
             }
         }
 
+        // Inspect ASoC debugfs components / DAIs for exact codec & SmartPA chip variants (e.g. wcd9385, cs35l45)
+        for (asocPath in listOf("/sys/kernel/debug/asoc/components", "/sys/kernel/debug/asoc/dais")) {
+            val f = File(asocPath)
+            if (!f.isFile) continue
+            runCatching {
+                f.readLines().forEach { line ->
+                    val t = line.trim()
+                    if (t.isNotEmpty()) classifyDriverToken(t, codecs, smartPas)
+                }
+            }
+        }
+
+        // Inspect /proc/asound/card*/codec* headers if present
+        val asoundRoot = File("/proc/asound")
+        if (asoundRoot.isDirectory) {
+            asoundRoot.listFiles { d -> d.isDirectory && d.name.startsWith("card") }?.forEach { cardDir ->
+                cardDir.listFiles { f -> f.isFile && f.name.startsWith("codec") }?.forEach { codecFile ->
+                    runCatching {
+                        codecFile.bufferedReader().use { reader ->
+                            repeat(6) {
+                                val l = reader.readLine() ?: return@repeat
+                                classifyDriverToken(l, codecs, smartPas)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         return PureRootHardwareScanPayload(
             discoveredPaths = discovered.sorted(),
             substreamsSysfs = substreams.sorted(),
@@ -166,6 +195,18 @@ object PureKotlinRootOps {
             if (nameText.isNotEmpty()) classifyDriverToken(nameText, codecs, smartPas)
             val modalias = runCatching { File(dev, "modalias").readText().trim() }.getOrDefault("")
             if (modalias.isNotEmpty()) classifyDriverToken(modalias, codecs, smartPas)
+            val compatibleFile = File(dev, "of_node/compatible")
+            if (compatibleFile.isFile) {
+                runCatching {
+                    compatibleFile.readBytes()
+                        .toString(Charsets.UTF_8)
+                        .split('\u0000')
+                        .forEach { compat ->
+                            val c = compat.trim()
+                            if (c.isNotEmpty()) classifyDriverToken(c, codecs, smartPas)
+                        }
+                }
+            }
             classifyDriverToken(dev.name, codecs, smartPas)
         }
     }

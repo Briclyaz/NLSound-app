@@ -42,8 +42,8 @@ object AudioFlingerParser {
         val primary = threads
             .filter { it.threadType != OutputThreadType.SPATIALIZER && it.threadType != OutputThreadType.DUPLICATING }
             .sortedWith(
-                compareByDescending<AudioFlingerThreadInfo> { it.isActive }
-                    .thenByDescending { it.tracks.any { t -> t.isActive } }
+                compareByDescending<AudioFlingerThreadInfo> { it.tracks.any { t -> t.isActive } }
+                    .thenByDescending { it.isActive }
                     .thenByDescending {
                         it.threadType in setOf(OutputThreadType.DIRECT, OutputThreadType.OFFLOAD, OutputThreadType.MMAP)
                     }
@@ -56,6 +56,7 @@ object AudioFlingerParser {
         val coloringEffects = activeEffects.filter { it.category != EffectCategory.VOLUME && it.category != EffectCategory.VOICE_CALL }
 
         val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
+            ?: threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }
         val trackRate = activeTrack?.sampleRateHz
         val halRate = primary?.halSampleRateHz
         val isResampling = trackRate != null && halRate != null && trackRate != halRate
@@ -71,6 +72,11 @@ object AudioFlingerParser {
             resampledFromHz = if (isResampling) trackRate else null,
             resampledToHz = if (isResampling) halRate else null,
             coloringEffects = coloringEffects,
+            activeSourceApp = activeTrack?.clientAppLabel.orEmpty(),
+            activeSourcePackage = activeTrack?.clientPackage.orEmpty(),
+            activeSourcePid = activeTrack?.clientPid,
+            activeSourceSampleRateHz = trackRate,
+            activeSourceFormat = activeTrack?.formatLabel?.takeIf { it != "—" }.orEmpty(),
         )
     }
 
@@ -166,28 +172,62 @@ object AudioFlingerParser {
     private fun parseTracksInThread(block: List<String>): List<AudioFlingerTrackInfo> {
         val tracks = mutableListOf<AudioFlingerTrackInfo>()
         var inTracksSection = false
+        val tracksHeaderRegex = Regex("""(?:\d+\s+)?Tracks\s+of\s+which\s+\d+\s+are\s+active""", RegexOption.IGNORE_CASE)
+        val colHeaderRegex = Regex("""^(?:Type\s+)?(?:Id|Name)\s+Active\s+Client""", RegexOption.IGNORE_CASE)
+        val activeTokenRegex = Regex("""\b(yes|no)\b""", RegexOption.IGNORE_CASE)
+        val rateRegex = Regex("""\b(8000|11025|12000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000)\b""")
+        val explicitFormatRegex = Regex(
+            """(?:0x[0-9a-fA-F]+|AUDIO_FORMAT_[0-9A-Z_]+|PCM_[0-9A-Z_]+|\b(?:FLOAT|MP3|AAC|FLAC|OPUS|VORBIS|ALAC|EAC3|AC3)\b)""",
+            RegexOption.IGNORE_CASE,
+        )
+        // Android 12-16 dumpsys prints 8-digit hex audio_format_t (e.g. 00000001, 00000005, 04000000) before Chn mask
+        val hex8FormatRegex = Regex("""\b([0-9a-fA-F]{8})\s+[0-9a-fA-F]{8}\s+\d{4,6}\b""")
+
         for (line in block) {
             val t = line.trim()
-            if (t.startsWith("Tracks of which", ignoreCase = true) || t.startsWith("Id Active Client", ignoreCase = true)) {
+            if (tracksHeaderRegex.containsMatchIn(t) ||
+                colHeaderRegex.containsMatchIn(t) ||
+                t.startsWith("Active Tracks:", ignoreCase = true)
+            ) {
                 inTracksSection = true
                 continue
             }
             if (inTracksSection) {
-                if (t.isEmpty() || t.startsWith("Effect Chains", ignoreCase = true) || t.startsWith("Local log", ignoreCase = true)) {
+                if (t.isEmpty() ||
+                    t.startsWith("Effect Chains", ignoreCase = true) ||
+                    t.startsWith("Local log", ignoreCase = true) ||
+                    t.startsWith("FastMixer", ignoreCase = true) ||
+                    t.startsWith("NBAIO", ignoreCase = true) ||
+                    t.startsWith("Standby", ignoreCase = true)
+                ) {
                     inTracksSection = false
                     continue
                 }
-                if (t.startsWith("Id ") || t.startsWith("Name ") || t.startsWith("---")) continue
+                if (colHeaderRegex.containsMatchIn(t) || t.startsWith("Id ") || t.startsWith("Name ") || t.startsWith("Type ") || t.startsWith("---")) {
+                    continue
+                }
 
-                val activeToken = Regex("""\b(yes|no)\b""", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
-                val rateMatch = Regex("""\b(8000|16000|22050|24000|32000|44100|48000|88200|96000|176400|192000|352800|384000)\b""")
-                    .find(t)?.groupValues?.get(1)?.toIntOrNull()
-                if (activeToken != null || rateMatch != null) {
-                    val isAct = activeToken.equals("yes", ignoreCase = true)
-                    val formatMatch = Regex("""0x[0-9a-fA-F]+|PCM_[0-9A-Z_]+|FLOAT""", RegexOption.IGNORE_CASE)
-                        .find(t)?.value.orEmpty()
-                    val (_, fmtLabel) = parseBitDepth(formatMatch)
-                    tracks += AudioFlingerTrackInfo(isActive = isAct, sampleRateHz = rateMatch, formatLabel = fmtLabel, rawLine = t)
+                val activeMatch = activeTokenRegex.find(t)
+                val rateMatch = rateRegex.find(t)?.groupValues?.get(1)?.toIntOrNull()
+                if (activeMatch != null || rateMatch != null) {
+                    val isAct = activeMatch?.groupValues?.get(1).equals("yes", ignoreCase = true)
+                    // Right after "yes"/"no" is the Client PID column on Android 10–16
+                    val clientPid = if (activeMatch != null) {
+                        val afterActive = t.substring(activeMatch.range.last + 1).trim()
+                        val tokens = afterActive.split(Regex("""\s+"""))
+                        tokens.firstOrNull()?.toIntOrNull()?.takeIf { it > 0 }
+                    } else null
+
+                    val hex8Match = hex8FormatRegex.find(t)?.groupValues?.get(1)
+                    val formatRaw = hex8Match ?: explicitFormatRegex.find(t)?.value.orEmpty()
+                    val (_, fmtLabel) = parseBitDepth(formatRaw)
+                    tracks += AudioFlingerTrackInfo(
+                        isActive = isAct,
+                        sampleRateHz = rateMatch,
+                        formatLabel = fmtLabel,
+                        rawLine = t,
+                        clientPid = clientPid,
+                    )
                 }
             }
         }
@@ -288,14 +328,94 @@ object AudioFlingerParser {
         }
     }
 
+    data class ActivePlaybackClient(
+        val pid: Int? = null,
+        val uid: Int? = null,
+        val packageName: String = "",
+        val usage: String = "",
+    )
+
+    /**
+     * Parses `dumpsys audio` `AudioPlaybackConfiguration` lines to discover active playing apps
+     * (e.g. Spotify, YouTube Music, Poweramp) even on Offload, Spatializer, or Bluetooth paths.
+     */
+    fun parseActivePlaybackClients(dumpsysAudio: String): List<ActivePlaybackClient> {
+        if (dumpsysAudio.isBlank()) return emptyList()
+        val result = mutableListOf<ActivePlaybackClient>()
+        val seen = HashSet<String>()
+        val uPidRegex = Regex("""u/pid:(\d+)/(\d+)""")
+        val pkgRegex = Regex("""pkgName=([a-zA-Z0-9._]+)""")
+        val usageRegex = Regex("""usage=([A-Z0-9_]+)""")
+
+        for (rawLine in dumpsysAudio.lines()) {
+            val line = rawLine.trim()
+            if (!line.contains("AudioPlaybackConfiguration", ignoreCase = true)) continue
+            if (!line.contains("state:started", ignoreCase = true)) continue
+
+            val uPid = uPidRegex.find(line)
+            val uid = uPid?.groupValues?.get(1)?.toIntOrNull()
+            val pid = uPid?.groupValues?.get(2)?.toIntOrNull()
+            val pkg = pkgRegex.find(line)?.groupValues?.get(1).orEmpty()
+            val usage = usageRegex.find(line)?.groupValues?.get(1).orEmpty()
+
+            // Skip system UI touch sounds if a real media player exists; prioritize later via sorting
+            val key = "${pid ?: 0}|$pkg"
+            if (seen.add(key)) {
+                result += ActivePlaybackClient(pid = pid, uid = uid, packageName = pkg, usage = usage)
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<ActivePlaybackClient> {
+                it.usage.contains("MEDIA", ignoreCase = true) || it.usage.contains("GAME", ignoreCase = true)
+            }.thenByDescending { it.packageName.isNotBlank() && it.packageName != "android" && it.packageName != "com.android.systemui" },
+        )
+    }
+
     fun parseBitDepth(raw: String): Pair<Int?, String> {
-        val low = raw.lowercase()
+        val low = raw.trim().lowercase()
+        val hexVal = when {
+            low.startsWith("0x") -> low.removePrefix("0x").substringBefore(' ').toLongOrNull(16)
+            low.length == 8 && low.all { it in '0'..'9' || it in 'a'..'f' } -> low.toLongOrNull(16)
+            else -> null
+        }
+        if (hexVal != null) {
+            val mainFmt = hexVal and 0xFF000000L
+            if (mainFmt == 0L) {
+                return when (hexVal) {
+                    0x1L -> 16 to "16-bit"
+                    0x2L -> 8 to "8-bit"
+                    0x3L -> 32 to "32-bit"
+                    0x4L -> 24 to "24-bit"
+                    0x5L -> 32 to "32-bit Float"
+                    0x6L -> 24 to "24-bit"
+                    else -> null to raw.take(28)
+                }
+            }
+            return when (mainFmt) {
+                0x01000000L -> null to "MP3"
+                0x04000000L -> null to "AAC"
+                0x06000000L -> null to "FLAC"
+                0x08000000L -> null to "Opus"
+                0x09000000L -> null to "AC-3"
+                0x0A000000L -> null to "E-AC-3"
+                0x0B000000L -> null to "Vorbis"
+                0x1B000000L -> null to "FLAC"
+                0x1C000000L -> null to "ALAC"
+                0x25000000L -> null to "Opus"
+                else -> null to "Offload"
+            }
+        }
         return when {
             low.contains("float") || low.contains("0x5") -> 32 to "32-bit Float"
             low.contains("pcm32") || low.contains("pcm_32") || low.contains("s32") || low.contains("0x3") -> 32 to "32-bit"
             low.contains("8_24") || low.contains("pcm24") || low.contains("pcm_24") || low.contains("s24") ||
                 low.contains("0x4") || low.contains("0x6") -> 24 to "24-bit"
             low.contains("pcm16") || low.contains("pcm_16") || low.contains("s16") || low.contains("0x1") -> 16 to "16-bit"
+            low.contains("flac") -> null to "FLAC"
+            low.contains("vorbis") -> null to "Vorbis"
+            low.contains("opus") -> null to "Opus"
+            low.contains("aac") -> null to "AAC"
+            low.contains("mp3") -> null to "MP3"
             raw.isBlank() -> null to "—"
             else -> null to raw.take(28)
         }

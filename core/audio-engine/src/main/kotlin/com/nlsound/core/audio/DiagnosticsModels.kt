@@ -69,6 +69,9 @@ data class AudioFlingerTrackInfo(
     val sampleRateHz: Int?,
     val formatLabel: String,
     val rawLine: String,
+    val clientPid: Int? = null,
+    val clientPackage: String = "",
+    val clientAppLabel: String = "",
 )
 
 @Serializable
@@ -127,6 +130,11 @@ data class AudioFlingerReport(
     val resampledFromHz: Int? = null,
     val resampledToHz: Int? = null,
     val coloringEffects: List<AudioFlingerEffectInfo> = emptyList(),
+    val activeSourceApp: String = "",
+    val activeSourcePackage: String = "",
+    val activeSourcePid: Int? = null,
+    val activeSourceSampleRateHz: Int? = null,
+    val activeSourceFormat: String = "",
 )
 
 @Serializable

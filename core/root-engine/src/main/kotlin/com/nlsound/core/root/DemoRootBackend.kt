@@ -109,9 +109,10 @@ class DemoRootBackend : RootBackend {
             remoteAcdbArchiveName = remoteAcdbArchiveName,
         )
         val baseProfile = DeviceHardwareProfile(
-            deviceCodename = "demo_reference",
-            manufacturer = "NLSound Preview",
-            model = "Demo Reference Audio",
+            deviceCodename = "ishtar_demo",
+            manufacturer = "Xiaomi",
+            model = "2304FPN6DG",
+            marketName = "Xiaomi 13 Ultra (Demo)",
             androidRelease = "15",
             socPlatform = "pineapple",
             hardware = "qcom",
@@ -201,7 +202,10 @@ class DemoRootBackend : RootBackend {
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,
     ): DiagnosticsSnapshot {
-        val afReport = AudioFlingerParser.parse(DEMO_AUDIO_FLINGER_DUMP)
+        val afReport = AudioFlingerParser.parse(DEMO_AUDIO_FLINGER_DUMP).copy(
+            activeSourceApp = "Spotify",
+            activeSourcePackage = "com.spotify.music",
+        )
         val tmReport = TinymixParser.compareTinymixDump(
             cardId = "0",
             contentsLines = DEMO_TINYMIX_LINES,

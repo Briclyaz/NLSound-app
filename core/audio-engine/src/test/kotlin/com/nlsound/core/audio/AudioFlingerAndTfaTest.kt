@@ -112,4 +112,98 @@ class AudioFlingerAndTfaTest {
         assertTrue(diff.contains("-value=84"))
         assertTrue(diff.contains("+value=96"))
     }
+
+    @Test
+    fun parsesAndroid15TrackTableWithLeadingCountHex8FormatAndSpotifyClient() {
+        val rawAf = """
+            Output thread 0xb4007a10, name AudioOut_D, tid 2104, type 0 (MIXER):
+              Standby: yes
+              Output device: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              Sample rate: 48000 Hz
+              HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+              HAL channel count: 2
+              2 Tracks of which 0 are active
+                Type     Id Active Client Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                        101     no   9001      14      33 S  0x000 00000001 00000003  48000  3   1  2
+
+            Output thread 0xb4007b50, name AudioOut_15, tid 2198, type 2 (OFFLOAD):
+              Standby: no
+              Output device: 0x80 (AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)
+              Sample rate: 44100 Hz
+              HAL format: 0x0b000000 (AUDIO_FORMAT_VORBIS)
+              HAL channel count: 2
+              Latency (ms): 40
+              1 Tracks of which 1 are active
+                Type     Id Active Client Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                OFFLOAD 211    yes  14231     281     312 A  0x000 0b000000 00000003  44100  3   1  2
+        """.trimIndent()
+
+        val report = AudioFlingerParser.parse(rawAf)
+        assertTrue(report.isAvailable)
+        assertTrue(report.isPlaybackActive)
+        assertEquals("AudioOut_15", report.primaryThread?.name)
+        assertEquals(OutputThreadType.OFFLOAD, report.primaryThread?.threadType)
+        assertEquals(14231, report.activeSourcePid)
+        assertEquals(44100, report.activeSourceSampleRateHz)
+        assertEquals("Vorbis", report.activeSourceFormat)
+
+        val dumpsysAudio = """
+            AudioPlaybackConfiguration piid:84 deviceIds:[2] type:android.media.SoundPool u/pid:1000/1234 state:stopped attr:usage=USAGE_ASSISTANCE_SONIFICATION pkgName=com.android.systemui
+            AudioPlaybackConfiguration piid:91 deviceIds:[8] type:android.media.MediaPlayer u/pid:10245/14231 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC pkgName=com.spotify.music
+        """.trimIndent()
+        val clients = AudioFlingerParser.parseActivePlaybackClients(dumpsysAudio)
+        assertEquals(1, clients.size)
+        assertEquals(14231, clients.first().pid)
+        assertEquals("com.spotify.music", clients.first().packageName)
+
+        val enriched = report.copy(activeSourceApp = "Spotify", activeSourcePackage = "com.spotify.music")
+        val snap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(audioFlinger = enriched),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+            codecLabel = "WCD9385",
+            ampLabel = "CS35L45",
+        )
+        assertTrue(snap.isPlaying)
+        val sourceNode = snap.nodes.first { it.stage == PipelineNodeStage.SOURCE }
+        assertEquals("Spotify", sourceNode.primaryMetric)
+        assertTrue(sourceNode.secondaryMetric.contains("44.1 kHz"))
+    }
+
+    @Test
+    fun hardwareNameFormatterCleansXiaomiSkuAndSoundWireCodecSuffixes() {
+        val x13u = HardwareNameFormatter.resolveDeviceDisplayName(
+            marketNameCandidates = listOf("", "Xiaomi 13 Ultra"),
+            manufacturer = "Xiaomi",
+            brand = "Xiaomi",
+            model = "2304FPN6DG",
+        )
+        assertEquals("Xiaomi 13 Ultra", x13u)
+
+        val x13uShortMarket = HardwareNameFormatter.resolveDeviceDisplayName(
+            marketNameCandidates = listOf("13 Ultra"),
+            manufacturer = "Xiaomi",
+            brand = "xiaomi",
+            model = "2304FPN6DG",
+        )
+        assertEquals("Xiaomi 13 Ultra", x13uShortMarket)
+
+        assertEquals("WCD938x", HardwareNameFormatter.normalizeChipToken("wcd938x-slave"))
+        assertEquals("WCD9385", HardwareNameFormatter.normalizeChipToken("qcom,wcd9385-codec"))
+        assertEquals(
+            "WCD9385",
+            HardwareNameFormatter.selectBestChipModel(listOf("wcd938x-slave", "qcom,wcd9385-codec")),
+        )
+        assertEquals(
+            "WCD938x",
+            HardwareNameFormatter.selectBestChipModel(listOf("wcd938x-slave")),
+        )
+        assertEquals("Qualcomm", HardwareNameFormatter.codecVendorDisplayName(CodecVendor.QUALCOMM_WCD, "WCD9385"))
+        assertEquals(
+            "CS35L45",
+            HardwareNameFormatter.selectBestChipModel(listOf("CS35LXX", "cirrus,cs35l45-amp")),
+        )
+        assertEquals("Cirrus Logic", HardwareNameFormatter.ampVendorDisplayName(AmpVendor.CIRRUS, "CS35L45"))
+    }
 }

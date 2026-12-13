@@ -175,6 +175,7 @@ data class DeviceHardwareProfile(
     val deviceCodename: String = "unknown",
     val manufacturer: String = "",
     val model: String = "",
+    val marketName: String = "",
     val androidRelease: String = "",
     val socPlatform: String = "",
     val hardware: String = "",
@@ -191,6 +192,9 @@ data class DeviceHardwareProfile(
     val inventory: AudioFileInventory = AudioFileInventory(),
     val capabilities: AudioCapabilities = AudioCapabilities(),
 ) {
+    val displayName: String
+        get() = marketName.ifBlank { model.ifBlank { deviceCodename } }
+
     val isVolumeStepsProtected: Boolean get() = isMtk || isXiaomi || !inventory.hasVolumeTables
     val hasTfa: Boolean get() = ampVendor == AmpVendor.TFA
     val hasCirrus: Boolean get() = ampVendor == AmpVendor.CIRRUS

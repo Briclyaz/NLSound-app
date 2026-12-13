@@ -7,6 +7,7 @@ import com.nlsound.core.audio.AlsaControlInfo
 import com.nlsound.core.audio.AmpVendor
 import com.nlsound.core.audio.AudioCapabilityExtractor
 import com.nlsound.core.audio.AudioFlingerParser
+import com.nlsound.core.audio.AudioFlingerReport
 import com.nlsound.core.audio.AudioPatchFunctions
 import com.nlsound.core.audio.AudioPathCategorizer
 import com.nlsound.core.audio.BluetoothAudioStatus
@@ -15,6 +16,7 @@ import com.nlsound.core.audio.CodecVendor
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
 import com.nlsound.core.audio.EffectChainStatus
+import com.nlsound.core.audio.HardwareNameFormatter
 import com.nlsound.core.audio.RomFamily
 import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
@@ -155,18 +157,40 @@ class RealRootBackend(
     override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile =
         withContext(Dispatchers.IO) {
             val scanPayload = client.scanHardwareFiles().getOrDefault(PureRootHardwareScanPayload())
+            val liveProps = readAllLiveProps()
 
-            val boardPlatform = getProp("ro.board.platform")
-            val hardwareProp = getProp("ro.hardware")
+            fun prop(key: String): String = liveProps[key].orEmpty()
+
+            val boardPlatform = prop("ro.board.platform").ifBlank { getProp("ro.board.platform") }
+            val hardwareProp = prop("ro.hardware").ifBlank { getProp("ro.hardware") }
             val brand = Build.BRAND.orEmpty()
             val manufacturer = Build.MANUFACTURER.orEmpty()
             val model = Build.MODEL.orEmpty()
             val device = Build.DEVICE.orEmpty()
             val product = Build.PRODUCT.orEmpty()
             val romFingerprint = Build.DISPLAY.orEmpty().ifBlank { Build.FINGERPRINT.orEmpty() }
-            val miuiVersion = getProp("ro.miui.ui.version.name")
-            val oplusRom = getProp("ro.build.version.oplusrom")
-            val mediaVolStepsProp = getProp("ro.config.media_vol_steps").toIntOrNull()
+            val miuiVersion = prop("ro.miui.ui.version.name")
+            val oplusRom = prop("ro.build.version.oplusrom")
+            val mediaVolStepsProp = prop("ro.config.media_vol_steps").toIntOrNull()
+
+            val marketNameCandidates = listOf(
+                prop("ro.product.marketname"),
+                prop("ro.product.vendor.marketname"),
+                prop("ro.product.odm.marketname"),
+                prop("ro.product.system.marketname"),
+                prop("ro.product.model.marketname"),
+                prop("ro.vendor.oplus.market.name"),
+                prop("ro.oppo.market.name"),
+                prop("ro.vivo.market.name"),
+                prop("ro.config.marketing_name"),
+                prop("persist.sys.device_name"),
+            )
+            val resolvedMarketName = HardwareNameFormatter.resolveDeviceDisplayName(
+                marketNameCandidates = marketNameCandidates,
+                manufacturer = manufacturer,
+                brand = brand,
+                model = model,
+            )
 
             val inventory = AudioPathCategorizer.categorize(
                 paths = scanPayload.discoveredPaths,
@@ -195,7 +219,7 @@ class RealRootBackend(
                 remoteAcdbArchiveName = remoteAcdbArchiveName,
             )
 
-            // Detect real DAC/Codec & SmartPA strictly from kernel sysfs/procfs + ALSA control names
+            // Detect real DAC/Codec & SmartPA strictly from kernel sysfs/procfs + ALSA control names + XML configs
             val detectedCodecs = LinkedHashSet<String>(scanPayload.detectedCodecs)
             val detectedSmartPas = LinkedHashSet<String>(scanPayload.detectedSmartPas)
             for (ctrl in alsaControls) {
@@ -207,6 +231,20 @@ class RealRootBackend(
                 if (low.contains("aw882") || low.contains("aw883")) detectedSmartPas += "AW88XXX"
                 if (low.contains("max983")) detectedSmartPas += "MAX983XX"
             }
+
+            // Enrich exact codec/amp variants (e.g. wcd9385 instead of generic wcd938x-slave) from mixer/RM XMLs & sound card names
+            val exactChipScanText = buildString {
+                scanPayload.soundCards.forEach { appendLine(it) }
+                inventory.mixerPaths.forEach { appendLine(it) }
+                mixerSamples.forEach { appendLine(it.take(8192)) }
+                rmSamples.forEach { appendLine(it.take(8192)) }
+            }
+            Regex("""\b(wcd9\d{3}[a-z]?|es9\d{3}[a-z]?|ak4\d{3}[a-z]?|cs43\d{3}|rt56\d{2})\b""", RegexOption.IGNORE_CASE)
+                .findAll(exactChipScanText)
+                .forEach { detectedCodecs += it.groupValues[1] }
+            Regex("""\b(cs35l\d{2}|tfa98\d{2}|tas2[57]\d{2}|wsa88\d{2}|aw88\d{3}|max983\d{2})\b""", RegexOption.IGNORE_CASE)
+                .findAll(exactChipScanText)
+                .forEach { detectedSmartPas += it.groupValues[1] }
 
             val isMtk = boardPlatform.startsWith("mt", ignoreCase = true) ||
                 hardwareProp.startsWith("mt", ignoreCase = true)
@@ -229,33 +267,41 @@ class RealRootBackend(
                 else -> RomFamily.AOSP_GENERIC
             }
 
-            val firstSmartPa = detectedSmartPas.firstOrNull()
+            val bestSmartPa = HardwareNameFormatter.selectBestChipModel(detectedSmartPas)
             val ampVendor = when {
-                firstSmartPa == null -> AmpVendor.NONE
-                firstSmartPa.contains("CS35", true) || firstSmartPa.contains("CIRRUS", true) -> AmpVendor.CIRRUS
-                firstSmartPa.contains("TFA", true) -> AmpVendor.TFA
-                firstSmartPa.contains("WSA", true) -> AmpVendor.WSA
-                firstSmartPa.contains("TAS", true) -> AmpVendor.TAS
-                firstSmartPa.contains("AW8", true) -> AmpVendor.AWINIC
-                firstSmartPa.contains("MAX98", true) -> AmpVendor.MAXIM
+                bestSmartPa == null -> AmpVendor.NONE
+                bestSmartPa.contains("CS35", true) || bestSmartPa.contains("CIRRUS", true) -> AmpVendor.CIRRUS
+                bestSmartPa.contains("TFA", true) -> AmpVendor.TFA
+                bestSmartPa.contains("WSA", true) -> AmpVendor.WSA
+                bestSmartPa.contains("TAS", true) -> AmpVendor.TAS
+                bestSmartPa.contains("AW8", true) -> AmpVendor.AWINIC
+                bestSmartPa.contains("MAX98", true) -> AmpVendor.MAXIM
                 else -> AmpVendor.NONE
             }
-            val ampChip = firstSmartPa?.let {
-                ChipInfo(vendorName = ampVendor.name, chipModel = it, busSource = "sysfs/alsa")
+            val ampChip = bestSmartPa?.let { modelClean ->
+                ChipInfo(
+                    vendorName = HardwareNameFormatter.ampVendorDisplayName(ampVendor, modelClean),
+                    chipModel = modelClean,
+                    busSource = "",
+                )
             }
 
-            val firstCodec = detectedCodecs.firstOrNull()
+            val bestCodec = HardwareNameFormatter.selectBestChipModel(detectedCodecs)
             val codecVendor = when {
-                firstCodec == null -> CodecVendor.INTEGRATED_SOC
-                firstCodec.contains("WCD", true) || firstCodec.contains("WSA", true) -> CodecVendor.QUALCOMM_WCD
-                firstCodec.contains("ES9", true) -> CodecVendor.ESS_SABRE
-                firstCodec.contains("AK4", true) -> CodecVendor.AKM
-                firstCodec.contains("CS4", true) -> CodecVendor.CIRRUS_CODEC
-                firstCodec.contains("RT5", true) -> CodecVendor.REALTEK
+                bestCodec == null -> CodecVendor.INTEGRATED_SOC
+                bestCodec.contains("WCD", true) || bestCodec.contains("WSA", true) -> CodecVendor.QUALCOMM_WCD
+                bestCodec.contains("ES9", true) -> CodecVendor.ESS_SABRE
+                bestCodec.contains("AK4", true) -> CodecVendor.AKM
+                bestCodec.contains("CS4", true) -> CodecVendor.CIRRUS_CODEC
+                bestCodec.contains("RT5", true) -> CodecVendor.REALTEK
                 else -> CodecVendor.INTEGRATED_SOC
             }
-            val codecChip = firstCodec?.let {
-                ChipInfo(vendorName = codecVendor.name, chipModel = it, busSource = "sysfs/proc")
+            val codecChip = bestCodec?.let { modelClean ->
+                ChipInfo(
+                    vendorName = HardwareNameFormatter.codecVendorDisplayName(codecVendor, modelClean),
+                    chipModel = modelClean,
+                    busSource = "",
+                )
             }
 
             val cardId = scanPayload.soundCards.firstOrNull()?.substringBefore(' ')?.trim()?.ifEmpty { "0" } ?: "0"
@@ -264,6 +310,7 @@ class RealRootBackend(
                 deviceCodename = device.ifBlank { product.ifBlank { "unknown" } },
                 manufacturer = manufacturer,
                 model = model,
+                marketName = resolvedMarketName,
                 androidRelease = Build.VERSION.RELEASE.orEmpty(),
                 socPlatform = boardPlatform,
                 hardware = hardwareProp.ifBlank { romFingerprint },
@@ -282,7 +329,6 @@ class RealRootBackend(
             )
 
             // Live compliance audit across system props, ALSA controls, and active XML/conf files
-            val liveProps = readAllLiveProps()
             val audioConfigSamples = inventory.audioConfigs.take(2).mapNotNull { readText(it) }
             val audioEffectsSamples = inventory.audioEffectsXml.take(2).mapNotNull { readText(it) }
             val ioPolicySamples = (inventory.ioPolicies + inventory.outputPolicies).take(2).mapNotNull { readText(it) }
@@ -375,6 +421,80 @@ class RealRootBackend(
         )
     }
 
+    private suspend fun resolvePackageForPid(pid: Int?): String {
+        if (pid == null || pid <= 0) return ""
+        val bytes = client.readBytes("/proc/$pid/cmdline") ?: return ""
+        val raw = bytes.toString(Charsets.UTF_8).substringBefore('\u0000').trim()
+        // Strip process suffix like com.spotify.music:service
+        return raw.substringBefore(':').trim()
+    }
+
+    private fun resolveAppDisplayLabel(packageName: String): String {
+        if (packageName.isBlank()) return ""
+        return runCatching {
+            val pm = context.packageManager
+            val info = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(info).toString().trim()
+        }.getOrDefault("").ifBlank {
+            // Fallback: humanize package segment (e.g. com.spotify.music -> Spotify)
+            val segments = packageName.split('.').filter { it.isNotBlank() }
+            val candidate = segments.firstOrNull {
+                it.lowercase() !in setOf("com", "org", "net", "io", "app", "android", "music", "audio", "player", "media", "mobile", "client")
+            } ?: segments.lastOrNull().orEmpty()
+            candidate.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+    }
+
+    private suspend fun enrichAudioFlingerWithSource(baseReport: AudioFlingerReport): AudioFlingerReport {
+        val dumpsysAudio = exec("dumpsys audio 2>/dev/null | grep -E 'AudioPlaybackConfiguration'").outputText
+        val playbackClients = AudioFlingerParser.parseActivePlaybackClients(dumpsysAudio)
+
+        val activePid = baseReport.activeSourcePid
+            ?: baseReport.primaryThread?.tracks?.firstOrNull { it.isActive }?.clientPid
+            ?: baseReport.threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }?.clientPid
+            ?: playbackClients.firstOrNull()?.pid
+
+        val matchedClient = playbackClients.firstOrNull { activePid != null && it.pid == activePid }
+            ?: playbackClients.firstOrNull()
+
+        var pkg = matchedClient?.packageName.orEmpty()
+        if (pkg.isBlank() && activePid != null) {
+            pkg = resolvePackageForPid(activePid)
+        }
+        val appLabel = resolveAppDisplayLabel(pkg)
+        val isPlaybackActive = baseReport.isPlaybackActive || playbackClients.isNotEmpty()
+
+        return baseReport.copy(
+            isPlaybackActive = isPlaybackActive,
+            activeSourceApp = appLabel.ifBlank { baseReport.activeSourceApp },
+            activeSourcePackage = pkg.ifBlank { baseReport.activeSourcePackage },
+            activeSourcePid = activePid,
+        )
+    }
+
+    override suspend fun collectLivePipelineDiagnostics(
+        activeConfig: TweakConfig,
+        previous: DiagnosticsSnapshot,
+    ): DiagnosticsSnapshot = withContext(Dispatchers.IO) {
+        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
+        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
+        val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
+        val streams = readActiveStreams()
+        val bt = readBluetoothStatus()
+
+        previous.copy(
+            timestampMillis = System.currentTimeMillis(),
+            streams = streams,
+            bluetooth = bt,
+            effects = EffectChainStatus(
+                activeLines = afReport.effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
+                hasActiveEffects = afReport.effects.any { it.isEnabled },
+            ),
+            audioFlinger = afReport,
+            alignmentChecks = alignment,
+        )
+    }
+
     override suspend fun collectDiagnostics(
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,
@@ -387,7 +507,7 @@ class RealRootBackend(
             expectedRules = expectedRules,
         )
         val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
-        val afReport = AudioFlingerParser.parse(rawAfDump)
+        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
         val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
         val streams = readActiveStreams()
         val bt = readBluetoothStatus()
