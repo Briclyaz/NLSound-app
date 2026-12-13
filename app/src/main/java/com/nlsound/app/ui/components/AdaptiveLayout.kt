@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -115,7 +116,7 @@ fun AdaptiveKeyValueRow(
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     monoValue: Boolean = false,
 ) {
-    val stack = shouldStackAdaptively()
+    val stack = shouldStackAdaptively() || value.length > 22 || (label.length + value.length) > 32
     val valStyle = if (monoValue) {
         MaterialTheme.typography.bodyMedium.tabularMono()
     } else {
@@ -142,25 +143,25 @@ fun AdaptiveKeyValueRow(
     } else {
         Row(
             modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
-            Spacer(Modifier.widthIn(min = 12.dp))
             Text(
                 text = value,
                 style = valStyle,
                 fontWeight = FontWeight.SemiBold,
                 color = valueColor,
-                maxLines = 1,
+                textAlign = TextAlign.End,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
     }

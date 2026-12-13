@@ -287,6 +287,7 @@ private fun PipelineTreeRow(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -294,6 +295,7 @@ private fun PipelineTreeRow(
                         style = MaterialTheme.typography.labelSmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -308,7 +310,7 @@ private fun PipelineTreeRow(
                         style = MaterialTheme.typography.titleSmall.tabularMono(),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -318,7 +320,7 @@ private fun PipelineTreeRow(
                             text = node.branchTags.first(),
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
                             color = accent.copy(alpha = 0.92f),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

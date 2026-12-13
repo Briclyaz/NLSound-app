@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -876,7 +878,7 @@ fun ExpressiveActionButtonGroup(
         items.forEach { item ->
             val itemModifier = Modifier
                 .weight(item.weight)
-                .height(height)
+                .heightIn(min = height)
             val onPress: () -> Unit = {
                 if (item.isDestructive) haptics.reset() else haptics.click()
                 item.onClick()
@@ -889,7 +891,13 @@ fun ExpressiveActionButtonGroup(
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
-                    Text(item.label, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = item.label,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 ExpressiveButtonStyle.TONAL -> FilledTonalButton(
@@ -903,7 +911,13 @@ fun ExpressiveActionButtonGroup(
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
-                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = item.label,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 ExpressiveButtonStyle.OUTLINED -> OutlinedButton(
@@ -914,7 +928,13 @@ fun ExpressiveActionButtonGroup(
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
-                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = item.label,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 ExpressiveButtonStyle.OUTLINED_ERROR -> OutlinedButton(
@@ -926,7 +946,13 @@ fun ExpressiveActionButtonGroup(
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
-                    Text(item.label, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = item.label,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1004,7 +1030,7 @@ fun ExpressiveConnectedToggleGroup(
 
             Box(
                 modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
-                    .height(height)
+                    .heightIn(min = height)
                     .clip(segShape)
                     .background(bg)
                     .clickable(role = Role.RadioButton) {
@@ -1018,10 +1044,11 @@ fun ExpressiveConnectedToggleGroup(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 14.sp),
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     color = fg,
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1212,6 +1239,7 @@ fun StatusPill(
             fontWeight = FontWeight.Bold,
             color = color,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )

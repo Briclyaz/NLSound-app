@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveBentoPair
@@ -244,7 +246,7 @@ fun OverviewScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ExpressiveShapeBadge(
@@ -252,27 +254,17 @@ fun OverviewScreen(
                                 kind = ExpressiveShapeKind.COOKIE_7,
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                                size = 48.dp,
-                                iconSize = 24.dp,
+                                size = 44.dp,
+                                iconSize = 22.dp,
                             )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = listOf(hw.socPlatform.uppercase(), "Android ${hw.androidRelease}", hw.deviceCodename)
-                                        .filter { it.isNotBlank() && it != "Android " && it != "unknown" }
-                                        .joinToString(" · "),
-                                    style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                text = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
                             if (uiState.isScanningHardware) {
                                 ExpressiveLoadingIndicator(size = 32.dp, contained = false)
                             } else {
@@ -283,6 +275,19 @@ fun OverviewScreen(
                                     mono = true,
                                 )
                             }
+                        }
+                        val deviceMetaLine = listOf(hw.socPlatform.uppercase(), "Android ${hw.androidRelease}", hw.deviceCodename)
+                            .filter { it.isNotBlank() && it != "Android " && it != "unknown" }
+                            .joinToString(" · ")
+                        if (deviceMetaLine.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = deviceMetaLine,
+                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         Spacer(Modifier.height(16.dp))
@@ -481,7 +486,7 @@ fun OverviewScreen(
                                     text = hw.codecChip?.chipModel ?: stringResource(R.string.overview_hw_integrated),
                                     style = MaterialTheme.typography.titleMedium.tabularMono(),
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -489,7 +494,7 @@ fun OverviewScreen(
                                         ?: hw.socPlatform.uppercase().ifBlank { "SoC" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -514,14 +519,14 @@ fun OverviewScreen(
                                     text = hw.ampChip?.chipModel ?: stringResource(R.string.overview_hw_not_detected),
                                     style = MaterialTheme.typography.titleMedium.tabularMono(),
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = hw.ampChip?.vendorName?.ifBlank { "SmartPA" } ?: "SmartPA",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -569,7 +574,7 @@ fun OverviewScreen(
                                     text = stringResource(R.string.recovery_center_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val b = uiState.publicBackupStatus
@@ -606,7 +611,7 @@ fun OverviewScreen(
                                     text = stringResource(R.string.tweak_usb_mic_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -632,13 +637,13 @@ private fun HeroMetricChip(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 72.dp),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = value,
@@ -646,12 +651,13 @@ private fun HeroMetricChip(
                 fontWeight = FontWeight.ExtraBold,
                 color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

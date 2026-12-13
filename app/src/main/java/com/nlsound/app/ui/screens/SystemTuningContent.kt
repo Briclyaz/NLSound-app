@@ -956,7 +956,7 @@ private fun TweakComplianceIndicator(
                         text = compliance.evidence,
                         style = MaterialTheme.typography.labelSmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -980,7 +980,7 @@ private fun TweakComplianceIndicator(
                         text = compliance.evidence,
                         style = MaterialTheme.typography.labelSmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -1001,7 +1001,7 @@ private fun TweakComplianceIndicator(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1018,15 +1018,16 @@ private fun TweakComplianceIndicator(
                         style = MaterialTheme.typography.labelSmall.tabularMono(),
                         fontWeight = FontWeight.Medium,
                         color = if (compliance.satisfiedCount > 0) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (compliance.evidence.isNotBlank()) {
                         Text(
                             text = compliance.evidence,
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -1066,8 +1067,9 @@ private fun TweakComplianceIndicator(
                         text = "· ${compliance.evidence}",
                         style = MaterialTheme.typography.labelSmall.tabularMono(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

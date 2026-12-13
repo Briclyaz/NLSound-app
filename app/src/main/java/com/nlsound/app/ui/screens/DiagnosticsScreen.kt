@@ -445,7 +445,7 @@ private fun DiagnosticsOverviewTab(
                                 text = eff.brandLabel.ifBlank { eff.rawName },
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.width(8.dp))
@@ -487,7 +487,7 @@ private fun DiagnosticsOverviewTab(
                                         text = "${s.source} · ${s.cardName}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
