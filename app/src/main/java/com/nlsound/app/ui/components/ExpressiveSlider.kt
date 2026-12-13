@@ -36,7 +36,12 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.LocalStatusPalette
+import com.nlsound.app.ui.theme.LocalUiStyle
+import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
+import top.yukonga.miuix.kmp.basic.SliderDefaults as MiuixSliderDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -66,8 +71,43 @@ fun ExpressiveSlider(
     safeCapValue: Float? = null,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
-    val haptics = rememberAppHaptics()
     val statusPalette = LocalStatusPalette.current
+    if (LocalUiStyle.current == AppUiStyle.MIUIX) {
+        val clampedMiuix = value.coerceIn(valueRange.start, valueRange.endInclusive)
+        val isAboveCapMiuix = safeCapValue != null && clampedMiuix > safeCapValue + 0.01f
+        val keyPts = remember(steps) {
+            if (steps in 1..12) {
+                val count = steps + 1
+                List(count + 1) { idx -> idx.toFloat() / count.toFloat() }
+            } else {
+                null
+            }
+        }
+        MiuixSlider(
+            value = clampedMiuix,
+            onValueChange = { raw ->
+                val snapped = if (steps > 0) {
+                    val stepSpan = (valueRange.endInclusive - valueRange.start) / (steps + 1)
+                    if (stepSpan > 0f) {
+                        val idx = ((raw - valueRange.start) / stepSpan).roundToInt().coerceIn(0, steps + 1)
+                        (valueRange.start + idx * stepSpan).coerceIn(valueRange.start, valueRange.endInclusive)
+                    } else raw
+                } else raw
+                onValueChange(snapped)
+            },
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            valueRange = valueRange,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = MiuixSliderDefaults.sliderColors(
+                foregroundColor = if (isAboveCapMiuix) statusPalette.warn else MiuixTheme.colorScheme.primary,
+            ),
+            showKeyPoints = keyPts != null,
+            keyPoints = keyPts,
+        )
+        return
+    }
+    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
