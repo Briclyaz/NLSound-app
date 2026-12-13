@@ -402,7 +402,7 @@ object PureKotlinRootOps {
               DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
               if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
                 chmod 0644 "${'$'}DAX_PAYLOAD"
-                chcon --reference="${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" 2>/dev/null || chcon u:object_r:vendor_configs_file:s0 "${'$'}DAX_PAYLOAD" 2>/dev/null
+                nl_apply_ctx "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "u:object_r:vendor_configs_file:s0"
                 mount --bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null
               fi
             fi
@@ -447,6 +447,8 @@ object PureKotlinRootOps {
               supolicy --live "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
             fi
 
+            ${SelinuxContextHelper.shellFunctions().prependIndent("            ").trimStart()}
+
             # --- Extra partitions bind-mount (/odm, /my_product, /mi_ext) ---
             EXTRA="${'$'}MODDIR/extra_partitions"
             if [ -d "${'$'}EXTRA" ]; then
@@ -454,7 +456,7 @@ object PureKotlinRootOps {
                 target="/${'$'}{src#${'$'}EXTRA/}"
                 if [ -f "${'$'}target" ]; then
                   if ! cmp -s "${'$'}src" "${'$'}target"; then
-                    chcon --reference="${'$'}target" "${'$'}src" 2>/dev/null
+                    nl_apply_ctx "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
                     chmod 0644 "${'$'}src"
                     mount -o bind "${'$'}src" "${'$'}target" 2>/dev/null
                   fi
@@ -912,21 +914,8 @@ object PureKotlinRootOps {
             runShell(
                 """
                 chmod 0644 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)}
-                (chcon --reference=${shellQuote(targetXmlPath)} ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || chcon u:object_r:vendor_configs_file:s0 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)} 2>/dev/null || true)
-                if [ -d ${shellQuote("${modRoot.absolutePath}/system")} ]; then
-                  find ${shellQuote("${modRoot.absolutePath}/system")} -type d 2>/dev/null | while IFS= read -r d; do
-                    chmod 0755 "${'$'}d" 2>/dev/null
-                    chown 0:0 "${'$'}d" 2>/dev/null
-                    rel="${'$'}{d#${modRoot.absolutePath}/system}"
-                    if [ -n "${'$'}rel" ] && [ -d "${'$'}rel" ]; then
-                      chcon --reference="${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                    elif [ -d "/system${'$'}rel" ]; then
-                      chcon --reference="/system${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                    else
-                      chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                    fi
-                  done
-                fi
+                ${SelinuxContextHelper.buildCloneContextCommand(targetXmlPath, overlayTarget.absolutePath, payloadFile.absolutePath)}
+                ${SelinuxContextHelper.buildRelabelOverlayTreeCommand(modRoot.absolutePath)}
                 """.trimIndent(),
             )
 

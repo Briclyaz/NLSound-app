@@ -293,4 +293,28 @@ class UnifiedRootEngineTest {
         assertTrue(demo.scanDolbyProperties().getOrThrow().isNotEmpty())
         assertTrue(demo.captureDolbyTeeVerification().getOrThrow().parsedParams.isNotEmpty())
     }
+
+    @Test
+    fun selinuxContextHelperUsesToyboxSafeVendorContextsWithoutReferenceFlag() {
+        assertEquals("u:object_r:vendor_configs_file:s0", SelinuxContextHelper.fallbackContextForPath("/vendor/etc"))
+        assertEquals("u:object_r:vendor_configs_file:s0", SelinuxContextHelper.fallbackContextForPath("/vendor/etc/mixer_paths_kalama_mtp.xml"))
+        assertEquals("u:object_r:vendor_configs_file:s0", SelinuxContextHelper.fallbackContextForPath("/odm/etc/audio/resourcemanager.xml"))
+        assertEquals("u:object_r:vendor_file:s0", SelinuxContextHelper.fallbackContextForPath("/vendor"))
+        assertEquals("u:object_r:vendor_file:s0", SelinuxContextHelper.fallbackContextForPath("/odm"))
+        assertEquals("u:object_r:system_file:s0", SelinuxContextHelper.fallbackContextForPath("/system/etc/audio_policy.conf"))
+
+        val cloneCmd = SelinuxContextHelper.buildCloneContextCommand(
+            "/vendor/etc/mixer_paths_kalama_mtp.xml",
+            "/data/adb/modules/nlsound_engine/system/vendor/etc/mixer_paths_kalama_mtp.xml",
+        )
+        assertFalse("Must never use GNU-only chcon --reference on Android Toybox", cloneCmd.contains("--reference"))
+        assertTrue(cloneCmd.contains("u:object_r:vendor_configs_file:s0"))
+        assertTrue(cloneCmd.contains("u:object_r:ksu_file:*"))
+        assertTrue(cloneCmd.contains("u:object_r:adb_data_file:*"))
+
+        val relabelCmd = SelinuxContextHelper.buildRelabelOverlayTreeCommand(RootPaths.COMPANION_DIR)
+        assertFalse("Must never use GNU-only chcon --reference on Android Toybox", relabelCmd.contains("--reference"))
+        assertTrue(relabelCmd.contains("stat -c %C"))
+        assertTrue(relabelCmd.contains("ls -dZ"))
+    }
 }

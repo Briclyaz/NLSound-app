@@ -123,7 +123,7 @@ class RealRootBackend(
     }
 
     override suspend fun cloneSelinuxContext(referencePath: String, targetPath: String) {
-        exec("chcon --reference=${shellQuote(referencePath)} ${shellQuote(targetPath)} 2>/dev/null || true")
+        exec(SelinuxContextHelper.buildCloneContextCommand(referencePath, targetPath))
     }
 
     override suspend fun disableConflictingModule(moduleId: String): Boolean =

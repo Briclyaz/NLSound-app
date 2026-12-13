@@ -162,41 +162,50 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive("$modDir/system/product/etc/permissions")
         backend.deleteRecursive("$modDir/system/system_ext/etc/permissions")
 
+        // Heal any legacy camera/codec-impacting overlays (media_codecs*audio.xml, microphone_characteristics*.xml):
+        // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder recovers cleanly.
+        backend.exec(
+            """
+            for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")}; do
+              if [ -d "${'$'}_root" ]; then
+                find "${'$'}_root" -type f \( -name 'media_codecs_*audio.xml' -o -name 'microphone_characteristics*.xml' \) 2>/dev/null | while IFS= read -r _f; do
+                  _rel="${'$'}{_f#${'$'}_root}"
+                  if [ -n "${'$'}_rel" ]; then
+                    nsenter -t 1 -m umount -l "${'$'}_rel" 2>/dev/null || umount -l "${'$'}_rel" 2>/dev/null || true
+                    nsenter -t 1 -m umount -l "/system${'$'}_rel" 2>/dev/null || umount -l "/system${'$'}_rel" 2>/dev/null || true
+                  fi
+                  rm -f "${'$'}_f" 2>/dev/null || true
+                done
+              fi
+            done
+            """.trimIndent(),
+        )
+
         for ((_, file) in state.files) {
             if (file.originalPath == protectedDolbyTarget) continue
-            if (file.originalPath.lowercase().contains("/etc/permissions/")) continue
+            val lowerPath = file.originalPath.lowercase()
+            val lowerName = lowerPath.substringAfterLast('/')
+            if (lowerPath.contains("/etc/permissions/")) continue
+            if (lowerName.startsWith("microphone_characteristics")) continue
+            if (lowerName.startsWith("media_codecs") && lowerName != "media_codecs_dolby_audio.xml") continue
+
             val dst = "$modDir${file.overlayRelPath}"
             val ok = backend.writeBytes(dst, file.patchedBytes, "0644")
             if (!ok) return false
-            backend.cloneSelinuxContext(file.originalPath, dst)
 
             if (hotBindMountXml && !file.isBinary) {
+                // Unmount any prior overlay first so cloneSelinuxContext reads the true stock SELinux label
                 unmountTarget(backend, file.originalPath)
+                backend.cloneSelinuxContext(file.originalPath, dst)
                 bindMount(backend, dst, file.originalPath)
+            } else {
+                backend.cloneSelinuxContext(file.originalPath, dst)
             }
         }
 
-        // Ensure every overlay directory has 0755 + root:root + matching real system SELinux context
-        // so OverlayFS/MagicMount never exposes unreadable adb_data_file directories to system_server or audioserver
-        backend.exec(
-            """
-            find ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")} -type d -empty -delete 2>/dev/null || true
-            if [ -d ${shellQuote("$modDir/system")} ]; then
-              find ${shellQuote("$modDir/system")} -type d 2>/dev/null | while IFS= read -r d; do
-                chmod 0755 "${'$'}d" 2>/dev/null
-                chown 0:0 "${'$'}d" 2>/dev/null
-                rel="${'$'}{d#${modDir}/system}"
-                if [ -n "${'$'}rel" ] && [ -d "${'$'}rel" ]; then
-                  chcon --reference="${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                elif [ -d "/system${'$'}rel" ]; then
-                  chcon --reference="/system${'$'}rel" "${'$'}d" 2>/dev/null || chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                else
-                  chcon u:object_r:system_file:s0 "${'$'}d" 2>/dev/null
-                fi
-              done
-            fi
-            """.trimIndent(),
-        )
+        // Ensure every overlay directory & file has valid ownership, permissions, and partition-correct SELinux context
+        // (never `adb_data_file` and never `system_file` on `/vendor` or `/odm`, which breaks Camera/Media HALs).
+        backend.exec(SelinuxContextHelper.buildRelabelOverlayTreeCommand(modDir))
 
         val hasDolbyOverlay = backend.exists(RootPaths.DOLBY_PAYLOAD_FILE)
         backend.writeText("$modDir/module.prop", buildModuleProp(state.config.activeCount, hasDolbyOverlay), "0644")
