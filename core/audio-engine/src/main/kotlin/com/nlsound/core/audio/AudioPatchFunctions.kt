@@ -87,6 +87,18 @@ object AudioPatchFunctions {
         return out
     }
 
+    // --- Shared Comment-Stripping & Protected-Path Helpers (1:1 Parity Between Patcher & Compliance Auditor) ---
+
+    private val XML_COMMENT_REGEX = Regex("""<!--.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL))
+
+    fun stripXmlComments(xml: String): String = XML_COMMENT_REGEX.replace(xml, "")
+
+    fun stripConfComments(conf: String): String =
+        conf.lines().joinToString("\n") { line ->
+            val hashIdx = line.indexOf('#')
+            if (hashIdx >= 0) line.substring(0, hashIdx) else line
+        }
+
     // --- Mixer RX & DEC Volumes ---
 
     private val PROTECTED_MIXER_PATH_REGEX = Regex(
@@ -94,6 +106,38 @@ object AudioPatchFunctions {
         RegexOption.IGNORE_CASE,
     )
     private val PATH_OPEN_REGEX = Regex("""<path\s+[^>]*name="([^"]+)"""")
+    internal val VOICE_LINE_REGEX = Regex("""EAR|RCV|Handset|voice|ear|rcv|handset""")
+
+    /**
+     * Returns only non-commented lines of a mixer_paths XML that lie OUTSIDE protected
+     * voice/handset/earpiece/UPD/camera/haptics `<path>` blocks — identical scope to [transformNonVoiceMixerLines].
+     */
+    fun extractNonVoiceMixerLines(xml: String, skipRoot: Boolean = false): List<String> {
+        val cleaned = stripXmlComments(xml)
+        val out = ArrayList<String>()
+        var protectedPathDepth = 0
+        var pathDepth = 0
+        for (line in cleaned.lines()) {
+            val openMatch = PATH_OPEN_REGEX.find(line)
+            val isSelfClosingPath = openMatch != null && line.contains("/>")
+            if (openMatch != null && !isSelfClosingPath) {
+                pathDepth++
+                if (protectedPathDepth > 0 || PROTECTED_MIXER_PATH_REGEX.containsMatchIn(openMatch.groupValues[1])) {
+                    protectedPathDepth++
+                }
+                continue
+            }
+            if (line.contains("</path>")) {
+                if (protectedPathDepth > 0) protectedPathDepth--
+                if (pathDepth > 0) pathDepth--
+                continue
+            }
+            if (protectedPathDepth == 0 && !(skipRoot && pathDepth == 0)) {
+                out.add(line)
+            }
+        }
+        return out
+    }
 
     /**
      * Transforms lines of a mixer_paths XML while skipping `<path name="...">` blocks
@@ -109,7 +153,19 @@ object AudioPatchFunctions {
         val out = ArrayList<String>()
         var protectedPathDepth = 0
         var pathDepth = 0
+        var inComment = false
         for (line in xml.lines()) {
+            val trimmed = line.trim()
+            if (inComment) {
+                out.add(line)
+                if (trimmed.contains("-->")) inComment = false
+                continue
+            }
+            if (trimmed.startsWith("<!--")) {
+                out.add(line)
+                if (!trimmed.contains("-->")) inComment = true
+                continue
+            }
             val openMatch = PATH_OPEN_REGEX.find(line)
             val isSelfClosingPath = openMatch != null && line.contains("/>")
             if (openMatch != null && !isSelfClosingPath) {
@@ -411,7 +467,85 @@ object AudioPatchFunctions {
         }
     }
 
-    // --- Disable Limiters & DRC ---
+    // --- Atomic HAL Hi-Fi / Offload, PAL Power Throttling & Pure DRC / Limiters ---
+
+    val PAL_THROTTLING_FALSE_KEYS = listOf(
+        "lowbattery_speaker_profile_support",
+        "speaker_battery_monitor",
+        "mute_speaker_enable",
+        "support_smartpa_pm",
+        "power_analysis_enable",
+    )
+
+    val PLATFORM_INFO_HIFI_KEYS = listOf(
+        "native_audio_mode" to "true",
+        "native_audio_44.1k_support" to "true",
+        "hifi_filter" to "true",
+        "bit_perfect_supported" to "true",
+        "usb_output_direct_pcm" to "true",
+        "usb_offload_burst_mode" to "true",
+    )
+
+    val AUDIO_CONFIGS_HIFI_CHECK_KEYS = listOf(
+        "hifi_audio_enabled" to "true",
+        "extn_resampler" to "true",
+        "extn_flac_decoder" to "true",
+        "pcm_offload_enabled_24" to "true",
+        "flac_offload_enabled" to "true",
+        "usb_offload_burst_mode" to "true",
+    )
+
+    val MTK_BESLOUDNESS_PARAMS = listOf(
+        "MTK_BESLOUDNESS_SUPPORT" to "no",
+        "MTK_BESLOUDNESS_RUN_WITH_HAL" to "no",
+        "VIR_AUDIO_BLOUD_CUSTOMPARAMETER_V5" to "no",
+    )
+
+    val MTK_HIFI_PARAMS = listOf(
+        "MTK_AURISYS_FRAMEWORK_SUPPORT" to "yes",
+        "MTK_AUDIO" to "yes",
+        "MTK_HIFIAUDIO_SUPPORT" to "yes",
+        "MTK_AUDIO_HIERARCHICAL_PARAM_SUPPORT" to "yes",
+        "SPK_PATH_NO_ANA" to "yes",
+        "RCV_PATH_INT" to "yes",
+        "VIR_SCENE_CUSTOMIZATION_SUPPORT" to "no",
+        "MTK_A2DP_OFFLOAD_SUPPORT" to "no",
+    )
+
+    val MIXER_DRC_CTL_REGEX = Regex(
+        """name="([^"]*(?:(?:^|[^A-Za-z])(?:COMP[0-9]*|A?DRC|MBDRC)(?![A-Za-z])|[Cc]ompander|[Ss]oftclip)[^"]*)"\s+value="([^"]*)"""",
+    )
+    val MIXER_NOISE_GATE_BOOL_REGEX = Regex(
+        """name="([^"]*Noise Gate[^"]*)"\s+value="([^"]*)"""",
+    )
+
+    fun isMixerToggleEnabledValue(value: String): Boolean {
+        val v = value.trim()
+        if (v.isEmpty()) return false
+        if (v.equals("0", ignoreCase = true) ||
+            v.equals("off", ignoreCase = true) ||
+            v.equals("false", ignoreCase = true) ||
+            v.equals("disable", ignoreCase = true) ||
+            v.equals("disabled", ignoreCase = true)
+        ) {
+            return false
+        }
+        val num = v.toIntOrNull()
+        if (num != null) return num > 0
+        return v.equals("on", ignoreCase = true) ||
+            v.equals("true", ignoreCase = true) ||
+            v.equals("enable", ignoreCase = true) ||
+            v.equals("enabled", ignoreCase = true)
+    }
+
+    fun isBooleanNoiseGateValue(value: String): Boolean {
+        val v = value.trim()
+        return v == "0" || v == "1" ||
+            v.equals("on", ignoreCase = true) ||
+            v.equals("off", ignoreCase = true) ||
+            v.equals("true", ignoreCase = true) ||
+            v.equals("false", ignoreCase = true)
+    }
 
     fun resolveDspBitTarget(config: TweakConfig): Pair<String?, String?> {
         return when (config.bitDepth) {
@@ -426,15 +560,16 @@ object AudioPatchFunctions {
         }
     }
 
-    fun patchPlatformInfoDrc(xml: String, config: TweakConfig): String {
+    /** HAL Hi-Fi & Native Audio flags in audio_platform_info*.xml (belongs to enableHalHifiAndOffload). */
+    fun patchPlatformInfoHifi(xml: String, config: TweakConfig): String {
         val (true32, dspBits) = resolveDspBitTarget(config)
         var out = xml
-            .replace("""param key="native_audio_mode" value="false"""", """param key="native_audio_mode" value="true"""")
-            .replace("""param key="native_audio_44.1k_support" value="false"""", """param key="native_audio_44.1k_support" value="true"""")
-            .replace("""param key="hifi_filter" value="false"""", """param key="hifi_filter" value="true"""")
-            .replace("""param key="bit_perfect_supported" value="false"""", """param key="bit_perfect_supported" value="true"""")
-            .replace("""param key="usb_output_direct_pcm" value="false"""", """param key="usb_output_direct_pcm" value="true"""")
-            .replace("""param key="usb_offload_burst_mode" value="false"""", """param key="usb_offload_burst_mode" value="true"""")
+        for ((k, want) in PLATFORM_INFO_HIFI_KEYS) {
+            out = out.replace(
+                Regex("""param key="${Regex.escape(k)}" value="[^"]*""""),
+                """param key="$k" value="$want"""",
+            )
+        }
         if (dspBits != null && true32 != null) {
             out = out
                 .replace(Regex("""param key="true_32_bit" value="[^"]*""""), """param key="true_32_bit" value="$true32"""")
@@ -444,23 +579,18 @@ object AudioPatchFunctions {
     }
 
     /**
-     * Dynamically removes PAL speaker throttling, battery gain limits, and enables fractional_sr / hifi_filter
-     * strictly based on XML nodes actually present in the file (zero codename checks).
+     * Pure PAL / SmartPA battery & power throttling bypass in resourcemanager*.xml
+     * (belongs strictly to disablePalPowerThrottling).
      */
-    fun patchResourceManagerDrc(xml: String, config: TweakConfig): String {
-        val (_, targetDsp) = resolveDspBitTarget(config)
-        val dspBits = targetDsp ?: "32"
-        val true32 = if (dspBits == "32") "true" else "false"
-
+    fun patchResourceManagerPowerThrottling(xml: String): String {
         var out = xml
-            .replace("""param key="lowbattery_speaker_profile_support" value="true"""", """param key="lowbattery_speaker_profile_support" value="false"""")
-            .replace("""param key="speaker_battery_monitor" value="true"""", """param key="speaker_battery_monitor" value="false"""")
-            .replace("""param key="hifi_filter" value="false"""", """param key="hifi_filter" value="true"""")
-            .replace(Regex("""param key="logging_level" value="[0-9]+""""), """param key="logging_level" value="0"""")
-            .replace(
-                Regex("""param key="(mute_speaker_enable|support_smartpa_pm|power_analysis_enable)" value="true""""),
-            ) { """param key="${it.groupValues[1]}" value="false"""" }
-
+        for (key in PAL_THROTTLING_FALSE_KEYS) {
+            out = out.replace(
+                Regex("""param key="${Regex.escape(key)}" value="true""""),
+                """param key="$key" value="false"""",
+            )
+        }
+        out = out.replace(Regex("""param key="logging_level" value="[0-9]+""""), """param key="logging_level" value="0"""")
         out = BlockTextTransformer.transformLineRangeBlocks(
             out,
             Regex("""<[^>]*(smartpa|bat|battery|vbat)[^>]*gain[^>]*>""", RegexOption.IGNORE_CASE),
@@ -470,6 +600,19 @@ object AudioPatchFunctions {
                 .replace(Regex("""gain="-[0-9.]+""""), """gain="0"""")
                 .replace(Regex("""value="-[0-9.]+""""), """value="0"""")
         }
+        return out
+    }
+
+    /**
+     * Pure HAL Hi-Fi, fractional_sr (wired headphones only) & native offload flags in resourcemanager*.xml
+     * (belongs strictly to enableHalHifiAndOffload).
+     */
+    fun patchResourceManagerHifiAndOffload(xml: String, config: TweakConfig): String {
+        val (_, targetDsp) = resolveDspBitTarget(config)
+        val dspBits = targetDsp ?: "32"
+        val true32 = if (dspBits == "32") "true" else "false"
+
+        var out = xml.replace("""param key="hifi_filter" value="false"""", """param key="hifi_filter" value="true"""")
 
         // Never touch <upd_rx_handset>/<upd_rx_speaker> (Ultrasonic Proximity Detection) or PAL_DEVICE_OUT_HANDSET
         // fractional_sr: changing those breaks earpiece voice-call clock sync and call-end tones on Qualcomm PAL/CS35L41.
@@ -502,10 +645,15 @@ object AudioPatchFunctions {
         return out
     }
 
+    /** Backwards-compatible wrapper used by existing callers/tests. */
+    fun patchResourceManagerDrc(xml: String, config: TweakConfig): String =
+        patchResourceManagerHifiAndOffload(patchResourceManagerPowerThrottling(xml), config)
+
     fun patchAudioPolicyDrc(xml: String): String =
         xml.replace("""speaker_drc_enabled="true"""", """speaker_drc_enabled="false"""")
 
-    fun patchAudioConfigsDrc(xml: String, hw: DeviceHardwareProfile): String {
+    /** HAL Hi-Fi & hardware offload flags in audio_configs*.xml (belongs to enableHalHifiAndOffload). */
+    fun patchAudioConfigsHifi(xml: String, hw: DeviceHardwareProfile): String {
         val pairs = listOf(
             "audio.offload.min.duration.secs" to "10",
             "audio.offload.video" to "false",
@@ -601,7 +749,7 @@ object AudioPatchFunctions {
             .replace(Regex("""sensitivity="-[0-9.]+""""), """sensitivity="-38.0"""")
     }
 
-    fun patchAurisysConfigDrc(xml: String): String {
+    fun patchAurisysConfigHifi(xml: String): String {
         val rates = "8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000,128000,176400,192000,384000"
         return BlockTextTransformer.transformLineRangeBlocks(
             xml, Regex("""library.*name="(mtk_bessound|mtk_iir)""""), Regex("""/library"""),
@@ -612,72 +760,88 @@ object AudioPatchFunctions {
         }
     }
 
-    fun patchAudioDeviceDrc(xml: String): String =
+    fun patchAudioDeviceHifi(xml: String): String =
         xml.replace(
             Regex("""name="Audio_Speaker_class_Switch" value="[^"]*""""),
             """name="Audio_Speaker_class_Switch" value="CLASSH"""",
         )
 
+    /** Pure MTK BesLoudness DRC/limiter disable in AudioParamOptions*.xml (belongs to disableLimitersAndDrc). */
     fun patchAudioParamOptionsDrc(xml: String): String {
-        val params = listOf(
-            "MTK_AURISYS_FRAMEWORK_SUPPORT" to "yes",
-            "MTK_AUDIO" to "yes",
-            "MTK_HIFIAUDIO_SUPPORT" to "yes",
-            "MTK_BESLOUDNESS_SUPPORT" to "no",
-            "MTK_BESLOUDNESS_RUN_WITH_HAL" to "no",
-            "VIR_AUDIO_BLOUD_CUSTOMPARAMETER_V5" to "no",
-            "MTK_AUDIO_HIERARCHICAL_PARAM_SUPPORT" to "yes",
-            "SPK_PATH_NO_ANA" to "yes",
-            "RCV_PATH_INT" to "yes",
-            "VIR_SCENE_CUSTOMIZATION_SUPPORT" to "no",
-            "MTK_A2DP_OFFLOAD_SUPPORT" to "no",
-        )
         var out = xml
-        for ((k, v) in params) {
+        for ((k, v) in MTK_BESLOUDNESS_PARAMS) {
             out = out.replace(Regex("""Param name="$k" value="[^"]*""""), """Param name="$k" value="$v"""")
         }
         return out
     }
 
+    /** MTK Hi-Fi & Aurisys flags in AudioParamOptions*.xml (belongs to enableHalHifiAndOffload). */
+    fun patchAudioParamOptionsHifi(xml: String): String {
+        var out = xml
+        for ((k, v) in MTK_HIFI_PARAMS) {
+            out = out.replace(Regex("""Param name="$k" value="[^"]*""""), """Param name="$k" value="$v"""")
+        }
+        return out
+    }
+
+    /**
+     * Pure hardware mixer DRC / Compander / MBDRC / Softclip / boolean Noise Gate bypass.
+     * Strictly skips XML comments and protected voice/handset/earpiece/UPD/camera/haptics paths.
+     */
     fun patchMixerPathsDrc(xml: String): String {
-        val voiceLineRegex = Regex("""EAR|RCV|Handset|voice|ear|rcv|handset""")
         return transformNonVoiceMixerLines(xml) { rawLine ->
             var line = rawLine
-            if (!voiceLineRegex.containsMatchIn(line)) {
-                line = line
-                    .replace(Regex("""name="([^"]*COMP[^"]*|[^"]*[Cc]ompander[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
-                    .replace(Regex("""name="([^"]*MBDRC[^"]*|[^"]*DRC[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
-                    .replace(Regex("""name="([^"]*[Ss]oftclip[^"]*)" value="[^"]*"""")) { """name="${it.groupValues[1]}" value="0"""" }
+            if (!VOICE_LINE_REGEX.containsMatchIn(line)) {
+                line = MIXER_DRC_CTL_REGEX.replace(line) { m ->
+                    """name="${m.groupValues[1]}" value="0""""
+                }
             }
-            // Only zero boolean 0/1 Noise Gate switches — NEVER overwrite Cirrus CS35L41 multi-bit register values (e.g. 51, 16245)!
-            // Never force RX INT0/1 DEM MUX globally: EAR_RDAC (earpiece calls) requires NORMAL_DSM_OUT.
+            // Only zero boolean 0/1/On/Off Noise Gate switches — NEVER overwrite Cirrus CS35L41 multi-bit register values (e.g. 51, 16245)!
+            line = MIXER_NOISE_GATE_BOOL_REGEX.replace(line) { m ->
+                if (isBooleanNoiseGateValue(m.groupValues[2]) && isMixerToggleEnabledValue(m.groupValues[2])) {
+                    """name="${m.groupValues[1]}" value="0""""
+                } else {
+                    m.value
+                }
+            }
             line
-                .replace(Regex("""name="([^"]*Noise Gate[^"]*)" value="(1|On|on|ON|true)""""), """name="$1" value="0"""")
-                .replace("""name="Boost Class-H Tracking Enable" value="0"""", """name="Boost Class-H Tracking Enable" value="1"""")
-                .replace("""name="DRE DRE Switch" value="0"""", """name="DRE DRE Switch" value="1"""")
         }
     }
 
     // --- Vendor Hi-Fi Features ---
 
+    val VENDOR_AUDIO_FEATURE_NAMES = listOf(
+        "support_samplerate_48000",
+        "support_samplerate_96000",
+        "support_samplerate_192000",
+        "support_samplerate_352000",
+        "support_samplerate_384000",
+        "support_low_latency",
+        "support_mid_latency",
+        "support_high_latency",
+        "support_dolby",
+        "support_lhdc_offload",
+        "support_audio_share",
+        "support_a2dp_latency",
+        "support_24bit_record",
+        "support_hd_record_param",
+        "support_stereo_record",
+        "support_interview_record_param",
+        "support_camera_audio_focus",
+        "support_earback",
+    )
+
     fun patchVendorDeviceFeatures(xml: String): String {
-        val patterns = listOf(
-            """(name="support_samplerate_(48000|96000|192000|352000|384000)"[^>]*>|\bvalue=)false""",
-            """(name="support_(low|mid|high)_latency"[^>]*>|\bvalue=)false""",
-            """(name="support_dolby"[^>]*>|\bvalue=)false""",
-            """(name="support_lhdc_offload"[^>]*>|\bvalue=)false""",
-            """(name="support_audio_share"[^>]*>|\bvalue=)false""",
-            """(name="support_a2dp_latency"[^>]*>|\bvalue=)false""",
-            """(name="support_24bit_record"[^>]*>|\bvalue=)false""",
-            """(name="support_hd_record_param"[^>]*>|\bvalue=)false""",
-            """(name="support_stereo_record"[^>]*>|\bvalue=)false""",
-            """(name="support_interview_record_param"[^>]*>|\bvalue=)false""",
-            """(name="support_camera_audio_focus"[^>]*>|\bvalue=)false""",
-            """(name="support_earback"[^>]*>|\bvalue=)false""",
-        )
         var out = xml
-        for (p in patterns) {
-            out = out.replace(Regex(p)) { "${it.groupValues[1]}true" }
+        for (feat in VENDOR_AUDIO_FEATURE_NAMES) {
+            val esc = Regex.escape(feat)
+            out = out
+                .replace(Regex("""(name="$esc"[^>]*>\s*)false(\s*</)""", RegexOption.IGNORE_CASE)) {
+                    "${it.groupValues[1]}true${it.groupValues[2]}"
+                }
+                .replace(Regex("""(name="$esc"[^>]*\bvalue=)(["']?)false(\2)""", RegexOption.IGNORE_CASE)) {
+                    "${it.groupValues[1]}${it.groupValues[2]}true${it.groupValues[3]}"
+                }
         }
         return out
     }
@@ -697,15 +861,30 @@ object AudioPatchFunctions {
         return out.joinToString("\n")
     }
 
-    // --- Headphone HPF 4Hz & Analog Path (100% Dynamic — ZERO codename/SoC hardcodes) ---
+    // --- Headphone HPF 4Hz (Strict) & Codec Hi-Fi Analog / SmartPA Tuning (100% Dynamic — ZERO codename hardcodes) ---
 
-    fun patchMixerPathsHpfAndAnalog(xml: String, hw: DeviceHardwareProfile): String {
-        // Pick exact HPF 4Hz enum token discovered dynamically from ALSA ENUM or XML text
-        val hpfToken = hw.capabilities.hpfTarget4HzEnum
+    fun resolveHpf4HzToken(xml: String, hw: DeviceHardwareProfile): String =
+        hw.capabilities.hpfTarget4HzEnum
             ?: if (xml.contains("MIN_3DB_", ignoreCase = true)) "MIN_3DB_4Hz" else "CF_NEG_3DB_4HZ"
 
-        // Dynamically validate HPH power/mode enums against live ALSA ENUM options so codecs like WCD938X
-        // (which support LOHIFI / CLS_H_LOHIFI instead of HIFI / CLS_H_HIFI) never receive invalid enum tokens.
+    /** Strictly shifts `RX[0-9] HPF cut off` to 4 Hz on non-voice mixer paths (does NOT touch analog power or SmartPA). */
+    fun patchMixerPathsHpf4Hz(xml: String, hw: DeviceHardwareProfile): String {
+        val hpfToken = resolveHpf4HzToken(xml, hw)
+        return transformNonVoiceMixerLines(xml) { rawLine ->
+            rawLine.replace(Regex("""(name="RX[0-9]\s+HPF\s+cut\s+off"\s+value=")[^"]*"""", RegexOption.IGNORE_CASE)) {
+                "${it.groupValues[1]}$hpfToken\""
+            }
+        }
+    }
+
+    /**
+     * Dynamically resolves exact target values for Codec Hi-Fi analog modes & SmartPA controls,
+     * validating ENUM options against live ALSA capabilities so both patcher and compliance auditor agree 1:1.
+     */
+    fun resolveAnalogHifiTargets(xml: String, hw: DeviceHardwareProfile): LinkedHashMap<String, String> {
+        val hpfToken = resolveHpf4HzToken(xml, hw)
+        val targets = LinkedHashMap<String, String>()
+
         fun pickValidAlsaEnum(ctrlName: String, vararg preferred: String): String {
             val ctrl = hw.alsaControls.firstOrNull { it.name.equals(ctrlName, ignoreCase = true) }
             if (ctrl != null && ctrl.enumOptions.isNotEmpty()) {
@@ -724,6 +903,21 @@ object AudioPatchFunctions {
         }
         val hphHd2Target = pickValidAlsaEnum("RX_HPH HD2 Mode", "ON", "On")
 
+        if (hpfToken.equals("MIN_3DB_4Hz", ignoreCase = true)) {
+            targets["RX HPH Mode"] = hphModeTarget
+            targets["RX_HPH HD2 Mode"] = hphHd2Target
+            targets["RX HPH HD2 Mode"] = hphHd2Target
+        } else {
+            targets["RX_HPH_PWR_MODE"] = pwrModeTarget
+            targets["RX HPH Mode"] = hphModeTarget
+            targets["HPH Interpolator Mode"] = "PURE_HIFI"
+            // Only target HPH Type as ENUM string if ALSA didn't report it as INT
+            val hphTypeCtrl = hw.alsaControls.firstOrNull { it.name.equals("HPH Type", ignoreCase = true) }
+            if (hphTypeCtrl == null || hphTypeCtrl.type == AlsaControlType.ENUM) {
+                targets["HPH Type"] = pickValidAlsaEnum("HPH Type", "HQ", "HIFI")
+            }
+        }
+
         val commonControls = listOf(
             "PowerCtrl" to "0",
             "DSD_L Switch" to "1",
@@ -738,73 +932,69 @@ object AudioPatchFunctions {
             "Audiosphere Enable" to "Off",
             "MSM ASphere Set Param" to "0",
             "LPI Enable" to "0",
+            "Boost Class-H Tracking Enable" to "1",
+            "DRE DRE Switch" to "1",
         )
+        for ((k, v) in commonControls) targets[k] = v
 
         val hasTfaXml = hw.hasTfa || Regex("""name="TFA|name="Tfa Enable""", RegexOption.IGNORE_CASE).containsMatchIn(xml)
         val hasCirrusXml = hw.hasCirrus || xml.contains("name=\"Cirrus SP", ignoreCase = true)
         val hasTasXml = hw.hasTas || xml.contains("name=\"TAS25", ignoreCase = true)
         val hasAwinicXml = hw.hasAwinic || xml.contains("name=\"aw882", ignoreCase = true)
         val hasMaximXml = hw.hasMaxim || xml.contains("name=\"MAX98", ignoreCase = true)
-        val hasWsaXml = hw.hasWsa || xml.contains("name=\"WSA_RX", ignoreCase = true)
 
-        return transformNonVoiceMixerLines(xml) { rawLine ->
-            var out = rawLine.replace(Regex("""(name="RX[0-9] HPF cut off" value=")[^"]*"""")) {
-                "${it.groupValues[1]}$hpfToken\""
-            }
-            if (hpfToken.equals("MIN_3DB_4Hz", ignoreCase = true)) {
-                out = out
-                    .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="$hphModeTarget"""")
-                    .replace(Regex("""name="RX[_ ]HPH HD2 Mode" value="[^"]*""""), """name="RX_HPH HD2 Mode" value="$hphHd2Target"""")
-            } else {
-                out = out
-                    .replace(Regex("""name="RX_HPH_PWR_MODE" value="[^"]*""""), """name="RX_HPH_PWR_MODE" value="$pwrModeTarget"""")
-                    .replace(Regex("""name="RX HPH Mode" value="[^"]*""""), """name="RX HPH Mode" value="$hphModeTarget"""")
-                    .replace(Regex("""name="HPH Interpolator Mode" value="[^"]*""""), """name="HPH Interpolator Mode" value="PURE_HIFI"""")
-                    .replace(Regex("""name="HPH Type" value="[^"]*""""), """name="HPH Type" value="HQ"""")
-            }
+        if (hasTfaXml) {
+            targets["Tfa Enable"] = "1"
+            targets["TFA987X_ALGO_STATUS"] = "ENABLE"
+            targets["TFA987X_TX_ENABLE"] = "ENABLE"
+        }
+        if (hasCirrusXml) {
+            targets["Cirrus SP Load Config"] = "Load"
+            targets["Cirrus SP Channel Swap Duration"] = "9600"
+        }
+        if (hasTasXml) {
+            targets["TAS25XX_SMARTPA_ENABLE"] = "ENABLE"
+            targets["TAS25XX_ALGO_PROFILE"] = "MUSIC"
+            targets["TAS256x Profile id"] = "1"
+            targets["TAS2557 ClassD Edge"] = "7"
+            targets["TAS2557 Volume"] = "30"
+        }
+        if (hasAwinicXml) {
+            targets["aw882_xx_rx_switch"] = "Enable"
+            targets["aw882_xx_tx_switch"] = "Enable"
+            targets["aw882_copp_switch"] = "Enable"
+        }
+        if (hasMaximXml) {
+            targets["MAX98373 DSP Enable"] = "1"
+        }
+        return targets
+    }
 
-            for ((k, v) in commonControls) {
-                if (out.contains(k)) {
-                    out = out.replace(Regex("""name="${Regex.escape(k)}" value="[^"]*""""), """name="$k" value="$v"""")
-                }
-            }
-
-            if (hasTfaXml) {
-                out = out
-                    .replace(Regex("""name="Tfa Enable" value="[^"]*""""), """name="Tfa Enable" value="1"""")
-                    .replace(Regex("""name="TFA987X_ALGO_STATUS" value="[^"]*""""), """name="TFA987X_ALGO_STATUS" value="ENABLE"""")
-                    .replace(Regex("""name="TFA987X_TX_ENABLE" value="[^"]*""""), """name="TFA987X_TX_ENABLE" value="ENABLE"""")
-            }
-            if (hasCirrusXml) {
-                out = out
-                    .replace(Regex("""name="Cirrus SP Load Config" value="[^"]*""""), """name="Cirrus SP Load Config" value="Load"""")
-                    .replace(Regex("""name="Cirrus SP Channel Swap Duration" value="[^"]*""""), """name="Cirrus SP Channel Swap Duration" value="9600"""")
-            }
-            if (hasTasXml) {
-                out = out
-                    .replace(Regex("""name="TAS25XX_SMARTPA_ENABLE" value="[^"]*""""), """name="TAS25XX_SMARTPA_ENABLE" value="ENABLE"""")
-                    .replace(Regex("""name="TAS25XX_ALGO_PROFILE" value="[^"]*""""), """name="TAS25XX_ALGO_PROFILE" value="MUSIC"""")
-                    .replace(Regex("""name="TAS256x Profile id" value="[^"]*""""), """name="TAS256x Profile id" value="1"""")
-                    .replace(Regex("""name="TAS2557 ClassD Edge" value="[^"]*""""), """name="TAS2557 ClassD Edge" value="7"""")
-                    .replace(Regex("""name="TAS2557 Volume" value="[^"]*""""), """name="TAS2557 Volume" value="30"""")
-            }
-            if (hasAwinicXml) {
-                out = out
-                    .replace(Regex("""name="aw882_xx_rx_switch" value="[^"]*""""), """name="aw882_xx_rx_switch" value="Enable"""")
-                    .replace(Regex("""name="aw882_xx_tx_switch" value="[^"]*""""), """name="aw882_xx_tx_switch" value="Enable"""")
-                    .replace(Regex("""name="aw882_copp_switch" value="[^"]*""""), """name="aw882_copp_switch" value="Enable"""")
-            }
-            if (hasMaximXml) {
-                out = out.replace(Regex("""name="MAX98373 DSP Enable" value="[^"]*""""), """name="MAX98373 DSP Enable" value="1"""")
-            }
-            if (hasWsaXml) {
-                out = out
-                    .replace(Regex("""name="WSA_Softclip0 Enable" value="[^"]*""""), """name="WSA_Softclip0 Enable" value="0"""")
-                    .replace(Regex("""name="WSA_Softclip1 Enable" value="[^"]*""""), """name="WSA_Softclip1 Enable" value="0"""")
-            }
-            out
+    fun hasAnalogHifiControls(nonVoiceMixerXml: String, alsaControls: List<AlsaControlInfo>): Boolean {
+        val sampleHw = DeviceHardwareProfile(alsaControls = alsaControls)
+        val targets = resolveAnalogHifiTargets(nonVoiceMixerXml, sampleHw)
+        val ctlNameRegex = Regex("""name="([^"]+)"""")
+        return ctlNameRegex.findAll(nonVoiceMixerXml).any { m ->
+            targets.containsKey(m.groupValues[1])
         }
     }
+
+    /** Patches ONLY Codec Hi-Fi analog power/mode & SmartPA controls on non-voice mixer paths (belongs to headphoneAnalogHifi). */
+    fun patchMixerPathsAnalogHifi(xml: String, hw: DeviceHardwareProfile): String {
+        val targets = resolveAnalogHifiTargets(xml, hw)
+        val ctlRegex = Regex("""(name="([^"]+)"\s+value=")[^"]*"""")
+        return transformNonVoiceMixerLines(xml) { rawLine ->
+            ctlRegex.replace(rawLine) { m ->
+                val name = m.groupValues[2]
+                val desired = targets[name]
+                if (desired != null) "${m.groupValues[1]}$desired\"" else m.value
+            }
+        }
+    }
+
+    /** Backwards-compatible combined helper (HPF 4Hz + Analog Hi-Fi). */
+    fun patchMixerPathsHpfAndAnalog(xml: String, hw: DeviceHardwareProfile): String =
+        patchMixerPathsAnalogHifi(patchMixerPathsHpf4Hz(xml, hw), hw)
 
     // --- Direct PCM ---
 
@@ -837,41 +1027,116 @@ object AudioPatchFunctions {
             .replace("""<bool name="support_dolby">true""", """<bool name="support_dolby">false""")
     }
 
-    fun patchAudioEffectsXmlPartial(xml: String): String {
-        val removeSubstrings = listOf(
-            """<effect name="reverb"""",
-            """<effect name="preset_reverb"""",
-            """<effect name="environmental_reverb"""",
-            """<effect name="loudness_enhancer"""",
-            """<effect name="dynamics_processing"""",
-            """<effect name="dirac"""",
-            """<effect name="misound"""",
-            """<effect name="sa3d"""",
-            """<effect name="dts"""",
-            """<effect name="waves"""",
-            """<library name="dirac"""",
-            """<library name="misound"""",
-            """<library name="dts"""",
-            """<library name="waves"""",
-        )
-        return xml.lines()
-            .filterNot { line -> removeSubstrings.any { line.contains(it) } }
-            .joinToString("\n") { line ->
-                line.replace("""processing format="16bit"""", """processing format="float"""")
-                    .replace("""processing format="24bit"""", """processing format="float"""")
+    val ESSENTIAL_EFFECT_NAME_REGEX = Regex(
+        """\bname="(volume|volumesw|acoustic_echo_canceler|aec|noise_suppression|ns|automatic_gain_control[^"]*)"""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    val SPATIALIZER_EFFECT_TAG_REGEX = Regex(
+        """<effect\b[^>]*\bname="spatializer"[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    val RIVAL_OEM_EFFECT_TAG_REGEX = Regex(
+        """<effect\b[^>]*\bname="(reverb|preset_reverb|environmental_reverb|loudness_enhancer|dynamics_processing|dirac[^"]*|misound[^"]*|sa3d[^"]*|dts[^"]*|waves[^"]*|oreality[^"]*|holosound[^"]*|harman[^"]*)"[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    val RIVAL_OEM_LIBRARY_TAG_REGEX = Regex(
+        """<library\b[^>]*\bname="(dirac[^"]*|misound[^"]*|dts[^"]*|waves[^"]*|oreality[^"]*|holosound[^"]*)"[^>]*>""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    val AUDIO_EFFECTS_CONF_NON_ESSENTIAL_REGEX = Regex(
+        """^[ \t]*[-a-zA-Z0-9_]*(reverb|equalizer|bassboost|virtualizer|downmix|loudness_enhancer|dynamics_processing|dirac|misound|dts|waves|sa3d|oreality|holosound|dap|dolby)[-a-zA-Z0-9_]*[ \t]*\{""",
+        RegexOption.MULTILINE,
+    )
+
+    /** Removes ONLY Android Spatializer `<effect name="spatializer">` entries (strictly Dolby-safe). */
+    fun patchAudioEffectsXmlSpatializer(xml: String): String {
+        val out = mutableListOf<String>()
+        var skipEffect = false
+        var inComment = false
+        for (line in xml.lines()) {
+            val trimmed = line.trim()
+            if (inComment) {
+                out.add(line)
+                if (trimmed.contains("-->")) inComment = false
+                continue
             }
+            if (trimmed.startsWith("<!--")) {
+                out.add(line)
+                if (!trimmed.contains("-->")) inComment = true
+                continue
+            }
+            if (skipEffect) {
+                if (line.contains("</effect>")) skipEffect = false
+                continue
+            }
+            if (SPATIALIZER_EFFECT_TAG_REGEX.containsMatchIn(line)) {
+                if (!line.contains("/>") && !line.contains("</effect>")) skipEffect = true
+                continue
+            }
+            out.add(line)
+        }
+        return out.joinToString("\n")
+    }
+
+    /** Removes third-party OEM DSP & reverb/dynamics effects (attribute-order independent, strictly preserving Dolby Atmos). */
+    fun patchAudioEffectsXmlPartial(xml: String): String {
+        val out = mutableListOf<String>()
+        var skipEffect = false
+        var inComment = false
+        for (line in xml.lines()) {
+            val trimmed = line.trim()
+            if (inComment) {
+                out.add(line)
+                if (trimmed.contains("-->")) inComment = false
+                continue
+            }
+            if (trimmed.startsWith("<!--")) {
+                out.add(line)
+                if (!trimmed.contains("-->")) inComment = true
+                continue
+            }
+            if (skipEffect) {
+                if (line.contains("</effect>")) skipEffect = false
+                continue
+            }
+            if (RIVAL_OEM_EFFECT_TAG_REGEX.containsMatchIn(line)) {
+                if (!line.contains("/>") && !line.contains("</effect>")) skipEffect = true
+                continue
+            }
+            if (RIVAL_OEM_LIBRARY_TAG_REGEX.containsMatchIn(line)) {
+                continue
+            }
+            out.add(
+                line.replace("""processing format="16bit"""", """processing format="float"""")
+                    .replace("""processing format="24bit"""", """processing format="float""""),
+            )
+        }
+        return out.joinToString("\n")
     }
 
     fun patchAudioEffectsXmlFull(xml: String): String {
-        val essentialRegex = Regex(
-            """name="(volume|volumesw|acoustic_echo_canceler|aec|noise_suppression|ns|automatic_gain_control[^"]*)""""
-        )
         val out = mutableListOf<String>()
         var inPost = false
         var inProxy = false
         var skipEffect = false
+        var inComment = false
 
         for (line in xml.lines()) {
+            val trimmed = line.trim()
+            if (inComment) {
+                out.add(line)
+                if (trimmed.contains("-->")) inComment = false
+                continue
+            }
+            if (trimmed.startsWith("<!--")) {
+                out.add(line)
+                if (!trimmed.contains("-->")) inComment = true
+                continue
+            }
             if (line.contains("<postprocess>")) {
                 inPost = true
                 out.add("    <postprocess>")
@@ -891,8 +1156,8 @@ object AudioPatchFunctions {
                 if (line.contains("</effectProxy>")) inProxy = false
                 continue
             }
-            if (Regex("""<effect\s+""").containsMatchIn(line)) {
-                val isEssential = essentialRegex.containsMatchIn(line)
+            if (Regex("""<effect\b""").containsMatchIn(line)) {
+                val isEssential = ESSENTIAL_EFFECT_NAME_REGEX.containsMatchIn(line)
                 if (!isEssential) {
                     if (!line.contains("/>") && !line.contains("</effect>")) skipEffect = true
                     continue
@@ -913,7 +1178,7 @@ object AudioPatchFunctions {
         ) { "post_processing {\n}" }
         out = BlockTextTransformer.transformBraceSections(
             out,
-            Regex("""^[ \t]*[-a-zA-Z0-9_]*(reverb|equalizer|bassboost|virtualizer|downmix|loudness_enhancer|dynamics_processing|dirac|misound|dts|waves|sa3d)[-a-zA-Z0-9_]*[ \t]*\{"""),
+            Regex("""^[ \t]*[-a-zA-Z0-9_]*(reverb|equalizer|bassboost|virtualizer|downmix|loudness_enhancer|dynamics_processing|dirac|misound|dts|waves|sa3d|oreality|holosound|dap|dolby)[-a-zA-Z0-9_]*[ \t]*\{"""),
         ) { "" }
         return out
     }
@@ -1044,8 +1309,13 @@ object AudioPatchFunctions {
             props["persist.vendor.audio.format.${bw}bit"] = "true"
         }
 
-        // DRC / Limiter & Safe Media Volume Bypass (100% Dolby-safe)
-        if (config.disableLimitersAndDrc) {
+        // Pure DRC / Limiter props (MTK BesLoudness only; SafeMedia & AAC DRC have their own dedicated toggle)
+        if (config.disableLimitersAndDrc && hw.isMtk) {
+            props["persist.vendor.audiohal.besloudness_state"] = "0"
+        }
+
+        // Separate Toggle: Android Safe Media Volume (CSD) & AAC Decoder DRC Bypass (100% Dolby-safe)
+        if (config.bypassSafeVolumeAndAacDrc) {
             props["audio.safemedia.csd.force"] = "false"
             props["audio.safemedia.bypass"] = "true"
             props["ro.aac_drc_effect_type"] = "-1"
@@ -1054,12 +1324,9 @@ object AudioPatchFunctions {
             props["aac_drc_boost"] = "0"
             props["aac_drc_enc_target_level"] = "0"
             props["aac_drc_reference_level"] = "-1"
-            if (hw.isMtk) {
-                props["persist.vendor.audiohal.besloudness_state"] = "0"
-            }
         }
 
-        // Clean AudioFlinger Resampler Quality & Lossless Decoder Props (100% Dolby-safe)
+        // Clean AudioFlinger Resampler Quality & Lossless Decoder Props (100% Dolby-safe, platform-adaptive)
         if (config.buildPropEngineTweaks) {
             val stopband = if (config.bitDepth == BitDepthOption.BIT_16) "100" else "144"
             val cutoff = config.sampleRate.cutoffPercent
@@ -1069,11 +1336,14 @@ object AudioPatchFunctions {
             props["ro.audio.resampler.psd.tbwcheat"] = "0"
             props["ro.audio.flinger_standbytime_ms"] = "3000"
             props["media.stagefright.audio.cbk"] = "true"
-            props["vendor.audio.feature.extn_formats.enable"] = "true"
-            props["vendor.audio.feature.extn_flac_decoder.enable"] = "true"
-            props["vendor.audio.feature.extn_resampler.enable"] = "true"
-            props["vendor.qc2audio.per_frame.flac.dec.enabled"] = "true"
-            props["vendor.audio.usb.disable.sidetone"] = "true"
+
+            if (hw.isQualcomm) {
+                props["vendor.audio.feature.extn_formats.enable"] = "true"
+                props["vendor.audio.feature.extn_flac_decoder.enable"] = "true"
+                props["vendor.audio.feature.extn_resampler.enable"] = "true"
+                props["vendor.qc2audio.per_frame.flac.dec.enabled"] = "true"
+                props["vendor.audio.usb.disable.sidetone"] = "true"
+            }
 
             if (hw.isMtk) {
                 props["ro.vendor.mtk_hifiaudio_support"] = "1"
@@ -1090,7 +1360,9 @@ object AudioPatchFunctions {
             props["aaudio.hw_burst_min_usec"] = "4000"
             props["aaudio.mixer_bursts"] = "2"
             props["audio.sys.routing.latency"] = "0"
-            props["vendor.audio.adm.buffering.ms"] = "2"
+            if (hw.isQualcomm) {
+                props["vendor.audio.adm.buffering.ms"] = "2"
+            }
         }
 
         // Separate Toggle: Hi-Fi Direct Codec Path Props (can bypass or interfere with Dolby DAP on Qualcomm/Xiaomi/OPLUS)
@@ -1106,10 +1378,14 @@ object AudioPatchFunctions {
             props["persist.bluetooth.disableabsvol"] = "true"
             props["persist.bluetooth.a2dp_aac.vbr_supported"] = "true"
             props["persist.bluetooth.sbc_hd_higher_bitrate"] = "1"
-            props["persist.vendor.qcom.bluetooth.aac_vbr_ctl.enabled"] = "true"
-            props["vendor.btstack.absolute_volume"] = "false"
-            props["persist.vendor.btstack.absolute_volume"] = "false"
-            props["persist.vendor.btstack.absvolfeature"] = "false"
+            if (hw.isQualcomm) {
+                props["persist.vendor.qcom.bluetooth.aac_vbr_ctl.enabled"] = "true"
+            }
+            if (hw.hasBtstackProps) {
+                props["vendor.btstack.absolute_volume"] = "false"
+                props["persist.vendor.btstack.absolute_volume"] = "false"
+                props["persist.vendor.btstack.absvolfeature"] = "false"
+            }
         }
 
         // Granular Effect Bypass #1: Android Spatializer (Dolby-safe)
@@ -1168,28 +1444,25 @@ object AudioPatchFunctions {
     }
 
     /**
-     * Maps an absolute system path into the unified companion module relative destination path.
-     * Routes `/vendor`, `/odm`, `/my_product`, and `/mi_ext` through `extra_partitions/...` for
-     * file-level `mount -o bind` in `post-fs-data.sh`, avoiding OverlayFS/HybridMount directory
-     * overlays on `/vendor/etc` (which break `vendor.camera-provider` / CamX on HyperOS 3+ / Android 16).
+     * Maps EVERY absolute system path into `extra_partitions/...` for surgical file-level
+     * `mount -o bind` in `post-fs-data.sh`.
+     *
+     * Never places files under `$MODDIR/system/...`, so KernelSU / Magisk / APatch mounts ZERO
+     * directory OverlayFS/HybridMount layers on `/system/etc`, `/system/bin`, `/vendor/etc`, or
+     * `/odm/etc` — protecting `/system/etc/permissions/privapp-permissions-*.xml` (e.g. HyperOS
+     * ScreenRecorder `INTERNAL_SYSTEM_WINDOW` / `STATUS_BAR`) and vendor CamX/Camera HALs.
      */
     fun normalizeOverlayPath(originalPath: String): Pair<String, Boolean> {
-        val clean = originalPath.replace("//", "/")
+        val clean = originalPath.replace(Regex("/+"), "/")
         return when {
             clean.startsWith("/system/odm/") || clean.startsWith("/system/mi_ext/") ||
-                clean.startsWith("/system/my_product/") || clean.startsWith("/system/vendor/") ->
+                clean.startsWith("/system/my_product/") || clean.startsWith("/system/vendor/") ||
+                clean.startsWith("/system/product/") || clean.startsWith("/system/system_ext/") ->
                 "/extra_partitions${clean.removePrefix("/system")}" to true
-            clean.startsWith("/odm/") || clean.startsWith("/mi_ext/") ||
-                clean.startsWith("/my_product/") || clean.startsWith("/vendor/") ->
+            clean.startsWith("/") ->
                 "/extra_partitions$clean" to true
-            clean.startsWith("/system/product/") || clean.startsWith("/system/system_ext/") ->
-                clean to false
-            clean.startsWith("/product/") || clean.startsWith("/system_ext/") ->
-                "/system$clean" to false
-            clean.startsWith("/system/") ->
-                clean to false
             else ->
-                "/system/$clean" to false
+                "/extra_partitions/$clean" to true
         }
     }
 }

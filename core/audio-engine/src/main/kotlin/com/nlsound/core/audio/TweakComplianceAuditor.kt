@@ -17,7 +17,11 @@ enum class TweakComplianceState {
 @Serializable
 enum class TweakCheckId {
     DRC_LIMITERS,
+    SAFE_VOLUME_AAC_DRC,
+    PAL_POWER_THROTTLING,
+    HAL_HIFI_OFFLOAD,
     HPF_4HZ,
+    HEADPHONE_ANALOG_HIFI,
     HARDWARE_TINYMIX,
     BUILDPROP_RESAMPLER,
     BLUETOOTH_OPTIMIZATION,
@@ -54,8 +58,9 @@ data class TweakComplianceItem(
 
 /**
  * Pure, stateless auditor that inspects real live device state (system properties, ALSA tinymix
- * controls, and active XML/conf configs) to determine whether each installer tweak is already
- * satisfied in the stock ROM, partially satisfied (with exact parameter counts), or recommended.
+ * controls, sysfs nodes, and ALL active XML/conf configs with comments & protected voice paths
+ * filtered identically to [AudioPatchFunctions]) so every single installer tweak has an exact 1:1
+ * compliance verdict across Xiaomi, Realme, OnePlus, Oppo, Vivo, Samsung, Google Pixel, and AOSP.
  */
 object TweakComplianceAuditor {
 
@@ -64,22 +69,38 @@ object TweakComplianceAuditor {
         val liveProps: Map<String, String> = emptyMap(),
         val mixerXmlSamples: List<String> = emptyList(),
         val audioPolicyXmlSamples: List<String> = emptyList(),
+        val platformInfoXmlSamples: List<String> = emptyList(),
         val resourceManagerXmlSamples: List<String> = emptyList(),
         val audioConfigsXmlSamples: List<String> = emptyList(),
         val audioEffectsXmlSamples: List<String> = emptyList(),
+        val audioEffectsConfSamples: List<String> = emptyList(),
         val ioPolicyConfSamples: List<String> = emptyList(),
         val deviceFeaturesXmlSamples: List<String> = emptyList(),
+        val deviceFeaturesNewXmlSamples: List<String> = emptyList(),
+        val audioParamOptionsXmlSamples: List<String> = emptyList(),
+        val aurisysConfigXmlSamples: List<String> = emptyList(),
+        val audioDeviceXmlSamples: List<String> = emptyList(),
+        val liveSysfsValues: Map<String, String> = emptyMap(),
+        val activeConfig: TweakConfig = TweakConfig(),
     )
 
     fun audit(inputs: AuditInputs): Map<TweakCheckId, TweakComplianceItem> {
         val out = LinkedHashMap<TweakCheckId, TweakComplianceItem>()
         out[TweakCheckId.DRC_LIMITERS] = auditDrcAndLimiters(inputs)
+        out[TweakCheckId.SAFE_VOLUME_AAC_DRC] = auditSafeVolumeAndAacDrc(inputs)
+        out[TweakCheckId.PAL_POWER_THROTTLING] = auditPalPowerThrottling(inputs)
+        out[TweakCheckId.HAL_HIFI_OFFLOAD] = auditHalHifiAndOffload(inputs)
         out[TweakCheckId.HPF_4HZ] = auditHpf4Hz(inputs)
+        out[TweakCheckId.HEADPHONE_ANALOG_HIFI] = auditHeadphoneAnalogHifi(inputs)
         out[TweakCheckId.HARDWARE_TINYMIX] = auditTinymix(inputs)
         out[TweakCheckId.BUILDPROP_RESAMPLER] = auditPropsGroup(
             id = TweakCheckId.BUILDPROP_RESAMPLER,
             expected = AudioPatchFunctions.synthesizeSystemProps(
-                TweakConfig(buildPropEngineTweaks = true),
+                TweakConfig(
+                    buildPropEngineTweaks = true,
+                    bitDepth = inputs.activeConfig.bitDepth,
+                    sampleRate = inputs.activeConfig.sampleRate,
+                ),
                 inputs.hw,
             ),
             liveProps = inputs.liveProps,
@@ -96,38 +117,31 @@ object TweakComplianceAuditor {
         out[TweakCheckId.USB_DAC_MIC_FIX] = auditUsbMicFix(inputs)
         out[TweakCheckId.DISABLE_SPATIALIZER] = auditSpatializer(inputs)
         out[TweakCheckId.DISABLE_OEM_EFFECTS] = auditOemEffects(inputs)
-        out[TweakCheckId.AAUDIO_MMAP] = auditPropsGroup(
-            id = TweakCheckId.AAUDIO_MMAP,
-            expected = AudioPatchFunctions.synthesizeSystemProps(
-                TweakConfig(aaudioMmapLowLatency = true),
-                inputs.hw,
-            ),
-            liveProps = inputs.liveProps,
-        )
-        out[TweakCheckId.HIFI_DIRECT_PATH] = auditPropsGroup(
-            id = TweakCheckId.HIFI_DIRECT_PATH,
-            expected = AudioPatchFunctions.synthesizeSystemProps(
-                TweakConfig(hifiDirectPathProps = true),
-                inputs.hw,
-            ),
-            liveProps = inputs.liveProps,
-        )
+        out[TweakCheckId.AAUDIO_MMAP] = auditAaudioMmap(inputs)
+        out[TweakCheckId.HIFI_DIRECT_PATH] = auditHifiDirectPath(inputs)
         out[TweakCheckId.DIRECT_PCM_ROUTING] = auditDirectPcm(inputs)
         out[TweakCheckId.DISABLE_ALL_EFFECTS] = auditDisableAllEffects(inputs)
         return out
     }
 
+    /**
+     * 1. Pure DRC, Companders & Hardware Limiters:
+     * - `speaker_drc_enabled` in audio_policy*.xml (comments stripped)
+     * - Non-voice mixer_paths COMP/Compander/MBDRC/DRC/Softclip/bool Noise Gate (same filter as patchMixerPathsDrc)
+     * - MTK BesLoudness in AudioParamOptions*.xml + besloudness_state prop (MTK only)
+     */
     private fun auditDrcAndLimiters(inputs: AuditInputs): TweakComplianceItem {
         var satisfied = 0
         var total = 0
         val notes = mutableListOf<String>()
 
-        // 1. speaker_drc_enabled in audio_policy*.xml
-        val policyJoined = inputs.audioPolicyXmlSamples.joinToString("\n")
-        val hasDrcAttr = policyJoined.contains("speaker_drc_enabled=")
-        if (hasDrcAttr) {
+        // 1. speaker_drc_enabled in audio_policy*.xml (strip XML comments)
+        val policyClean = inputs.audioPolicyXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val drcAttrRegex = Regex("""speaker_drc_enabled="(true|false)"""", RegexOption.IGNORE_CASE)
+        val drcMatches = drcAttrRegex.findAll(policyClean).toList()
+        if (drcMatches.isNotEmpty()) {
             total++
-            val anyDrcTrue = policyJoined.contains("""speaker_drc_enabled="true"""")
+            val anyDrcTrue = drcMatches.any { it.groupValues[1].equals("true", ignoreCase = true) }
             if (!anyDrcTrue) {
                 satisfied++
                 notes += "speaker_drc=off"
@@ -136,175 +150,384 @@ object TweakComplianceAuditor {
             }
         }
 
-        // 2. resourcemanager PAL throttling & hi-fi flags
-        val rmJoined = inputs.resourceManagerXmlSamples.joinToString("\n")
-        val rmChecks = listOf(
-            "lowbattery_speaker_profile_support" to "false",
-            "speaker_battery_monitor" to "false",
-            "mute_speaker_enable" to "false",
-            "support_smartpa_pm" to "false",
-            "power_analysis_enable" to "false",
-            "hifi_filter" to "true",
-            "native_audio_44.1k_support" to "true",
-            "bit_perfect_supported" to "true",
-        )
-        var rmSat = 0
-        var rmTot = 0
-        for ((key, want) in rmChecks) {
-            val regex = Regex("""param\s+key="${Regex.escape(key)}"\s+value="([^"]*)"""")
-            val match = regex.find(rmJoined)
-            if (match != null) {
-                rmTot++
-                if (match.groupValues[1].equals(want, ignoreCase = true)) rmSat++
+        // 2. Non-voice hardware mixer compander / MBDRC / DRC / Softclip / boolean Noise Gate switches
+        val nonVoiceLines = inputs.mixerXmlSamples.flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
+        val mixerDrcActiveByName = LinkedHashMap<String, Boolean>()
+        for (line in nonVoiceLines) {
+            if (!AudioPatchFunctions.VOICE_LINE_REGEX.containsMatchIn(line)) {
+                for (m in AudioPatchFunctions.MIXER_DRC_CTL_REGEX.findAll(line)) {
+                    val ctlName = m.groupValues[1]
+                    val enabled = AudioPatchFunctions.isMixerToggleEnabledValue(m.groupValues[2])
+                    mixerDrcActiveByName[ctlName] = (mixerDrcActiveByName[ctlName] == true) || enabled
+                }
+            }
+            for (m in AudioPatchFunctions.MIXER_NOISE_GATE_BOOL_REGEX.findAll(line)) {
+                val ctlName = m.groupValues[1]
+                val rawVal = m.groupValues[2]
+                if (AudioPatchFunctions.isBooleanNoiseGateValue(rawVal)) {
+                    val enabled = AudioPatchFunctions.isMixerToggleEnabledValue(rawVal)
+                    mixerDrcActiveByName[ctlName] = (mixerDrcActiveByName[ctlName] == true) || enabled
+                }
             }
         }
-        if (rmTot > 0) {
-            satisfied += rmSat
-            total += rmTot
-            notes += "PAL $rmSat/$rmTot"
+        if (mixerDrcActiveByName.isNotEmpty()) {
+            val mixerTot = mixerDrcActiveByName.size
+            val mixerOff = mixerDrcActiveByName.values.count { !it }
+            satisfied += mixerOff
+            total += mixerTot
+            notes += if (mixerOff == mixerTot) "mixer DRC=off" else "mixer DRC $mixerOff/$mixerTot"
         }
 
-        // 3. audio_configs hi-fi & offload flags (only count keys present in stock XML)
-        val cfgJoined = inputs.audioConfigsXmlSamples.joinToString("\n")
-        val cfgChecks = listOf(
-            "hifi_audio_enabled" to "true",
-            "extn_resampler" to "true",
-            "extn_flac_decoder" to "true",
-            "pcm_offload_enabled_24" to "true",
-            "flac_offload_enabled" to "true",
-            "usb_offload_burst_mode" to "true",
-        )
-        var cfgSat = 0
-        var cfgTot = 0
-        for ((key, want) in cfgChecks) {
-            val regex = Regex(""""${Regex.escape(key)}"\s+value="([^"]*)"""")
-            val match = regex.find(cfgJoined)
-            if (match != null) {
-                cfgTot++
-                if (match.groupValues[1].equals(want, ignoreCase = true)) cfgSat++
+        // 3. MTK BesLoudness (only if AudioParamOptions or MTK platform present)
+        val paramOptClean = inputs.audioParamOptionsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var mtkSat = 0
+        var mtkTot = 0
+        for ((k, want) in AudioPatchFunctions.MTK_BESLOUDNESS_PARAMS) {
+            val matches = Regex("""Param\s+name="${Regex.escape(k)}"\s+value="([^"]*)"""").findAll(paramOptClean).toList()
+            if (matches.isNotEmpty()) {
+                mtkTot++
+                if (matches.all { it.groupValues[1].equals(want, ignoreCase = true) }) mtkSat++
             }
         }
-        if (cfgTot > 0) {
-            satisfied += cfgSat
-            total += cfgTot
-            notes += "XML $cfgSat/$cfgTot"
+        if (inputs.hw.isMtk) {
+            mtkTot++
+            if (inputs.liveProps["persist.vendor.audiohal.besloudness_state"]?.trim() == "0") mtkSat++
+        }
+        if (mtkTot > 0) {
+            satisfied += mtkSat
+            total += mtkTot
+            notes += "BesLoudness $mtkSat/$mtkTot"
         }
 
-        // 4. Live system props for SafeMedia + AAC DRC
-        val drcProps = AudioPatchFunctions.synthesizeSystemProps(
-            TweakConfig(disableLimitersAndDrc = true),
-            inputs.hw,
-        )
-        var propSat = 0
-        for ((k, expectedVal) in drcProps) {
-            val cur = inputs.liveProps[k].orEmpty().trim()
-            if (cur.equals(expectedVal, ignoreCase = true)) propSat++
+        if (total == 0) {
+            return TweakComplianceItem(TweakCheckId.DRC_LIMITERS, TweakComplianceState.UNAVAILABLE)
         }
-        satisfied += propSat
-        total += drcProps.size
-        notes += "DRC props $propSat/${drcProps.size}"
-
-        // 5. Hardware mixer compander/softclip switches
-        val mixerJoined = inputs.mixerXmlSamples.joinToString("\n")
-        val hasActiveCompOrSoftclip = Regex(
-            """name="[^"]*(?:COMP|Compander|MBDRC|Softclip)[^"]*"\s+value="(1|On|on|ON|true)"""",
-        ).containsMatchIn(mixerJoined)
-        if (mixerJoined.isNotBlank()) {
-            total++
-            if (!hasActiveCompOrSoftclip) {
-                satisfied++
-                notes += "mixer DRC=off"
-            } else {
-                notes += "mixer DRC=on"
-            }
-        }
-
         return buildItem(TweakCheckId.DRC_LIMITERS, satisfied, total, notes.joinToString(" · "))
     }
 
+    /**
+     * 2. Android Safe Media Volume (CSD) & AAC Decoder DRC Bypass Props.
+     */
+    private fun auditSafeVolumeAndAacDrc(inputs: AuditInputs): TweakComplianceItem {
+        var safeSat = 0
+        var safeTot = 1
+        if (inputs.liveProps["audio.safemedia.bypass"]?.trim().equals("true", ignoreCase = true)) {
+            safeSat++
+        }
+        val csdRaw = inputs.liveProps["audio.safemedia.csd.force"]?.trim().orEmpty()
+        if (csdRaw.isNotEmpty()) {
+            safeTot++
+            if (csdRaw.equals("false", ignoreCase = true)) safeSat++
+        }
+
+        val aacExpected = listOf(
+            "ro.aac_drc_effect_type" to "-1",
+            "aac_drc_heavy" to "0",
+            "aac_drc_cut" to "0",
+            "aac_drc_boost" to "0",
+            "aac_drc_enc_target_level" to "0",
+            "aac_drc_reference_level" to "-1",
+        )
+        var aacSat = 0
+        for ((k, want) in aacExpected) {
+            if (inputs.liveProps[k]?.trim().equals(want, ignoreCase = true)) aacSat++
+        }
+
+        val total = safeTot + aacExpected.size
+        val sat = safeSat + aacSat
+        val evidence = "SafeVol $safeSat/$safeTot · AAC DRC $aacSat/${aacExpected.size}"
+        return buildItem(TweakCheckId.SAFE_VOLUME_AAC_DRC, sat, total, evidence)
+    }
+
+    /**
+     * 3. Qualcomm PAL / SmartPA Battery & Thermal Power Throttling (strictly resourcemanager*.xml).
+     */
+    private fun auditPalPowerThrottling(inputs: AuditInputs): TweakComplianceItem {
+        if (inputs.resourceManagerXmlSamples.isEmpty()) {
+            return TweakComplianceItem(TweakCheckId.PAL_POWER_THROTTLING, TweakComplianceState.UNAVAILABLE)
+        }
+        val rmClean = inputs.resourceManagerXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var sat = 0
+        var tot = 0
+        val notes = mutableListOf<String>()
+
+        for (key in AudioPatchFunctions.PAL_THROTTLING_FALSE_KEYS) {
+            val matches = Regex("""param\s+key="${Regex.escape(key)}"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            if (matches.isNotEmpty()) {
+                tot++
+                if (matches.all { it.groupValues[1].equals("false", ignoreCase = true) }) sat++
+            }
+        }
+        val logMatches = Regex("""param\s+key="logging_level"\s+value="([^"]*)"""").findAll(rmClean).toList()
+        if (logMatches.isNotEmpty()) {
+            tot++
+            if (logMatches.all { it.groupValues[1].trim() == "0" }) sat++
+        }
+
+        val batGainBlocks = extractLineRangeBlocks(
+            rmClean,
+            Regex("""<[^>]*(smartpa|bat|battery|vbat)[^>]*gain[^>]*>""", RegexOption.IGNORE_CASE),
+            Regex("""</[^>]*gain[^>]*>""", RegexOption.IGNORE_CASE),
+        )
+        if (batGainBlocks.isNotEmpty()) {
+            tot++
+            val anyNegative = batGainBlocks.any { block ->
+                Regex("""(?:gain|value)="-[0-9.]+"""").containsMatchIn(block)
+            }
+            if (!anyNegative) {
+                sat++
+                notes += "vbat gain=0"
+            } else {
+                notes += "vbat gain<0"
+            }
+        }
+
+        if (tot == 0) {
+            return TweakComplianceItem(TweakCheckId.PAL_POWER_THROTTLING, TweakComplianceState.UNAVAILABLE)
+        }
+        val summary = (listOf("PAL PM $sat/$tot") + notes).joinToString(" · ")
+        return buildItem(TweakCheckId.PAL_POWER_THROTTLING, sat, tot, summary)
+    }
+
+    /**
+     * 4. HAL Hi-Fi, Native 44.1 kHz, Fractional SR, Hardware Offload Flags & Kernel Audio Sysfs.
+     */
+    private fun auditHalHifiAndOffload(inputs: AuditInputs): TweakComplianceItem {
+        var sat = 0
+        var tot = 0
+        val notes = mutableListOf<String>()
+
+        // A. audio_platform_info*.xml
+        val piClean = inputs.platformInfoXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var piSat = 0
+        var piTot = 0
+        for ((k, want) in AudioPatchFunctions.PLATFORM_INFO_HIFI_KEYS) {
+            val matches = Regex("""param\s+key="${Regex.escape(k)}"\s+value="([^"]*)"""").findAll(piClean).toList()
+            if (matches.isNotEmpty()) {
+                piTot++
+                if (matches.all { it.groupValues[1].equals(want, ignoreCase = true) }) piSat++
+            }
+        }
+        if (piTot > 0) {
+            sat += piSat
+            tot += piTot
+            notes += "Platform $piSat/$piTot"
+        }
+
+        // B. resourcemanager*.xml Hi-Fi & native offload params + wired fractional_sr
+        val rmClean = inputs.resourceManagerXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var rmSat = 0
+        var rmTot = 0
+        val hifiMatches = Regex("""param\s+key="hifi_filter"\s+value="([^"]*)"""").findAll(rmClean).toList()
+        if (hifiMatches.isNotEmpty()) {
+            rmTot++
+            if (hifiMatches.all { it.groupValues[1].equals("true", ignoreCase = true) }) rmSat++
+        }
+        val wiredBlocks = extractLineRangeBlocks(
+            rmClean,
+            Regex("""<id>PAL_DEVICE_OUT_WIRED_(HEADPHONE|HEADSET)</id>"""),
+            Regex("""</out-device>"""),
+        ).filter { it.contains("<fractional_sr>") }
+        if (wiredBlocks.isNotEmpty()) {
+            rmTot++
+            if (wiredBlocks.all { !it.contains("<fractional_sr>0</fractional_sr>") }) rmSat++
+        }
+        if (rmClean.contains("</config_params>")) {
+            val injectedKeys = listOf(
+                "native_audio_44.1k_support",
+                "bit_perfect_supported",
+                "usb_output_direct_pcm",
+                "usb_offload_burst_mode",
+            )
+            for (key in injectedKeys) {
+                rmTot++
+                val m = Regex("""param\s+key="${Regex.escape(key)}"\s+value="([^"]*)"""").findAll(rmClean).toList()
+                if (m.isNotEmpty() && m.all { it.groupValues[1].equals("true", ignoreCase = true) }) rmSat++
+            }
+        }
+        if (rmTot > 0) {
+            sat += rmSat
+            tot += rmTot
+            notes += "PAL Hi-Fi $rmSat/$rmTot"
+        }
+
+        // C. audio_configs*.xml
+        val cfgClean = inputs.audioConfigsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var cfgSat = 0
+        var cfgTot = 0
+        for ((k, want) in AudioPatchFunctions.AUDIO_CONFIGS_HIFI_CHECK_KEYS) {
+            val matches = Regex(""""${Regex.escape(k)}"\s+value="([^"]*)"""").findAll(cfgClean).toList()
+            if (matches.isNotEmpty()) {
+                cfgTot++
+                if (matches.all { it.groupValues[1].equals(want, ignoreCase = true) }) cfgSat++
+            }
+        }
+        if (cfgTot > 0) {
+            sat += cfgSat
+            tot += cfgTot
+            notes += "Offload $cfgSat/$cfgTot"
+        }
+
+        // D. MTK Hi-Fi XMLs (AudioParamOptions, audio_device, aurisys_config)
+        val paramOptClean = inputs.audioParamOptionsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        var mtkSat = 0
+        var mtkTot = 0
+        for ((k, want) in AudioPatchFunctions.MTK_HIFI_PARAMS) {
+            val matches = Regex("""Param\s+name="${Regex.escape(k)}"\s+value="([^"]*)"""").findAll(paramOptClean).toList()
+            if (matches.isNotEmpty()) {
+                mtkTot++
+                if (matches.all { it.groupValues[1].equals(want, ignoreCase = true) }) mtkSat++
+            }
+        }
+        val audioDevClean = inputs.audioDeviceXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val spkClassMatches = Regex("""name="Audio_Speaker_class_Switch"\s+value="([^"]*)"""").findAll(audioDevClean).toList()
+        if (spkClassMatches.isNotEmpty()) {
+            mtkTot++
+            if (spkClassMatches.all { it.groupValues[1].equals("CLASSH", ignoreCase = true) }) mtkSat++
+        }
+        if (mtkTot > 0) {
+            sat += mtkSat
+            tot += mtkTot
+            notes += "MTK Hi-Fi $mtkSat/$mtkTot"
+        }
+
+        // E. Kernel sysfs (maximum_substreams / high_perf_mode / impedance_detect_en)
+        var sysSat = 0
+        var sysTot = 0
+        for (p in inputs.hw.inventory.substreamsSysfs) {
+            sysTot++
+            val cur = inputs.liveSysfsValues[p]?.trim()?.toIntOrNull()
+            if (cur != null && cur >= 4096) sysSat++
+        }
+        for (p in inputs.hw.inventory.highPerfSysfs) {
+            sysTot++
+            val cur = inputs.liveSysfsValues[p]?.trim()
+            if (cur == "1" || cur.equals("Y", ignoreCase = true) || cur.equals("true", ignoreCase = true)) sysSat++
+        }
+        if (sysTot > 0) {
+            sat += sysSat
+            tot += sysTot
+            notes += "sysfs $sysSat/$sysTot"
+        }
+
+        if (tot == 0) {
+            return TweakComplianceItem(TweakCheckId.HAL_HIFI_OFFLOAD, TweakComplianceState.UNAVAILABLE)
+        }
+        return buildItem(TweakCheckId.HAL_HIFI_OFFLOAD, sat, tot, notes.joinToString(" · "))
+    }
+
+    /**
+     * 5. Strictly 4 Hz High-Pass Filter (`RX[0-9] HPF cut off`).
+     * Never falls back to `RX_HPH_PWR_MODE` / `RX HPH Mode` — codecs without HPF cut-off report UNAVAILABLE.
+     */
     private fun auditHpf4Hz(inputs: AuditInputs): TweakComplianceItem {
-        val hw = inputs.hw
-        val caps = hw.capabilities
-        if (!caps.hasHpfSupport && hw.inventory.mixerPaths.isEmpty()) {
+        val hpfAlsa = inputs.hw.alsaControls.filter {
+            Regex("""^RX[0-9]\s+HPF\s+cut\s+off$""", RegexOption.IGNORE_CASE).matches(it.name)
+        }
+        val nonVoiceLines = inputs.mixerXmlSamples.flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
+        val hpfXmlByName = LinkedHashMap<String, MutableList<String>>()
+        val xmlHpfRegex = Regex("""name="(RX[0-9]\s+HPF\s+cut\s+off)"\s+value="([^"]*)"""", RegexOption.IGNORE_CASE)
+        for (line in nonVoiceLines) {
+            for (m in xmlHpfRegex.findAll(line)) {
+                hpfXmlByName.getOrPut(m.groupValues[1]) { mutableListOf() }.add(m.groupValues[2])
+            }
+        }
+
+        if (hpfAlsa.isEmpty() && hpfXmlByName.isEmpty()) {
             return TweakComplianceItem(TweakCheckId.HPF_4HZ, TweakComplianceState.UNAVAILABLE)
         }
 
-        val hpfControls = hw.alsaControls.filter {
-            Regex("""^RX[0-9]\s+HPF\s+cut\s+off$""", RegexOption.IGNORE_CASE).matches(it.name)
-        }
-        if (hpfControls.isNotEmpty()) {
-            val sat = hpfControls.count { it.currentValue.contains("4HZ", ignoreCase = true) }
-            val curLabel = hpfControls.first().currentValue.ifBlank { "—" }
-            return buildItem(
-                id = TweakCheckId.HPF_4HZ,
-                satisfied = sat,
-                total = hpfControls.size,
-                evidence = "HPF: $curLabel ($sat/${hpfControls.size})",
-            )
-        }
+        var sat = 0
+        var tot = 0
+        val sampleLabels = mutableListOf<String>()
 
-        val mixerJoined = inputs.mixerXmlSamples.joinToString("\n")
-        val matches = Regex("""name="RX[0-9]\s+HPF\s+cut\s+off"\s+value="([^"]*)"""").findAll(mixerJoined).toList()
-        if (matches.isNotEmpty()) {
-            val sat = matches.count { it.groupValues[1].contains("4HZ", ignoreCase = true) }
-            return buildItem(
-                id = TweakCheckId.HPF_4HZ,
-                satisfied = sat,
-                total = matches.size,
-                evidence = "XML HPF: ${matches.first().groupValues[1]} ($sat/${matches.size})",
-            )
-        }
-
-        // Check HPH power/mode controls when RX* HPF cut off isn't exposed separately
-        val hphCtrls = hw.alsaControls.filter {
-            val low = it.name.lowercase()
-            low == "rx_hph_pwr_mode" || low == "rx hph mode" || low == "hifi filter"
-        }
-        if (hphCtrls.isNotEmpty()) {
-            val sat = hphCtrls.count { ctrl ->
-                val v = ctrl.currentValue.lowercase()
-                v.contains("hifi") || v == "1" || v == "on" || v == "hd2"
+        if (hpfXmlByName.isNotEmpty()) {
+            for ((_, vals) in hpfXmlByName) {
+                tot++
+                if (vals.all { it.contains("4HZ", ignoreCase = true) }) sat++
             }
-            return buildItem(
-                id = TweakCheckId.HPF_4HZ,
-                satisfied = sat,
-                total = hphCtrls.size,
-                evidence = hphCtrls.joinToString(" · ") { "${it.name}=${it.currentValue.ifBlank { "?" }}" },
-            )
+            val firstVal = hpfXmlByName.values.first().firstOrNull().orEmpty().ifBlank { "—" }
+            sampleLabels += "XML: $firstVal"
+        }
+        if (hpfAlsa.isNotEmpty()) {
+            for (ctrl in hpfAlsa) {
+                tot++
+                if (ctrl.currentValue.contains("4HZ", ignoreCase = true)) sat++
+            }
+            val firstAlsa = hpfAlsa.first().currentValue.ifBlank { "—" }
+            sampleLabels += "ALSA: $firstAlsa"
         }
 
-        return TweakComplianceItem(
+        return buildItem(
             id = TweakCheckId.HPF_4HZ,
-            state = TweakComplianceState.RECOMMENDED,
-            satisfiedCount = 0,
-            totalCount = 1,
-            evidence = "mixer_paths",
+            satisfied = sat,
+            total = tot,
+            evidence = "${sampleLabels.joinToString(" · ")} ($sat/$tot)",
         )
     }
 
+    /**
+     * 6. Codec Hi-Fi Analog Mode & SmartPA Mixer Tuning (non-voice `mixer_paths*.xml`, 1:1 with patchMixerPathsAnalogHifi).
+     */
+    private fun auditHeadphoneAnalogHifi(inputs: AuditInputs): TweakComplianceItem {
+        val nonVoiceLines = inputs.mixerXmlSamples.flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
+        if (nonVoiceLines.isEmpty()) {
+            return TweakComplianceItem(TweakCheckId.HEADPHONE_ANALOG_HIFI, TweakComplianceState.UNAVAILABLE)
+        }
+        val nonVoiceJoined = nonVoiceLines.joinToString("\n")
+        val targets = AudioPatchFunctions.resolveAnalogHifiTargets(nonVoiceJoined, inputs.hw)
+        val alsaByName = inputs.hw.alsaControls.associateBy { it.name.lowercase() }
+
+        val ctlRegex = Regex("""name="([^"]+)"\s+value="([^"]*)"""")
+        val valuesByCtl = LinkedHashMap<String, MutableList<String>>()
+        for (line in nonVoiceLines) {
+            for (m in ctlRegex.findAll(line)) {
+                val name = m.groupValues[1]
+                if (targets.containsKey(name)) {
+                    valuesByCtl.getOrPut(name) { mutableListOf() }.add(m.groupValues[2])
+                }
+            }
+        }
+        if (valuesByCtl.isEmpty()) {
+            return TweakComplianceItem(TweakCheckId.HEADPHONE_ANALOG_HIFI, TweakComplianceState.UNAVAILABLE)
+        }
+
+        var sat = 0
+        val pending = mutableListOf<String>()
+        for ((name, vals) in valuesByCtl) {
+            val expected = targets.getValue(name)
+            val type = alsaByName[name.lowercase()]?.type ?: AlsaControlType.UNKNOWN
+            val allMatch = vals.all { alsaValuesMatch(it, expected, type) }
+            if (allMatch) {
+                sat++
+            } else if (pending.size < 3) {
+                pending += "$name=${vals.firstOrNull { !alsaValuesMatch(it, expected, type) }.orEmpty()}→$expected"
+            }
+        }
+        val total = valuesByCtl.size
+        val evidence = if (sat == total) {
+            "mixer Hi-Fi $sat/$total"
+        } else {
+            "mixer Hi-Fi $sat/$total" + if (pending.isNotEmpty()) " · ${pending.joinToString(", ")}" else ""
+        }
+        return buildItem(TweakCheckId.HEADPHONE_ANALOG_HIFI, sat, total, evidence)
+    }
+
+    /**
+     * 7. Live ALSA tinymix Tuning (excludes passthrough TFA98XX ANA Volume from inflating compliance).
+     */
     private fun auditTinymix(inputs: AuditInputs): TweakComplianceItem {
         val hw = inputs.hw
         if (hw.alsaControls.isEmpty()) {
-            return TweakComplianceItem(
-                id = TweakCheckId.HARDWARE_TINYMIX,
-                state = TweakComplianceState.RECOMMENDED,
-                satisfiedCount = 0,
-                totalCount = 1,
-                evidence = "ALSA dump N/A",
-            )
+            return TweakComplianceItem(TweakCheckId.HARDWARE_TINYMIX, TweakComplianceState.UNAVAILABLE)
         }
         val targetRules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(
             config = TweakConfig(hardwareTinymixTweaks = true),
             hw = hw,
-        )
+        ).filterNot { it.control == "TFA98XX ANA Volume" }
+
         if (targetRules.isEmpty()) {
-            return TweakComplianceItem(
-                id = TweakCheckId.HARDWARE_TINYMIX,
-                state = TweakComplianceState.ALREADY_DONE,
-                satisfiedCount = 0,
-                totalCount = 0,
-                evidence = "ALSA: 0 rules needed",
-            )
+            return TweakComplianceItem(TweakCheckId.HARDWARE_TINYMIX, TweakComplianceState.UNAVAILABLE)
         }
         val byName = hw.alsaControls.associateBy { it.name }
         var sat = 0
@@ -326,63 +549,70 @@ object TweakComplianceAuditor {
         return buildItem(TweakCheckId.HARDWARE_TINYMIX, sat, total, evidence)
     }
 
+    /**
+     * 10. Hidden Vendor Firmware Flags (`<codename>.xml`, OPLUS feature XMLs & `DeviceFeatures.xml`).
+     */
     private fun auditVendorFeatures(inputs: AuditInputs): TweakComplianceItem {
         if (!inputs.hw.inventory.hasVendorFeatures) {
             return TweakComplianceItem(TweakCheckId.VENDOR_FEATURES, TweakComplianceState.UNAVAILABLE)
         }
-        val joined = inputs.deviceFeaturesXmlSamples.joinToString("\n")
-        if (joined.isBlank()) {
-            return TweakComplianceItem(TweakCheckId.VENDOR_FEATURES, TweakComplianceState.RECOMMENDED, 0, 1)
-        }
-        val featureNames = listOf(
-            "support_samplerate_48000",
-            "support_samplerate_96000",
-            "support_samplerate_192000",
-            "support_samplerate_384000",
-            "support_low_latency",
-            "support_dolby",
-            "support_lhdc_offload",
-            "support_audio_share",
-            "support_a2dp_latency",
-            "support_24bit_record",
-            "support_hd_record_param",
-            "support_stereo_record",
-            "support_earback",
-        )
+        val featClean = inputs.deviceFeaturesXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val featNewClean = inputs.deviceFeaturesNewXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+
         var sat = 0
         var total = 0
-        for (feat in featureNames) {
-            val m = Regex("""name="${Regex.escape(feat)}"[^>]*>(true|false)|name="${Regex.escape(feat)}"[^>]*value=(true|false)""").find(joined)
-            if (m != null) {
-                total++
-                val v = (m.groupValues[1].ifEmpty { m.groupValues[2] })
-                if (v.equals("true", ignoreCase = true)) sat++
+        val notes = mutableListOf<String>()
+
+        if (featClean.isNotBlank()) {
+            var fSat = 0
+            var fTot = 0
+            for (feat in AudioPatchFunctions.VENDOR_AUDIO_FEATURE_NAMES) {
+                val esc = Regex.escape(feat)
+                val regex = Regex(
+                    """name="$esc"[^>]*>\s*(true|false)\s*</|name="$esc"[^>]*\bvalue=["']?(true|false)["']?""",
+                    RegexOption.IGNORE_CASE,
+                )
+                val matches = regex.findAll(featClean).toList()
+                if (matches.isNotEmpty()) {
+                    fTot++
+                    val allTrue = matches.all { m ->
+                        val v = m.groupValues[1].ifEmpty { m.groupValues[2] }
+                        v.equals("true", ignoreCase = true)
+                    }
+                    if (allTrue) fSat++
+                }
+            }
+            if (fTot > 0) {
+                sat += fSat
+                total += fTot
+                notes += "features $fSat/$fTot"
             }
         }
-        if (total == 0) {
-            // Check android.hardware.audio.pro presence
-            val hasPro = joined.contains("android.hardware.audio.pro")
-            return buildItem(TweakCheckId.VENDOR_FEATURES, if (hasPro) 1 else 0, 1, "audio.pro=${if (hasPro) "on" else "off"}")
+
+        if (featNewClean.isNotBlank()) {
+            total++
+            val hasPro = featNewClean.contains("""name="android.hardware.audio.pro"""")
+            if (hasPro) sat++
+            notes += "audio.pro=${if (hasPro) "on" else "off"}"
         }
-        return buildItem(TweakCheckId.VENDOR_FEATURES, sat, total, "features $sat/$total")
+
+        if (total == 0) {
+            return TweakComplianceItem(TweakCheckId.VENDOR_FEATURES, TweakComplianceState.UNAVAILABLE)
+        }
+        return buildItem(TweakCheckId.VENDOR_FEATURES, sat, total, notes.joinToString(" · "))
     }
 
+    /**
+     * 11. USB DAC Microphone Fix across ALL audio_policy*.xml (including usb_audio_policy_configuration.xml).
+     */
     private fun auditUsbMicFix(inputs: AuditInputs): TweakComplianceItem {
-        val joined = inputs.audioPolicyXmlSamples.joinToString("\n")
-        if (joined.isBlank()) {
-            return TweakComplianceItem(TweakCheckId.USB_DAC_MIC_FIX, TweakComplianceState.RECOMMENDED, 0, 1)
+        val policyClean = inputs.audioPolicyXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        if (policyClean.isBlank()) {
+            return TweakComplianceItem(TweakCheckId.USB_DAC_MIC_FIX, TweakComplianceState.UNAVAILABLE)
         }
-        val occurrences = Regex("""type="AUDIO_DEVICE_IN_USB_HEADSET"""").findAll(joined).count()
-        return if (occurrences == 0) {
-            TweakComplianceItem(
-                id = TweakCheckId.USB_DAC_MIC_FIX,
-                state = TweakComplianceState.ALREADY_DONE,
-                satisfiedCount = 1,
-                totalCount = 1,
-                evidence = "AUDIO_DEVICE_IN_USB_HEADSET: 0",
-            )
-        } else {
-            TweakComplianceItem(
+        val occurrences = Regex("""type="AUDIO_DEVICE_IN_USB_HEADSET"""").findAll(policyClean).count()
+        if (occurrences > 0) {
+            return TweakComplianceItem(
                 id = TweakCheckId.USB_DAC_MIC_FIX,
                 state = TweakComplianceState.RECOMMENDED,
                 satisfiedCount = 0,
@@ -390,61 +620,120 @@ object TweakComplianceAuditor {
                 evidence = "USB_HEADSET entries: $occurrences",
             )
         }
+        val hasUsbLine = policyClean.contains("""type="AUDIO_DEVICE_IN_LINE"""") &&
+            policyClean.contains("usb", ignoreCase = true)
+        return if (inputs.activeConfig.usbDacMicFix || hasUsbLine) {
+            TweakComplianceItem(
+                id = TweakCheckId.USB_DAC_MIC_FIX,
+                state = TweakComplianceState.ALREADY_DONE,
+                satisfiedCount = 1,
+                totalCount = 1,
+                evidence = "USB_HEADSET: 0 (LINE active)",
+            )
+        } else {
+            TweakComplianceItem(TweakCheckId.USB_DAC_MIC_FIX, TweakComplianceState.UNAVAILABLE)
+        }
     }
 
+    /**
+     * 12. Disable Android Spatializer (checks BOTH audio_effects*.xml AND system properties).
+     */
     private fun auditSpatializer(inputs: AuditInputs): TweakComplianceItem {
+        val fxClean = inputs.audioEffectsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val hasXmlSpatializer = AudioPatchFunctions.SPATIALIZER_EFFECT_TAG_REGEX.containsMatchIn(fxClean)
+
         val keys = listOf(
             "ro.audio.spatializer_enabled",
             "ro.audio.spatializer_binaural_enabled",
             "ro.audio.spatializer_transaural_enabled",
             "persist.vendor.audio.spatializer.enabled",
         )
-        val activeTrue = keys.filter { inputs.liveProps[it].equals("true", ignoreCase = true) }
-        val explicitFalse = keys.count { inputs.liveProps[it].equals("false", ignoreCase = true) }
-        if (activeTrue.isEmpty()) {
-            return TweakComplianceItem(
-                id = TweakCheckId.DISABLE_SPATIALIZER,
-                state = TweakComplianceState.ALREADY_DONE,
-                satisfiedCount = keys.size,
-                totalCount = keys.size,
-                evidence = if (explicitFalse > 0) "spatializer=false" else "spatializer: inactive",
-            )
+        val presentKeys = keys.filter { inputs.liveProps[it]?.isNotBlank() == true }
+        val activeTrue = presentKeys.filter { inputs.liveProps[it]?.trim().equals("true", ignoreCase = true) }
+
+        if (!hasXmlSpatializer && presentKeys.isEmpty()) {
+            return if (inputs.activeConfig.effectiveDisableSpatializer) {
+                TweakComplianceItem(
+                    id = TweakCheckId.DISABLE_SPATIALIZER,
+                    state = TweakComplianceState.ALREADY_DONE,
+                    satisfiedCount = 1,
+                    totalCount = 1,
+                    evidence = "spatializer: disabled",
+                )
+            } else {
+                TweakComplianceItem(TweakCheckId.DISABLE_SPATIALIZER, TweakComplianceState.UNAVAILABLE)
+            }
         }
-        val sat = keys.size - activeTrue.size
-        return buildItem(
-            id = TweakCheckId.DISABLE_SPATIALIZER,
-            satisfied = sat,
-            total = keys.size,
-            evidence = activeTrue.joinToString(", ") { "${it.substringAfterLast('.')}=true" },
-        )
+
+        var sat = 0
+        var tot = 0
+        val notes = mutableListOf<String>()
+
+        if (hasXmlSpatializer) {
+            tot++
+            notes += "XML spatializer=on"
+        }
+        for (key in presentKeys) {
+            tot++
+            if (inputs.liveProps[key]?.trim().equals("false", ignoreCase = true)) {
+                sat++
+            }
+        }
+        if (hasXmlSpatializer && "ro.audio.spatializer_enabled" !in presentKeys) {
+            tot++
+        }
+        if (activeTrue.isNotEmpty()) {
+            notes += activeTrue.take(2).joinToString(", ") { "${it.substringAfterLast('.')}=true" }
+        } else if (presentKeys.isNotEmpty() && !hasXmlSpatializer) {
+            notes += "spatializer=false"
+        }
+
+        return buildItem(TweakCheckId.DISABLE_SPATIALIZER, sat, tot, notes.joinToString(" · "))
     }
 
+    /**
+     * 13. Disable Third-Party OEM Effects (attribute-order independent XML + present props; preserves Dolby).
+     */
     private fun auditOemEffects(inputs: AuditInputs): TweakComplianceItem {
         val oemPropKeys = AudioPatchFunctions.synthesizeSystemProps(
             TweakConfig(disableOemEffects = true),
             inputs.hw,
         ).keys
-
-        val activeProps = oemPropKeys.filter { key ->
+        val presentProps = oemPropKeys.filter { inputs.liveProps[it]?.isNotBlank() == true }
+        val activeProps = presentProps.filter { key ->
             val v = inputs.liveProps[key].orEmpty().trim()
             v.equals("true", ignoreCase = true) || v == "1"
         }
-        val presentProps = oemPropKeys.filter { inputs.liveProps.containsKey(it) && inputs.liveProps[it].orEmpty().isNotBlank() }
 
-        val fxJoined = inputs.audioEffectsXmlSamples.joinToString("\n")
-        val rivalXmlSignatures = listOf(
-            "dirac" to """<effect name="dirac"""",
-            "misound" to """<effect name="misound"""",
-            "dts" to """<effect name="dts"""",
-            "waves" to """<effect name="waves"""",
-            "sa3d" to """<effect name="sa3d"""",
-            "loudness" to """<effect name="loudness_enhancer"""",
-            "dynamics" to """<effect name="dynamics_processing"""",
-        )
-        val activeXml = rivalXmlSignatures.filter { (_, needle) -> fxJoined.contains(needle, ignoreCase = true) }
+        val fxClean = inputs.audioEffectsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val activeXmlEffects = AudioPatchFunctions.RIVAL_OEM_EFFECT_TAG_REGEX.findAll(fxClean)
+            .map { it.groupValues[1].lowercase() }
+            .distinct()
+            .toList()
+        val activeXmlLibs = AudioPatchFunctions.RIVAL_OEM_LIBRARY_TAG_REGEX.findAll(fxClean)
+            .map { it.groupValues[1].lowercase() }
+            .distinct()
+            .toList()
+        val hasNonFloatFormat = fxClean.contains("""processing format="16bit"""") ||
+            fxClean.contains("""processing format="24bit"""")
 
-        val totalChecks = (presentProps.size + activeXml.size).coerceAtLeast(1)
-        val activeCount = activeProps.size + activeXml.size
+        val xmlIssueCount = activeXmlEffects.size + activeXmlLibs.size + if (hasNonFloatFormat) 1 else 0
+        val totalChecks = presentProps.size + xmlIssueCount
+        val activeCount = activeProps.size + xmlIssueCount
+
+        if (totalChecks == 0) {
+            return if (inputs.activeConfig.effectiveDisableOemEffects) {
+                TweakComplianceItem(
+                    id = TweakCheckId.DISABLE_OEM_EFFECTS,
+                    state = TweakComplianceState.ALREADY_DONE,
+                    satisfiedCount = 1,
+                    totalCount = 1,
+                    evidence = "OEM DSP: stripped",
+                )
+            } else {
+                TweakComplianceItem(TweakCheckId.DISABLE_OEM_EFFECTS, TweakComplianceState.UNAVAILABLE)
+            }
+        }
         if (activeCount == 0) {
             return TweakComplianceItem(
                 id = TweakCheckId.DISABLE_OEM_EFFECTS,
@@ -455,33 +744,66 @@ object TweakComplianceAuditor {
             )
         }
         val sat = (totalChecks - activeCount).coerceAtLeast(0)
-        val activeNames = (activeXml.map { it.first } + activeProps.map { it.substringAfterLast('.') }).distinct().take(3)
-        return buildItem(
-            id = TweakCheckId.DISABLE_OEM_EFFECTS,
-            satisfied = sat,
-            total = totalChecks,
-            evidence = activeNames.joinToString(", "),
-        )
+        val activeNames = (activeXmlEffects + activeXmlLibs + activeProps.map { it.substringAfterLast('.') })
+            .distinct()
+            .take(3)
+        val evidence = buildList {
+            if (activeNames.isNotEmpty()) add(activeNames.joinToString(", "))
+            if (hasNonFloatFormat) add("format!=float")
+        }.joinToString(" · ")
+        return buildItem(TweakCheckId.DISABLE_OEM_EFFECTS, sat, totalChecks, evidence)
     }
 
+    /**
+     * 14. AAudio MMAP & Low Latency (numeric threshold semantics — better ROM defaults count as satisfied).
+     */
+    private fun auditAaudioMmap(inputs: AuditInputs): TweakComplianceItem {
+        var sat = 0
+        var tot = 0
+
+        fun checkInt(key: String, predicate: (Int) -> Boolean) {
+            tot++
+            val v = inputs.liveProps[key]?.trim()?.toIntOrNull()
+            if (v != null && predicate(v)) sat++
+        }
+
+        checkInt("aaudio.mmap_policy") { it >= 2 }
+        checkInt("aaudio.mmap_exclusive_policy") { it >= 2 }
+        checkInt("aaudio.hw_burst_min_usec") { it in 1..4000 }
+        checkInt("aaudio.mixer_bursts") { it in 1..2 }
+        checkInt("audio.sys.routing.latency") { it == 0 }
+        if (inputs.hw.isQualcomm) {
+            checkInt("vendor.audio.adm.buffering.ms") { it in 1..2 }
+        }
+        return buildItem(TweakCheckId.AAUDIO_MMAP, sat, tot, "AAudio $sat/$tot")
+    }
+
+    /**
+     * 15. Hi-Fi Direct Codec Path Props (Qualcomm / QTI audio stack only; UNAVAILABLE on non-Qualcomm ROMs without those props).
+     */
+    private fun auditHifiDirectPath(inputs: AuditInputs): TweakComplianceItem {
+        val expected = AudioPatchFunctions.synthesizeSystemProps(
+            TweakConfig(hifiDirectPathProps = true),
+            inputs.hw,
+        )
+        val anyPresent = expected.keys.any { inputs.liveProps[it]?.isNotBlank() == true }
+        if (!inputs.hw.isQualcomm && !anyPresent && !inputs.activeConfig.hifiDirectPathProps) {
+            return TweakComplianceItem(TweakCheckId.HIFI_DIRECT_PATH, TweakComplianceState.UNAVAILABLE)
+        }
+        return auditPropsGroup(TweakCheckId.HIFI_DIRECT_PATH, expected, inputs.liveProps)
+    }
+
+    /**
+     * 16. Direct PCM Routing (`direct_pcm_24` / `direct_pcm_32` sections in audio_io_policy / audio_output_policy).
+     * Reports UNAVAILABLE when no patchable `direct_pcm_24/32` section exists (never false ALREADY_DONE).
+     */
     private fun auditDirectPcm(inputs: AuditInputs): TweakComplianceItem {
         if (!inputs.hw.inventory.hasDirectPcmPolicies) {
             return TweakComplianceItem(TweakCheckId.DIRECT_PCM_ROUTING, TweakComplianceState.UNAVAILABLE)
         }
-        val joined = inputs.ioPolicyConfSamples.joinToString("\n")
+        val joined = inputs.ioPolicyConfSamples.joinToString("\n") { AudioPatchFunctions.stripConfComments(it) }
         if (joined.isBlank()) {
-            return TweakComplianceItem(TweakCheckId.DIRECT_PCM_ROUTING, TweakComplianceState.RECOMMENDED, 0, 1)
-        }
-        val sectionRegex = Regex("""^[ \t]*(direct_pcm_24|direct_pcm_32)[ \t]*\{""", RegexOption.MULTILINE)
-        val matches = sectionRegex.findAll(joined).toList()
-        if (matches.isEmpty()) {
-            return TweakComplianceItem(
-                id = TweakCheckId.DIRECT_PCM_ROUTING,
-                state = TweakComplianceState.ALREADY_DONE,
-                satisfiedCount = 1,
-                totalCount = 1,
-                evidence = "direct_pcm_24/32: N/A",
-            )
+            return TweakComplianceItem(TweakCheckId.DIRECT_PCM_ROUTING, TweakComplianceState.UNAVAILABLE)
         }
         var sat = 0
         var total = 0
@@ -489,36 +811,48 @@ object TweakComplianceAuditor {
         var i = 0
         while (i < lines.size) {
             if (Regex("""^[ \t]*(direct_pcm_24|direct_pcm_32)[ \t]*\{""").containsMatchIn(lines[i])) {
-                total++
                 var braceDepth = 1
+                var hasDirectFlag = false
                 var hasDirectPcm = false
                 var j = i + 1
                 while (j < lines.size && braceDepth > 0) {
                     val l = lines[j]
+                    if (l.contains("flags") && l.contains("AUDIO_OUTPUT_FLAG_DIRECT")) hasDirectFlag = true
                     if (l.contains("AUDIO_OUTPUT_FLAG_DIRECT_PCM")) hasDirectPcm = true
                     braceDepth += l.count { it == '{' } - l.count { it == '}' }
                     j++
                 }
-                if (hasDirectPcm) sat++
+                if (hasDirectFlag || hasDirectPcm) {
+                    total++
+                    if (hasDirectPcm) sat++
+                }
                 i = j
             } else {
                 i++
             }
         }
+        if (total == 0) {
+            return TweakComplianceItem(TweakCheckId.DIRECT_PCM_ROUTING, TweakComplianceState.UNAVAILABLE)
+        }
         return buildItem(TweakCheckId.DIRECT_PCM_ROUTING, sat, total, "DIRECT_PCM $sat/$total")
     }
 
+    /**
+     * 17. Bypass ALL Audio Effects (checks BOTH audio_effects*.xml AND audio_effects*.conf, comments stripped).
+     */
     private fun auditDisableAllEffects(inputs: AuditInputs): TweakComplianceItem {
-        val fxJoined = inputs.audioEffectsXmlSamples.joinToString("\n")
-        if (fxJoined.isBlank()) {
-            return TweakComplianceItem(TweakCheckId.DISABLE_ALL_EFFECTS, TweakComplianceState.RECOMMENDED, 0, 1)
+        val fxClean = inputs.audioEffectsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+        val confClean = inputs.audioEffectsConfSamples.joinToString("\n") { AudioPatchFunctions.stripConfComments(it) }
+        if (fxClean.isBlank() && confClean.isBlank()) {
+            return TweakComplianceItem(TweakCheckId.DISABLE_ALL_EFFECTS, TweakComplianceState.UNAVAILABLE)
         }
-        val essentialRegex = Regex(
-            """name="(volume|volumesw|acoustic_echo_canceler|aec|noise_suppression|ns|automatic_gain_control[^"]*)"""",
-        )
-        val nonEssentialCount = fxJoined.lines().count { line ->
-            Regex("""<effect\s+""").containsMatchIn(line) && !essentialRegex.containsMatchIn(line)
+        val xmlNonEssential = fxClean.lines().count { line ->
+            Regex("""<effect\b""").containsMatchIn(line) &&
+                !AudioPatchFunctions.ESSENTIAL_EFFECT_NAME_REGEX.containsMatchIn(line)
         }
+        val confNonEssential = AudioPatchFunctions.AUDIO_EFFECTS_CONF_NON_ESSENTIAL_REGEX.findAll(confClean).count()
+        val nonEssentialCount = xmlNonEssential + confNonEssential
+
         return if (nonEssentialCount == 0) {
             TweakComplianceItem(
                 id = TweakCheckId.DISABLE_ALL_EFFECTS,
@@ -578,14 +912,45 @@ object TweakComplianceAuditor {
         )
     }
 
+    private fun extractLineRangeBlocks(text: String, startRegex: Regex, endRegex: Regex): List<String> {
+        val out = mutableListOf<String>()
+        var current: StringBuilder? = null
+        for (line in text.lines()) {
+            if (current == null && startRegex.containsMatchIn(line)) {
+                current = StringBuilder(line).append('\n')
+                if (endRegex.containsMatchIn(line)) {
+                    out += current.toString()
+                    current = null
+                }
+            } else if (current != null) {
+                current.append(line).append('\n')
+                if (endRegex.containsMatchIn(line)) {
+                    out += current.toString()
+                    current = null
+                }
+            }
+        }
+        return out
+    }
+
     private fun alsaValuesMatch(current: String, target: String, type: AlsaControlType): Boolean {
         val c = current.trim()
         val t = target.trim()
         if (c.equals(t, ignoreCase = true)) return true
-        if (type == AlsaControlType.BOOL) {
-            val cb = TinymixParser.parseBool(c)
-            val tb = TinymixParser.parseBool(t)
-            if (cb != -1 && tb != -1) return cb == tb
+
+        // Multi-channel ALSA values (e.g. "Off, Off" or "0 0" matching single scalar target "0")
+        val tokens = c.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        if (tokens.size > 1 && tokens.all { singleValueMatches(it, t, type) }) return true
+
+        return singleValueMatches(c, t, type)
+    }
+
+    private fun singleValueMatches(current: String, target: String, type: AlsaControlType): Boolean {
+        if (current.equals(target, ignoreCase = true)) return true
+        val cb = TinymixParser.parseBool(current)
+        val tb = TinymixParser.parseBool(target)
+        if (cb != -1 && tb != -1 && (type == AlsaControlType.BOOL || type == AlsaControlType.UNKNOWN)) {
+            return cb == tb
         }
         return false
     }

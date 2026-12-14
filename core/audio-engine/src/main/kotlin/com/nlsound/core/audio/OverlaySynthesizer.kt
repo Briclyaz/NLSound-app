@@ -105,20 +105,29 @@ class OverlaySynthesizer {
             }
         }
 
-        // Disable DRC & Limiters
-        val sysfsWrites = LinkedHashMap<String, String>()
+        // 1. Pure DRC, Companders & Hardware Limiters
         if (config.disableLimitersAndDrc) {
-            for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoDrc(it, config) }
-            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerDrc(it, config) }
             for (f in inv.audioPolicies) editText(f) { AudioPatchFunctions.patchAudioPolicyDrc(it) }
-            for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsDrc(it, hw) }
-            // Never overlay media_codecs_*audio.xml or microphone_characteristics*.xml:
-            // modifying MediaCodec limits or microphone array metadata breaks stock Camera / MediaRecorder
-            // (e.g., Xiaomi 13 Ultra / HyperOS 3 CamX & 4-mic directional recording) and is unrelated to DRC.
-            for (f in inv.aurisysConfigs) editText(f) { AudioPatchFunctions.patchAurisysConfigDrc(it) }
-            for (f in inv.audioDevices) editText(f) { AudioPatchFunctions.patchAudioDeviceDrc(it) }
-            for (f in inv.audioParamOptions) editText(f) { AudioPatchFunctions.patchAudioParamOptionsDrc(it) }
             for (f in inv.mixerPaths) editText(f) { AudioPatchFunctions.patchMixerPathsDrc(it) }
+            for (f in inv.audioParamOptions) editText(f) { AudioPatchFunctions.patchAudioParamOptionsDrc(it) }
+        }
+
+        // 2. Separate Toggle: PAL / SmartPA Battery & Thermal Power Throttling
+        if (config.disablePalPowerThrottling) {
+            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerPowerThrottling(it) }
+        }
+
+        // 3. Separate Toggle: HAL Hi-Fi, Native 44.1 kHz, Hardware Offload & Kernel Audio Sysfs
+        val sysfsWrites = LinkedHashMap<String, String>()
+        if (config.enableHalHifiAndOffload) {
+            for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoHifi(it, config) }
+            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerHifiAndOffload(it, config) }
+            for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsHifi(it, hw) }
+            // Never overlay media_codecs_*audio.xml or microphone_characteristics*.xml:
+            // modifying MediaCodec limits or microphone array metadata breaks stock Camera / MediaRecorder.
+            for (f in inv.aurisysConfigs) editText(f) { AudioPatchFunctions.patchAurisysConfigHifi(it) }
+            for (f in inv.audioDevices) editText(f) { AudioPatchFunctions.patchAudioDeviceHifi(it) }
+            for (f in inv.audioParamOptions) editText(f) { AudioPatchFunctions.patchAudioParamOptionsHifi(it) }
             for (p in inv.substreamsSysfs) sysfsWrites[p] = "4096"
             for (p in inv.highPerfSysfs) sysfsWrites[p] = "1"
         }
@@ -129,9 +138,14 @@ class OverlaySynthesizer {
             for (f in inv.deviceFeaturesNew) editText(f) { AudioPatchFunctions.patchProAudioFeature(it) }
         }
 
-        // Headphone HPF 4Hz & Analog path
+        // Strictly Headphone HPF 4Hz (RX* HPF cut off)
         if (config.headphoneHpf4Hz) {
-            for (f in inv.mixerPaths) editText(f) { AudioPatchFunctions.patchMixerPathsHpfAndAnalog(it, hw) }
+            for (f in inv.mixerPaths) editText(f) { AudioPatchFunctions.patchMixerPathsHpf4Hz(it, hw) }
+        }
+
+        // Separate Toggle: Codec Hi-Fi Analog Mode & SmartPA Mixer Tuning
+        if (config.headphoneAnalogHifi) {
+            for (f in inv.mixerPaths) editText(f) { AudioPatchFunctions.patchMixerPathsAnalogHifi(it, hw) }
         }
 
         // Direct PCM routing
@@ -141,7 +155,7 @@ class OverlaySynthesizer {
             }
         }
 
-        // System Audio Effects Policy (granular OEM DSP removal preserves Dolby; DISABLE_ALL disables everything incl. Dolby)
+        // System Audio Effects Policy (granular Spatializer & OEM DSP removal preserve Dolby; DISABLE_ALL disables everything incl. Dolby)
         val packagesToDisable = LinkedHashSet<String>()
         if (config.isDisableAllEffects) {
             for (f in inv.deviceFeatures) editText(f) { AudioPatchFunctions.patchDeviceFeaturesDisableDolby(it) }
@@ -149,8 +163,13 @@ class OverlaySynthesizer {
             packagesToDisable.addAll(hw.capabilities.installedEffectPackages)
             for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlFull(it) }
             for (f in inv.audioEffectsConf) editText(f) { AudioPatchFunctions.patchAudioEffectsConfFull(it) }
-        } else if (config.effectiveDisableOemEffects) {
-            for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlPartial(it) }
+        } else {
+            if (config.effectiveDisableSpatializer) {
+                for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlSpatializer(it) }
+            }
+            if (config.effectiveDisableOemEffects) {
+                for (f in inv.audioEffectsXml) editText(f) { AudioPatchFunctions.patchAudioEffectsXmlPartial(it) }
+            }
         }
 
         // Dynamic ALSA tinymix rules + sync into mixer_paths
@@ -239,13 +258,7 @@ class OverlaySynthesizer {
 
             AcdbModeOption.PREPATCHED_GITHUB -> {
                 for ((entryName, bytes) in prePatchedAcdbFiles) {
-                    val cleanName = entryName.trimStart('/')
-                    val matchedTargets = if (!cleanName.contains('/')) {
-                        inv.acdbFiles.filter { it.substringAfterLast('/').equals(cleanName, ignoreCase = true) }
-                    } else {
-                        emptyList()
-                    }
-                    val targetPaths = matchedTargets.ifEmpty { listOf("/vendor/etc/acdbdata/$cleanName") }
+                    val targetPaths = resolvePrePatchedAcdbTargets(entryName, inv.acdbFiles)
                     for (targetPath in targetPaths) {
                         val origBytes = readStockBytes(targetPath) ?: ByteArray(0)
                         val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
@@ -276,5 +289,54 @@ class OverlaySynthesizer {
             packagesToDisable = packagesToDisable,
             warnings = warnings,
         )
+    }
+
+    companion object {
+        private val PARTITION_PREFIXES = listOf(
+            "vendor/", "odm/", "product/", "system/", "system_ext/", "my_product/", "mi_ext/",
+        )
+        private val SYSTEM_UNWRAP_PREFIXES = listOf(
+            "system/vendor/", "system/odm/", "system/product/", "system/system_ext/",
+            "system/my_product/", "system/mi_ext/",
+        )
+
+        /**
+         * Maps an `.acdb` entry from a GitHub ZIP (whether flat like `IDP_UPD_acdb_cal.acdb` or
+         * nested like `vendor/etc/acdbdata/IDP_UPD/IDP_UPD_acdb_cal.acdb` or `IDP_UPD/IDP_UPD_acdb_cal.acdb`)
+         * to the real stock `.acdb` path(s) discovered on the device.
+         */
+        fun resolvePrePatchedAcdbTargets(entryName: String, stockAcdbFiles: List<String>): List<String> {
+            val rawClean = entryName.replace('\\', '/').trimStart('/')
+            if (rawClean.isEmpty()) return emptyList()
+            val normalized = if (SYSTEM_UNWRAP_PREFIXES.any { rawClean.startsWith(it, ignoreCase = true) }) {
+                rawClean.removePrefix("system/").removePrefix("SYSTEM/")
+            } else {
+                rawClean
+            }
+            val baseName = normalized.substringAfterLast('/')
+
+            // 1. Exact or relative-suffix match against real discovered stock ACDB paths
+            val suffixMatches = stockAcdbFiles.filter { stockPath ->
+                stockPath.equals("/$normalized", ignoreCase = true) ||
+                    stockPath.endsWith("/$normalized", ignoreCase = true)
+            }
+            if (suffixMatches.isNotEmpty()) return suffixMatches
+
+            // 2. Basename match against real discovered stock ACDB paths (works for flat & nested ZIPs)
+            val basenameMatches = stockAcdbFiles.filter { stockPath ->
+                stockPath.substringAfterLast('/').equals(baseName, ignoreCase = true)
+            }
+            if (basenameMatches.isNotEmpty()) return basenameMatches
+
+            // 3. Fallback when stock inventory didn't list a matching filename
+            if (PARTITION_PREFIXES.any { normalized.startsWith(it, ignoreCase = true) }) {
+                return listOf("/$normalized")
+            }
+            val stockDir = stockAcdbFiles.firstOrNull()?.substringBeforeLast('/')?.takeIf { it.startsWith("/") }
+            if (stockDir != null && !normalized.contains('/')) {
+                return listOf("$stockDir/$baseName")
+            }
+            return listOf("/vendor/etc/acdbdata/$normalized")
+        }
     }
 }

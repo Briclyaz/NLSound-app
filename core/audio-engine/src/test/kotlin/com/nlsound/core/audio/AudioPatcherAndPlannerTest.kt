@@ -360,18 +360,26 @@ class AudioPatcherAndPlannerTest {
                 ioPolicies = listOf("/vendor/etc/audio_io_policy.conf"),
             ),
         )
-        val allDrcProps = AudioPatchFunctions.synthesizeSystemProps(TweakConfig(disableLimitersAndDrc = true), hw)
+        val allSafeVolProps = AudioPatchFunctions.synthesizeSystemProps(TweakConfig(bypassSafeVolumeAndAacDrc = true), hw)
         val liveProps = LinkedHashMap<String, String>().apply {
-            putAll(allDrcProps) // 100% DRC props satisfied
+            putAll(allSafeVolProps) // 100% SafeVol + AAC DRC props satisfied
             put("ro.audio.spatializer_enabled", "false")
-            put("ro.audio.resampler.psd.stopband", "144") // 1 of 11 resampler props satisfied -> PARTIAL
+            put("ro.audio.resampler.psd.stopband", "144") // 1 of 6 AOSP resampler props satisfied -> PARTIAL
         }
         val report = TweakComplianceAuditor.audit(
             TweakComplianceAuditor.AuditInputs(
                 hw = hw,
                 liveProps = liveProps,
                 audioPolicyXmlSamples = listOf("""<audioPolicyConfiguration speaker_drc_enabled="false"/>"""),
-                mixerXmlSamples = listOf("""<mixer><ctl name="RX_Softclip Enable" value="0" /></mixer>"""),
+                mixerXmlSamples = listOf(
+                    """
+                    <mixer>
+                        <ctl name="RX0 HPF cut off" value="CF_NEG_3DB_4HZ" />
+                        <ctl name="RX_Softclip Enable" value="0" />
+                        <ctl name="RX_HPH_PWR_MODE" value="ULP" />
+                    </mixer>
+                    """.trimIndent(),
+                ),
                 ioPolicyConfSamples = listOf(
                     """
                     direct_pcm_24 {
@@ -386,7 +394,9 @@ class AudioPatcherAndPlannerTest {
         )
 
         assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.DRC_LIMITERS]?.state)
+        assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.SAFE_VOLUME_AAC_DRC]?.state)
         assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.HPF_4HZ]?.state)
+        assertEquals(TweakComplianceState.RECOMMENDED, report[TweakCheckId.HEADPHONE_ANALOG_HIFI]?.state)
         assertEquals(TweakComplianceState.ALREADY_DONE, report[TweakCheckId.DISABLE_SPATIALIZER]?.state)
         assertEquals(TweakComplianceState.PARTIAL, report[TweakCheckId.BUILDPROP_RESAMPLER]?.state)
         assertEquals(1, report[TweakCheckId.BUILDPROP_RESAMPLER]?.satisfiedCount)
@@ -395,6 +405,156 @@ class AudioPatcherAndPlannerTest {
         assertEquals(1, report[TweakCheckId.DIRECT_PCM_ROUTING]?.satisfiedCount)
         assertEquals(2, report[TweakCheckId.DIRECT_PCM_ROUTING]?.totalCount)
         assertEquals(TweakComplianceState.RECOMMENDED, report[TweakCheckId.AAUDIO_MMAP]?.state)
+        assertEquals(TweakComplianceState.UNAVAILABLE, report[TweakCheckId.PAL_POWER_THROTTLING]?.state)
+        assertEquals(TweakComplianceState.UNAVAILABLE, report[TweakCheckId.HIFI_DIRECT_PATH]?.state)
+    }
+
+    @Test
+    fun `atomic controls isolate DRC, PAL throttling, HAL Hi-Fi, HPF and Analog Hi-Fi accurately across OEMs`() = runTest {
+        // Scenario 1: Xiaomi/Qualcomm WCD938X ROM where DRC is completely off, protected handset path has COMP=1,
+        // and no RX* HPF cut off control exists (only LOHIFI analog mode).
+        val wcd938xAlsa = listOf(
+            AlsaControlInfo(1, "RX_HPH_PWR_MODE", AlsaControlType.ENUM, "LOHIFI", enumOptions = listOf("ULP", "LOHIFI")),
+            AlsaControlInfo(2, "RX HPH Mode", AlsaControlType.ENUM, "CLS_H_LOHIFI", enumOptions = listOf("CLS_H_LOHIFI", "CLS_H_ULP")),
+        )
+        val xiaomiMixer = """
+            <mixer>
+                <!-- <ctl name="Softclip0 Enable" value="1" /> -->
+                <ctl name="RX_Softclip Enable" value="0" />
+                <ctl name="RX_HPH_PWR_MODE" value="LOHIFI" />
+                <ctl name="RX HPH Mode" value="CLS_H_LOHIFI" />
+                <path name="handset">
+                    <ctl name="COMP1 Switch" value="1" />
+                </path>
+            </mixer>
+        """.trimIndent()
+        val xiaomiRm = """
+            <resource_manager_info>
+                <config_params>
+                    <param key="lowbattery_speaker_profile_support" value="true"/>
+                    <param key="hifi_filter" value="false"/>
+                </config_params>
+            </resource_manager_info>
+        """.trimIndent()
+        val xiaomiPolicy = """<audioPolicyConfiguration speaker_drc_enabled="false"/>"""
+        val xiaomiCaps = AudioCapabilityExtractor.extract(
+            alsaControls = wcd938xAlsa,
+            mixerXmlSamples = listOf(xiaomiMixer),
+            volumeTableXmlSamples = emptyList(),
+            audioPolicyXmlSamples = listOf(xiaomiPolicy),
+            resourceManagerXmlSamples = listOf(xiaomiRm),
+            currentMediaVolStepsProp = 15,
+            installedEffectPackages = emptyList(),
+        )
+        assertFalse("WCD938X without RX* HPF cut off must NOT report HPF support", xiaomiCaps.hasHpfSupport)
+        assertTrue(xiaomiCaps.hasAnalogHifiSupport)
+
+        val xiaomiHw = DeviceHardwareProfile(
+            model = "Xiaomi 13 Ultra",
+            deviceCodename = "ishtar",
+            isQualcomm = true,
+            isXiaomi = true,
+            alsaControls = wcd938xAlsa,
+            capabilities = xiaomiCaps,
+            inventory = AudioFileInventory(
+                mixerPaths = listOf("/vendor/etc/mixer_paths.xml"),
+                audioPolicies = listOf("/vendor/etc/audio_policy_configuration.xml"),
+                resourceManagers = listOf("/vendor/etc/resourcemanager.xml"),
+            ),
+        )
+        val xiaomiAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = xiaomiHw,
+                liveProps = emptyMap(),
+                mixerXmlSamples = listOf(xiaomiMixer),
+                audioPolicyXmlSamples = listOf(xiaomiPolicy),
+                resourceManagerXmlSamples = listOf(xiaomiRm),
+            ),
+        )
+        // Pure DRC MUST be ALREADY_DONE (not polluted by unset AAC props, PAL flags, XML comments, or handset COMP!)
+        assertEquals(TweakComplianceState.ALREADY_DONE, xiaomiAudit[TweakCheckId.DRC_LIMITERS]?.state)
+        // Safe Volume + AAC DRC is cleanly separated
+        assertEquals(TweakComplianceState.RECOMMENDED, xiaomiAudit[TweakCheckId.SAFE_VOLUME_AAC_DRC]?.state)
+        // PAL battery throttling is cleanly separated
+        assertEquals(TweakComplianceState.RECOMMENDED, xiaomiAudit[TweakCheckId.PAL_POWER_THROTTLING]?.state)
+        // HAL Hi-Fi is cleanly separated
+        assertEquals(TweakComplianceState.RECOMMENDED, xiaomiAudit[TweakCheckId.HAL_HIFI_OFFLOAD]?.state)
+        // HPF 4Hz is UNAVAILABLE (no false ALREADY_DONE from LOHIFI!)
+        assertEquals(TweakComplianceState.UNAVAILABLE, xiaomiAudit[TweakCheckId.HPF_4HZ]?.state)
+        // Analog Hi-Fi sees LOHIFI/CLS_H_LOHIFI is already optimal for WCD938X enum options -> ALREADY_DONE
+        assertEquals(TweakComplianceState.ALREADY_DONE, xiaomiAudit[TweakCheckId.HEADPHONE_ANALOG_HIFI]?.state)
+
+        // Scenario 2: Vendor feature regex safely flips quoted/unquoted target flags without touching unrelated tags
+        val oplusFeatures = """
+            <extend_features>
+                <app_feature name="support_dolby" value="false"/>
+                <app_feature name="support_24bit_record" value=false/>
+                <bool name="support_earback">false</bool>
+                <app_feature name="unrelated_flag" value=false/>
+            </extend_features>
+        """.trimIndent()
+        val patchedFeat = AudioPatchFunctions.patchVendorDeviceFeatures(oplusFeatures)
+        assertTrue(patchedFeat.contains("""name="support_dolby" value="true""""))
+        assertTrue(patchedFeat.contains("""name="support_24bit_record" value=true"""))
+        assertTrue(patchedFeat.contains("""<bool name="support_earback">true</bool>"""))
+        assertTrue("Unrelated tag must never be modified", patchedFeat.contains("""name="unrelated_flag" value=false"""))
+
+        // Scenario 3: Attribute-order-independent Spatializer & OEM effects + numeric AAudio thresholds
+        val fxXml = """
+            <audio_effects_conf>
+                <effects>
+                    <effect library="dap" name="dap" uuid="9d4921da-8225-4f29-aefa-39537a04bcaa"/>
+                    <effect library="sw_sp" name="spatializer" uuid="00000000-0000-0000-0000-000000000001"/>
+                    <effect library="mi" name="misoundfx" uuid="00000000-0000-0000-0000-000000000002"/>
+                    <!-- <effect name="dirac" library="dirac" uuid="0000"/> -->
+                </effects>
+            </audio_effects_conf>
+        """.trimIndent()
+        val pixelHw = DeviceHardwareProfile(
+            model = "Pixel 9 Pro",
+            deviceCodename = "caiman",
+            isQualcomm = false,
+            isMtk = false,
+            inventory = AudioFileInventory(
+                audioEffectsXml = listOf("/vendor/etc/audio_effects.xml"),
+                ioPolicies = listOf("/vendor/etc/audio_io_policy.conf"),
+            ),
+        )
+        val pixelAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = pixelHw,
+                liveProps = mapOf(
+                    "aaudio.mmap_policy" to "3",
+                    "aaudio.mmap_exclusive_policy" to "3",
+                    "aaudio.hw_burst_min_usec" to "2000",
+                    "aaudio.mixer_bursts" to "2",
+                    "audio.sys.routing.latency" to "0",
+                ),
+                audioEffectsXmlSamples = listOf(fxXml),
+                ioPolicyConfSamples = listOf("default { flags AUDIO_OUTPUT_FLAG_PRIMARY }"),
+            ),
+        )
+        // Spatializer present in XML with unset props must be RECOMMENDED, NOT ALREADY_DONE
+        assertEquals(TweakComplianceState.RECOMMENDED, pixelAudit[TweakCheckId.DISABLE_SPATIALIZER]?.state)
+        // misoundfx with reversed attribute order must be detected; commented dirac ignored
+        assertEquals(TweakComplianceState.RECOMMENDED, pixelAudit[TweakCheckId.DISABLE_OEM_EFFECTS]?.state)
+        assertTrue(pixelAudit[TweakCheckId.DISABLE_OEM_EFFECTS]!!.evidence.contains("misoundfx"))
+        assertFalse(pixelAudit[TweakCheckId.DISABLE_OEM_EFFECTS]!!.evidence.contains("dirac"))
+        // Better-than-target AAudio defaults (policy=3, burst=2000) must pass ALREADY_DONE
+        assertEquals(TweakComplianceState.ALREADY_DONE, pixelAudit[TweakCheckId.AAUDIO_MMAP]?.state)
+        // io_policy without direct_pcm_24/32 must be UNAVAILABLE, NOT ALREADY_DONE
+        assertEquals(TweakComplianceState.UNAVAILABLE, pixelAudit[TweakCheckId.DIRECT_PCM_ROUTING]?.state)
+        // Qualcomm Hi-Fi direct path must be UNAVAILABLE on non-Qualcomm Pixel
+        assertEquals(TweakComplianceState.UNAVAILABLE, pixelAudit[TweakCheckId.HIFI_DIRECT_PATH]?.state)
+        // Spatializer XML patcher removes spatializer while keeping Dolby dap intact
+        val strippedSp = AudioPatchFunctions.patchAudioEffectsXmlSpatializer(fxXml)
+        assertFalse(strippedSp.contains("""name="spatializer""""))
+        assertTrue(strippedSp.contains("""name="dap""""))
+        // Partial OEM patcher removes misoundfx while keeping Dolby dap & spatializer intact
+        val strippedOem = AudioPatchFunctions.patchAudioEffectsXmlPartial(fxXml)
+        assertFalse(strippedOem.contains("""name="misoundfx""""))
+        assertTrue(strippedOem.contains("""name="dap""""))
+        assertTrue(strippedOem.contains("""name="spatializer""""))
     }
 
     @Test
@@ -529,7 +689,7 @@ class AudioPatcherAndPlannerTest {
     }
 
     @Test
-    fun `vendor and odm paths route to extra_partitions for file-level bind-mount`() {
+    fun `all partition paths route to extra_partitions for surgical file-level bind-mount without directory OverlayFS`() {
         assertEquals(
             "/extra_partitions/vendor/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml" to true,
             AudioPatchFunctions.normalizeOverlayPath("/vendor/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml"),
@@ -543,8 +703,12 @@ class AudioPatcherAndPlannerTest {
             AudioPatchFunctions.normalizeOverlayPath("/odm/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml"),
         )
         assertEquals(
-            "/system/etc/audio_effects.xml" to false,
+            "/extra_partitions/system/etc/audio_effects.xml" to true,
             AudioPatchFunctions.normalizeOverlayPath("/system/etc/audio_effects.xml"),
+        )
+        assertEquals(
+            "/extra_partitions/product/etc/device_features/ishtar.xml" to true,
+            AudioPatchFunctions.normalizeOverlayPath("/system/product/etc/device_features/ishtar.xml"),
         )
     }
 
@@ -581,5 +745,33 @@ class AudioPatcherAndPlannerTest {
         assertTrue(state.files.containsKey(stockPath))
         assertEquals("PREPATCHED_ACDB", state.files.getValue(stockPath).action)
         assertTrue(state.files.containsKey("/vendor/etc/acdbdata/sub/extra_cal.acdb"))
+    }
+
+    @Test
+    fun `prepatched acdb target resolver maps nested zip paths to real stock paths without double prefix`() {
+        val stock = listOf(
+            "/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb",
+            "/odm/etc/acdbdata/MTP/Headset_cal.acdb",
+        )
+        assertEquals(
+            listOf("/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb"),
+            OverlaySynthesizer.resolvePrePatchedAcdbTargets("IDP_UPD_acdb_cal.acdb", stock),
+        )
+        assertEquals(
+            listOf("/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb"),
+            OverlaySynthesizer.resolvePrePatchedAcdbTargets("vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb", stock),
+        )
+        assertEquals(
+            listOf("/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb"),
+            OverlaySynthesizer.resolvePrePatchedAcdbTargets("system/vendor/etc/acdbdata/kalama/IDP_UPD_acdb_cal.acdb", stock),
+        )
+        assertEquals(
+            listOf("/odm/etc/acdbdata/MTP/Headset_cal.acdb"),
+            OverlaySynthesizer.resolvePrePatchedAcdbTargets("custom_pack/Headset_cal.acdb", stock),
+        )
+        assertEquals(
+            listOf("/vendor/etc/acdbdata/IDP/New_cal.acdb"),
+            OverlaySynthesizer.resolvePrePatchedAcdbTargets("vendor/etc/acdbdata/IDP/New_cal.acdb", stock),
+        )
     }
 }

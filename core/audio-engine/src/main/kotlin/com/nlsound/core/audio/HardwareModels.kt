@@ -112,6 +112,7 @@ data class AudioCapabilities(
     val hpfTarget4HzEnum: String? = null,
     val hpfCurrentEnum: String? = null,
     val hasHpfSupport: Boolean = false,
+    val hasAnalogHifiSupport: Boolean = false,
     val installedEffectPackages: List<String> = emptyList(),
     val supportsPrePatchedAcdb: Boolean = false,
     val remoteAcdbArchiveName: String? = null,
@@ -176,6 +177,7 @@ data class AudioFileInventory(
 @Serializable
 data class DeviceHardwareProfile(
     val deviceCodename: String = "unknown",
+    val codenameAliases: List<String> = emptyList(),
     val manufacturer: String = "",
     val model: String = "",
     val marketName: String = "",
@@ -184,8 +186,10 @@ data class DeviceHardwareProfile(
     val hardware: String = "",
     val romFamily: RomFamily = RomFamily.AOSP_GENERIC,
     val isMtk: Boolean = false,
+    val isQualcomm: Boolean = false,
     val isXiaomi: Boolean = false,
     val isOplus: Boolean = false,
+    val hasBtstackProps: Boolean = false,
     val ampVendor: AmpVendor = AmpVendor.NONE,
     val ampChip: ChipInfo? = null,
     val codecVendor: CodecVendor = CodecVendor.INTEGRATED_SOC,
@@ -195,6 +199,12 @@ data class DeviceHardwareProfile(
     val inventory: AudioFileInventory = AudioFileInventory(),
     val capabilities: AudioCapabilities = AudioCapabilities(),
 ) {
+    val allCodenameCandidates: List<String>
+        get() = (listOf(deviceCodename) + codenameAliases)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) }
+            .distinct()
+
     val displayName: String
         get() = marketName.ifBlank { model.ifBlank { deviceCodename } }
 

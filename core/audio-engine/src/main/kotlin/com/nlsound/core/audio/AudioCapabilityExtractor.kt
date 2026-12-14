@@ -61,21 +61,25 @@ object AudioCapabilityExtractor {
             Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE[^"]*""""),
         ).ifEmpty { defaultFallbackCurve(maxCurveIndex, isSpeaker = true) }
 
-        // 4. Dynamic HPF 4Hz enum detection (eliminates hardcoded legacySocs!)
+        // 4. Dynamic HPF 4Hz enum detection (STRICTLY RX* HPF cut off) & separate Analog Hi-Fi detection
+        val nonVoiceMixer = mixerXmlSamples
+            .flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
+            .joinToString("\n")
         val hpfAlsaControls = alsaControls.filter { HPF_CTRL_REGEX.matches(it.name) }
+        val hpfXmlMatch = Regex("""name="RX[0-9]\s+HPF\s+cut\s+off"\s+value="([^"]*)"""", RegexOption.IGNORE_CASE)
+            .find(nonVoiceMixer)
         val hpfTargetEnum = hpfAlsaControls.firstNotNullOfOrNull { ctrl ->
             ctrl.enumOptions.firstOrNull { it.equals("CF_NEG_3DB_4HZ", ignoreCase = true) }
                 ?: ctrl.enumOptions.firstOrNull { it.equals("MIN_3DB_4Hz", ignoreCase = true) }
                 ?: ctrl.enumOptions.firstOrNull { it.contains("4HZ", ignoreCase = true) }
         } ?: when {
-            combinedMixer.contains("MIN_3DB_", ignoreCase = true) -> "MIN_3DB_4Hz"
-            combinedMixer.contains("CF_NEG_3DB_", ignoreCase = true) -> "CF_NEG_3DB_4HZ"
+            hpfXmlMatch != null && hpfXmlMatch.groupValues[1].contains("MIN_3DB_", ignoreCase = true) -> "MIN_3DB_4Hz"
+            hpfXmlMatch != null -> "CF_NEG_3DB_4HZ"
             else -> null
         }
-        val hpfCurrentEnum = hpfAlsaControls.firstOrNull()?.currentValue
-            ?: Regex("""name="RX[0-9]\s+HPF\s+cut\s+off"\s+value="([^"]*)"""").find(combinedMixer)?.groupValues?.get(1)
-        val hasHpf = hpfAlsaControls.isNotEmpty() || hpfTargetEnum != null ||
-            Regex("""name="(?:RX_HPH_PWR_MODE|RX HPH Mode|HiFi Filter|HPH Type)"""").containsMatchIn(combinedMixer)
+        val hpfCurrentEnum = hpfAlsaControls.firstOrNull()?.currentValue ?: hpfXmlMatch?.groupValues?.get(1)
+        val hasHpf = hpfAlsaControls.isNotEmpty() || hpfXmlMatch != null
+        val hasAnalogHifi = AudioPatchFunctions.hasAnalogHifiControls(nonVoiceMixer, alsaControls)
 
         // 5. Supported Bit Depths & Sample Rates discovered from XML + ALSA format/rate ENUMs
         val allEnumStrings = alsaControls.flatMap { it.enumOptions }.joinToString(" ")
@@ -121,6 +125,7 @@ object AudioCapabilityExtractor {
             hpfTarget4HzEnum = hpfTargetEnum,
             hpfCurrentEnum = hpfCurrentEnum,
             hasHpfSupport = hasHpf,
+            hasAnalogHifiSupport = hasAnalogHifi,
             installedEffectPackages = installedEffectPackages,
             supportsPrePatchedAcdb = !remoteAcdbArchiveName.isNullOrBlank(),
             remoteAcdbArchiveName = remoteAcdbArchiveName,

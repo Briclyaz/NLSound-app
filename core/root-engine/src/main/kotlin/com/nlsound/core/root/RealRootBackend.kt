@@ -25,6 +25,7 @@ import com.nlsound.core.audio.TweakConfig
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
@@ -38,6 +39,7 @@ class RealRootBackend(
 ) : RootBackend {
 
     private val client = NLSoundRootClient(context)
+    private val configJson = Json { ignoreUnknownKeys = true }
 
     override val isReadOnlyDemo: Boolean = false
 
@@ -46,7 +48,7 @@ class RealRootBackend(
     private fun resolveTinymixBinary(): String {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libtinymix_ext.so")
         if (nativeLib.isFile && nativeLib.canExecute()) return nativeLib.absolutePath
-        val companion = File("${RootPaths.COMPANION_DIR}/system/bin/tinymix_ext")
+        val companion = File("${RootPaths.COMPANION_DIR}/bin/tinymix_ext")
         if (companion.isFile) return companion.absolutePath
         return "tinymix"
     }
@@ -179,6 +181,26 @@ class RealRootBackend(
             val model = Build.MODEL.orEmpty()
             val device = Build.DEVICE.orEmpty()
             val product = Build.PRODUCT.orEmpty()
+            val codenameAliases = listOf(
+                prop("ro.product.vendor.device"),
+                prop("ro.product.odm.device"),
+                prop("ro.product.device"),
+                prop("ro.product.system.device"),
+                prop("ro.build.product"),
+                prop("ro.product.vendor.name"),
+                prop("ro.product.odm.name"),
+                prop("ro.product.name"),
+                product,
+            )
+                .map { it.trim() }
+                .filter {
+                    it.isNotEmpty() &&
+                        !it.equals(device, ignoreCase = true) &&
+                        !it.equals("unknown", ignoreCase = true) &&
+                        !it.equals("generic", ignoreCase = true) &&
+                        !it.equals("aosp", ignoreCase = true)
+                }
+                .distinct()
             val romFingerprint = Build.DISPLAY.orEmpty().ifBlank { Build.FINGERPRINT.orEmpty() }
             val miuiVersion = prop("ro.miui.ui.version.name")
             val oplusRom = prop("ro.build.version.oplusrom")
@@ -213,11 +235,31 @@ class RealRootBackend(
             val alsaControls = readLiveAlsaControls()
             val installedEffects = detectInstalledEffectPackages()
 
-            // Read small samples of stock configs to extract real dynamic ranges, curves & supported formats
-            val mixerSamples = inventory.mixerPaths.take(3).mapNotNull { readText(it) }
-            val volSamples = inventory.volumeTables.take(3).mapNotNull { readText(it) }
-            val policySamples = inventory.audioPolicies.take(3).mapNotNull { readText(it) }
-            val rmSamples = inventory.resourceManagers.take(2).mapNotNull { readText(it) }
+            // Read ALL discovered audio configs (capped at 24 per category) so multi-SKU Qualcomm/Xiaomi/OPLUS
+            // layouts and usb_audio_policy_configuration.xml are NEVER missed by alphabetical .take(2/3) truncation.
+            val mixerSamples = readConfigTexts(inventory.mixerPaths)
+            val volSamples = readConfigTexts(inventory.volumeTables, maxFiles = 8)
+            val policySamples = readConfigTexts(inventory.audioPolicies)
+            val rmSamples = readConfigTexts(inventory.resourceManagers)
+            val platformInfoSamples = readConfigTexts(inventory.platformInfos)
+            val audioConfigSamples = readConfigTexts(inventory.audioConfigs)
+            val audioEffectsSamples = readConfigTexts(inventory.audioEffectsXml)
+            val audioEffectsConfSamples = readConfigTexts(inventory.audioEffectsConf)
+            val ioPolicySamples = readConfigTexts((inventory.ioPolicies + inventory.outputPolicies).distinct())
+            val deviceFeatureSamples = readConfigTexts(inventory.deviceFeatures)
+            val deviceFeatureNewSamples = readConfigTexts(inventory.deviceFeaturesNew)
+            val audioParamOptionsSamples = readConfigTexts(inventory.audioParamOptions)
+            val aurisysConfigSamples = readConfigTexts(inventory.aurisysConfigs)
+            val audioDeviceSamples = readConfigTexts(inventory.audioDevices)
+
+            val liveSysfsValues = LinkedHashMap<String, String>()
+            for (sysPath in (inventory.substreamsSysfs + inventory.highPerfSysfs).distinct()) {
+                readText(sysPath)?.trim()?.let { liveSysfsValues[sysPath] = it }
+            }
+
+            val savedActiveConfig = readText(RootPaths.ACTIVE_CONFIG_FILE)?.let { raw ->
+                runCatching { configJson.decodeFromString(TweakConfig.serializer(), raw) }.getOrNull()
+            } ?: TweakConfig()
 
             val capabilities = AudioCapabilityExtractor.extract(
                 alsaControls = alsaControls,
@@ -317,8 +359,28 @@ class RealRootBackend(
 
             val cardId = scanPayload.soundCards.firstOrNull()?.substringBefore(' ')?.trim()?.ifEmpty { "0" } ?: "0"
 
+            val isQualcomm = !isMtk && (
+                hardwareProp.equals("qcom", ignoreCase = true) ||
+                    boardPlatform.startsWith("msm", ignoreCase = true) ||
+                    boardPlatform.startsWith("sdm", ignoreCase = true) ||
+                    boardPlatform.startsWith("sm", ignoreCase = true) ||
+                    boardPlatform.startsWith("apq", ignoreCase = true) ||
+                    codecVendor == CodecVendor.QUALCOMM_WCD ||
+                    ampVendor == AmpVendor.WSA ||
+                    inventory.resourceManagers.isNotEmpty() ||
+                    inventory.platformInfos.isNotEmpty() ||
+                    inventory.acdbFiles.isNotEmpty() ||
+                    liveProps.keys.any {
+                        it.startsWith("ro.vendor.qti.") ||
+                            it.startsWith("persist.vendor.qcom.") ||
+                            it.startsWith("vendor.audio.feature.")
+                    }
+                )
+            val hasBtstackProps = liveProps.keys.any { it.contains("btstack", ignoreCase = true) }
+
             val baseProfile = DeviceHardwareProfile(
                 deviceCodename = device.ifBlank { product.ifBlank { "unknown" } },
+                codenameAliases = codenameAliases,
                 manufacturer = manufacturer,
                 model = model,
                 marketName = resolvedMarketName,
@@ -327,8 +389,10 @@ class RealRootBackend(
                 hardware = hardwareProp.ifBlank { romFingerprint },
                 romFamily = romFamily,
                 isMtk = isMtk,
+                isQualcomm = isQualcomm,
                 isXiaomi = isXiaomi,
                 isOplus = isOplus,
+                hasBtstackProps = hasBtstackProps,
                 ampVendor = ampVendor,
                 ampChip = ampChip,
                 codecVendor = codecVendor,
@@ -339,28 +403,36 @@ class RealRootBackend(
                 capabilities = capabilities,
             )
 
-            // Live compliance audit across system props, ALSA controls, and active XML/conf files
-            val audioConfigSamples = inventory.audioConfigs.take(2).mapNotNull { readText(it) }
-            val audioEffectsSamples = inventory.audioEffectsXml.take(2).mapNotNull { readText(it) }
-            val ioPolicySamples = (inventory.ioPolicies + inventory.outputPolicies).take(2).mapNotNull { readText(it) }
-            val deviceFeatureSamples = (inventory.deviceFeatures + inventory.deviceFeaturesNew).take(2).mapNotNull { readText(it) }
-
+            // Live 1:1 compliance audit across ALL discovered XML/conf configs, live props, ALSA & sysfs
             val compliance = TweakComplianceAuditor.audit(
                 TweakComplianceAuditor.AuditInputs(
                     hw = baseProfile,
                     liveProps = liveProps,
                     mixerXmlSamples = mixerSamples,
                     audioPolicyXmlSamples = policySamples,
+                    platformInfoXmlSamples = platformInfoSamples,
                     resourceManagerXmlSamples = rmSamples,
                     audioConfigsXmlSamples = audioConfigSamples,
                     audioEffectsXmlSamples = audioEffectsSamples,
+                    audioEffectsConfSamples = audioEffectsConfSamples,
                     ioPolicyConfSamples = ioPolicySamples,
                     deviceFeaturesXmlSamples = deviceFeatureSamples,
+                    deviceFeaturesNewXmlSamples = deviceFeatureNewSamples,
+                    audioParamOptionsXmlSamples = audioParamOptionsSamples,
+                    aurisysConfigXmlSamples = aurisysConfigSamples,
+                    audioDeviceXmlSamples = audioDeviceSamples,
+                    liveSysfsValues = liveSysfsValues,
+                    activeConfig = savedActiveConfig,
                 ),
             )
 
             baseProfile.copy(capabilities = capabilities.copy(compliance = compliance))
         }
+
+    private suspend fun readConfigTexts(paths: List<String>, maxFiles: Int = 24): List<String> {
+        if (paths.isEmpty()) return emptyList()
+        return paths.take(maxFiles).mapNotNull { readText(it) }
+    }
 
     private suspend fun readAllLiveProps(): Map<String, String> {
         val out = exec("getprop 2>/dev/null").stdout

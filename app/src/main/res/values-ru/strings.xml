@@ -111,13 +111,24 @@
     <string name="tuning_diff_props_alsa_only">Изменены только системные свойства и ALSA-контролы (XML-файлы не затронуты).</string>
     <string name="tuning_quick_presets">Готовые профили</string>
     <string name="tuning_section_gain">Усиление и громкость</string>
-    <string name="tuning_section_gain_sub">Динамические диапазоны вычислены из живого микшера и ALSA</string>
-    <string name="tuning_section_format">Формат и тракт сигнала</string>
-    <string name="tuning_section_format_sub">Битовая глубина, частота дискретизации и отключение DRC</string>
-    <string name="tuning_section_hardware">Железо, ресемплер и Bluetooth</string>
-    <string name="tuning_section_hardware_sub">ФВЧ кодека, tinymix, точный ресемплер и Bluetooth (безопасно для Dolby)</string>
-    <string name="tuning_section_dsp_acdb">Эффекты, прямой тракт и ACDB</string>
-    <string name="tuning_section_dsp_acdb_sub">Раздельное управление эффектами и режимами обхода DSP</string>
+    <string name="tuning_section_gain_sub">Цифровое усиление RX/TX и шаги громкости</string>
+    <string name="tuning_section_format">Формат сигнала (PCM)</string>
+    <string name="tuning_section_format_sub">Битовая глубина, частота дискретизации и запас динамики</string>
+    <string name="tuning_section_drc_power">DRC, лимитеры и питание HAL</string>
+    <string name="tuning_section_drc_power_sub">Аппаратный DRC, безопасная громкость, PAL-троттлинг и Offload</string>
+    <string name="tuning_section_hardware">Кодек, ЦАП и железо (ALSA)</string>
+    <string name="tuning_section_hardware_sub">ФВЧ 4 Гц, Hi-Fi питание, живой tinymix и флаги прошивки</string>
+    <string name="tuning_section_resampler_io">Ресемплер, Bluetooth и USB</string>
+    <string name="tuning_section_resampler_io_sub">Точный PSD-ресемплер, Bluetooth A2DP и микрофон USB-ЦАП</string>
+    <string name="tuning_section_dsp_acdb">Эффекты и прямой тракт (DSP)</string>
+    <string name="tuning_section_dsp_acdb_sub">Spatializer, OEM-эффекты, AAudio MMAP, Direct PCM и полный обход</string>
+    <string name="tuning_section_acdb">Калибровка ACDB</string>
+    <string name="tuning_section_acdb_sub">Режимы базы калибровки Qualcomm и патчи с GitHub</string>
+    <string name="tuning_expand_all">Развернуть все</string>
+    <string name="tuning_collapse_all">Свернуть все</string>
+    <string name="tuning_cat_active_count">%1$d вкл.</string>
+    <string name="tuning_cat_done_rom">В прошивке</string>
+    <string name="tuning_cat_items_count">Пунктов: %1$d</string>
     <string name="tuning_unavailable_count">Не поддерживается на этом устройстве (%1$d)</string>
     <string name="tuning_unavailable_reason">Необходимые конфиги или узлы ядра не найдены при сканировании.</string>
 
@@ -139,10 +150,18 @@
     <string name="tweak_sample_rate_title">Частота дискретизации</string>
     <string name="tweak_direct_pcm_title">Прямой вывод PCM (DIRECT_PCM)</string>
     <string name="tweak_direct_pcm_desc">Добавляет флаг AUDIO_OUTPUT_FLAG_DIRECT_PCM в audio_io_policy. Hi-Res плееры обходят микшер и могут обходить глобальные эффекты.</string>
-    <string name="tweak_drc_title">Обход DRC, лимитеров и безопасной громкости</string>
-    <string name="tweak_drc_desc">Отключает компрессию динамического диапазона, компандер, AAC DRC и системный лимит безопасной громкости. Безопасно для Dolby.</string>
+    <string name="tweak_drc_title">Отключение аппаратного DRC и лимитеров</string>
+    <string name="tweak_drc_desc">Выключает speaker_drc_enabled в audio_policy, компандеры/Softclip/MBDRC в медиа-ветках mixer_paths и MTK BesLoudness. Безопасно для Dolby.</string>
+    <string name="tweak_safe_vol_aac_title">Обход безопасной громкости (CSD) и AAC DRC</string>
+    <string name="tweak_safe_vol_aac_desc">Задаёт audio.safemedia.bypass=true, отключает принудительный CSD и обнуляет системные свойства AAC DRC. Безопасно для Dolby.</string>
+    <string name="tweak_pal_throttling_title">Отключение троттлинга PAL / SmartPA от батареи</string>
+    <string name="tweak_pal_throttling_desc">Выключает снижение громкости при низком заряде, мониторинг батареи, анализ питания и отрицательные лимиты vbat в resourcemanager.xml. Безопасно для Dolby.</string>
+    <string name="tweak_hal_hifi_title">HAL Hi-Fi, нативные 44.1 кГц и Offload</string>
+    <string name="tweak_hal_hifi_desc">Включает native 44.1 kHz, bit-perfect, fractional SR для наушников, аппаратный PCM/FLAC offload в XML и sysfs ядра. Безопасно для Dolby.</string>
     <string name="tweak_hpf_title">ФВЧ 4 Гц (срез НЧ в наушниках)</string>
-    <string name="tweak_hpf_desc">Сдвигает срез фильтра высоких частот кодека с ~25 Гц до 4 Гц и включает Hi-Fi питание выхода. Не затрагивает Dolby.</string>
+    <string name="tweak_hpf_desc">Сдвигает частоту среза фильтра высоких частот кодека (RX HPF cut off) с ~25 Гц до 4 Гц для глубокого суббаса. Безопасно для Dolby.</string>
+    <string name="tweak_analog_hifi_title">Hi-Fi питание кодека и тюнинг SmartPA</string>
+    <string name="tweak_analog_hifi_desc">Включает Hi-Fi/LOHIFI режимы аналогового выхода (Class-H, DRE, HiFi Filter) и переключатели SmartPA в mixer_paths по живым ALSA-значениям. Безопасно для Dolby.</string>
     <string name="tweak_usb_mic_title">Фикс микрофона USB-ЦАП</string>
     <string name="tweak_usb_mic_desc">Перенаправляет запись и звонки на встроенный микрофон телефона при подключении USB-ЦАП без микрофона.</string>
     <string name="tweak_bluetooth_title">Оптимизация Bluetooth A2DP</string>
@@ -172,6 +191,7 @@
     <string name="effects_disable_dolby_note">Внимание: полное отключение всех эффектов заблокирует системный Dolby Atmos.</string>
     <string name="tweak_acdb_title">Режим калибровки ACDB</string>
     <string name="tweak_acdb_files_meta">Найдено ACDB-файлов на устройстве: %1$d</string>
+    <string name="tweak_acdb_github_found">Архив на GitHub: %1$s</string>
     <string name="acdb_zero_basic">Zero Basic</string>
     <string name="acdb_zero_general">Zero General</string>
     <string name="acdb_zero_speaker">Zero Speaker</string>
@@ -486,8 +506,11 @@
     <string name="recovery_stock_files">Сохранено оригиналов</string>
     <string name="recovery_snapshots_count">Снимков перед патчем</string>
     <string name="recovery_dolby_golden">Золотой OEM-сток Dolby</string>
-    <string name="recovery_reset_section_title">Сброс и перезагрузка</string>
-    <string name="recovery_reset_section_desc">Можно точечно сбросить только Dolby Atmos либо полностью вернуть системный звук и Dolby к заводскому состоянию прошивки.</string>
+    <string name="recovery_reset_section_title">Обслуживание, сброс и перезагрузка</string>
+    <string name="recovery_reset_section_desc">Пересоберите активные твики с нуля после обновления приложения (1 перезагрузка), сбросьте только Dolby Atmos или полностью верните прошивку к заводскому состоянию.</string>
+    <string name="recovery_reapply_all_title">Переприменить все твики с нуля?</string>
+    <string name="recovery_reapply_all_confirm">Все активные системные твики (%1$d) будут собраны заново из чистых стоковых бэкапов, устаревшие оверлеи и лишние параметры будут удалены, а скрипты модуля пересозданы. Настройки Dolby Atmos сохранятся. После этого потребуется всего одна перезагрузка.</string>
+    <string name="recovery_reapply_all_action">Переприменить твики с нуля</string>
     <string name="recovery_clear_dolby_title">Сбросить только Dolby Atmos?</string>
     <string name="recovery_clear_dolby_confirm">Удалит модифицированный dax-default.xml и пропсы Dolby из nlsound_engine, не затрагивая системные аудио-твики.</string>
     <string name="recovery_clear_dolby_action">Сбросить только Dolby</string>
@@ -556,8 +579,10 @@
     <string name="msg_preset_staged">Пресет подготовлен — проверьте diff и примените</string>
     <string name="msg_applied_success">Изменения успешно применены</string>
     <string name="msg_applied_reboot_recommended">Изменения применены — рекомендуется перезагрузка</string>
+    <string name="msg_reapply_done_reboot">Все твики пересобраны с нуля из стока — перезагрузите устройство один раз</string>
     <string name="msg_acdb_found">Найден готовый архив ACDB: %1$s</string>
     <string name="msg_acdb_not_found">Для вашего устройства нет готового ACDB-архива на GitHub</string>
+    <string name="msg_acdb_network_error">Не удалось подключиться к GitHub для проверки ACDB (%1$s). Проверьте сеть или VPN и повторите.</string>
     <string name="msg_conflict_disabled">Конфликтующий модуль отключён: %1$s</string>
     <string name="msg_rollback_done">Откат успешно выполнен</string>
     <string name="msg_full_stock_restored">Полный откат в сток завершён — рекомендуется перезагрузка</string>
@@ -583,6 +608,7 @@
     <!-- Integrity Guard & Self-Healing -->
     <string name="tx_trigger_integrity_repair">Восстановление</string>
     <string name="tx_trigger_ota_rebase">Перебазирование OTA</string>
+    <string name="tx_trigger_clean_reapply">Переприменение с нуля</string>
     <string name="settings_integrity_notif_title">Уведомления о целостности</string>
     <string name="settings_integrity_notif_desc">Сообщать после перезагрузки, если сторонний аудио-модуль изменил конфиги или пропсы NLSound.</string>
     <string name="integrity_notif_channel_name">Контроль целостности конфигов</string>

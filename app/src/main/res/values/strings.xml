@@ -111,13 +111,24 @@
     <string name="tuning_diff_props_alsa_only">Only system properties / ALSA controls modified (no XML file diffs).</string>
     <string name="tuning_quick_presets">Curated profiles</string>
     <string name="tuning_section_gain">Gain &amp; Volume</string>
-    <string name="tuning_section_gain_sub">Dynamic limits computed directly from live mixer &amp; ALSA hardware</string>
-    <string name="tuning_section_format">Format &amp; Signal Path</string>
-    <string name="tuning_section_format_sub">Bit depth, sample rate, and DRC headroom</string>
-    <string name="tuning_section_hardware">Hardware, Resampler &amp; Bluetooth</string>
-    <string name="tuning_section_hardware_sub">Codec HPF, tinymix controls, clean resampler &amp; wireless audio (Dolby-safe)</string>
-    <string name="tuning_section_dsp_acdb">Effects, Direct Path &amp; ACDB</string>
-    <string name="tuning_section_dsp_acdb_sub">Granular effect bypass controls and direct DSP path switches</string>
+    <string name="tuning_section_gain_sub">Digital RX/TX gain and volume step curves</string>
+    <string name="tuning_section_format">PCM Signal Format</string>
+    <string name="tuning_section_format_sub">Bit depth, sample rate &amp; dynamic range ceiling</string>
+    <string name="tuning_section_drc_power">DRC, Limiters &amp; HAL Power</string>
+    <string name="tuning_section_drc_power_sub">Hardware DRC, safe volume, PAL battery throttling &amp; Hi-Fi offload</string>
+    <string name="tuning_section_hardware">Codec, DAC &amp; ALSA Hardware</string>
+    <string name="tuning_section_hardware_sub">4 Hz HPF, Hi-Fi analog modes, live tinymix &amp; firmware flags</string>
+    <string name="tuning_section_resampler_io">Resampler, Bluetooth &amp; USB</string>
+    <string name="tuning_section_resampler_io_sub">AudioFlinger PSD precision, Bluetooth A2DP &amp; USB DAC mic</string>
+    <string name="tuning_section_dsp_acdb">Effects &amp; Direct Path (DSP)</string>
+    <string name="tuning_section_dsp_acdb_sub">Spatializer, OEM effects, AAudio MMAP, Direct PCM &amp; full bypass</string>
+    <string name="tuning_section_acdb">ACDB Calibration</string>
+    <string name="tuning_section_acdb_sub">Qualcomm acoustic database modes &amp; GitHub pre-patched archives</string>
+    <string name="tuning_expand_all">Expand all</string>
+    <string name="tuning_collapse_all">Collapse all</string>
+    <string name="tuning_cat_active_count">%1$d active</string>
+    <string name="tuning_cat_done_rom">ROM OK</string>
+    <string name="tuning_cat_items_count">%1$d items</string>
     <string name="tuning_unavailable_count">Unsupported on this hardware (%1$d)</string>
     <string name="tuning_unavailable_reason">Required files or hardware nodes were not found during dynamic scan.</string>
 
@@ -139,10 +150,18 @@
     <string name="tweak_sample_rate_title">Output sample rate</string>
     <string name="tweak_direct_pcm_title">Direct PCM Output (DIRECT_PCM)</string>
     <string name="tweak_direct_pcm_desc">Adds AUDIO_OUTPUT_FLAG_DIRECT_PCM in audio_io_policy. Hi-Res players bypass the mixer and may bypass global effects.</string>
-    <string name="tweak_drc_title">Bypass DRC, Limiters &amp; Safe Volume</string>
-    <string name="tweak_drc_desc">Disables dynamic range compression, codec compander, AAC DRC, and safe volume throttling. Dolby-safe.</string>
+    <string name="tweak_drc_title">Disable Hardware DRC &amp; Limiters</string>
+    <string name="tweak_drc_desc">Disables speaker_drc_enabled in audio_policy, non-voice codec companders/Softclip/MBDRC in mixer_paths, and MTK BesLoudness. Dolby-safe.</string>
+    <string name="tweak_safe_vol_aac_title">Bypass Safe Volume (CSD) &amp; AAC DRC</string>
+    <string name="tweak_safe_vol_aac_desc">Sets audio.safemedia.bypass=true, disables CSD force, and zeroes Android AAC decoder DRC properties. Dolby-safe.</string>
+    <string name="tweak_pal_throttling_title">Disable PAL / SmartPA Battery Throttling</string>
+    <string name="tweak_pal_throttling_desc">Turns off low-battery speaker limiting, battery monitor, power analysis, and negative vbat gain attenuation in resourcemanager.xml. Dolby-safe.</string>
+    <string name="tweak_hal_hifi_title">HAL Hi-Fi, Native 44.1 kHz &amp; Offload</string>
+    <string name="tweak_hal_hifi_desc">Enables native 44.1 kHz, bit-perfect, wired fractional sample rate, hardware PCM/FLAC offload XML flags, and kernel audio sysfs. Dolby-safe.</string>
     <string name="tweak_hpf_title">4 Hz High-Pass Filter (Sub-Bass Cut)</string>
-    <string name="tweak_hpf_desc">Shifts codec high-pass cutoff from ~25 Hz to 4 Hz and enables Hi-Fi analog power mode without touching Dolby.</string>
+    <string name="tweak_hpf_desc">Shifts the codec headphone high-pass filter (RX HPF cut off) from ~25 Hz down to 4 Hz for deep sub-bass extension. Dolby-safe.</string>
+    <string name="tweak_analog_hifi_title">Codec Hi-Fi Analog Mode &amp; SmartPA</string>
+    <string name="tweak_analog_hifi_desc">Switches headphone analog power/interpolator modes (HIFI/LOHIFI, Class-H, DRE) and SmartPA mixer switches using live-validated ALSA enums. Dolby-safe.</string>
     <string name="tweak_usb_mic_title">USB DAC Microphone Fix</string>
     <string name="tweak_usb_mic_desc">Route calls and recording through the built-in phone mic when a mic-less USB DAC is plugged in.</string>
     <string name="tweak_bluetooth_title">Bluetooth A2DP Optimization</string>
@@ -172,6 +191,7 @@
     <string name="effects_disable_dolby_note">Warning: bypassing all effects will disable system Dolby Atmos until turned off.</string>
     <string name="tweak_acdb_title">ACDB Calibration Mode</string>
     <string name="tweak_acdb_files_meta">%1$d ACDB binaries discovered on device</string>
+    <string name="tweak_acdb_github_found">GitHub archive: %1$s</string>
     <string name="acdb_zero_basic">Zero Basic</string>
     <string name="acdb_zero_general">Zero General</string>
     <string name="acdb_zero_speaker">Zero Speaker</string>
@@ -486,8 +506,11 @@
     <string name="recovery_stock_files">Stock originals saved</string>
     <string name="recovery_snapshots_count">Pre-apply snapshots</string>
     <string name="recovery_dolby_golden">Dolby OEM Golden Stock</string>
-    <string name="recovery_reset_section_title">Reset &amp; Reboot</string>
-    <string name="recovery_reset_section_desc">Cleanly revert Dolby Atmos only, or wipe all System Audio + Dolby overlays back to factory ROM state.</string>
+    <string name="recovery_reset_section_title">Maintenance, Reset &amp; Reboot</string>
+    <string name="recovery_reset_section_desc">Rebuild active tweaks from scratch after an app update (1 reboot), revert Dolby Atmos only, or wipe everything back to factory ROM state.</string>
+    <string name="recovery_reapply_all_title">Rebuild &amp; reapply tweaks from scratch?</string>
+    <string name="recovery_reapply_all_confirm">Rebuilds all %1$d active system tweaks fresh from pristine stock backups, removes legacy or obsolete overlays and stale props, and regenerates module scripts. Dolby Atmos stays intact. Only one reboot is needed afterwards.</string>
+    <string name="recovery_reapply_all_action">Rebuild &amp; Reapply All Tweaks</string>
     <string name="recovery_clear_dolby_title">Clear Dolby Atmos overlay?</string>
     <string name="recovery_clear_dolby_confirm">Removes patched dax-default.xml and Dolby properties from nlsound_engine while preserving System Audio tweaks.</string>
     <string name="recovery_clear_dolby_action">Reset Dolby Only</string>
@@ -556,8 +579,10 @@
     <string name="msg_preset_staged">Preset staged — review diff to apply</string>
     <string name="msg_applied_success">Changes applied successfully</string>
     <string name="msg_applied_reboot_recommended">Changes applied — reboot recommended for full effect</string>
+    <string name="msg_reapply_done_reboot">All tweaks rebuilt cleanly from stock — reboot once to activate</string>
     <string name="msg_acdb_found">Remote ACDB package found: %1$s</string>
     <string name="msg_acdb_not_found">No pre-patched ACDB archive found on GitHub for this device</string>
+    <string name="msg_acdb_network_error">Could not reach GitHub to check ACDB (%1$s). Check internet/VPN and retry.</string>
     <string name="msg_conflict_disabled">Disabled conflicting module: %1$s</string>
     <string name="msg_rollback_done">Rollback completed</string>
     <string name="msg_full_stock_restored">Full unified stock restore completed — reboot recommended</string>
@@ -583,6 +608,7 @@
     <!-- Integrity Guard & Self-Healing -->
     <string name="tx_trigger_integrity_repair">Integrity repair</string>
     <string name="tx_trigger_ota_rebase">OTA rebase</string>
+    <string name="tx_trigger_clean_reapply">Clean reapply</string>
     <string name="settings_integrity_notif_title">Integrity Guard alerts</string>
     <string name="settings_integrity_notif_desc">Notify after reboot if a third-party audio module modified NLSound configs or properties.</string>
     <string name="integrity_notif_channel_name">Config Integrity Guard</string>

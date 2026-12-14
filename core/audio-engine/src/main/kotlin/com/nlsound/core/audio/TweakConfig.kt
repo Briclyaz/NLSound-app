@@ -66,9 +66,19 @@ data class TweakConfig(
     val micSensitivityGain: Int? = null,
     val bitDepth: BitDepthOption = BitDepthOption.STOCK,
     val sampleRate: SampleRateOption = SampleRateOption.STOCK,
+    /** Pure DRC / Compander / Hardware Limiter bypass (audio_policy speaker_drc, non-voice mixer DRC/Softclip, MTK BesLoudness). */
     val disableLimitersAndDrc: Boolean = false,
+    /** Separate toggle: Android Safe Media Volume (CSD) & AAC decoder DRC system properties. */
+    val bypassSafeVolumeAndAacDrc: Boolean = false,
+    /** Separate toggle: Qualcomm PAL / SmartPA battery & thermal volume throttling in resourcemanager*.xml. */
+    val disablePalPowerThrottling: Boolean = false,
+    /** Separate toggle: HAL Hi-Fi, native 44.1 kHz, fractional SR, hardware offload flags & audio sysfs. */
+    val enableHalHifiAndOffload: Boolean = false,
     val unlockVendorFeatures: Boolean = false,
+    /** Strictly 4 Hz High-Pass Filter (RX* HPF cut off) on codecs that expose HPF controls. */
     val headphoneHpf4Hz: Boolean = false,
+    /** Separate toggle: Codec Hi-Fi analog power/interpolator modes & SmartPA mixer tuning in mixer_paths.xml. */
+    val headphoneAnalogHifi: Boolean = false,
     /** Dolby-safe AudioFlinger PSD resampler precision & lossless decoder flags. */
     val buildPropEngineTweaks: Boolean = false,
     /** Separate toggle: AAudio MMAP exclusive & low-latency flags (can bypass AudioFlinger/Dolby for AAudio apps). */
@@ -104,8 +114,12 @@ data class TweakConfig(
             bitDepth != BitDepthOption.STOCK,
             sampleRate != SampleRateOption.STOCK,
             disableLimitersAndDrc,
+            bypassSafeVolumeAndAacDrc,
+            disablePalPowerThrottling,
+            enableHalHifiAndOffload,
             unlockVendorFeatures,
             headphoneHpf4Hz,
+            headphoneAnalogHifi,
             buildPropEngineTweaks,
             aaudioMmapLowLatency,
             hifiDirectPathProps,
@@ -153,13 +167,32 @@ data class TweakConfig(
             AcdbModeOption.STOCK -> AcdbModeOption.STOCK
         }
 
+        fun isAvailable(id: TweakCheckId): Boolean {
+            val item = cap.compliance[id]
+            return item == null || item.state != TweakComplianceState.UNAVAILABLE
+        }
+
         return copy(
             volumeSteps = safeSteps,
             mediaVolumeGain = safeRx,
             micSensitivityGain = safeMic,
-            unlockVendorFeatures = unlockVendorFeatures && hw.inventory.hasVendorFeatures,
-            headphoneHpf4Hz = headphoneHpf4Hz && (cap.hasHpfSupport || hw.inventory.mixerPaths.isNotEmpty()),
-            directPcmRouting = directPcmRouting && hw.inventory.hasDirectPcmPolicies,
+            disableLimitersAndDrc = disableLimitersAndDrc && isAvailable(TweakCheckId.DRC_LIMITERS),
+            disablePalPowerThrottling = disablePalPowerThrottling &&
+                hw.inventory.resourceManagers.isNotEmpty() &&
+                isAvailable(TweakCheckId.PAL_POWER_THROTTLING),
+            enableHalHifiAndOffload = enableHalHifiAndOffload && isAvailable(TweakCheckId.HAL_HIFI_OFFLOAD),
+            unlockVendorFeatures = unlockVendorFeatures &&
+                hw.inventory.hasVendorFeatures &&
+                isAvailable(TweakCheckId.VENDOR_FEATURES),
+            headphoneHpf4Hz = headphoneHpf4Hz && cap.hasHpfSupport && isAvailable(TweakCheckId.HPF_4HZ),
+            headphoneAnalogHifi = headphoneAnalogHifi &&
+                (cap.hasAnalogHifiSupport || hw.inventory.mixerPaths.isNotEmpty()) &&
+                isAvailable(TweakCheckId.HEADPHONE_ANALOG_HIFI),
+            hifiDirectPathProps = hifiDirectPathProps && isAvailable(TweakCheckId.HIFI_DIRECT_PATH),
+            directPcmRouting = directPcmRouting &&
+                hw.inventory.hasDirectPcmPolicies &&
+                isAvailable(TweakCheckId.DIRECT_PCM_ROUTING),
+            usbDacMicFix = usbDacMicFix && isAvailable(TweakCheckId.USB_DAC_MIC_FIX),
             acdbMode = safeAcdb,
         )
     }
@@ -172,8 +205,12 @@ data class TweakConfig(
         if (bitDepth != other.bitDepth) count++
         if (sampleRate != other.sampleRate) count++
         if (disableLimitersAndDrc != other.disableLimitersAndDrc) count++
+        if (bypassSafeVolumeAndAacDrc != other.bypassSafeVolumeAndAacDrc) count++
+        if (disablePalPowerThrottling != other.disablePalPowerThrottling) count++
+        if (enableHalHifiAndOffload != other.enableHalHifiAndOffload) count++
         if (unlockVendorFeatures != other.unlockVendorFeatures) count++
         if (headphoneHpf4Hz != other.headphoneHpf4Hz) count++
+        if (headphoneAnalogHifi != other.headphoneAnalogHifi) count++
         if (buildPropEngineTweaks != other.buildPropEngineTweaks) count++
         if (aaudioMmapLowLatency != other.aaudioMmapLowLatency) count++
         if (hifiDirectPathProps != other.hifiDirectPathProps) count++
