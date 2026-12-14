@@ -490,25 +490,14 @@ fun RecoveryCenterScreen(
                                 )
                             }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            StatusPill(
-                                text = uiState.history.size.toString(),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                mono = true,
-                            )
-                            Icon(
-                                imageVector = AppIcons.ChevronDown,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer { rotationZ = chevronRotation },
-                            )
-                        }
+                        Icon(
+                            imageVector = AppIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer { rotationZ = chevronRotation },
+                        )
                     }
                 }
             }
