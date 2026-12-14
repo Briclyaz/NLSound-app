@@ -1,6 +1,7 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,35 +9,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
-import com.nlsound.app.ui.components.AnimatedNumericText
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
@@ -50,8 +49,10 @@ import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.rememberAppHaptics
-import com.nlsound.app.ui.infographics.AudioPipelineDiagramCard
-import com.nlsound.app.ui.infographics.ConfigDistributionBar
+import com.nlsound.app.ui.infographics.DolbySpatialIllustration
+import com.nlsound.app.ui.infographics.SafetyShieldIllustration
+import com.nlsound.app.ui.infographics.SoundWaveHeroIllustration
+import com.nlsound.app.ui.infographics.UsbMicIllustration
 import com.nlsound.app.ui.infographics.localizedDolbyProfileName
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.LocalStatusPalette
@@ -67,7 +68,7 @@ import com.nlsound.core.root.RootManagerType
 fun OverviewScreen(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
-    pipelineSnapshot: AudioPipelineSnapshot,
+    @Suppress("UNUSED_PARAMETER") pipelineSnapshot: AudioPipelineSnapshot,
     onOpenSystemTuning: () -> Unit,
     onOpenDolbyStudio: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -81,6 +82,8 @@ fun OverviewScreen(
     val haptics = rememberAppHaptics()
     val hw = uiState.hardware
     val root = uiState.rootStatus
+    val expert = uiState.expertMode
+    val activeCount = uiState.activeConfig.activeCount
     val screenKey = "overview"
 
     RememberScreenFirstOpenEffect(screenKey)
@@ -91,7 +94,7 @@ fun OverviewScreen(
 
     val heroGradient = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = surfaceStyle.heroGradientTopAlpha),
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = surfaceStyle.heroGradientTopAlpha * 0.9f),
             MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     )
@@ -107,217 +110,275 @@ fun OverviewScreen(
     AdaptiveContentContainer {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-                var animIdx = 0
+            var animIdx = 0
 
-                // 1. Watchdog alert banner
-                if (!root.watchdogTriggeredReason.isNullOrBlank()) {
-                    val idx = animIdx++
-                    item(key = "watchdog") {
-                        BentoCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressiveEntrance(idx, screenKey),
-                            containerColor = palette.errorContainer.copy(alpha = 0.85f),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Warning,
-                                    kind = ExpressiveShapeKind.SOFT_BURST,
-                                    containerColor = palette.error.copy(alpha = 0.2f),
-                                    contentColor = palette.error,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.overview_watchdog_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = palette.error)
-                                    Text(root.watchdogTriggeredReason.orEmpty(), style = MaterialTheme.typography.bodySmall.tabularMono(), color = MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2. Integrity Guard alert banner (shown ONLY on verified tampering, AML, OTA, or legacy conflict)
-                val integrity = uiState.integrityReport
-                if (integrity.hasAlert) {
-                    val idx = animIdx++
-                    val isOta = integrity.status == IntegrityStatus.OTA_DETECTED
-                    val isAml = integrity.status == IntegrityStatus.AML_MERGED
-                    val accent = when {
-                        isOta -> palette.info
-                        isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warn
-                        else -> palette.error
-                    }
-                    val container = when {
-                        isOta -> palette.infoContainer.copy(alpha = 0.78f)
-                        isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warnContainer.copy(alpha = 0.78f)
-                        else -> palette.errorContainer.copy(alpha = 0.80f)
-                    }
-                    val culpritLabel = integrity.culpritModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
-                        ?: integrity.legacyModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
-                    item(key = "integrity_alert") {
-                        BentoCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressiveEntrance(idx, screenKey),
-                            containerColor = container,
-                            onClick = onOpenIntegritySheet,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                ExpressiveShapeBadge(
-                                    icon = if (isOta) AppIcons.Info else AppIcons.Warning,
-                                    kind = ExpressiveShapeKind.SOFT_BURST,
-                                    containerColor = accent.copy(alpha = 0.2f),
-                                    contentColor = accent,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = when {
-                                            isOta -> stringResource(R.string.integrity_banner_title_ota)
-                                            isAml -> stringResource(R.string.integrity_banner_title_aml)
-                                            integrity.status == IntegrityStatus.LEGACY_CONFLICT ->
-                                                stringResource(R.string.integrity_banner_title_legacy)
-                                            else -> stringResource(R.string.integrity_banner_title_tampered)
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent,
-                                    )
-                                    val desc = when {
-                                        isOta -> stringResource(R.string.integrity_banner_desc_ota)
-                                        isAml -> stringResource(R.string.integrity_banner_desc_aml)
-                                        culpritLabel != null -> stringResource(
-                                            R.string.integrity_banner_desc_culprit,
-                                            culpritLabel,
-                                            integrity.totalActiveIssueCount,
-                                        )
-                                        else -> stringResource(
-                                            R.string.integrity_banner_desc_generic,
-                                            integrity.affectedFileCount,
-                                            integrity.affectedPropCount,
-                                        )
-                                    }
-                                    Text(
-                                        text = desc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            ExpressiveActionButtonGroup(
-                                items = listOf(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.integrity_action_details),
-                                        style = ExpressiveButtonStyle.OUTLINED,
-                                        onClick = onOpenIntegritySheet,
-                                    ),
-                                    ExpressiveActionItem(
-                                        label = stringResource(
-                                            if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
-                                        ),
-                                        style = ExpressiveButtonStyle.FILLED,
-                                        enabled = !uiState.isRepairingIntegrity,
-                                        onClick = onOpenIntegritySheet,
-                                    ),
-                                ),
-                                height = 40.dp,
-                            )
-                        }
-                    }
-                }
-
-                // 3. Expressive Hero Engine Card (clean marketing device name + tonal metric pills)
-                val heroIdx = animIdx++
-                item(key = "hero") {
+            // 1. Watchdog alert banner (only on safety trigger)
+            if (!root.watchdogTriggeredReason.isNullOrBlank()) {
+                val idx = animIdx++
+                item(key = "watchdog") {
                     BentoCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .expressiveEntrance(heroIdx, screenKey),
-                        backgroundBrush = heroGradient,
+                            .expressiveEntrance(idx, screenKey),
+                        containerColor = palette.errorContainer.copy(alpha = 0.85f),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ExpressiveShapeBadge(
-                                icon = AppIcons.GraphicEq,
-                                kind = ExpressiveShapeKind.COOKIE_7,
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                size = 44.dp,
-                                iconSize = 22.dp,
+                                icon = AppIcons.Warning,
+                                kind = ExpressiveShapeKind.SOFT_BURST,
+                                containerColor = palette.error.copy(alpha = 0.2f),
+                                contentColor = palette.error,
+                                size = 42.dp,
+                                iconSize = 20.dp,
                             )
-                            Text(
-                                text = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (uiState.isScanningHardware) {
-                                ExpressiveLoadingIndicator(size = 32.dp, contained = false)
-                            } else {
-                                StatusPill(
-                                    text = rootLabel,
-                                    color = palette.ok,
-                                    containerColor = palette.okContainer,
-                                    mono = true,
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.overview_watchdog_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.error,
+                                )
+                                Text(
+                                    text = root.watchdogTriggeredReason.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
-                        val deviceMetaLine = listOf(hw.socPlatform.uppercase(), "Android ${hw.androidRelease}", hw.deviceCodename)
-                            .filter { it.isNotBlank() && it != "Android " && it != "unknown" }
-                            .joinToString(" · ")
-                        if (deviceMetaLine.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = deviceMetaLine,
-                                style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    }
+                }
+            }
 
-                        Spacer(Modifier.height(16.dp))
-
+            // 2. Integrity Guard alert banner (only on verified alert)
+            val integrity = uiState.integrityReport
+            if (integrity.hasAlert) {
+                val idx = animIdx++
+                val isOta = integrity.status == IntegrityStatus.OTA_DETECTED
+                val isAml = integrity.status == IntegrityStatus.AML_MERGED
+                val accent = when {
+                    isOta -> palette.info
+                    isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warn
+                    else -> palette.error
+                }
+                val container = when {
+                    isOta -> palette.infoContainer.copy(alpha = 0.82f)
+                    isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warnContainer.copy(alpha = 0.82f)
+                    else -> palette.errorContainer.copy(alpha = 0.84f)
+                }
+                val culpritLabel = integrity.culpritModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
+                    ?: integrity.legacyModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
+                item(key = "integrity_alert") {
+                    BentoCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressiveEntrance(idx, screenKey),
+                        containerColor = container,
+                        onClick = onOpenIntegritySheet,
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SafetyShieldIllustration(
+                                isProtected = false,
+                                hasAlert = !isOta && !isAml && integrity.status != IntegrityStatus.LEGACY_CONFLICT,
+                                isWarning = isOta || isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = when {
+                                        isOta -> stringResource(R.string.integrity_banner_title_ota)
+                                        isAml -> stringResource(R.string.integrity_banner_title_aml)
+                                        integrity.status == IntegrityStatus.LEGACY_CONFLICT ->
+                                            stringResource(R.string.integrity_banner_title_legacy)
+                                        else -> stringResource(R.string.integrity_banner_title_tampered)
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                )
+                                val desc = when {
+                                    isOta -> stringResource(R.string.integrity_banner_desc_ota)
+                                    isAml -> stringResource(R.string.integrity_banner_desc_aml)
+                                    culpritLabel != null -> stringResource(
+                                        R.string.integrity_banner_desc_culprit,
+                                        culpritLabel,
+                                        integrity.totalActiveIssueCount,
+                                    )
+                                    else -> stringResource(
+                                        R.string.integrity_banner_desc_generic,
+                                        integrity.affectedFileCount,
+                                        integrity.affectedPropCount,
+                                    )
+                                }
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        ExpressiveActionButtonGroup(
+                            items = listOf(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.integrity_action_details),
+                                    style = ExpressiveButtonStyle.OUTLINED,
+                                    onClick = onOpenIntegritySheet,
+                                ),
+                                ExpressiveActionItem(
+                                    label = stringResource(
+                                        if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
+                                    ),
+                                    style = ExpressiveButtonStyle.FILLED,
+                                    enabled = !uiState.isRepairingIntegrity,
+                                    onClick = onOpenIntegritySheet,
+                                ),
+                            ),
+                            height = 42.dp,
+                        )
+                    }
+                }
+            }
+
+            // 3. Expressive Acoustic Hero Card — clean, visual, human-friendly
+            val heroIdx = animIdx++
+            item(key = "hero") {
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(heroIdx, screenKey),
+                    backgroundBrush = heroGradient,
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    // Animated acoustic wave stage
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                            .clip(RoundedCornerShape(topStart = surfaceStyle.cardCornerRadius, topEnd = surfaceStyle.cardCornerRadius)),
+                    ) {
+                        SoundWaveHeroIllustration(
+                            isEnhanced = activeCount > 0,
+                            isScanning = uiState.isScanningHardware,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        // Top-left status pill & top-right refresh action
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            HeroMetricChip(
-                                value = uiState.activeConfig.activeCount.toString(),
-                                label = stringResource(R.string.overview_active_tweaks_label),
-                                accent = true,
-                                modifier = Modifier.weight(1f),
+                            StatusPill(
+                                text = if (activeCount > 0) {
+                                    stringResource(R.string.overview_status_enhanced_pill, activeCount)
+                                } else {
+                                    stringResource(R.string.overview_status_stock_pill)
+                                },
+                                color = if (activeCount > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                containerColor = if (activeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
                             )
-                            HeroMetricChip(
-                                value = hw.inventory.totalDiscoveredFiles.toString(),
-                                label = stringResource(R.string.overview_discovered_configs_label),
-                                accent = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                            HeroMetricChip(
-                                value = hw.alsaControls.size.toString(),
-                                label = stringResource(R.string.overview_alsa_controls_label),
-                                accent = false,
-                                modifier = Modifier.weight(1f),
-                            )
+
+                            if (uiState.isScanningHardware) {
+                                ExpressiveLoadingIndicator(size = 32.dp, contained = false)
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        haptics.click()
+                                        onRefreshScan()
+                                    },
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Refresh,
+                                        contentDescription = stringResource(R.string.action_rescan),
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Hero text & primary CTA
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        Text(
+                            text = if (activeCount > 0) {
+                                stringResource(R.string.overview_hero_subtitle_enhanced, activeCount)
+                            } else {
+                                stringResource(R.string.overview_hero_subtitle_stock)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        // Expert Mode only: subtle technical strip linking to Diagnostics
+                        if (expert) {
+                            val expertMeta = listOf(
+                                rootLabel,
+                                hw.socPlatform.uppercase(),
+                                hw.codecChip?.chipModel.orEmpty(),
+                                "${hw.inventory.totalDiscoveredFiles} cfg",
+                            ).filter { it.isNotBlank() && it != "—" && it != "UNKNOWN" }.joinToString(" · ")
+                            if (expertMeta.isNotBlank()) {
+                                Surface(
+                                    onClick = {
+                                        haptics.click()
+                                        onOpenDiagnostics()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = expertMeta,
+                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Icon(
+                                            imageVector = AppIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(4.dp))
 
                         ExpressiveActionButtonGroup(
                             items = listOf(
@@ -326,338 +387,214 @@ fun OverviewScreen(
                                     style = ExpressiveButtonStyle.FILLED,
                                     onClick = onOpenSystemTuning,
                                 ),
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.action_rescan),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    enabled = !uiState.isScanningHardware,
-                                    onClick = onRefreshScan,
-                                ),
                             ),
-                            height = 46.dp,
+                            height = 48.dp,
                         )
                     }
                 }
+            }
 
-                // 4. Vertical Tree Live Audio Signal Pipeline (tap -> Diagnostics)
-                val pipeIdx = animIdx++
-                item(key = "pipeline") {
-                    AudioPipelineDiagramCard(
-                        snapshot = pipelineSnapshot,
-                        compact = true,
-                        onClick = onOpenDiagnostics,
-                        modifier = Modifier.expressiveEntrance(pipeIdx, screenKey),
-                    )
+            // 4. Dolby Atmos Visual Card
+            val dolbyIdx = animIdx++
+            item(key = "dolby_card") {
+                val activeProfileName = dax.workingDocument?.profiles
+                    ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
+                val isBroken = dolbyHealth.severity == DolbyHealthSeverity.BROKEN
+                val isDegraded = dolbyHealth.severity == DolbyHealthSeverity.DEGRADED
+                val isAbsent = dolbyHealth.severity == DolbyHealthSeverity.ABSENT && !dax.isDolbyPresentOnDevice
+                val isDolbyActive = dax.isDolbyDetected && dax.dolbyProcessingEnabled && !isBroken
+
+                val cardBg = when {
+                    isBroken -> palette.errorContainer.copy(alpha = 0.45f)
+                    isDegraded -> palette.warnContainer.copy(alpha = 0.36f)
+                    else -> MaterialTheme.colorScheme.surfaceContainer
                 }
 
-                // 5. Dolby Atmos Expressive Card
-                val dolbyIdx = animIdx++
-                item(key = "dolby_card") {
-                    val activeProfileName = dax.workingDocument?.profiles
-                        ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
-                    val isBroken = dolbyHealth.severity == DolbyHealthSeverity.BROKEN
-                    val isDegraded = dolbyHealth.severity == DolbyHealthSeverity.DEGRADED
-                    val isAbsent = dolbyHealth.severity == DolbyHealthSeverity.ABSENT && !dax.isDolbyPresentOnDevice
-
-                    val (pillText, pillFg, pillBg) = when {
-                        isBroken -> Triple(stringResource(R.string.dax_health_broken), palette.error, palette.errorContainer)
-                        isDegraded -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, palette.warnContainer)
-                        isAbsent -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
-                        !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
-                        dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), palette.warn, palette.warnContainer)
-                        else -> Triple(stringResource(R.string.dax_status_synced), palette.ok, palette.okContainer)
-                    }
-
-                    val cardBg = when {
-                        isBroken -> palette.errorContainer.copy(alpha = 0.42f)
-                        isDegraded -> palette.warnContainer.copy(alpha = 0.34f)
-                        else -> MaterialTheme.colorScheme.surfaceContainer
-                    }
-
-                    BentoCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expressiveEntrance(dolbyIdx, screenKey),
-                        containerColor = cardBg,
-                        onClick = onOpenDolbyStudio,
+                BentoCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressiveEntrance(dolbyIdx, screenKey),
+                    containerColor = cardBg,
+                    onClick = onOpenDolbyStudio,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                ExpressiveShapeBadge(
-                                    icon = if (isBroken) AppIcons.Warning else AppIcons.SurroundSound,
-                                    kind = ExpressiveShapeKind.CLOVER_4,
-                                    containerColor = if (isBroken) palette.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = if (isBroken) palette.error else MaterialTheme.colorScheme.onSecondaryContainer,
-                                    size = 44.dp,
-                                    iconSize = 22.dp,
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.dolby_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    val subtitle = when {
-                                        isBroken -> stringResource(R.string.dax_overview_broken_hint)
-                                        isAbsent -> stringResource(R.string.dax_overview_absent_hint)
-                                        else -> listOf(
-                                            if (activeProfileName.isNotBlank()) localizedDolbyProfileName(activeProfileName) else "",
-                                            dax.env?.daxVersion.orEmpty(),
-                                        ).filter { it.isNotBlank() }.joinToString(" · ")
-                                    }
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = if (isBroken) palette.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (dax.isDolbyDetected) {
-                                ExpressiveSwitch(
-                                    checked = dax.dolbyProcessingEnabled,
-                                    enabled = !dax.isTogglingDolby && !isBroken,
-                                    onCheckedChange = { next -> dax.toggleDolbyProcessing(next) },
-                                )
-                            }
-                        }
+                        DolbySpatialIllustration(
+                            isActive = isDolbyActive,
+                            isBroken = isBroken,
+                            modifier = Modifier.size(62.dp),
+                        )
 
-                        Spacer(Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusPill(text = pillText, color = pillFg, containerColor = pillBg, mono = true)
-                            FilledTonalButton(
-                                onClick = {
-                                    haptics.click()
-                                    onOpenDolbyStudio()
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = if (isBroken || isAbsent) stringResource(R.string.dax_open_diagnostics)
-                                    else stringResource(R.string.overview_open_dolby_studio),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 6. Adaptive Hardware Pair (Clean Codec + Clean SmartPA vendor & chip)
-                val chipsIdx = animIdx++
-                item(key = "hw_chips") {
-                    AdaptiveBentoPair(
-                        modifier = Modifier.expressiveEntrance(chipsIdx, screenKey),
-                        first = { mod ->
-                            BentoCard(modifier = mod) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Memory,
-                                    kind = ExpressiveShapeKind.COOKIE_7,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.overview_hw_codec_title),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = hw.codecChip?.chipModel ?: stringResource(R.string.overview_hw_integrated),
-                                    style = MaterialTheme.typography.titleMedium.tabularMono(),
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = hw.codecChip?.vendorName?.ifBlank { hw.socPlatform.uppercase() }
-                                        ?: hw.socPlatform.uppercase().ifBlank { "SoC" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        second = { mod ->
-                            BentoCard(modifier = mod) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Speaker,
-                                    kind = ExpressiveShapeKind.SUNNY,
-                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.overview_hw_amp_title),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = hw.ampChip?.chipModel ?: stringResource(R.string.overview_hw_not_detected),
-                                    style = MaterialTheme.typography.titleMedium.tabularMono(),
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = hw.ampChip?.vendorName?.ifBlank { "SmartPA" } ?: "SmartPA",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                    )
-                }
-
-                // 7. Discovered Audio Config Inventory
-                if (hw.inventory.totalDiscoveredFiles > 0) {
-                    val invIdx = animIdx++
-                    item(key = "inventory") {
-                        BentoCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressiveEntrance(invIdx, screenKey),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                text = stringResource(R.string.overview_config_distribution),
-                                style = MaterialTheme.typography.titleSmall,
+                                text = stringResource(R.string.dolby_title),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
-                            Spacer(Modifier.height(10.dp))
-                            ConfigDistributionBar(inventory = hw.inventory)
+                            val subtitle = when {
+                                isBroken -> stringResource(R.string.dax_overview_broken_hint)
+                                isAbsent -> stringResource(R.string.dax_overview_absent_hint)
+                                !dax.dolbyProcessingEnabled -> stringResource(R.string.overview_dolby_paused_hint)
+                                activeProfileName.isNotBlank() -> localizedDolbyProfileName(activeProfileName)
+                                else -> stringResource(R.string.overview_dolby_ready_hint)
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isBroken) palette.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        if (dax.isDolbyDetected) {
+                            ExpressiveSwitch(
+                                checked = dax.dolbyProcessingEnabled,
+                                enabled = !dax.isTogglingDolby && !isBroken,
+                                onCheckedChange = { next -> dax.toggleDolbyProcessing(next) },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val (pillText, pillFg, pillBg) = when {
+                            isBroken -> Triple(stringResource(R.string.dax_health_broken), palette.error, palette.errorContainer)
+                            isDegraded -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, palette.warnContainer)
+                            isAbsent -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
+                            !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
+                            dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), palette.warn, palette.warnContainer)
+                            else -> Triple(stringResource(R.string.overview_dolby_active_pill), palette.ok, palette.okContainer)
+                        }
+                        StatusPill(text = pillText, color = pillFg, containerColor = pillBg)
+
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.click()
+                                onOpenDolbyStudio()
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = if (isBroken || isAbsent) stringResource(R.string.dax_open_diagnostics)
+                                else stringResource(R.string.overview_open_dolby_studio),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
-
-                // 8. Recovery Center & USB Mic Pair
-                val bottomIdx = animIdx++
-                item(key = "recovery_usb") {
-                    AdaptiveBentoPair(
-                        modifier = Modifier.expressiveEntrance(bottomIdx, screenKey),
-                        first = { mod ->
-                            BentoCard(modifier = mod, onClick = onOpenRecoveryCenter) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Shield,
-                                    kind = ExpressiveShapeKind.FLOWER,
-                                    containerColor = palette.okContainer,
-                                    contentColor = palette.ok,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.recovery_center_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val b = uiState.publicBackupStatus
-                                Text(
-                                    text = stringResource(R.string.overview_backup_summary, b.stockFileCount, uiState.history.size),
-                                    style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        },
-                        second = { mod ->
-                            BentoCard(modifier = mod, onClick = onToggleUsbMic) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    ExpressiveShapeBadge(
-                                        icon = AppIcons.Mic,
-                                        kind = ExpressiveShapeKind.OVAL,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        size = 40.dp,
-                                        iconSize = 20.dp,
-                                    )
-                                    StatusPill(
-                                        text = if (uiState.activeConfig.usbDacMicFix) stringResource(R.string.state_on) else stringResource(R.string.state_off),
-                                        color = if (uiState.activeConfig.usbDacMicFix) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        containerColor = if (uiState.activeConfig.usbDacMicFix) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.tweak_usb_mic_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(R.string.overview_usb_mic_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                    )
-                }
             }
-        }
-}
 
-@Composable
-private fun HeroMetricChip(
-    value: String,
-    label: String,
-    accent: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.heightIn(min = 72.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            AnimatedNumericText(
-                value = value,
-                style = MaterialTheme.typography.headlineMedium.tabularMono(),
-                fontWeight = FontWeight.ExtraBold,
-                color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.5.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 5. Visual Quick Cards Pair: Safety & Backups + USB Microphone
+            val pairIdx = animIdx++
+            item(key = "quick_pair") {
+                val backup = uiState.publicBackupStatus
+                val isProtected = backup.stockFileCount > 0 && !integrity.hasAlert
+                AdaptiveBentoPair(
+                    modifier = Modifier.expressiveEntrance(pairIdx, screenKey),
+                    first = { mod ->
+                        BentoCard(
+                            modifier = mod,
+                            containerColor = if (isProtected) {
+                                palette.okContainer.copy(alpha = 0.34f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            onClick = onOpenRecoveryCenter,
+                        ) {
+                            SafetyShieldIllustration(
+                                isProtected = isProtected,
+                                hasAlert = integrity.hasAlert,
+                                modifier = Modifier.size(54.dp),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.overview_safety_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = when {
+                                    integrity.hasAlert -> stringResource(R.string.overview_safety_needs_attention)
+                                    backup.stockFileCount > 0 -> stringResource(
+                                        R.string.overview_safety_protected_desc,
+                                        uiState.history.size,
+                                    )
+                                    else -> stringResource(R.string.overview_safety_ready_desc)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    second = { mod ->
+                        val usbOn = uiState.activeConfig.usbDacMicFix
+                        BentoCard(
+                            modifier = mod,
+                            containerColor = if (usbOn) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            onClick = onToggleUsbMic,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                UsbMicIllustration(
+                                    isActive = usbOn,
+                                    modifier = Modifier.size(54.dp),
+                                )
+                                StatusPill(
+                                    text = if (usbOn) stringResource(R.string.state_on) else stringResource(R.string.state_off),
+                                    color = if (usbOn) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    containerColor = if (usbOn) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.overview_usb_mic_friendly_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.overview_usb_mic_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 }
