@@ -193,7 +193,6 @@ class UnifiedCompanionModuleManager(
         hotBindMountXml: Boolean,
         cleanStaleOverlays: Boolean = false,
     ): Boolean {
-        if (backend.isReadOnlyDemo) return false
         val modDir = RootPaths.COMPANION_DIR
         backend.mkdirs(modDir)
         backend.mkdirs(RootPaths.STATE_DIR)
@@ -319,7 +318,6 @@ class UnifiedCompanionModuleManager(
      * Full unified restore: clears BOTH NLSound System Audio overlays AND Dolby Atmos DAX3 overlay/props.
      */
     suspend fun clearAllOverlaysAndDisable(backend: RootBackend) {
-        if (backend.isReadOnlyDemo) return
         val modDir = RootPaths.COMPANION_DIR
 
         val mounts = backend.exec("grep ${shellQuote(RootPaths.COMPANION_MODULE_ID)} /proc/mounts 2>/dev/null | awk '{print \$2}' | sort -u")
@@ -364,7 +362,6 @@ class UnifiedCompanionModuleManager(
     }
 
     suspend fun restartAudioStack(backend: RootBackend): Boolean {
-        if (backend.isReadOnlyDemo) return false
         return backend.exec(
             """
             pkill -f -9 "android.hardware.audio.*service" 2>/dev/null
@@ -377,7 +374,6 @@ class UnifiedCompanionModuleManager(
     }
 
     suspend fun rebootDevice(backend: RootBackend) {
-        if (backend.isReadOnlyDemo) return
         backend.exec("svc power reboot || reboot")
     }
 

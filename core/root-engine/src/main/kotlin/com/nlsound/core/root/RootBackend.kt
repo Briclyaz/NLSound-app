@@ -10,11 +10,9 @@ import com.nlsound.core.audio.TweakConfig
 
 /**
  * Unified backend contract for ALL privileged system audio + Dolby Atmos operations.
- * Implemented by [RealRootBackend] (UID-0 NLSoundRootService + libsu Shell) and
- * [DemoRootBackend] (full realistic no-root preview including mock Dolby DAX3 XML & telemetry).
+ * Implemented by [RealRootBackend] (UID-0 NLSoundRootService + libsu Shell).
  */
 interface RootBackend {
-    val isReadOnlyDemo: Boolean
     val tinymixPath: String
 
     // --- Environment & Shell ---

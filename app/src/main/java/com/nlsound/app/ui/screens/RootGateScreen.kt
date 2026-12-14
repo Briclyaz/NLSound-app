@@ -36,7 +36,6 @@ import com.nlsound.app.ui.components.expressivePolygonShape
 @Composable
 fun RootGateScreen(
     onRetryRoot: () -> Unit,
-    onEnterDemoMode: () -> Unit,
 ) {
     AdaptiveContentContainer(maxWidth = 560.dp) {
         Column(
@@ -52,14 +51,14 @@ fun RootGateScreen(
                 modifier = Modifier
                     .size(116.dp)
                     .clip(expressivePolygonShape(ExpressiveShapeKind.COOKIE_9))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)),
                 contentAlignment = Alignment.Center,
             ) {
                 NLMonogramLogo(
                     size = 82.dp,
                     showBadgeBackground = false,
-                    monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    accentColor = MaterialTheme.colorScheme.primary,
+                    monogramColor = MaterialTheme.colorScheme.onErrorContainer,
+                    accentColor = MaterialTheme.colorScheme.error,
                 )
             }
             Spacer(Modifier.height(22.dp))
@@ -79,13 +78,13 @@ fun RootGateScreen(
             Spacer(Modifier.height(22.dp))
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = stringResource(R.string.root_gate_demo_card_title),
+                    text = stringResource(R.string.root_gate_requirements_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = stringResource(R.string.root_gate_demo_card_body),
+                    text = stringResource(R.string.root_gate_requirements_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -97,11 +96,6 @@ fun RootGateScreen(
                         label = stringResource(R.string.action_retry_root),
                         style = ExpressiveButtonStyle.FILLED,
                         onClick = onRetryRoot,
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.action_demo_mode),
-                        style = ExpressiveButtonStyle.TONAL,
-                        onClick = onEnterDemoMode,
                     ),
                 ),
                 height = 50.dp,

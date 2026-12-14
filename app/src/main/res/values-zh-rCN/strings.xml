@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NLSound</string>
-    <string name="badge_demo">演示</string>
     <string name="state_on">开</string>
     <string name="state_off">关</string>
     <string name="option_stock">原厂</string>
@@ -25,7 +24,6 @@
     <string name="action_copy_json">复制 JSON</string>
     <string name="action_customize">自定义</string>
     <string name="action_delete">删除</string>
-    <string name="action_demo_mode">演示模式</string>
     <string name="action_disable_module">禁用</string>
     <string name="action_discard">放弃</string>
     <string name="action_expand">展开</string>
@@ -56,8 +54,8 @@
     <!-- Root Gate -->
     <string name="root_gate_title">需要 Root 权限</string>
     <string name="root_gate_subtitle">NLSound 通过统一的 UID-0 服务（Magisk、KernelSU 或 APatch）管理系统音频覆盖层、ALSA 混音器与 Dolby Atmos DSP。</string>
-    <string name="root_gate_demo_card_title">体验交互式演示模式</string>
-    <string name="root_gate_demo_card_body">无需 Root 权限，即可在仿真设备沙盒中体验全部 Bento 仪表盘、实时图表、系统音效调节与完整 Dolby Atmos DAX3 工作室。</string>
+    <string name="root_gate_requirements_title">如何授予 Root 权限</string>
+    <string name="root_gate_requirements_body">请打开您的 Root 管理器（Magisk、KernelSU 或 APatch），为 NLSound 授予超级用户权限，然后点击“重试 Root”。未授予 Root 权限时应用无法运行。</string>
 
     <!-- Overview Screen -->
     <string name="overview_scanning_device">正在扫描音频通路…</string>
@@ -571,8 +569,6 @@
     <string name="tile_dolby_unavailable">不可用</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_demo_mode_enabled">已启用交互式演示模式（只读沙盒）</string>
-    <string name="msg_demo_readonly">演示模式为只读状态 — 修改系统需要 Root 权限</string>
     <string name="msg_preset_staged">预设已载入草稿 — 请核对差异后应用</string>
     <string name="msg_applied_success">更改已成功应用</string>
     <string name="msg_applied_reboot_recommended">更改已应用 — 建议重启设备以完全生效</string>

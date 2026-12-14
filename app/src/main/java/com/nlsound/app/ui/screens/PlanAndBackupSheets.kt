@@ -54,7 +54,6 @@ import com.nlsound.core.root.PublicBackupManager
 fun PlanReviewSheet(
     plan: PatchPlan,
     isApplying: Boolean,
-    isDemoMode: Boolean,
     onDismiss: () -> Unit,
     onDiscard: () -> Unit,
     onConfirmApply: (hotRestartAudio: Boolean) -> Unit,
@@ -281,7 +280,7 @@ fun PlanReviewSheet(
                         onClick = onDiscard,
                     ),
                     ExpressiveActionItem(
-                        label = if (isDemoMode) stringResource(R.string.badge_demo) else stringResource(R.string.action_apply),
+                        label = stringResource(R.string.action_apply),
                         style = ExpressiveButtonStyle.FILLED,
                         enabled = !isApplying,
                         onClick = { onConfirmApply(hotRestartAudio) },

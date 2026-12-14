@@ -20,7 +20,6 @@ data class ConflictingModuleInfo(
 
 data class RootStatus(
     val isRootGranted: Boolean = false,
-    val isDemoMode: Boolean = false,
     val managerType: RootManagerType = RootManagerType.NONE,
     val managerVersion: String = "",
     val companionModuleInstalled: Boolean = false,

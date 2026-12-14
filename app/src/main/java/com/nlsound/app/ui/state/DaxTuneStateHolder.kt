@@ -69,7 +69,7 @@ enum class AudioRouteKind {
 
 /**
  * Complete Dolby Atmos DAX3 controller integrated seamlessly into NLSound 2.0.
- * Powered by the unified [RootBackend] (UID-0 `NLSoundRootService` OR interactive `DemoRootBackend`),
+ * Powered by the unified [RootBackend] (UID-0 `NLSoundRootService`),
  * shares the app-wide Expert Mode safety tier, and persists inside `/data/adb/modules/nlsound_engine`.
  */
 class DaxTuneStateHolder(
@@ -730,7 +730,7 @@ class DaxTuneStateHolder(
             }
         }
         workingDocument = doc.copy(tunings = updatedTunings)
-        if (persistenceStrategy == PersistenceStrategy.DIRECT_SQLITE_SYNC && !backend.isReadOnlyDemo) {
+        if (persistenceStrategy == PersistenceStrategy.DIRECT_SQLITE_SYNC) {
             val col = xmlTag.replace('-', '_')
             scope.launch { backend.commitDolbyDirectSqlite(tuningName, col, finalValue) }
         } else {
@@ -1300,7 +1300,6 @@ class DaxTuneStateHolder(
     private fun scheduleAutoPersist(promptIfNotInstalled: Boolean = true) {
         if (!autoPersistEnabled) return
         val environment = env ?: return
-        if (backend.isReadOnlyDemo) return
         if (!environment.dolbyOverlayInstalled) {
             if (promptIfNotInstalled && !autoApplyDeclinedForSession && !showFirstAutoApplyDialog && currentDiff.entries.isNotEmpty()) {
                 showFirstAutoApplyDialog = true
@@ -1330,7 +1329,7 @@ class DaxTuneStateHolder(
     }
 
     fun flushPendingAutoPersist() {
-        if (autoPersistJob?.isActive == true && env?.dolbyOverlayInstalled == true && !backend.isReadOnlyDemo) {
+        if (autoPersistJob?.isActive == true && env?.dolbyOverlayInstalled == true) {
             autoPersistJob?.cancel()
             scope.launch { runPersistNow(firstInstallBanner = null) }
         }

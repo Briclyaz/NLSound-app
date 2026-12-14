@@ -26,7 +26,6 @@ private class FakeRootBackend(
     private val blockPrimaryStorage: Boolean = false,
     private val corruptBackupWrites: Boolean = false,
 ) : RootBackend {
-    override val isReadOnlyDemo: Boolean = false
     override val tinymixPath: String = "/system/bin/tinymix"
 
     val files = LinkedHashMap<String, ByteArray>()
@@ -277,25 +276,6 @@ class UnifiedRootEngineTest {
         assertTrue("com.android.musicfx" in backend.enabledPackages)
         assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/extra_partitions/vendor/etc/mixer_paths.xml"))
         assertEquals(TweakConfig(), executor.loadActiveConfig(backend))
-    }
-
-    @Test
-    fun demoRootBackendProvidesCompleteHardwareDiagnosticsAndDolbyStack() = runTest {
-        val demo = DemoRootBackend()
-        assertTrue(demo.isReadOnlyDemo)
-        assertTrue(demo.detectRootStatus().isDemoMode)
-
-        val hw = demo.scanHardwareProfile()
-        assertTrue(hw.capabilities.hasRxVolumeControl)
-        assertTrue(hw.inventory.totalDiscoveredFiles > 0)
-        assertTrue(hw.alsaControls.isNotEmpty())
-
-        val dolbyEnv = demo.probeDolbyEnvironment().getOrThrow()
-        assertTrue(dolbyEnv.isDolbyDetected)
-        val layers = demo.loadDolbyXmlLayers(dolbyEnv.activeXmlPath).getOrThrow()
-        assertTrue(layers.activeXml.contains("graphic-equalizer-bands"))
-        assertTrue(demo.scanDolbyProperties().getOrThrow().isNotEmpty())
-        assertTrue(demo.captureDolbyTeeVerification().getOrThrow().parsedParams.isNotEmpty())
     }
 
     @Test

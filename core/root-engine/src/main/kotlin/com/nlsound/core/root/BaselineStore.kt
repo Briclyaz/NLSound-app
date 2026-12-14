@@ -18,7 +18,6 @@ class BaselineStore(
     }
 
     suspend fun loadMeta(backend: RootBackend): BaselineSnapshotMeta {
-        if (backend.isReadOnlyDemo) return BaselineSnapshotMeta()
         val raw = backend.readText(RootPaths.BASELINE_META_FILE) ?: return BaselineSnapshotMeta()
         return runCatching {
             json.decodeFromString(BaselineSnapshotMeta.serializer(), raw)
@@ -26,7 +25,6 @@ class BaselineStore(
     }
 
     suspend fun saveMeta(backend: RootBackend, meta: BaselineSnapshotMeta) {
-        if (backend.isReadOnlyDemo) return
         backend.mkdirs(RootPaths.STATE_DIR)
         backend.writeText(
             RootPaths.BASELINE_META_FILE,
@@ -42,11 +40,11 @@ class BaselineStore(
         meta: BaselineSnapshotMeta? = null,
     ): ByteArray? {
         val backupPath = encodedBackupPath(systemPath)
-        if (!backend.isReadOnlyDemo && backend.exists(backupPath)) {
+        if (backend.exists(backupPath)) {
             return backend.readBytes(backupPath)
         }
         val currentBytes = backend.readBytes(systemPath) ?: return null
-        if (captureIfMissing && !backend.isReadOnlyDemo) {
+        if (captureIfMissing) {
             backend.mkdirs(RootPaths.ORIGINALS_DIR)
             backend.writeBytes(backupPath, currentBytes, "0600")
             meta?.fileSha256?.putIfAbsent(systemPath, currentBytes.sha256Hex())
@@ -64,7 +62,6 @@ class BaselineStore(
         freshStockBytes: ByteArray,
         meta: BaselineSnapshotMeta? = null,
     ) {
-        if (backend.isReadOnlyDemo) return
         val backupPath = encodedBackupPath(systemPath)
         backend.mkdirs(RootPaths.ORIGINALS_DIR)
         backend.writeBytes(backupPath, freshStockBytes, "0600")
@@ -99,7 +96,6 @@ class BaselineStore(
     }
 
     suspend fun appendJournalMirror(backend: RootBackend, detail: AuditTransactionDetail) {
-        if (backend.isReadOnlyDemo) return
         backend.mkdirs(RootPaths.STATE_DIR)
         val compact = detail.copy(
             fileChanges = detail.fileChanges.map { fc ->

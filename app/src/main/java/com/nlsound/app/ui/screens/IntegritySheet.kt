@@ -53,7 +53,6 @@ import com.nlsound.core.root.RepairCulpritStrategy
 fun IntegrityRepairSheet(
     report: IntegrityReport,
     isRepairing: Boolean,
-    isDemoMode: Boolean,
     onDismiss: () -> Unit,
     onRepair: (RepairCulpritStrategy) -> Unit,
     onRebaseOta: () -> Unit,
@@ -253,7 +252,7 @@ fun IntegrityRepairSheet(
                     ExpressiveActionItem(
                         label = stringResource(R.string.integrity_action_ignore),
                         style = ExpressiveButtonStyle.OUTLINED,
-                        enabled = !isRepairing && !isDemoMode && report.activeIssues.isNotEmpty(),
+                        enabled = !isRepairing && report.activeIssues.isNotEmpty(),
                         onClick = onIgnoreCurrent,
                     ),
                     ExpressiveActionItem(
@@ -261,7 +260,7 @@ fun IntegrityRepairSheet(
                             if (isOta) R.string.integrity_action_rebase_ota else R.string.integrity_action_repair_now,
                         ),
                         style = ExpressiveButtonStyle.FILLED,
-                        enabled = !isRepairing && !isDemoMode,
+                        enabled = !isRepairing,
                         onClick = {
                             if (isOta) onRebaseOta() else onRepair(selectedStrategy)
                         },

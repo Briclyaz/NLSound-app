@@ -62,7 +62,7 @@ class GitHubAcdbFetcher internal constructor(
     companion object {
         private const val API_URL = "https://api.github.com/repos/Briclyaz/NLSound_module_acdb_addon/contents"
         private const val RAW_BASE = "https://raw.githubusercontent.com/Briclyaz/NLSound_module_acdb_addon/main/"
-        private val IGNORED_CODENAMES = setOf("unknown", "demo_reference", "generic", "aosp", "qssi")
+        private val IGNORED_CODENAMES = setOf("unknown", "generic", "aosp", "qssi")
 
         private fun defaultHeadProbe(archiveName: String): HttpProbeResponse {
             var conn: HttpURLConnection? = null

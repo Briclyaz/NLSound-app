@@ -120,7 +120,7 @@ data class AppUiState(
         get() = draftConfig.diffCountFrom(activeConfig)
 
     val isRootBlocked: Boolean
-        get() = !isInitializing && !rootStatus.isRootGranted && !rootStatus.isDemoMode
+        get() = !isInitializing && !rootStatus.isRootGranted
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -308,19 +308,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun enterDemoMode() {
-        viewModelScope.launch {
-            clearStockFileCache()
-            backend.release()
-            backend = container.createDemoBackend()
-            val status = backend.detectRootStatus()
-            dax.attachBackend(backend)
-            _uiState.update { it.copy(rootStatus = status, isInitializing = false, splashStage = SplashStage.READY) }
-            refreshHardwareAndState()
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_mode_enabled))
-        }
-    }
-
     fun refreshHardwareAndState(remoteAcdbName: String? = _uiState.value.hardware.capabilities.remoteAcdbArchiveName) {
         viewModelScope.launch {
             clearStockFileCache()
@@ -441,11 +428,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestApplyPendingPlan(summary: String, hotRestartAudio: Boolean) {
         viewModelScope.launch {
             val plan = _uiState.value.pendingPlan ?: rebuildPendingPlan() ?: return@launch
-            if (backend.isReadOnlyDemo) {
-                _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-                _uiState.update { it.copy(showPlanReviewSheet = false) }
-                return@launch
-            }
             val filePaths = plan.fileChanges.filter { it.action != "REMOVED_OVERLAY" }.map { it.originalPath }
             if (filePaths.isEmpty()) {
                 executePlanDirectly(plan, TransactionTrigger.MANUAL, summary, hotRestartAudio)
@@ -658,10 +640,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun undoTransaction(tx: AuditTransactionDetail) {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
             val res = container.rollbackCoordinator.undoTransaction(
@@ -681,10 +659,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restoreToTransaction(tx: AuditTransactionDetail) {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
             val res = container.rollbackCoordinator.restoreToTransactionState(
@@ -704,10 +678,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun fullStockRestore() {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
             val res = container.rollbackCoordinator.fullStockRestore(backend, _uiState.value.hardware)
@@ -727,10 +697,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Dolby Atmos DAX3, and regenerates unified module scripts so only ONE reboot is needed.
      */
     fun reapplyActiveTweaksFromScratch(summary: String) {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         val st = _uiState.value
         if (st.isApplying || st.activeConfig.isAllStock) return
         viewModelScope.launch {
@@ -777,10 +743,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleUsbMicFixQuick(summary: String) {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             val st = _uiState.value
             val target = st.activeConfig.copy(usbDacMicFix = !st.activeConfig.usbDacMicFix)
@@ -873,10 +835,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restartAudioStack() {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             val ok = container.companionManager.restartAudioStack(backend)
             _messages.tryEmit(UiMessage.Res(if (ok) R.string.msg_audio_restarted else R.string.msg_action_failed))
@@ -886,10 +844,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rebootDevice() {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch { container.companionManager.rebootDevice(backend) }
     }
 
@@ -947,10 +901,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runIntegrityCheck(silent: Boolean = false) {
-        if (backend.isReadOnlyDemo) {
-            _uiState.update { it.copy(integrityReport = IntegrityReport(status = IntegrityStatus.IDLE)) }
-            return
-        }
         viewModelScope.launch {
             if (!silent) _uiState.update { it.copy(isCheckingIntegrity = true) }
             lastIntegrityCheckAtMs = System.currentTimeMillis()
@@ -983,7 +933,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun refreshManifestAfterDolbyMutation() {
-        if (backend.isReadOnlyDemo) return
         viewModelScope.launch(Dispatchers.IO) {
             val romFp = backend.getProp("ro.build.fingerprint")
             container.integrityGuard.captureAndSaveManifest(
@@ -996,10 +945,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun repairIntegrity(strategy: RepairCulpritStrategy) {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isRepairingIntegrity = true) }
             val st = _uiState.value
@@ -1038,10 +983,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rebaseAfterOta() {
-        if (backend.isReadOnlyDemo) {
-            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
-            return
-        }
         viewModelScope.launch {
             _uiState.update { it.copy(isRepairingIntegrity = true) }
             val st = _uiState.value
@@ -1108,7 +1049,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setForcePriorityOnBoot(enabled: Boolean) {
-        if (backend.isReadOnlyDemo) return
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 container.integrityGuard.setForcePriorityOnBoot(backend, enabled)

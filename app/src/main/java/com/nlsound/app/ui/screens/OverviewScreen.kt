@@ -97,7 +97,6 @@ fun OverviewScreen(
     )
 
     val rootLabel = when {
-        root.isDemoMode -> stringResource(R.string.badge_demo)
         root.managerType == RootManagerType.KERNELSU -> "KernelSU"
         root.managerType == RootManagerType.APATCH -> "APatch"
         root.managerType == RootManagerType.MAGISK -> "Magisk"
@@ -226,7 +225,7 @@ fun OverviewScreen(
                                             if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
                                         ),
                                         style = ExpressiveButtonStyle.FILLED,
-                                        enabled = !uiState.isRepairingIntegrity && !root.isDemoMode,
+                                        enabled = !uiState.isRepairingIntegrity,
                                         onClick = onOpenIntegritySheet,
                                     ),
                                 ),
@@ -271,8 +270,8 @@ fun OverviewScreen(
                             } else {
                                 StatusPill(
                                     text = rootLabel,
-                                    color = if (root.isDemoMode) palette.warn else palette.ok,
-                                    containerColor = if (root.isDemoMode) palette.warnContainer else palette.okContainer,
+                                    color = palette.ok,
+                                    containerColor = palette.okContainer,
                                     mono = true,
                                 )
                             }

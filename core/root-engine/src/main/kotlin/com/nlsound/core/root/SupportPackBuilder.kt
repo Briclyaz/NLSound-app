@@ -64,22 +64,18 @@ class SupportPackBuilder(
                 }
             }
 
-            if (!backend.isReadOnlyDemo) {
-                val tm = shellQuote(backend.tinymixPath)
-                files["audio_flinger.txt"] = backend.exec("dumpsys media.audio_flinger 2>&1").outputText
-                files["audio_policy.txt"] = backend.exec("dumpsys media.audio_policy 2>&1").outputText
-                files["tinymix_contents.txt"] = backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
-                files["system_props.txt"] = backend.exec("getprop 2>&1").outputText
-                files["dmesg_audio.txt"] = backend.exec("dmesg 2>/dev/null | grep -iE 'audio|snd|codec|wcd|tas25|tfa|aw88|cs35|dolby'").outputText
-                files["logcat_audio.txt"] = backend.exec("logcat -d -s AudioFlinger:V AudioPolicyManager:V DlbDlbBufferAdapter:V 2>&1").outputText
-                backend.readText("${RootPaths.COMPANION_DIR}/service.sh")?.let { files["service.sh"] = it }
-                backend.readText("${RootPaths.COMPANION_DIR}/post-fs-data.sh")?.let { files["post-fs-data.sh"] = it }
-                backend.readText(RootPaths.SYSTEM_PROP_FILE)?.let { files["system.prop"] = it }
-                backend.readText(RootPaths.JOURNAL_FILE)?.let { files["nlsound_journal.jsonl"] = it }
-                backend.readText(RootPaths.WATCHDOG_REPORT_FILE)?.let { files["watchdog_triggered.txt"] = it }
-            } else {
-                files["demo_notice.txt"] = "Generated in NLSound 2.0 interactive Demo Mode (no root).\n"
-            }
+            val tm = shellQuote(backend.tinymixPath)
+            files["audio_flinger.txt"] = backend.exec("dumpsys media.audio_flinger 2>&1").outputText
+            files["audio_policy.txt"] = backend.exec("dumpsys media.audio_policy 2>&1").outputText
+            files["tinymix_contents.txt"] = backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
+            files["system_props.txt"] = backend.exec("getprop 2>&1").outputText
+            files["dmesg_audio.txt"] = backend.exec("dmesg 2>/dev/null | grep -iE 'audio|snd|codec|wcd|tas25|tfa|aw88|cs35|dolby'").outputText
+            files["logcat_audio.txt"] = backend.exec("logcat -d -s AudioFlinger:V AudioPolicyManager:V DlbDlbBufferAdapter:V 2>&1").outputText
+            backend.readText("${RootPaths.COMPANION_DIR}/service.sh")?.let { files["service.sh"] = it }
+            backend.readText("${RootPaths.COMPANION_DIR}/post-fs-data.sh")?.let { files["post-fs-data.sh"] = it }
+            backend.readText(RootPaths.SYSTEM_PROP_FILE)?.let { files["system.prop"] = it }
+            backend.readText(RootPaths.JOURNAL_FILE)?.let { files["nlsound_journal.jsonl"] = it }
+            backend.readText(RootPaths.WATCHDOG_REPORT_FILE)?.let { files["watchdog_triggered.txt"] = it }
 
             val usbActive = backend.exists(RootPaths.USB_MIC_STATE_FILE)
             files["usb_mic_status.txt"] = if (usbActive) "USB Mic Fix: ACTIVE\n" else "USB Mic Fix: INACTIVE\n"
@@ -93,14 +89,12 @@ class SupportPackBuilder(
             }
 
             val publicDst = "/sdcard/Download/$fileName"
-            if (!backend.isReadOnlyDemo) {
-                backend.writeBytes(publicDst, localArchive.readBytes(), "0664")
-            }
+            backend.writeBytes(publicDst, localArchive.readBytes(), "0664")
 
             BuildResult(
                 success = true,
                 shareableFile = localArchive,
-                publicPath = if (backend.isReadOnlyDemo) localArchive.absolutePath else publicDst,
+                publicPath = publicDst,
             )
         } catch (t: Throwable) {
             BuildResult(success = false, error = t.message ?: "Failed to create report")

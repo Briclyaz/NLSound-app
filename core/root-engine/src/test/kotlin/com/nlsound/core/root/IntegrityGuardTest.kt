@@ -20,7 +20,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class IntegrityTestBackend : RootBackend {
-    override val isReadOnlyDemo: Boolean = false
     override val tinymixPath: String = "/system/bin/tinymix"
 
     val files = LinkedHashMap<String, ByteArray>()

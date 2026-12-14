@@ -330,7 +330,7 @@ fun RecoveryCenterScreen(
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.integrity_action_check_now),
                                     style = ExpressiveButtonStyle.TONAL,
-                                    enabled = !uiState.isCheckingIntegrity && !uiState.rootStatus.isDemoMode,
+                                    enabled = !uiState.isCheckingIntegrity,
                                     onClick = onRunIntegrityCheck,
                                 ),
                             )
@@ -339,7 +339,7 @@ fun RecoveryCenterScreen(
                                     ExpressiveActionItem(
                                         label = stringResource(R.string.integrity_action_repair_short),
                                         style = ExpressiveButtonStyle.FILLED,
-                                        enabled = !uiState.isRepairingIntegrity && !uiState.rootStatus.isDemoMode,
+                                        enabled = !uiState.isRepairingIntegrity,
                                         onClick = onOpenIntegritySheet,
                                     ),
                                 )
@@ -348,7 +348,6 @@ fun RecoveryCenterScreen(
                                     ExpressiveActionItem(
                                         label = stringResource(R.string.integrity_action_clear_ignores),
                                         style = ExpressiveButtonStyle.OUTLINED,
-                                        enabled = !uiState.rootStatus.isDemoMode,
                                         onClick = onClearIgnoredIntegrity,
                                     ),
                                 )
@@ -363,7 +362,6 @@ fun RecoveryCenterScreen(
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.integrity_action_disable_force_priority),
                                     style = ExpressiveButtonStyle.OUTLINED,
-                                    enabled = !uiState.rootStatus.isDemoMode,
                                     onClick = { onSetForcePriorityOnBoot(false) },
                                 ),
                             ),
@@ -410,9 +408,7 @@ fun RecoveryCenterScreen(
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.recovery_reapply_all_action),
                                     style = ExpressiveButtonStyle.FILLED,
-                                    enabled = !uiState.isApplying &&
-                                        !uiState.rootStatus.isDemoMode &&
-                                        !uiState.activeConfig.isAllStock,
+                                    enabled = !uiState.isApplying && !uiState.activeConfig.isAllStock,
                                     onClick = { showReapplyAllDialog = true },
                                 ),
                             ),
@@ -423,13 +419,12 @@ fun RecoveryCenterScreen(
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.recovery_clear_dolby_action),
                                     style = ExpressiveButtonStyle.TONAL,
-                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode && dax.isDolbyDetected,
+                                    enabled = !uiState.isApplying && dax.isDolbyDetected,
                                     onClick = { showClearDolbyDialog = true },
                                 ),
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.recovery_reboot_action),
                                     style = ExpressiveButtonStyle.OUTLINED,
-                                    enabled = !uiState.rootStatus.isDemoMode,
                                     onClick = { showRebootDialog = true },
                                 ),
                             ),
@@ -441,7 +436,7 @@ fun RecoveryCenterScreen(
                                     label = stringResource(R.string.recovery_full_stock_action),
                                     style = ExpressiveButtonStyle.OUTLINED_ERROR,
                                     isDestructive = true,
-                                    enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                    enabled = !uiState.isApplying,
                                     onClick = { showFullStockDialog = true },
                                 ),
                             ),
@@ -650,13 +645,13 @@ fun RecoveryCenterScreen(
                                             ExpressiveActionItem(
                                                 label = stringResource(R.string.recovery_undo_tx_action),
                                                 style = ExpressiveButtonStyle.OUTLINED,
-                                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                enabled = !uiState.isApplying,
                                                 onClick = { confirmUndoTx = tx },
                                             ),
                                             ExpressiveActionItem(
                                                 label = stringResource(R.string.recovery_restore_tx_action),
                                                 style = ExpressiveButtonStyle.TONAL,
-                                                enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode,
+                                                enabled = !uiState.isApplying,
                                                 onClick = { confirmRestoreTx = tx },
                                             ),
                                         ),

@@ -362,7 +362,6 @@ private fun NLSoundAppRoot(
 
                 RootGateState.ROOT_BLOCKED -> RootGateScreen(
                     onRetryRoot = { viewModel.bootstrapEnvironment() },
-                    onEnterDemoMode = { viewModel.enterDemoMode() },
                 )
 
                 RootGateState.MAIN -> {
@@ -640,7 +639,6 @@ private fun NLSoundAppRoot(
                         PlanReviewSheet(
                             plan = plan,
                             isApplying = uiState.isApplying,
-                            isDemoMode = uiState.rootStatus.isDemoMode,
                             onDismiss = viewModel::closePlanReviewSheet,
                             onDiscard = viewModel::discardDraftChanges,
                             onConfirmApply = { hotRestart ->
@@ -663,7 +661,6 @@ private fun NLSoundAppRoot(
                         IntegrityRepairSheet(
                             report = uiState.integrityReport,
                             isRepairing = uiState.isRepairingIntegrity,
-                            isDemoMode = uiState.rootStatus.isDemoMode,
                             onDismiss = viewModel::closeIntegritySheet,
                             onRepair = viewModel::repairIntegrity,
                             onRebaseOta = viewModel::rebaseAfterOta,

@@ -29,7 +29,6 @@ class TransactionExecutor(
 ) {
 
     suspend fun loadActiveConfig(backend: RootBackend): TweakConfig {
-        if (backend.isReadOnlyDemo) return TweakConfig()
         val raw = backend.readText(RootPaths.ACTIVE_CONFIG_FILE) ?: return TweakConfig()
         return runCatching {
             json.decodeFromString(TweakConfig.serializer(), raw)
@@ -37,7 +36,6 @@ class TransactionExecutor(
     }
 
     suspend fun saveActiveConfig(backend: RootBackend, config: TweakConfig) {
-        if (backend.isReadOnlyDemo) return
         backend.mkdirs(RootPaths.STATE_DIR)
         backend.writeText(
             RootPaths.ACTIVE_CONFIG_FILE,
@@ -55,10 +53,6 @@ class TransactionExecutor(
         cleanRebuild: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
     ): ExecutionResult {
-        if (backend.isReadOnlyDemo) {
-            return ExecutionResult(false, errorMessage = "DEMO_READ_ONLY")
-        }
-
         val meta = baselineStore.loadMeta(backend)
 
         // 1. Capture pristine stock originals BEFORE mutating anything

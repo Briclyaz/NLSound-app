@@ -58,15 +58,6 @@ class PublicBackupManager(
     }
 
     suspend fun inspectStatus(backend: RootBackend): PublicBackupStatus {
-        if (backend.isReadOnlyDemo) {
-            return PublicBackupStatus(
-                displayRootPath = DISPLAY_ROOT_PATH,
-                stockFileCount = 6,
-                snapshotCount = 1,
-                backedUpStockPaths = emptySet(),
-                dolbyGoldenExists = true,
-            )
-        }
         val dolbyGolden = backend.exists("${RootPaths.DOLBY_GOLDEN_DIR}/golden_metadata.txt")
         val root = resolveExistingRoot(backend)
             ?: return PublicBackupStatus(dolbyGoldenExists = dolbyGolden)
@@ -92,9 +83,6 @@ class PublicBackupManager(
     ): PublicBackupResult {
         val uniquePaths = filePaths.map { it.trim() }.filter { it.startsWith("/") }.distinct()
         if (uniquePaths.isEmpty()) return PublicBackupResult(success = true)
-        if (backend.isReadOnlyDemo) {
-            return PublicBackupResult(success = false, errorMessage = "DEMO_READ_ONLY")
-        }
 
         val root = resolveWritableRoot(backend)
             ?: return PublicBackupResult(

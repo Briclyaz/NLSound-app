@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NLSound</string>
-    <string name="badge_demo">DEMO</string>
     <string name="state_on">ON</string>
     <string name="state_off">OFF</string>
     <string name="option_stock">Stock</string>
@@ -25,7 +24,6 @@
     <string name="action_copy_json">Copy JSON</string>
     <string name="action_customize">Customize</string>
     <string name="action_delete">Delete</string>
-    <string name="action_demo_mode">Demo Mode</string>
     <string name="action_disable_module">Disable</string>
     <string name="action_discard">Discard</string>
     <string name="action_expand">Expand</string>
@@ -56,8 +54,8 @@
     <!-- Root Gate -->
     <string name="root_gate_title">Root access required</string>
     <string name="root_gate_subtitle">NLSound modifies system audio overlays, ALSA controls, and Dolby Atmos DSP through a single UID-0 service (Magisk, KernelSU, or APatch).</string>
-    <string name="root_gate_demo_card_title">Try Interactive Demo Mode</string>
-    <string name="root_gate_demo_card_body">Explore every Bento dashboard, live infographic, System Audio control, and full Dolby Atmos DAX3 studio using a realistic sandbox device — no root required.</string>
+    <string name="root_gate_requirements_title">How to grant Root access</string>
+    <string name="root_gate_requirements_body">Open your Root manager (Magisk, KernelSU, or APatch), grant superuser permission to NLSound, and tap Retry Root. The app cannot run without Root privileges.</string>
 
     <!-- Overview Screen -->
     <string name="overview_scanning_device">Scanning audio hardware…</string>
@@ -571,8 +569,6 @@
     <string name="tile_dolby_unavailable">Unavailable</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_demo_mode_enabled">Interactive Demo Mode enabled (read-only sandbox)</string>
-    <string name="msg_demo_readonly">Demo Mode is read-only — root access is required to write to system</string>
     <string name="msg_preset_staged">Preset staged — review diff to apply</string>
     <string name="msg_applied_success">Changes applied successfully</string>
     <string name="msg_applied_reboot_recommended">Changes applied — reboot recommended for full effect</string>

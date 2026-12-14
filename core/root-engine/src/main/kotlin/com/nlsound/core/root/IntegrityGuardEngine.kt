@@ -168,7 +168,6 @@ class IntegrityGuardEngine(
     }
 
     suspend fun saveManifest(backend: RootBackend, manifest: IntegrityManifest) {
-        if (backend.isReadOnlyDemo) return
         backend.mkdirs(RootPaths.STATE_DIR)
         backend.writeText(
             RootPaths.INTEGRITY_MANIFEST_FILE,
@@ -183,7 +182,6 @@ class IntegrityGuardEngine(
     }
 
     suspend fun loadManifest(backend: RootBackend): IntegrityManifest {
-        if (backend.isReadOnlyDemo) return IntegrityManifest()
         val raw = backend.readText(RootPaths.INTEGRITY_MANIFEST_FILE) ?: return IntegrityManifest()
         return runCatching {
             json.decodeFromString(IntegrityManifest.serializer(), raw)
@@ -208,7 +206,6 @@ class IntegrityGuardEngine(
     // --- Ignore / Trust Store (SHA-256 bound) ---
 
     suspend fun loadIgnoredEntries(backend: RootBackend): List<IgnoredIntegrityEntry> {
-        if (backend.isReadOnlyDemo) return emptyList()
         val raw = backend.readText(RootPaths.INTEGRITY_IGNORED_FILE) ?: return emptyList()
         return runCatching {
             json.decodeFromString(ignoredListSerializer, raw)
@@ -220,7 +217,7 @@ class IntegrityGuardEngine(
         issues: List<IntegrityIssue>,
         nowMillis: Long = System.currentTimeMillis(),
     ) {
-        if (backend.isReadOnlyDemo || issues.isEmpty()) return
+        if (issues.isEmpty()) return
         val existing = loadIgnoredEntries(backend).associateBy { it.fingerprint }.toMutableMap()
         for (issue in issues) {
             val fp = issue.fingerprint.ifBlank { issue.withComputedFingerprint().fingerprint }
@@ -237,13 +234,11 @@ class IntegrityGuardEngine(
     }
 
     suspend fun removeIgnoredEntry(backend: RootBackend, fingerprint: String) {
-        if (backend.isReadOnlyDemo) return
         val updated = loadIgnoredEntries(backend).filterNot { it.fingerprint == fingerprint }
         saveIgnoredEntries(backend, updated)
     }
 
     suspend fun clearIgnoredEntries(backend: RootBackend) {
-        if (backend.isReadOnlyDemo) return
         backend.deleteRecursive(RootPaths.INTEGRITY_IGNORED_FILE)
     }
 
@@ -259,12 +254,10 @@ class IntegrityGuardEngine(
     // --- Boot Priority Enforcement Flag ---
 
     suspend fun isForcePriorityOnBoot(backend: RootBackend): Boolean {
-        if (backend.isReadOnlyDemo) return false
         return backend.readText(RootPaths.INTEGRITY_FORCE_PRIORITY_FILE)?.trim() == "1"
     }
 
     suspend fun setForcePriorityOnBoot(backend: RootBackend, enabled: Boolean) {
-        if (backend.isReadOnlyDemo) return
         if (enabled) {
             backend.mkdirs(RootPaths.STATE_DIR)
             backend.writeText(RootPaths.INTEGRITY_FORCE_PRIORITY_FILE, "1\n", "0644")
@@ -281,10 +274,6 @@ class IntegrityGuardEngine(
         probe: IntegrityProbeSnapshot,
         nowMillis: Long = System.currentTimeMillis(),
     ): IntegrityReport {
-        if (backend.isReadOnlyDemo) {
-            return IntegrityReport(status = IntegrityStatus.IDLE, checkedAtMillis = nowMillis)
-        }
-
         val manifest = loadManifest(backend)
         val ignoredEntries = loadIgnoredEntries(backend)
         val ignoredFingerprints = ignoredEntries.mapTo(HashSet()) { it.fingerprint }
@@ -600,10 +589,6 @@ class IntegrityGuardEngine(
         executor: TransactionExecutor,
         companionManager: UnifiedCompanionModuleManager,
     ): IntegrityRepairResult {
-        if (backend.isReadOnlyDemo) {
-            return IntegrityRepairResult(success = false, errorMessage = "DEMO_READ_ONLY")
-        }
-
         val modDir = RootPaths.COMPANION_DIR
         val disabledModules = mutableListOf<String>()
 
@@ -738,10 +723,6 @@ class IntegrityGuardEngine(
         companionManager: UnifiedCompanionModuleManager,
         trueOemStockReader: suspend (String) -> ByteArray?,
     ): IntegrityRepairResult {
-        if (backend.isReadOnlyDemo) {
-            return IntegrityRepairResult(success = false, errorMessage = "DEMO_READ_ONLY")
-        }
-
         val meta = baselineStore.loadMeta(backend)
         val manifest = loadManifest(backend)
 

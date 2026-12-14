@@ -97,10 +97,6 @@ class RollbackCoordinator(
         hw: DeviceHardwareProfile,
         nowMillis: Long = System.currentTimeMillis(),
     ): ExecutionResult {
-        if (backend.isReadOnlyDemo) {
-            return ExecutionResult(false, errorMessage = "DEMO_READ_ONLY")
-        }
-
         val currentConfig = executor.loadActiveConfig(backend)
         val stockConfig = TweakConfig()
         val meta = baselineStore.loadMeta(backend)

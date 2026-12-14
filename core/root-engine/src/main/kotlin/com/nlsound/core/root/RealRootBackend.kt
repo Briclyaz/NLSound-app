@@ -41,8 +41,6 @@ class RealRootBackend(
     private val client = NLSoundRootClient(context)
     private val configJson = Json { ignoreUnknownKeys = true }
 
-    override val isReadOnlyDemo: Boolean = false
-
     override val tinymixPath: String by lazy { resolveTinymixBinary() }
 
     private fun resolveTinymixBinary(): String {
@@ -67,7 +65,6 @@ class RealRootBackend(
 
         RootStatus(
             isRootGranted = true,
-            isDemoMode = false,
             managerType = mgrType,
             managerVersion = mgrVer,
             companionModuleInstalled = compExists,

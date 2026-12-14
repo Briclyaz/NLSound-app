@@ -6,7 +6,6 @@ import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.core.audio.PatchPlanner
 import com.nlsound.core.root.AuditTransactionRecorder
 import com.nlsound.core.root.BaselineStore
-import com.nlsound.core.root.DemoRootBackend
 import com.nlsound.core.root.GitHubAcdbFetcher
 import com.nlsound.core.root.IntegrityGuardEngine
 import com.nlsound.core.root.PublicBackupManager
@@ -52,5 +51,4 @@ class AppContainer(context: Context) {
     val supportPackBuilder = SupportPackBuilder(appContext)
 
     fun createRealBackend(): RootBackend = RealRootBackend(appContext)
-    fun createDemoBackend(): RootBackend = DemoRootBackend()
 }

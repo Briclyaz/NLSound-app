@@ -235,7 +235,6 @@ private fun DiagnosticsOverviewTab(
                     ExpressiveActionItem(
                         label = stringResource(R.string.diag_restart_audio),
                         style = ExpressiveButtonStyle.OUTLINED,
-                        enabled = !uiState.rootStatus.isDemoMode,
                         onClick = onRestartAudio,
                     ),
                 ),

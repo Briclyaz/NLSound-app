@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NLSound</string>
-    <string name="badge_demo">ДЕМО</string>
     <string name="state_on">ВКЛ</string>
     <string name="state_off">ВЫКЛ</string>
     <string name="option_stock">Сток</string>
@@ -25,7 +24,6 @@
     <string name="action_copy_json">Копировать JSON</string>
     <string name="action_customize">Настроить</string>
     <string name="action_delete">Удалить</string>
-    <string name="action_demo_mode">Демо-режим</string>
     <string name="action_disable_module">Отключить</string>
     <string name="action_discard">Сбросить</string>
     <string name="action_expand">Развернуть</string>
@@ -56,8 +54,8 @@
     <!-- Root Gate -->
     <string name="root_gate_title">Требуется Root-доступ</string>
     <string name="root_gate_subtitle">NLSound управляет системными аудио-оверлеями, микшером ALSA и DSP Dolby Atmos через единый UID-0 сервис (Magisk, KernelSU или APatch).</string>
-    <string name="root_gate_demo_card_title">Интерактивный Демо-режим</string>
-    <string name="root_gate_demo_card_body">Изучите обновлённый Bento-интерфейс, живую инфографику, системные твики и студию Dolby Atmos DAX3 на реалистичной модели устройства без Root-прав.</string>
+    <string name="root_gate_requirements_title">Как выдать Root-права</string>
+    <string name="root_gate_requirements_body">Откройте ваш Root-менеджер (Magisk, KernelSU или APatch), выдайте приложению NLSound права суперпользователя и нажмите «Повторить Root». Без Root-доступа приложение работать не может.</string>
 
     <!-- Overview Screen -->
     <string name="overview_scanning_device">Сканирование аудиотракта…</string>
@@ -571,8 +569,6 @@
     <string name="tile_dolby_unavailable">Недоступен</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_demo_mode_enabled">Включён интерактивный Демо-режим (только просмотр)</string>
-    <string name="msg_demo_readonly">Демо-режим работает без записи — для патчинга системы нужен Root</string>
     <string name="msg_preset_staged">Пресет подготовлен — проверьте diff и примените</string>
     <string name="msg_applied_success">Изменения успешно применены</string>
     <string name="msg_applied_reboot_recommended">Изменения применены — рекомендуется перезагрузка</string>
