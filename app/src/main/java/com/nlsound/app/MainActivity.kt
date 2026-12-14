@@ -43,7 +43,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -122,7 +121,6 @@ private data class AppChromeThemeSlice(
     val miuixUseMonet: Boolean,
     val themeMode: com.nlsound.app.ui.theme.AppThemeMode,
     val themePreset: com.nlsound.app.ui.theme.AppThemePreset,
-    val refreshRateMode: com.nlsound.app.ui.theme.RefreshRateMode,
     val hapticsEnabled: Boolean,
 )
 
@@ -157,7 +155,6 @@ class MainActivity : ComponentActivity() {
                     miuixUseMonet = initial.miuixUseMonet,
                     themeMode = initial.themeMode,
                     themePreset = initial.themePreset,
-                    refreshRateMode = initial.refreshRateMode,
                     hapticsEnabled = initial.hapticsEnabled,
                 )
             }
@@ -169,16 +166,14 @@ class MainActivity : ComponentActivity() {
                             miuixUseMonet = st.miuixUseMonet,
                             themeMode = st.themeMode,
                             themePreset = st.themePreset,
-                            refreshRateMode = st.refreshRateMode,
                             hapticsEnabled = st.hapticsEnabled,
                         )
                     }
                     .distinctUntilChanged()
             }.collectAsStateWithLifecycle(initialValue = initialSlice)
-            var maxRefreshRateHz by remember { mutableIntStateOf(60) }
 
-            LaunchedEffect(themeSlice.refreshRateMode) {
-                maxRefreshRateHz = DisplayRefreshRateController.apply(this@MainActivity, themeSlice.refreshRateMode)
+            LaunchedEffect(Unit) {
+                DisplayRefreshRateController.applyMaxRefreshRate(this@MainActivity)
             }
 
             CompositionLocalProvider(LocalHapticEnabled provides themeSlice.hapticsEnabled) {
@@ -190,7 +185,6 @@ class MainActivity : ComponentActivity() {
                 ) {
                     NLSoundAppRoot(
                         viewModel = viewModel,
-                        maxRefreshRateHz = maxRefreshRateHz,
                         onApplyLanguage = ::applyAppLanguage,
                         onShareSupportPack = ::shareSupportPackFile,
                     )
@@ -244,7 +238,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NLSoundAppRoot(
     viewModel: MainViewModel,
-    maxRefreshRateHz: Int,
     onApplyLanguage: (String) -> Unit,
     onShareSupportPack: (File) -> Unit,
 ) {
@@ -555,12 +548,10 @@ private fun NLSoundAppRoot(
                                             MainTab.SETTINGS -> SettingsScreen(
                                                 uiState = uiState,
                                                 dax = dax,
-                                                maxRefreshRateHz = maxRefreshRateHz,
                                                 onSetUiStyle = viewModel::setUiStyle,
                                                 onSetMiuixUseMonet = viewModel::setMiuixUseMonet,
                                                 onSetThemeMode = viewModel::setThemeMode,
                                                 onSetThemePreset = viewModel::setThemePreset,
-                                                onSetRefreshRateMode = viewModel::setRefreshRateMode,
                                                 onSetHapticsEnabled = viewModel::setHapticsEnabled,
                                                 onSetExpertMode = viewModel::setExpertMode,
                                                 onSetIntegrityNotifications = { enabled ->

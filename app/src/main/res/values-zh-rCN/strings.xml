@@ -459,9 +459,6 @@
     <string name="settings_theme_oled">纯黑 OLED</string>
     <string name="settings_monet_title">动态取色（Monet）</string>
     <string name="settings_monet_desc">跟随系统壁纸调整配色；关闭后使用标志性的午夜珊瑚主题。</string>
-    <string name="settings_refresh_rate_label">屏幕刷新率</string>
-    <string name="settings_rr_max">最高（%1$d Hz）</string>
-    <string name="settings_rr_system">系统默认</string>
     <string name="settings_language_label">应用语言</string>
     <string name="settings_ui_style_title">界面引擎</string>
     <string name="settings_ui_style_subtitle">在 Material 3 Expressive 与原生 MIUIX（HyperOS）之间无缝切换整套 UI</string>

@@ -20,7 +20,6 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.AppUiStyle
-import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.AudioCapabilityExtractor
 import com.nlsound.core.audio.AudioPipelineSnapshot
@@ -112,7 +111,6 @@ data class AppUiState(
     val miuixUseMonet: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
-    val refreshRateMode: RefreshRateMode = RefreshRateMode.MAX_HIGH,
     val hapticsEnabled: Boolean = true,
     val expertMode: Boolean = false,
     val languageTag: String = "",
@@ -214,15 +212,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             AppThemePreset.MIDNIGHT_CORAL
         }
-        val rr = runCatching {
-            RefreshRateMode.valueOf(prefs.getString("refresh_rate", RefreshRateMode.MAX_HIGH.name)!!)
-        }.getOrDefault(RefreshRateMode.MAX_HIGH)
         return AppUiState(
             uiStyle = uiStyle,
             miuixUseMonet = miuixUseMonet,
             themeMode = theme,
             themePreset = preset,
-            refreshRateMode = rr,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
             integrityNotificationsEnabled = prefs.getBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, true),
@@ -1152,11 +1146,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .putBoolean("use_dynamic_color", preset == AppThemePreset.DYNAMIC_MONET)
             .apply()
         _uiState.update { it.copy(themePreset = preset) }
-    }
-
-    fun setRefreshRateMode(mode: RefreshRateMode) {
-        prefs.edit().putString("refresh_rate", mode.name).apply()
-        _uiState.update { it.copy(refreshRateMode = mode) }
     }
 
     fun setHapticsEnabled(enabled: Boolean) {

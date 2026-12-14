@@ -459,9 +459,6 @@
     <string name="settings_theme_oled">OLED</string>
     <string name="settings_monet_title">Динамические цвета (Monet)</string>
     <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема Midnight Coral.</string>
-    <string name="settings_refresh_rate_label">Частота обновления экрана</string>
-    <string name="settings_rr_max">Макс (%1$d Гц)</string>
-    <string name="settings_rr_system">По умолчанию</string>
     <string name="settings_language_label">Язык интерфейса</string>
     <string name="settings_ui_style_title">Стиль интерфейса</string>
     <string name="settings_ui_style_subtitle">Полное переключение UI-движка между Material 3 Expressive и нативным MIUIX (HyperOS)</string>

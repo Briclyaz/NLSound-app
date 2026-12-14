@@ -72,7 +72,6 @@ import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.RefreshRateMode
 import com.nlsound.app.ui.theme.previewColorsFor
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.PersistenceStrategy
@@ -82,12 +81,10 @@ import com.nlsound.core.root.PersistenceStrategy
 fun SettingsScreen(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
-    maxRefreshRateHz: Int,
     onSetUiStyle: (AppUiStyle) -> Unit,
     onSetMiuixUseMonet: (Boolean) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemePreset: (AppThemePreset) -> Unit,
-    onSetRefreshRateMode: (RefreshRateMode) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
     onSetExpertMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
@@ -235,26 +232,6 @@ fun SettingsScreen(
                             ),
                             selectedIndex = themeModes.indexOf(uiState.themeMode).coerceAtLeast(0),
                             onSelected = { idx -> onSetThemeMode(themeModes[idx]) },
-                            height = 40.dp,
-                        )
-                    }
-
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        Text(
-                            text = stringResource(R.string.settings_refresh_rate_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        ExpressiveConnectedToggleGroup(
-                            options = listOf(
-                                stringResource(R.string.settings_rr_max, maxRefreshRateHz),
-                                stringResource(R.string.settings_rr_system),
-                            ),
-                            selectedIndex = if (uiState.refreshRateMode == RefreshRateMode.MAX_HIGH) 0 else 1,
-                            onSelected = { idx ->
-                                onSetRefreshRateMode(if (idx == 0) RefreshRateMode.MAX_HIGH else RefreshRateMode.SYSTEM)
-                            },
                             height = 40.dp,
                         )
                     }
