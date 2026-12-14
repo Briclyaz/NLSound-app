@@ -644,6 +644,7 @@ private fun NLSoundAppRoot(
                             onConfirmApply = { hotRestart ->
                                 viewModel.requestApplyPendingPlan(summary = manualApplySummary, hotRestartAudio = hotRestart)
                             },
+                            expertMode = uiState.expertMode,
                         )
                     }
 
