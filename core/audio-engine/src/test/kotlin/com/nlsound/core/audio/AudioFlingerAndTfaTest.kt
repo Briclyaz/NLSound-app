@@ -206,4 +206,101 @@ class AudioFlingerAndTfaTest {
         )
         assertEquals("Cirrus Logic", HardwareNameFormatter.ampVendorDisplayName(AmpVendor.CIRRUS, "CS35L45"))
     }
+
+    @Test
+    fun fastMixerIsNotFalselyReportedForIdleOrNormalMixerOrNonMixerOrLocalLog() {
+        val normalMusicDump = """
+            Output thread 0xb4007a10, name AudioOut_D, tid 2104, type 0 (MIXER):
+              Standby: no
+              Output device: {type:0x2, @:}
+              Sample rate: 48000 Hz
+              HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+              HAL channel count: 2
+              FastMixer command=MIX_WRITE writeSequence=42 framesWritten=19200
+              1 Tracks of which 1 are active
+                Type     Id Active Client Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                MIXER   101    yes  12000      14      33 A  0x000 00000006 00000003  48000  3   1  2
+              Effect Chains:
+                1 effects for session 0
+                Effect 0xb4001000 name=Dirac Audio state=INITIALIZED uuid=11111111-2222-3333-4444-555555555555
+              Local log:
+                10:00:01 FastMixer: active
+                10:00:02 Effect 0xb4001111 name=MiSound state=ACTIVE
+
+            Input thread 0xb4009999, name AudioIn_22, tid 3011, type 0 (RECORD):
+              Effect Chains:
+                1 effects for session 19
+                Effect 0xb4002000 name=Noise Suppression state=ACTIVE uuid=aaaa1111-2222-3333-4444-555555555555
+        """.trimIndent()
+
+        val report = AudioFlingerParser.parse(normalMusicDump)
+        val primary = report.primaryThread!!
+        assertEquals(AudioOutputDeviceType.SPEAKER, primary.outputDevice)
+        assertFalse("NormalMixer track (Flags 0x000) must not report FastMixer", primary.fastMixerActive)
+        assertTrue("INITIALIZED effect and Input/Local log effects must not count as active coloring DSP", report.coloringEffects.isEmpty())
+
+        val snap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(audioFlinger = report),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+        )
+        val afNode = snap.nodes.first { it.stage == PipelineNodeStage.AUDIO_FLINGER }
+        assertEquals("NormalMixer", afNode.secondaryMetric)
+        assertFalse(afNode.branchTags.contains("FastMixer"))
+
+        // Idle COLD_IDLE MixerThread must also report fastMixerActive = false & Standby
+        val idleDump = """
+            Output thread 0xb4007a10, name AudioOut_D, tid 2104, type 0 (MIXER):
+              Standby: yes
+              Output device: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              Sample rate: 48000 Hz
+              HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+              FastMixer command=COLD_IDLE writeSequence=0 framesWritten=0
+        """.trimIndent()
+        val idleReport = AudioFlingerParser.parse(idleDump)
+        assertFalse(idleReport.primaryThread!!.fastMixerActive)
+        val idleSnap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(audioFlinger = idleReport),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+        )
+        val idleAf = idleSnap.nodes.first { it.stage == PipelineNodeStage.AUDIO_FLINGER }
+        assertEquals("Standby", idleAf.secondaryMetric)
+        assertFalse(idleAf.branchTags.contains("FastMixer"))
+
+        // Real FAST track (Flags 0x004 = AUDIO_OUTPUT_FLAG_FAST) on MIXER MUST report fastMixerActive = true
+        val fastTrackDump = """
+            Output thread 0xb4007a10, name AudioOut_D, tid 2104, type 0 (MIXER):
+              Standby: no
+              Output device: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              Sample rate: 48000 Hz
+              HAL format: 0x5 (AUDIO_FORMAT_PCM_FLOAT)
+              Total latency (ms): 12
+              FastMixer command=MIX_WRITE writeSequence=88
+              1 Tracks of which 1 are active
+                Type     Id Active Client Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                MIXER   205    yes  15000      22      41 A  0x004 00000005 00000003  48000  3   1  2
+        """.trimIndent()
+        val fastReport = AudioFlingerParser.parse(fastTrackDump)
+        val fastPrimary = fastReport.primaryThread!!
+        assertTrue(fastPrimary.fastMixerActive)
+        assertEquals(12, fastPrimary.latencyMs)
+
+        // Mmap thread is recognized as MMAP and never reports FastMixer
+        val mmapDump = """
+            Mmap thread 0xb4008800, name AudioOut_35, tid 4412, type 5 (MMAP):
+              Standby: no
+              Output devices: [AUDIO_DEVICE_OUT_USB_DEVICE]
+              Sample rate: 96000 Hz
+              HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+              Latency: 6 ms
+        """.trimIndent()
+        val mmapReport = AudioFlingerParser.parse(mmapDump)
+        assertEquals(OutputThreadType.MMAP, mmapReport.primaryThread?.threadType)
+        assertEquals(AudioOutputDeviceType.USB_DAC, mmapReport.primaryThread?.outputDevice)
+        assertEquals(6, mmapReport.primaryThread?.latencyMs)
+        assertFalse(mmapReport.primaryThread!!.fastMixerActive)
+    }
 }

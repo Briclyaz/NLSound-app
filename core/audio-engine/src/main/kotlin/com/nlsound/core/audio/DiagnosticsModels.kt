@@ -72,6 +72,8 @@ data class AudioFlingerTrackInfo(
     val clientPid: Int? = null,
     val clientPackage: String = "",
     val clientAppLabel: String = "",
+    val isFastTrack: Boolean = false,
+    val hasExplicitFlags: Boolean = false,
 )
 
 @Serializable

@@ -149,23 +149,28 @@ object InfographicMath {
 
         val afMode = primary?.rawType?.ifBlank { "MIXER" } ?: "—"
         val afHealth = when {
-            !af.isAvailable -> PipelineNodeHealth.IDLE
+            !af.isAvailable || !isPlaying -> PipelineNodeHealth.IDLE
             af.isResampling -> PipelineNodeHealth.WARNING
             primary?.threadType in setOf(OutputThreadType.DIRECT, OutputThreadType.OFFLOAD, OutputThreadType.MMAP) ->
                 PipelineNodeHealth.OPTIMAL
             else -> PipelineNodeHealth.ACTIVE
         }
+        val afFastActive = isPlaying && primary?.fastMixerActive == true
         val afSecondary = when {
+            !af.isAvailable -> "—"
+            !isPlaying -> primary?.latencyMs?.let { "$it ms · Standby" } ?: "Standby"
             af.isResampling && af.resampledFromHz != null && af.resampledToHz != null ->
                 "${AudioFlingerParser.formatHz(af.resampledFromHz)} → ${AudioFlingerParser.formatHz(af.resampledToHz)}"
             primary?.latencyMs != null -> buildString {
                 append("${primary.latencyMs} ms")
-                if (primary.fastMixerActive) append(" · FastMixer")
+                if (afFastActive) append(" · FastMixer")
             }
-            else -> if (primary?.fastMixerActive == true) "FastMixer" else "—"
+            afFastActive -> "FastMixer"
+            primary?.threadType == OutputThreadType.MIXER -> "NormalMixer"
+            else -> "Active"
         }
         val afTags = buildList {
-            if (primary?.fastMixerActive == true) add("FastMixer")
+            if (afFastActive) add("FastMixer")
             if (af.isResampling) add("Resample")
             val activeCount = primary?.tracks?.count { it.isActive } ?: 0
             if (activeCount > 0) add("$activeCount track${if (activeCount > 1) "s" else ""}")

@@ -15,7 +15,7 @@ object AudioFlingerParser {
         val effects = mutableListOf<AudioFlingerEffectInfo>()
 
         val threadHeaderRegex = Regex(
-            """^\s*Output thread\s+(0x[0-9a-fA-F]+),\s*name\s+([^,]+),\s*tid\s+(\d+),\s*type\s+\d+\s*\(([^)]+)\)""",
+            """^\s*(?:Output|Mmap)\s+thread\s+(0x[0-9a-fA-F]+),\s*name\s+([^,]+),\s*tid\s+(\d+),\s*type\s+\d+\s*\(([^)]+)\)""",
             RegexOption.IGNORE_CASE,
         )
 
@@ -30,12 +30,12 @@ object AudioFlingerParser {
             }
         }
 
-        val seenKeys = effects.mapTo(HashSet()) { effectDedupKey(it) }
-        for (ef in parseEffectsInLines(lines)) {
+        val dedupedEffects = mutableListOf<AudioFlingerEffectInfo>()
+        val seenKeys = HashSet<String>()
+        for (ef in effects) {
             val k = effectDedupKey(ef)
-            if (k !in seenKeys) {
-                effects += ef
-                seenKeys += k
+            if (seenKeys.add(k)) {
+                dedupedEffects += ef
             }
         }
 
@@ -52,20 +52,28 @@ object AudioFlingerParser {
             .firstOrNull()
             ?: threads.firstOrNull()
 
-        val activeEffects = effects.filter { it.isEnabled }
+        val activeEffects = dedupedEffects.filter { it.isEnabled }
         val coloringEffects = activeEffects.filter { it.category != EffectCategory.VOLUME && it.category != EffectCategory.VOICE_CALL }
 
-        val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
-            ?: threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }
+        val activeTrackEntry = primary?.tracks?.firstOrNull { it.isActive }?.let { primary to it }
+            ?: threads.asSequence()
+                .mapNotNull { th -> th.tracks.firstOrNull { it.isActive }?.let { th to it } }
+                .firstOrNull()
+        val activeTrackThread = activeTrackEntry?.first
+        val activeTrack = activeTrackEntry?.second
         val trackRate = activeTrack?.sampleRateHz
-        val halRate = primary?.halSampleRateHz
-        val isResampling = trackRate != null && halRate != null && trackRate != halRate
+        val halRate = activeTrackThread?.halSampleRateHz
+        val isResampling = activeTrackThread != null &&
+            activeTrackThread.threadType != OutputThreadType.OFFLOAD &&
+            trackRate != null &&
+            halRate != null &&
+            trackRate != halRate
 
         return AudioFlingerReport(
             rawDump = trimmed,
             isAvailable = true,
             threads = threads,
-            effects = effects,
+            effects = dedupedEffects,
             primaryThread = primary,
             isPlaybackActive = threads.any { it.isActive || it.tracks.any { t -> t.isActive } },
             isResampling = isResampling,
@@ -114,7 +122,12 @@ object AudioFlingerParser {
             else -> OutputThreadType.UNKNOWN
         }
 
-        val joined = block.joinToString("\n")
+        // Exclude trailing `Local log:` history so past standby/device/FastMixer/effect events
+        // never pollute live thread state.
+        val localLogIdx = block.indexOfFirst { it.trim().startsWith("Local log", ignoreCase = true) }
+        val liveBlock = if (localLogIdx > 0) block.subList(0, localLogIdx) else block
+
+        val joined = liveBlock.joinToString("\n")
         val standby = Regex("""Standby:\s*(yes|no|true|false)""", RegexOption.IGNORE_CASE)
             .find(joined)?.groupValues?.get(1)?.lowercase()
         val isStandby = standby == "yes" || standby == "true"
@@ -132,23 +145,26 @@ object AudioFlingerParser {
                 .find(joined)?.groupValues?.get(1)?.toIntOrNull()
             ?: parseChannelsFromMask(joined)
 
-        val latencyMs = Regex("""Latency\s*\(ms\):\s*([0-9]+)""", RegexOption.IGNORE_CASE)
+        val latencyMs = Regex("""(?:Total\s+|HAL\s+|AudioStreamOut\s+)?Latency\s*\(ms\):\s*([0-9]+)""", RegexOption.IGNORE_CASE)
             .find(joined)?.groupValues?.get(1)?.toIntOrNull()
-            ?: Regex("""HAL latency\s*\(ms\):\s*([0-9]+)""", RegexOption.IGNORE_CASE)
+            ?: Regex("""(?:Total\s+|HAL\s+)?Latency:\s*([0-9]+)\s*ms\b""", RegexOption.IGNORE_CASE)
                 .find(joined)?.groupValues?.get(1)?.toIntOrNull()
 
-        val rawDevice = Regex("""Output device:\s*([^\n]+)""", RegexOption.IGNORE_CASE)
+        val rawDevice = Regex("""Output devices?:\s*([^\n]+)""", RegexOption.IGNORE_CASE)
             .find(joined)?.groupValues?.get(1)?.trim()
             ?: Regex("""Devices?:\s*([^\n]+)""", RegexOption.IGNORE_CASE)
                 .find(joined)?.groupValues?.get(1)?.trim().orEmpty()
 
         val outputDevice = classifyDevice(rawDevice)
-        val fastMixerActive = joined.contains("FastMixer", ignoreCase = true) &&
-            !joined.contains("FastMixer: none", ignoreCase = true)
-
-        val tracks = parseTracksInThread(block)
-        val effects = parseEffectsInLines(block)
+        val tracks = parseTracksInThread(liveBlock)
+        val effects = parseEffectsInThread(liveBlock)
         val active = !isStandby || tracks.any { it.isActive }
+        val fastMixerActive = resolveFastMixerActive(
+            threadType = threadType,
+            isThreadActive = active,
+            liveBlock = liveBlock,
+            tracks = tracks,
+        )
 
         return AudioFlingerThreadInfo(
             name = name,
@@ -180,8 +196,11 @@ object AudioFlingerParser {
             """(?:0x[0-9a-fA-F]+|AUDIO_FORMAT_[0-9A-Z_]+|PCM_[0-9A-Z_]+|\b(?:FLOAT|MP3|AAC|FLAC|OPUS|VORBIS|ALAC|EAC3|AC3)\b)""",
             RegexOption.IGNORE_CASE,
         )
-        // Android 12-16 dumpsys prints 8-digit hex audio_format_t (e.g. 00000001, 00000005, 04000000) before Chn mask
-        val hex8FormatRegex = Regex("""\b([0-9a-fA-F]{8})\s+[0-9a-fA-F]{8}\s+\d{4,6}\b""")
+        // Android 12-16 dumpsys prints 8-digit hex audio_format_t (e.g. 00000001, 00000005, 04000000) before Chn mask,
+        // preceded by 0xNNN track Flags where bit 0x4 = AUDIO_OUTPUT_FLAG_FAST, followed directly by SRate.
+        val flagsAndHex8FormatRegex = Regex("""\b0x([0-9a-fA-F]{1,4})\s+([0-9a-fA-F]{8})\s+[0-9a-fA-F]{8}\s+(\d{4,6})\b""")
+        val hex8FormatRegex = Regex("""\b([0-9a-fA-F]{8})\s+[0-9a-fA-F]{8}\s+(\d{4,6})\b""")
+        val leadingFastTypeRegex = Regex("""^(?:F|FAST)\b""", RegexOption.IGNORE_CASE)
 
         for (line in block) {
             val t = line.trim()
@@ -208,7 +227,11 @@ object AudioFlingerParser {
                 }
 
                 val activeMatch = activeTokenRegex.find(t)
-                val rateMatch = rateRegex.find(t)?.groupValues?.get(1)?.toIntOrNull()
+                val flagsAndFmt = flagsAndHex8FormatRegex.find(t)
+                val hex8Only = if (flagsAndFmt == null) hex8FormatRegex.find(t) else null
+                val rateMatch = flagsAndFmt?.groupValues?.get(3)?.toIntOrNull()
+                    ?: hex8Only?.groupValues?.get(2)?.toIntOrNull()
+                    ?: rateRegex.findAll(t).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
                 if (activeMatch != null || rateMatch != null) {
                     val isAct = activeMatch?.groupValues?.get(1).equals("yes", ignoreCase = true)
                     // Right after "yes"/"no" is the Client PID column on Android 10–16
@@ -218,7 +241,10 @@ object AudioFlingerParser {
                         tokens.firstOrNull()?.toIntOrNull()?.takeIf { it > 0 }
                     } else null
 
-                    val hex8Match = hex8FormatRegex.find(t)?.groupValues?.get(1)
+                    val flagsInt = flagsAndFmt?.groupValues?.get(1)?.toIntOrNull(16)
+                    val hex8Match = flagsAndFmt?.groupValues?.get(2) ?: hex8Only?.groupValues?.get(1)
+                    val isFast = leadingFastTypeRegex.containsMatchIn(t) ||
+                        (flagsInt != null && (flagsInt and 0x4) != 0)
                     val formatRaw = hex8Match ?: explicitFormatRegex.find(t)?.value.orEmpty()
                     val (_, fmtLabel) = parseBitDepth(formatRaw)
                     tracks += AudioFlingerTrackInfo(
@@ -227,11 +253,63 @@ object AudioFlingerParser {
                         formatLabel = fmtLabel,
                         rawLine = t,
                         clientPid = clientPid,
+                        isFastTrack = isFast,
+                        hasExplicitFlags = flagsInt != null || leadingFastTypeRegex.containsMatchIn(t),
                     )
                 }
             }
         }
         return tracks
+    }
+
+    /**
+     * Determines whether `FastMixer` is genuinely servicing active low-latency (`AUDIO_OUTPUT_FLAG_FAST`)
+     * audio on a [OutputThreadType.MIXER] thread.
+     *
+     * Prevents false positives from:
+     * - Non-MIXER threads (`DIRECT`, `OFFLOAD`, `MMAP`, `SPATIALIZER`, `DUPLICATING`)
+     * - Idle FastMixer dump lines (`COLD_IDLE`, `HOT_IDLE`, `IDLE`, `INIT`, `EXIT`, `none`, `disabled`)
+     * - NormalMixer playback where all active tracks have explicit flags without `AUDIO_OUTPUT_FLAG_FAST` (`0x4`)
+     */
+    private fun resolveFastMixerActive(
+        threadType: OutputThreadType,
+        isThreadActive: Boolean,
+        liveBlock: List<String>,
+        tracks: List<AudioFlingerTrackInfo>,
+    ): Boolean {
+        if (threadType != OutputThreadType.MIXER || !isThreadActive) return false
+
+        val activeTracks = tracks.filter { it.isActive }
+        if (activeTracks.any { it.isFastTrack }) return true
+
+        // If active tracks are present and every active track carries explicit flags/type without FAST (0x4),
+        // audio is running through NormalMixer (even if FastMixer's pipe thread reports MIX_WRITE).
+        if (activeTracks.isNotEmpty() && activeTracks.all { it.hasExplicitFlags }) return false
+
+        val fastLines = liveBlock.filter { it.contains("FastMixer", ignoreCase = true) }
+        if (fastLines.isEmpty()) return false
+
+        val idleRegex = Regex(
+            """\b(?:COLD_IDLE|HOT_IDLE|IDLE|INIT|EXIT|NONE|DISABLED|INACTIVE)\b|not\s+running""",
+            RegexOption.IGNORE_CASE,
+        )
+        val activeRegex = Regex(
+            """FastMixer\s*:\s*active\b|\bstate\s*[:=]\s*ACTIVE\b|\bcommand\s*=\s*MIX_WRITE(?:_POST)?\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val zeroFastTracksRegex = Regex("""(?:activeFastTracks|fastTracks)\s*[:=]\s*0\b""", RegexOption.IGNORE_CASE)
+
+        return fastLines.any { line ->
+            activeRegex.containsMatchIn(line) &&
+                !idleRegex.containsMatchIn(line) &&
+                !zeroFastTracksRegex.containsMatchIn(line)
+        }
+    }
+
+    private fun parseEffectsInThread(liveBlock: List<String>): List<AudioFlingerEffectInfo> {
+        val effectsStart = liveBlock.indexOfFirst { it.trim().startsWith("Effect Chains", ignoreCase = true) }
+        if (effectsStart < 0) return emptyList()
+        return parseEffectsInLines(liveBlock.subList(effectsStart, liveBlock.size))
     }
 
     private fun parseEffectsInLines(lines: List<String>): List<AudioFlingerEffectInfo> {
@@ -271,10 +349,16 @@ object AudioFlingerParser {
                 contextSlice.contains("DISABLED", ignoreCase = true) -> false
                 contextSlice.contains("BYPASSED", ignoreCase = true) -> false
                 contextSlice.contains("SUSPENDED", ignoreCase = true) -> false
+                contextSlice.contains("INITIALIZED", ignoreCase = true) -> false
+                contextSlice.contains("STOPPED", ignoreCase = true) -> false
+                contextSlice.contains("STOPPING", ignoreCase = true) -> false
+                contextSlice.contains("DESTROYED", ignoreCase = true) -> false
+                contextSlice.contains("state=0", ignoreCase = true) -> false
                 contextSlice.contains("ENABLED", ignoreCase = true) -> true
                 contextSlice.contains("ACTIVE", ignoreCase = true) -> true
+                contextSlice.contains("STARTING", ignoreCase = true) -> true
                 contextSlice.contains("state=1", ignoreCase = true) -> true
-                else -> !contextSlice.contains("off", ignoreCase = true)
+                else -> false
             }
 
             val (brandLabel, category) = classifyEffect(name)
@@ -435,6 +519,7 @@ object AudioFlingerParser {
 
     private fun classifyDevice(raw: String): AudioOutputDeviceType {
         val low = raw.lowercase()
+        val hexMask = Regex("""0x([0-9a-f]+)""").find(low)?.groupValues?.get(1)?.toLongOrNull(16)
         return when {
             low.contains("usb") -> AudioOutputDeviceType.USB_DAC
             low.contains("a2dp") -> AudioOutputDeviceType.BLUETOOTH_A2DP
@@ -443,6 +528,13 @@ object AudioFlingerParser {
             low.contains("hdmi") || low.contains("aux_digital") -> AudioOutputDeviceType.HDMI
             low.contains("earpiece") -> AudioOutputDeviceType.EARPIECE
             low.contains("speaker") -> AudioOutputDeviceType.SPEAKER
+            hexMask != null && (hexMask and 0x04004000L) != 0L -> AudioOutputDeviceType.USB_DAC
+            hexMask != null && (hexMask and 0x20000000L) != 0L -> AudioOutputDeviceType.BLUETOOTH_BLE
+            hexMask != null && (hexMask and 0x00000380L) != 0L -> AudioOutputDeviceType.BLUETOOTH_A2DP
+            hexMask != null && (hexMask and 0x0000000CL) != 0L -> AudioOutputDeviceType.WIRED_HEADPHONE
+            hexMask != null && (hexMask and 0x00000400L) != 0L -> AudioOutputDeviceType.HDMI
+            hexMask != null && (hexMask and 0x00000002L) != 0L -> AudioOutputDeviceType.SPEAKER
+            hexMask != null && (hexMask and 0x00000001L) != 0L -> AudioOutputDeviceType.EARPIECE
             else -> AudioOutputDeviceType.OTHER
         }
     }
