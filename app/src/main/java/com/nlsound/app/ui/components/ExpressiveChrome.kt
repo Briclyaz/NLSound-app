@@ -57,6 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
@@ -75,6 +76,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -709,12 +711,16 @@ fun ExpressiveSegmentedColumn(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalUiStyle.current == AppUiStyle.MIUIX) {
+        val miuixContentColor = MaterialTheme.colorScheme.onSurface
         MiuixCard(
             modifier = modifier.fillMaxWidth(),
             cornerRadius = 16.dp,
             insideMargin = PaddingValues(0.dp),
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(LocalContentColor provides miuixContentColor) {
+                content()
+            }
+        }
         return
     }
     val style = LocalSurfaceStyle.current
@@ -1186,6 +1192,7 @@ fun BentoCard(
         } else {
             Modifier.fillMaxWidth().padding(contentPadding)
         }
+        val miuixContentColor = MaterialTheme.colorScheme.onSurface
         if (onClick != null) {
             MiuixCard(
                 modifier = modifier,
@@ -1198,7 +1205,9 @@ fun BentoCard(
                     onClick()
                 },
             ) {
-                Column(modifier = innerMod, content = content)
+                CompositionLocalProvider(LocalContentColor provides miuixContentColor) {
+                    Column(modifier = innerMod, content = content)
+                }
             }
         } else {
             MiuixCard(
@@ -1207,7 +1216,9 @@ fun BentoCard(
                 insideMargin = PaddingValues(0.dp),
                 colors = MiuixCardDefaults.defaultColors(color = miuixBg),
             ) {
-                Column(modifier = innerMod, content = content)
+                CompositionLocalProvider(LocalContentColor provides miuixContentColor) {
+                    Column(modifier = innerMod, content = content)
+                }
             }
         }
         return
@@ -1406,35 +1417,38 @@ fun AppAdaptiveDialog(
     isDestructive: Boolean = false,
 ) {
     if (LocalUiStyle.current == AppUiStyle.MIUIX) {
+        val miuixContentColor = MaterialTheme.colorScheme.onSurface
         MiuixWindowDialog(
             show = true,
             title = title,
             summary = text,
             onDismissRequest = onDismiss,
         ) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MiuixTextButton(
-                    text = dismissLabel,
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                )
-                MiuixTextButton(
-                    text = confirmLabel,
-                    onClick = onConfirm,
-                    colors = if (isDestructive) {
-                        MiuixButtonDefaults.textButtonColors(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            textColor = MaterialTheme.colorScheme.error,
-                        )
-                    } else {
-                        MiuixButtonDefaults.textButtonColorsPrimary()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+            CompositionLocalProvider(LocalContentColor provides miuixContentColor) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MiuixTextButton(
+                        text = dismissLabel,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MiuixTextButton(
+                        text = confirmLabel,
+                        onClick = onConfirm,
+                        colors = if (isDestructive) {
+                            MiuixButtonDefaults.textButtonColors(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                textColor = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            MiuixButtonDefaults.textButtonColorsPrimary()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     } else {
@@ -1481,15 +1495,18 @@ fun AppAdaptiveBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalUiStyle.current == AppUiStyle.MIUIX) {
+        val miuixContentColor = MaterialTheme.colorScheme.onSurface
         MiuixWindowBottomSheet(
             show = true,
             title = title,
             onDismissRequest = onDismissRequest,
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                content = content,
-            )
+            CompositionLocalProvider(LocalContentColor provides miuixContentColor) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = content,
+                )
+            }
         }
     } else {
         val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
