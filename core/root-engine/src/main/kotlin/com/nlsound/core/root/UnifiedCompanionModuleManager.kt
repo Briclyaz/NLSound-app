@@ -57,7 +57,7 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("""FORCE_FLAG="${RootPaths.INTEGRITY_FORCE_PRIORITY_FILE}"""")
         sb.appendLine("""ALERT_FILE="${RootPaths.INTEGRITY_BOOT_ALERT_FILE}"""")
         sb.appendLine("""LAST_BOOT_FILE="${RootPaths.INTEGRITY_LAST_BOOT_CHECK_FILE}"""")
-        sb.appendLine("""export PATH="${'$'}MODDIR/system/bin:/system/bin:/vendor/bin:${'$'}PATH"""")
+        sb.appendLine("""export PATH="${'$'}MODDIR/bin:/system/bin:/vendor/bin:${'$'}PATH"""")
         sb.appendLine()
         sb.appendLine("""until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do""")
         sb.appendLine("  sleep 3")
@@ -191,6 +191,7 @@ class UnifiedCompanionModuleManager(
         state: SynthesizedState,
         removedOverlayPaths: List<String>,
         hotBindMountXml: Boolean,
+        cleanStaleOverlays: Boolean = false,
     ): Boolean {
         if (backend.isReadOnlyDemo) return false
         val modDir = RootPaths.COMPANION_DIR
@@ -204,7 +205,7 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive(RootPaths.INTEGRITY_BOOT_ALERT_FILE)
         backend.writeText(RootPaths.BOOT_ATTEMPTS_FILE, "0", "0600")
 
-        val deployedTinymix = "$modDir/system/bin/tinymix_ext"
+        val deployedTinymix = "$modDir/bin/tinymix_ext"
         if (backend.tinymixPath.startsWith("/") && backend.tinymixPath != deployedTinymix) {
             backend.copyFile(backend.tinymixPath, deployedTinymix)
             backend.exec(
@@ -224,15 +225,26 @@ class UnifiedCompanionModuleManager(
             backend.deleteRecursive(overlayFull)
         }
 
-        // Heal any legacy /etc/permissions overlays that can break system_server allowlists on Pixel/Android 14-17
-        backend.deleteRecursive("$modDir/system/etc/permissions")
-        backend.deleteRecursive("$modDir/system/vendor/etc/permissions")
-        backend.deleteRecursive("$modDir/system/product/etc/permissions")
-        backend.deleteRecursive("$modDir/system/system_ext/etc/permissions")
+        // During a clean rebuild from scratch, prune EVERY existing overlay file in `$modDir/extra_partitions`
+        // that is no longer part of `state.files` (preserving only the active Dolby XML target).
+        if (cleanStaleOverlays) {
+            val extraRoot = "$modDir/extra_partitions"
+            val desiredPaths = state.files.keys
+            val existingOverlayFiles = collectFilesRecursively(backend, extraRoot)
+            for (overlayFile in existingOverlayFiles) {
+                val origPath = overlayFile.removePrefix(extraRoot)
+                if (origPath.isBlank() || origPath == protectedDolbyTarget || origPath in desiredPaths) continue
+                unmountTarget(backend, origPath)
+                backend.deleteRecursive(overlayFile)
+            }
+            backend.exec("find ${shellQuote(extraRoot)} -type d -empty -delete 2>/dev/null || true")
+        }
 
-        // Remove any legacy system/vendor overlay tree so KernelSU/HybridMount never mounts OverlayFS
-        // over /vendor/etc (all /vendor files use file-level bind-mounts via extra_partitions/vendor).
-        backend.deleteRecursive("$modDir/system/vendor")
+        // Remove the ENTIRE legacy `$modDir/system` tree so KernelSU / Magisk / APatch NEVER mounts
+        // directory-level OverlayFS over `/system/etc` (which strips privapp-permissions on HyperOS 3 /
+        // Android 16 and breaks ScreenRecorder), `/system/bin`, or `/vendor/etc` (Camera/CamX).
+        // Every patched audio config is bind-mounted individually from `$modDir/extra_partitions/...`.
+        backend.deleteRecursive("$modDir/system")
 
         // Heal any legacy camera/codec-impacting overlays (media_codecs*audio.xml, microphone_characteristics*.xml):
         // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder recovers cleanly.
@@ -318,13 +330,8 @@ class UnifiedCompanionModuleManager(
         // Clear Dolby overlay state cleanly as well
         backend.clearDolbyOverlayOnly()
 
-        backend.deleteRecursive("$modDir/system/vendor")
-        backend.deleteRecursive("$modDir/system/product")
-        backend.deleteRecursive("$modDir/system/system_ext")
-        backend.deleteRecursive("$modDir/system/odm")
-        backend.deleteRecursive("$modDir/system/my_product")
-        backend.deleteRecursive("$modDir/system/mi_ext")
-        backend.deleteRecursive("$modDir/system/etc")
+        backend.deleteRecursive("$modDir/system")
+        backend.deleteRecursive("$modDir/bin")
         backend.deleteRecursive("$modDir/extra_partitions")
         backend.deleteRecursive(RootPaths.USB_MIC_STATE_FILE)
         backend.deleteRecursive(RootPaths.USB_MIC_MOUNTS_FILE)
@@ -372,5 +379,29 @@ class UnifiedCompanionModuleManager(
     suspend fun rebootDevice(backend: RootBackend) {
         if (backend.isReadOnlyDemo) return
         backend.exec("svc power reboot || reboot")
+    }
+
+    private suspend fun collectFilesRecursively(
+        backend: RootBackend,
+        rootDir: String,
+        maxDepth: Int = 8,
+    ): List<String> {
+        if (!backend.isDirectory(rootDir)) return emptyList()
+        val out = mutableListOf<String>()
+        suspend fun walk(dir: String, depth: Int) {
+            if (depth > maxDepth) return
+            val entries = backend.listDir(dir)
+            for (name in entries) {
+                if (name.isBlank() || name == "." || name == "..") continue
+                val child = "$dir/$name"
+                if (backend.isDirectory(child)) {
+                    walk(child, depth + 1)
+                } else {
+                    out += child
+                }
+            }
+        }
+        walk(rootDir, 0)
+        return out
     }
 }

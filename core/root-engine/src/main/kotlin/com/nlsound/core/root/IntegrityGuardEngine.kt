@@ -122,18 +122,17 @@ class IntegrityGuardEngine(
         val hasDolbyOverlay = dolbyTarget.isNotEmpty() && dolbyPayloadBytes != null && dolbyPayloadBytes.isNotEmpty()
         if (hasDolbyOverlay) {
             val dolbySha = dolbyPayloadBytes.sha256Hex()
-            val relNoSlash = dolbyTarget.removePrefix("/")
-            val systemRel = if (relNoSlash.startsWith("system/")) relNoSlash else "system/$relNoSlash"
+            val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget).first.removePrefix("/")
             moduleFiles[".dolby_payload.xml"] = dolbySha
-            if (backend.exists("$modDir/$systemRel")) {
-                moduleFiles[systemRel] = dolbySha
+            if (backend.exists("$modDir/$normalizedRel")) {
+                moduleFiles[normalizedRel] = dolbySha
             }
             if (dolbyTarget !in seenTargets) {
                 val prevDolbyStock = loadManifest(backend).managedTargets
                     .firstOrNull { it.targetPath == dolbyTarget }?.stockSha256.orEmpty()
                 targets += IntegrityManifestFileEntry(
                     targetPath = dolbyTarget,
-                    overlayRelPath = systemRel,
+                    overlayRelPath = normalizedRel,
                     expectedSha256 = dolbySha,
                     stockSha256 = prevDolbyStock,
                     isDolby = true,
@@ -674,9 +673,8 @@ class IntegrityGuardEngine(
         val dolbyTarget = backend.readText(RootPaths.DOLBY_TARGET_PATH_FILE)?.trim().orEmpty()
         val dolbyPayload = backend.readBytes(RootPaths.DOLBY_PAYLOAD_FILE)
         if (dolbyTarget.isNotEmpty() && dolbyPayload != null && dolbyPayload.isNotEmpty()) {
-            val relNoSlash = dolbyTarget.removePrefix("/")
-            val systemRel = if (relNoSlash.startsWith("system/")) relNoSlash else "system/$relNoSlash"
-            val overlayPath = "$modDir/$systemRel"
+            val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget).first.removePrefix("/")
+            val overlayPath = "$modDir/$normalizedRel"
             backend.writeBytes(overlayPath, dolbyPayload, "0644")
             companionManager.unmountTarget(backend, dolbyTarget)
             backend.cloneSelinuxContext(dolbyTarget, overlayPath)

@@ -948,11 +948,11 @@ object PureKotlinRootOps {
             overlayTarget.parentFile?.mkdirs()
             overlayTarget.writeBytes(content)
 
-            // Clean any legacy system/vendor mirror of the same file
-            val legacyRel = targetXmlPath.removePrefix("/")
-            val legacySystemFile = File(modRoot, if (legacyRel.startsWith("system/")) legacyRel else "system/$legacyRel")
-            if (legacySystemFile.absolutePath != overlayTarget.absolutePath && legacySystemFile.exists()) {
-                legacySystemFile.delete()
+            // Clean any legacy $MODDIR/system tree so KernelSU/Magisk never mounts directory OverlayFS
+            // over /system/etc (which strips privapp-permissions on HyperOS 3 / Android 16) or /vendor/etc.
+            val legacySystemDir = File(modRoot, "system")
+            if (legacySystemDir.exists()) {
+                legacySystemDir.deleteRecursively()
             }
 
             // Canonical payload for adaptive post-fs-data.sh fallback
