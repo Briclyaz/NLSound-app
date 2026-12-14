@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -101,7 +102,6 @@ import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar as MiuixFloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator as MiuixInfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
@@ -217,6 +217,7 @@ fun ExpressiveFloatingToolbar(
         val backdrop = LocalMiuixBackdrop.current
         val pillShape = RoundedCornerShape(28.dp)
         val blurBg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (backdrop != null) 0.72f else 0.96f)
+        val dividerColor = MiuixTheme.colorScheme.dividerLine
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -229,9 +230,14 @@ fun ExpressiveFloatingToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    MiuixFloatingNavigationBar(
-                        modifier = if (backdrop != null) {
+                // Render the MiuiX floating pill directly instead of `MiuixFloatingNavigationBar`:
+                // MiuixFloatingNavigationBar unconditionally adds `26.dp + WindowInsets.navigationBars.bottom`
+                // (even when `defaultWindowInsetsPadding = false`), which stacked with our outer
+                // `navigationBarsPadding()` and pushed the navbar far up from the bottom of the screen.
+                val pillModifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (backdrop != null) {
                             Modifier.textureBlur(
                                 backdrop = backdrop,
                                 shape = pillShape,
@@ -241,64 +247,59 @@ fun ExpressiveFloatingToolbar(
                                 ),
                             )
                         } else {
-                            Modifier
+                            Modifier.background(blurBg, pillShape)
                         },
-                        color = if (backdrop != null) Color.Transparent else blurBg,
-                        cornerRadius = 28.dp,
-                        horizontalOutSidePadding = 0.dp,
-                        defaultWindowInsetsPadding = false,
-                    ) {
-                        Row(
+                    )
+                    .border(width = 0.75.dp, color = dividerColor, shape = pillShape)
+                    .clip(pillShape)
+
+                Row(
+                    modifier = pillModifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEach { item ->
+                        val selected = item.id == selectedId
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            label = "miuixNavTint",
+                        )
+                        val activeBg by animateColorAsState(
+                            targetValue = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                            label = "miuixNavBg",
+                        )
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            items.forEach { item ->
-                                val selected = item.id == selectedId
-                                val tint by animateColorAsState(
-                                    targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    label = "miuixNavTint",
-                                )
-                                val activeBg by animateColorAsState(
-                                    targetValue = if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
-                                    label = "miuixNavBg",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(activeBg)
-                                        .clickable(
-                                            role = Role.Tab,
-                                            onClick = {
-                                                if (!selected) {
-                                                    haptics.click()
-                                                    onSelect(item.id)
-                                                }
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = item.icon,
-                                            contentDescription = item.label,
-                                            tint = tint,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                        if (item.badgeCount > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MiuixTheme.colorScheme.primary),
-                                            )
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(activeBg)
+                                .clickable(
+                                    role = Role.Tab,
+                                    onClick = {
+                                        if (!selected) {
+                                            haptics.click()
+                                            onSelect(item.id)
                                         }
-                                    }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                if (item.badgeCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MiuixTheme.colorScheme.primary),
+                                    )
                                 }
                             }
                         }
