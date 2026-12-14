@@ -300,8 +300,13 @@ fun BackupConfirmSheet(
     onConfirm: () -> Unit,
 ) {
     val palette = LocalStatusPalette.current
-    val files = remember(pending.plan) {
-        pending.plan.fileChanges.filter { it.action != "REMOVED_OVERLAY" }.map { it.originalPath }
+    val files = remember(pending.plan, pending.unbackedFilePaths) {
+        pending.unbackedFilePaths.ifEmpty {
+            pending.plan.fileChanges
+                .filter { it.action != "REMOVED_OVERLAY" }
+                .map { it.originalPath }
+                .distinct()
+        }
     }
 
     AppAdaptiveBottomSheet(

@@ -76,6 +76,7 @@ data class PendingBackupConfirmation(
     val trigger: TransactionTrigger,
     val summary: String,
     val hotRestartAudio: Boolean,
+    val unbackedFilePaths: List<String> = emptyList(),
     val isApplying: Boolean = false,
     val progressDone: Int = 0,
     val progressTotal: Int = 0,
@@ -428,8 +429,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestApplyPendingPlan(summary: String, hotRestartAudio: Boolean) {
         viewModelScope.launch {
             val plan = _uiState.value.pendingPlan ?: rebuildPendingPlan() ?: return@launch
-            val filePaths = plan.fileChanges.filter { it.action != "REMOVED_OVERLAY" }.map { it.originalPath }
+            val filePaths = plan.fileChanges
+                .filter { it.action != "REMOVED_OVERLAY" }
+                .map { it.originalPath }
+                .distinct()
             if (filePaths.isEmpty()) {
+                executePlanDirectly(plan, TransactionTrigger.MANUAL, summary, hotRestartAudio)
+                return@launch
+            }
+            val unbackedPaths = withContext(Dispatchers.IO) {
+                container.publicBackupManager.findUnbackedStockFiles(backend, filePaths)
+            }
+            if (unbackedPaths.isEmpty()) {
                 executePlanDirectly(plan, TransactionTrigger.MANUAL, summary, hotRestartAudio)
             } else {
                 _uiState.update {
@@ -440,7 +451,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             trigger = TransactionTrigger.MANUAL,
                             summary = summary,
                             hotRestartAudio = hotRestartAudio,
-                            progressTotal = filePaths.size,
+                            unbackedFilePaths = unbackedPaths,
+                            progressTotal = unbackedPaths.size,
                         ),
                     )
                 }
@@ -456,7 +468,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pending = _uiState.value.pendingBackupConfirmation ?: return
         if (pending.isApplying) return
         viewModelScope.launch {
-            val filePaths = pending.plan.fileChanges.filter { it.action != "REMOVED_OVERLAY" }.map { it.originalPath }
+            val filePaths = pending.unbackedFilePaths.ifEmpty {
+                pending.plan.fileChanges
+                    .filter { it.action != "REMOVED_OVERLAY" }
+                    .map { it.originalPath }
+                    .distinct()
+            }
             _uiState.update {
                 it.copy(
                     pendingBackupConfirmation = pending.copy(isApplying = true, errorText = null, progressDone = 0, progressTotal = filePaths.size),

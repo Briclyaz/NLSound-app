@@ -73,6 +73,36 @@ class PublicBackupManager(
         )
     }
 
+    /**
+     * Returns the subset of [filePaths] that do NOT yet have a valid, SHA-256-verified stock
+     * original stored under `<backupRoot>/stock` and recorded in `stock/manifest.json`.
+     */
+    suspend fun findUnbackedStockFiles(
+        backend: RootBackend,
+        filePaths: List<String>,
+    ): List<String> {
+        val uniquePaths = filePaths.map { it.trim() }.filter { it.startsWith("/") }.distinct()
+        if (uniquePaths.isEmpty()) return emptyList()
+
+        val root = resolveExistingRoot(backend) ?: return uniquePaths
+        val stockRoot = "$root/stock"
+        val stockManifest = readManifest(backend, "$stockRoot/manifest.json") ?: return uniquePaths
+        val entriesByPath = stockManifest.files.associateBy { it.systemPath }
+
+        return uniquePaths.filter { sysPath ->
+            val entry = entriesByPath[sysPath] ?: return@filter true
+            if (entry.sha256.isBlank() || entry.sizeBytes < 0L) return@filter true
+            val relPath = entry.relativePath.ifBlank { sysPath.trimStart('/') }
+            val stockTarget = "$stockRoot/$relPath"
+            !backend.exists(stockTarget) || !verifyWrittenFile(backend, stockTarget, entry.sha256, entry.sizeBytes.toInt())
+        }
+    }
+
+    suspend fun areStockFilesBackedUp(
+        backend: RootBackend,
+        filePaths: List<String>,
+    ): Boolean = findUnbackedStockFiles(backend, filePaths).isEmpty()
+
     suspend fun backupFilesBeforeApply(
         backend: RootBackend,
         filePaths: List<String>,

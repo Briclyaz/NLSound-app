@@ -196,6 +196,34 @@ class UnifiedRootEngineTest {
     }
 
     @Test
+    fun findUnbackedStockFilesSkipsPromptOnceVerifiedAndRechecksNewOrCorruptedFiles() = runTest {
+        val backend = FakeRootBackend()
+        val mixerPath = "/vendor/etc/mixer_paths.xml"
+        val policyPath = "/vendor/etc/audio_policy_configuration.xml"
+        backend.files[mixerPath] = "<mixer/>".toByteArray()
+        backend.files[policyPath] = "<policy/>".toByteArray()
+
+        val mgr = PublicBackupManager()
+
+        // Before any backup: all requested files are reported unbacked
+        assertEquals(listOf(mixerPath), mgr.findUnbackedStockFiles(backend, listOf(mixerPath)))
+        assertFalse(mgr.areStockFilesBackedUp(backend, listOf(mixerPath)))
+
+        // After backing up mixer_paths.xml: subsequent checks report empty (skip backup prompt)
+        val res1 = mgr.backupFilesBeforeApply(backend, listOf(mixerPath), "test_device", "initial")
+        assertTrue(res1.success)
+        assertTrue(mgr.findUnbackedStockFiles(backend, listOf(mixerPath)).isEmpty())
+        assertTrue(mgr.areStockFilesBackedUp(backend, listOf(mixerPath)))
+
+        // When a new tweak touches a brand-new stock file, only the new file is unbacked
+        assertEquals(listOf(policyPath), mgr.findUnbackedStockFiles(backend, listOf(mixerPath, policyPath)))
+
+        // If the backed-up stock file on storage is corrupted or removed, it is flagged again
+        backend.files["/storage/emulated/0/NLSound/backups/stock/vendor/etc/mixer_paths.xml"] = "<corrupt/>".toByteArray()
+        assertEquals(listOf(mixerPath), mgr.findUnbackedStockFiles(backend, listOf(mixerPath)))
+    }
+
+    @Test
     fun transactionExecutorAndUnifiedFullStockRestoreRevertSystemAndDolbyCleanly() = runTest {
         val backend = FakeRootBackend()
         val stockMixer = """
