@@ -266,13 +266,14 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Spacer(Modifier.height(10.dp))
-                        val langTags = listOf("", "ru", "en")
-                        val langIdx = langTags.indexOf(uiState.languageTag.lowercase()).coerceAtLeast(0)
+                        val langTags = listOf("", "ru", "en", "zh-CN")
+                        val langIdx = langTags.indexOfFirst { it.equals(uiState.languageTag, ignoreCase = true) }.coerceAtLeast(0)
                         ExpressiveConnectedToggleGroup(
                             options = listOf(
                                 stringResource(R.string.settings_lang_system),
                                 "Русский",
                                 "English",
+                                "中文",
                             ),
                             selectedIndex = langIdx,
                             onSelected = { idx -> onSetLanguageTag(langTags[idx]) },
