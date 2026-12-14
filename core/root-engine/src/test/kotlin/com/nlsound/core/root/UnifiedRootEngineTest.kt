@@ -321,4 +321,154 @@ class UnifiedRootEngineTest {
         assertTrue(relabelCmd.contains("stat -c %C"))
         assertTrue(relabelCmd.contains("ls -dZ"))
     }
+
+    @Test
+    fun cleanRebuildPrunesStaleOverlaysPropsAndPackagesWhilePreservingDolby() = runTest {
+        val backend = FakeRootBackend()
+        val stockMixer = """
+            <mixer>
+                <ctl name="RX_RX0 Digital Volume" value="84" />
+                <path name="speaker">
+                    <ctl name="RX_RX0 Digital Volume" value="84" />
+                </path>
+            </mixer>
+        """.trimIndent()
+        backend.files["/vendor/etc/mixer_paths.xml"] = stockMixer.toByteArray()
+        backend.files["/vendor/etc/dolby/dax-default.xml"] = "<dolby/>".toByteArray()
+        backend.enabledPackages += "com.legacy.stale.eq"
+
+        // Simulate stale artifacts left over from an older NLSound app version
+        val modDir = RootPaths.COMPANION_DIR
+        val dolbyOverlay = "$modDir/extra_partitions/vendor/etc/dolby/dax-default.xml"
+        backend.files[RootPaths.DOLBY_TARGET_PATH_FILE] = "/vendor/etc/dolby/dax-default.xml".toByteArray()
+        backend.files[RootPaths.DOLBY_PAYLOAD_FILE] = "<dolby patched='1'/>".toByteArray()
+        backend.files[dolbyOverlay] = "<dolby patched='1'/>".toByteArray()
+        backend.files["$modDir/extra_partitions/vendor/etc/stale_old.xml"] = "<stale/>".toByteArray()
+        backend.files["$modDir/system/etc/audio_effects.xml"] = "<legacy_overlayfs/>".toByteArray()
+        backend.props["persist.vendor.audio.stale_old"] = "true"
+
+        val baselineStore = BaselineStore()
+        val meta = baselineStore.loadMeta(backend)
+        meta.originalProps["persist.vendor.audio.stale_old"] = null
+        meta.originallyEnabledPackages += "com.legacy.stale.eq"
+        meta.disabledByUsPackages += "com.legacy.stale.eq"
+        backend.enabledPackages -= "com.legacy.stale.eq"
+        baselineStore.saveMeta(backend, meta)
+
+        val hw = DeviceHardwareProfile(
+            deviceCodename = "test_clean_reapply",
+            inventory = AudioFileInventory(
+                mixerPaths = listOf("/vendor/etc/mixer_paths.xml"),
+            ),
+            capabilities = AudioCapabilities(
+                hasRxVolumeControl = true,
+                stockRxVolume = 84,
+                rxVolumeMin = 60,
+                rxVolumeMax = 120,
+                rxSafeCap = 100,
+            ),
+        )
+
+        val companion = UnifiedCompanionModuleManager()
+        val planner = PatchPlanner()
+        val executor = TransactionExecutor(
+            auditRecorder = null,
+            baselineStore = baselineStore,
+            companionManager = companion,
+        )
+
+        val activeCfg = TweakConfig(mediaVolumeGain = 94)
+        val plan = planner.buildPlan(
+            hw = hw,
+            previousConfig = TweakConfig(),
+            targetConfig = activeCfg,
+            baselineMeta = baselineStore.loadMeta(backend),
+            expertMode = true,
+            stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+        ).copy(requiresReboot = true)
+
+        val res = executor.execute(
+            backend = backend,
+            plan = plan,
+            trigger = TransactionTrigger.CLEAN_REAPPLY,
+            summary = "Clean reapply",
+            hotRestartAudio = false,
+            cleanRebuild = true,
+        )
+        assertTrue(res.success)
+        assertEquals(TransactionTrigger.CLEAN_REAPPLY, res.transaction?.trigger)
+
+        // Freshly rebuilt tweak is deployed from pristine stock
+        val rebuiltMixer = backend.readText("$modDir/extra_partitions/vendor/etc/mixer_paths.xml")!!
+        assertTrue(rebuiltMixer.contains("""name="RX_RX0 Digital Volume" value="94""""))
+
+        // Stale overlays (both extra_partitions and legacy /system), stale prop, and stale disabled package are cleaned up
+        assertFalse(backend.exists("$modDir/extra_partitions/vendor/etc/stale_old.xml"))
+        assertFalse(backend.exists("$modDir/system/etc/audio_effects.xml"))
+        assertNull(backend.props["persist.vendor.audio.stale_old"])
+        assertTrue("com.legacy.stale.eq" in backend.enabledPackages)
+
+        // Dolby Atmos overlay is preserved untouched
+        assertTrue(backend.exists(dolbyOverlay))
+        assertEquals("<dolby patched='1'/>", backend.readText(dolbyOverlay))
+    }
+
+    @Test
+    fun githubAcdbFetcherDiscoversViaRateLimitFreeHeadProbeAndReportsNetworkErrors() = runTest {
+        // 1. Direct HEAD probe finds ishtar.zip even when GitHub REST API returns HTTP 403 rate-limit
+        val rateLimitedFetcher = GitHubAcdbFetcher(
+            headProbe = { name -> if (name == "ishtar.zip") HttpProbeResponse.Found else HttpProbeResponse.NotFound },
+            listingFetcher = { ListingFetchResponse.Error(httpCode = 403, detail = "HTTP 403") },
+        )
+        assertEquals(
+            AcdbDiscoveryResult.Found("ishtar.zip"),
+            rateLimitedFetcher.discoverRemoteArchive(listOf("ishtar")),
+        )
+        // Regional suffix stripped (ishtar_global -> ishtar.zip)
+        assertEquals(
+            AcdbDiscoveryResult.Found("ishtar.zip"),
+            rateLimitedFetcher.discoverRemoteArchive(listOf("ishtar_global")),
+        )
+
+        // 2. Mixed-case & alias discovery (Nothing Pong.zip, Realme RE5C82L1.zip via vendor alias)
+        val mixedCaseFetcher = GitHubAcdbFetcher(
+            headProbe = { name ->
+                if (name == "Pong.zip" || name == "RE5C82L1.zip") HttpProbeResponse.Found else HttpProbeResponse.NotFound
+            },
+            listingFetcher = { ListingFetchResponse.Error(httpCode = 403, detail = "HTTP 403") },
+        )
+        assertEquals(
+            AcdbDiscoveryResult.Found("Pong.zip"),
+            mixedCaseFetcher.discoverRemoteArchive(listOf("pong")),
+        )
+        assertEquals(
+            AcdbDiscoveryResult.Found("RE5C82L1.zip"),
+            mixedCaseFetcher.discoverRemoteArchive(listOf("RMX3800", "re5c82l1")),
+        )
+
+        // 3. Transport failure returns NetworkError instead of falsely claiming NotFound
+        val offlineFetcher = GitHubAcdbFetcher(
+            headProbe = { HttpProbeResponse.Error(detail = "Unable to resolve host", isTransportFailure = true) },
+            listingFetcher = { ListingFetchResponse.Error(detail = "Unable to resolve host") },
+        )
+        val offlineRes = offlineFetcher.discoverRemoteArchive(listOf("ishtar"))
+        assertTrue(offlineRes is AcdbDiscoveryResult.NetworkError)
+
+        // 4. Genuine 404 on CDN + API 403 returns NotFound cleanly
+        val notFoundFetcher = GitHubAcdbFetcher(
+            headProbe = { HttpProbeResponse.NotFound },
+            listingFetcher = { ListingFetchResponse.Error(httpCode = 403, detail = "HTTP 403") },
+        )
+        assertEquals(AcdbDiscoveryResult.NotFound, notFoundFetcher.discoverRemoteArchive(listOf("tokay")))
+
+        // 5. Fallback to API listing matches fuzzy stem when direct HEAD returns 404
+        val fuzzyFetcher = GitHubAcdbFetcher(
+            headProbe = { HttpProbeResponse.NotFound },
+            listingFetcher = { ListingFetchResponse.Success(listOf("marble_pro.zip", "ishtar.zip")) },
+        )
+        assertEquals(
+            AcdbDiscoveryResult.Found("marble_pro.zip"),
+            fuzzyFetcher.discoverRemoteArchive(listOf("marble")),
+        )
+    }
 }

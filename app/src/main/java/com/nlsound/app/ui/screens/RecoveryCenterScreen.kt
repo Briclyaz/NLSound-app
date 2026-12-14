@@ -74,6 +74,7 @@ fun RecoveryCenterScreen(
     dax: DaxTuneStateHolder,
     onUndoTransaction: (AuditTransactionDetail) -> Unit,
     onRestoreToTransaction: (AuditTransactionDetail) -> Unit,
+    onReapplyAllTweaks: () -> Unit,
     onClearDolbyOnly: () -> Unit,
     onFullStockRestore: () -> Unit,
     onRebootDevice: () -> Unit,
@@ -90,6 +91,7 @@ fun RecoveryCenterScreen(
 
     var historyExpanded by rememberSaveable { mutableStateOf(false) }
     var expandedTxId by remember { mutableStateOf<Long?>(null) }
+    var showReapplyAllDialog by remember { mutableStateOf(false) }
     var showFullStockDialog by remember { mutableStateOf(false) }
     var showClearDolbyDialog by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
@@ -97,6 +99,22 @@ fun RecoveryCenterScreen(
     var confirmRestoreTx by remember { mutableStateOf<AuditTransactionDetail?>(null) }
 
     val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+
+    if (showReapplyAllDialog) {
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_reapply_all_title),
+            text = stringResource(R.string.recovery_reapply_all_confirm, uiState.activeConfig.activeCount),
+            confirmLabel = stringResource(R.string.recovery_reapply_all_action),
+            onConfirm = {
+                haptics.click()
+                showReapplyAllDialog = false
+                onReapplyAllTweaks()
+            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showReapplyAllDialog = false },
+            icon = AppIcons.Refresh,
+        )
+    }
 
     if (showFullStockDialog) {
         AppAdaptiveDialog(
@@ -390,6 +408,19 @@ fun RecoveryCenterScreen(
                         ExpressiveActionButtonGroup(
                             items = listOf(
                                 ExpressiveActionItem(
+                                    label = stringResource(R.string.recovery_reapply_all_action),
+                                    style = ExpressiveButtonStyle.FILLED,
+                                    enabled = !uiState.isApplying &&
+                                        !uiState.rootStatus.isDemoMode &&
+                                        !uiState.activeConfig.isAllStock,
+                                    onClick = { showReapplyAllDialog = true },
+                                ),
+                            ),
+                            height = 44.dp,
+                        )
+                        ExpressiveActionButtonGroup(
+                            items = listOf(
+                                ExpressiveActionItem(
                                     label = stringResource(R.string.recovery_clear_dolby_action),
                                     style = ExpressiveButtonStyle.TONAL,
                                     enabled = !uiState.isApplying && !uiState.rootStatus.isDemoMode && dax.isDolbyDetected,
@@ -524,6 +555,7 @@ fun RecoveryCenterScreen(
                             TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
                             TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
                             TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
+                            TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)
                         }
 
                         ExpressiveSegmentedItem(

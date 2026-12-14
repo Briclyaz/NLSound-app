@@ -32,6 +32,7 @@ import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.ProfileSerializer
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
+import com.nlsound.core.root.AcdbDiscoveryResult
 import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.IntegrityReport
 import com.nlsound.core.root.IntegrityStatus
@@ -135,6 +136,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var livePipelineJob: Job? = null
     private var playbackCallbackDebounceJob: Job? = null
     private var planDebounceJob: Job? = null
+    private var cachedPrePatchedAcdbName: String? = null
     private var cachedPrePatchedAcdb: Map<String, ByteArray> = emptyMap()
     private val stockBytesCache = ConcurrentHashMap<String, ByteArray>()
     private val missingStockPaths = ConcurrentHashMap.newKeySet<String>()
@@ -522,6 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         trigger: TransactionTrigger,
         summary: String,
         hotRestartAudio: Boolean,
+        cleanRebuild: Boolean = false,
     ) {
         _uiState.update { it.copy(isApplying = true, showPlanReviewSheet = false) }
         val res = container.transactionExecutor.execute(
@@ -530,6 +533,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             trigger = trigger,
             summary = summary,
             hotRestartAudio = hotRestartAudio,
+            cleanRebuild = cleanRebuild,
         )
         val backupStatus = container.publicBackupManager.inspectStatus(backend)
         val rootStatus = backend.detectRootStatus()
@@ -546,11 +550,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (res.success) {
             clearStockFileCache()
             _messages.tryEmit(
-                if (plan.requiresReboot) UiMessage.Res(R.string.msg_applied_reboot_recommended)
-                else UiMessage.Res(R.string.msg_applied_success),
+                when {
+                    trigger == TransactionTrigger.CLEAN_REAPPLY -> UiMessage.Res(R.string.msg_reapply_done_reboot)
+                    plan.requiresReboot -> UiMessage.Res(R.string.msg_applied_reboot_recommended)
+                    else -> UiMessage.Res(R.string.msg_applied_success)
+                },
             )
+            val refreshedHw = backend.scanHardwareProfile(
+                remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
+            )
+            _uiState.update { it.copy(hardware = refreshedHw) }
             dax.refreshAll()
             refreshDiagnostics()
+            if (cleanRebuild) {
+                runIntegrityCheck(silent = true)
+            }
         } else {
             _messages.tryEmit(UiMessage.Raw(res.errorMessage ?: "Apply failed"))
         }
@@ -563,11 +577,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkRemoteAcdb(silent: Boolean) {
-        val code = _uiState.value.hardware.deviceCodename
+        val candidates = _uiState.value.hardware.allCodenameCandidates
         if (_uiState.value.isCheckingRemoteAcdb) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingRemoteAcdb = true) }
-            val archive = container.acdbFetcher.discoverRemoteArchiveForDevice(code)
+            val result = container.acdbFetcher.discoverRemoteArchive(candidates)
+            val archive = (result as? AcdbDiscoveryResult.Found)?.archiveName
             val savedPrePatched = if (!archive.isNullOrBlank()) {
                 withContext(Dispatchers.IO) {
                     container.transactionExecutor.loadActiveConfig(backend).acdbMode == AcdbModeOption.PREPATCHED_GITHUB
@@ -578,23 +593,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { st ->
                 val updatedActive = if (savedPrePatched) st.activeConfig.copy(acdbMode = AcdbModeOption.PREPATCHED_GITHUB) else st.activeConfig
                 val updatedDraft = if (savedPrePatched && st.draftConfig == st.activeConfig) updatedActive else st.draftConfig
+                val keepPreviousArchive = result is AcdbDiscoveryResult.NetworkError && !st.hardware.capabilities.remoteAcdbArchiveName.isNullOrBlank()
+                val resolvedArchive = if (keepPreviousArchive) st.hardware.capabilities.remoteAcdbArchiveName else archive
                 st.copy(
                     isCheckingRemoteAcdb = false,
                     activeConfig = updatedActive,
                     draftConfig = updatedDraft,
                     hardware = st.hardware.copy(
                         capabilities = st.hardware.capabilities.copy(
-                            supportsPrePatchedAcdb = !archive.isNullOrBlank(),
-                            remoteAcdbArchiveName = archive,
+                            supportsPrePatchedAcdb = !resolvedArchive.isNullOrBlank(),
+                            remoteAcdbArchiveName = resolvedArchive,
                         ),
                     ),
                 )
             }
             if (!silent) {
-                if (!archive.isNullOrBlank()) {
-                    _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_found, listOf(archive)))
-                } else {
-                    _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_not_found))
+                when (result) {
+                    is AcdbDiscoveryResult.Found ->
+                        _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_found, listOf(result.archiveName)))
+                    AcdbDiscoveryResult.NotFound ->
+                        _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_not_found))
+                    is AcdbDiscoveryResult.NetworkError -> {
+                        val reason = when {
+                            result.httpCode != null -> "HTTP ${result.httpCode}"
+                            result.detail.isNotBlank() -> result.detail.take(64)
+                            else -> "offline"
+                        }
+                        _messages.tryEmit(UiMessage.Res(R.string.msg_acdb_network_error, listOf(reason)))
+                    }
                 }
             }
         }
@@ -602,10 +628,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun ensurePrePatchedAcdbDownloaded(archiveName: String?): Map<String, ByteArray> {
         if (archiveName.isNullOrBlank()) return emptyMap()
-        if (cachedPrePatchedAcdb.isNotEmpty()) return cachedPrePatchedAcdb
-        return container.acdbFetcher.fetchAcdbArchive(archiveName).getOrDefault(emptyMap()).also {
-            cachedPrePatchedAcdb = it
+        if (cachedPrePatchedAcdbName == archiveName && cachedPrePatchedAcdb.isNotEmpty()) {
+            return cachedPrePatchedAcdb
         }
+        val res = container.acdbFetcher.fetchAcdbArchive(archiveName)
+        return res.fold(
+            onSuccess = { files ->
+                cachedPrePatchedAcdbName = archiveName
+                cachedPrePatchedAcdb = files
+                files
+            },
+            onFailure = { err ->
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        R.string.msg_acdb_network_error,
+                        listOf(err.message?.take(64) ?: "download failed"),
+                    ),
+                )
+                emptyMap()
+            },
+        )
     }
 
     // --- Conflict Resolution, Rollback & Full Stock Restore ---
@@ -682,6 +724,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 res.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
             }
+        }
+    }
+
+    /**
+     * Rebuilds all currently active system audio tweaks from pristine stock backups in a single
+     * atomic pass: prunes stale overlays/props/packages from previous app versions, preserves
+     * Dolby Atmos DAX3, and regenerates unified module scripts so only ONE reboot is needed.
+     */
+    fun reapplyActiveTweaksFromScratch(summary: String) {
+        if (backend.isReadOnlyDemo) {
+            _messages.tryEmit(UiMessage.Res(R.string.msg_demo_readonly))
+            return
+        }
+        val st = _uiState.value
+        if (st.isApplying || st.activeConfig.isAllStock) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isApplying = true) }
+            clearStockFileCache()
+            val targetConfig = st.activeConfig.sanitizedForHardware(st.hardware, st.expertMode)
+            if (targetConfig.isAllStock) {
+                _uiState.update { it.copy(isApplying = false) }
+                return@launch
+            }
+            val meta = withContext(Dispatchers.IO) { container.baselineStore.loadMeta(backend) }
+            val acdbBytes = if (targetConfig.acdbMode == AcdbModeOption.PREPATCHED_GITHUB) {
+                val archiveName = st.hardware.capabilities.remoteAcdbArchiveName
+                    ?: (container.acdbFetcher.discoverRemoteArchive(st.hardware.allCodenameCandidates) as? AcdbDiscoveryResult.Found)?.archiveName
+                ensurePrePatchedAcdbDownloaded(archiveName)
+            } else {
+                emptyMap()
+            }
+            val plan = withContext(Dispatchers.Default) {
+                container.patchPlanner.buildPlan(
+                    hw = st.hardware,
+                    previousConfig = TweakConfig(),
+                    targetConfig = targetConfig,
+                    baselineMeta = meta,
+                    expertMode = st.expertMode,
+                    prePatchedAcdbFiles = acdbBytes,
+                    stockReader = { path ->
+                        container.baselineStore.readPristineOriginalBytes(
+                            backend = backend,
+                            systemPath = path,
+                            captureIfMissing = false,
+                        )
+                    },
+                ).copy(requiresReboot = true)
+            }
+            executePlanDirectly(
+                plan = plan,
+                trigger = TransactionTrigger.CLEAN_REAPPLY,
+                summary = summary,
+                hotRestartAudio = false,
+                cleanRebuild = true,
+            )
         }
     }
 

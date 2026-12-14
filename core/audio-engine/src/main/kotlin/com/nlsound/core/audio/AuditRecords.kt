@@ -13,6 +13,7 @@ enum class TransactionTrigger {
     DOLBY_COMMIT,
     INTEGRITY_REPAIR,
     OTA_REBASE,
+    CLEAN_REAPPLY,
 }
 
 @Serializable

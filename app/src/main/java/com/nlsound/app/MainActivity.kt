@@ -421,6 +421,7 @@ private fun NLSoundAppRoot(
                     val dolbyCommittedMsg = stringResource(R.string.dax_manual_commit_done)
                     val usbMicSummary = stringResource(R.string.tx_trigger_usb_tile)
                     val manualApplySummary = stringResource(R.string.tx_trigger_manual)
+                    val cleanReapplySummary = stringResource(R.string.tx_trigger_clean_reapply)
 
                     val onContextualFab: () -> Unit = {
                         if (selectedTab == MainTab.DOLBY && uiState.pendingSystemChangeCount == 0 && dolbyManualPending > 0) {
@@ -541,6 +542,7 @@ private fun NLSoundAppRoot(
                                                 dax = dax,
                                                 onUndoTransaction = viewModel::undoTransaction,
                                                 onRestoreToTransaction = viewModel::restoreToTransaction,
+                                                onReapplyAllTweaks = { viewModel.reapplyActiveTweaksFromScratch(cleanReapplySummary) },
                                                 onClearDolbyOnly = { dax.clearDolbyOverlayOnly() },
                                                 onFullStockRestore = viewModel::fullStockRestore,
                                                 onRebootDevice = viewModel::rebootDevice,

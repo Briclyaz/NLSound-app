@@ -52,6 +52,7 @@ class TransactionExecutor(
         trigger: TransactionTrigger,
         summary: String,
         hotRestartAudio: Boolean = false,
+        cleanRebuild: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
     ): ExecutionResult {
         if (backend.isReadOnlyDemo) {
@@ -77,14 +78,39 @@ class TransactionExecutor(
             val stockVal = baselineStore.ensurePropBaseline(backend, pc.key, meta)
             resolvedPropChanges += pc.copy(beforeValue = pc.beforeValue ?: stockVal)
         }
+        if (cleanRebuild) {
+            val plannedPropKeys = resolvedPropChanges.mapTo(HashSet()) { it.key }
+            for ((key, origVal) in meta.originalProps) {
+                if (key.startsWith("persist.") && key !in plan.targetState.systemProps && key !in plannedPropKeys) {
+                    val cur = backend.getProp(key).takeIf { it.isNotEmpty() }
+                    if (cur != origVal) {
+                        resolvedPropChanges += PropChangeRecord(
+                            key = key,
+                            beforeValue = cur,
+                            afterValue = null,
+                            isPersist = true,
+                            requiresReboot = false,
+                        )
+                    }
+                }
+            }
+        }
 
         val resolvedSysfsChanges = mutableListOf<SysfsChangeRecord>()
         for (sc in plan.sysfsChanges) {
             val stockVal = baselineStore.ensureSysfsBaseline(backend, sc.path, meta)
             resolvedSysfsChanges += sc.copy(beforeValue = sc.beforeValue ?: stockVal)
         }
+        if (cleanRebuild) {
+            val plannedSysfs = resolvedSysfsChanges.mapTo(HashSet()) { it.path }
+            for ((path, origVal) in meta.originalSysfs) {
+                if (origVal != null && path !in plan.targetState.sysfsWrites && path !in plannedSysfs) {
+                    resolvedSysfsChanges += SysfsChangeRecord(path = path, beforeValue = null, afterValue = null)
+                }
+            }
+        }
 
-        val liveAlsaSnapshot = if (plan.alsaChanges.isNotEmpty()) {
+        val liveAlsaSnapshot = if (plan.alsaChanges.isNotEmpty() || (cleanRebuild && meta.originalAlsa.isNotEmpty())) {
             backend.readLiveAlsaControls().associate { it.name to it.currentValue }
         } else {
             emptyMap()
@@ -97,6 +123,19 @@ class TransactionExecutor(
             resolvedAlsaChanges += ac.copy(
                 beforeValue = ac.beforeValue ?: liveAlsaSnapshot[ac.control] ?: meta.originalAlsa[ac.control],
             )
+        }
+        if (cleanRebuild) {
+            val targetAlsaControls = plan.targetState.tinymixRules.mapTo(HashSet()) { it.control }
+            val plannedAlsa = resolvedAlsaChanges.mapTo(HashSet()) { it.control }
+            for ((ctrl, origVal) in meta.originalAlsa) {
+                if (!origVal.isNullOrBlank() && ctrl !in targetAlsaControls && ctrl !in plannedAlsa) {
+                    resolvedAlsaChanges += AlsaChangeRecord(
+                        control = ctrl,
+                        beforeValue = liveAlsaSnapshot[ctrl],
+                        afterValue = null,
+                    )
+                }
+            }
         }
 
         val resolvedPkgChanges = mutableListOf<PackageChangeRecord>()
@@ -117,6 +156,18 @@ class TransactionExecutor(
                 }
             }
         }
+        if (cleanRebuild) {
+            val plannedPkgs = resolvedPkgChanges.mapTo(HashSet()) { it.packageName }
+            for (pkg in meta.disabledByUsPackages.toList()) {
+                if (pkg !in plan.targetState.packagesToDisable &&
+                    pkg in meta.originallyEnabledPackages &&
+                    pkg !in plannedPkgs
+                ) {
+                    meta.disabledByUsPackages.remove(pkg)
+                    resolvedPkgChanges += PackageChangeRecord(pkg, wasEnabledBefore = false, disabledAfter = false)
+                }
+            }
+        }
 
         baselineStore.saveMeta(backend, meta)
 
@@ -126,6 +177,7 @@ class TransactionExecutor(
             state = plan.targetState,
             removedOverlayPaths = plan.removedOverlayPaths,
             hotBindMountXml = hotRestartAudio,
+            cleanStaleOverlays = cleanRebuild,
         )
         if (!deployed) {
             return ExecutionResult(false, errorMessage = "STAGE_FAILED")
