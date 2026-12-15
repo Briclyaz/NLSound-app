@@ -22,8 +22,13 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +90,10 @@ fun OverviewScreen(
     val expert = uiState.expertMode
     val activeCount = uiState.activeConfig.activeCount
     val screenKey = "overview"
+    var showQuickEditor by rememberSaveable { mutableStateOf(false) }
+    if (showQuickEditor) {
+        DolbyQuickToggleSheet(dax, onDismiss = { showQuickEditor = false })
+    }
 
     RememberScreenFirstOpenEffect(screenKey)
 
@@ -496,6 +505,19 @@ fun OverviewScreen(
                                 else stringResource(R.string.overview_open_dolby_studio),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (dax.isDolbyDetected && !isBroken && !isAbsent && dax.workingDocument != null) {
+                        TextButton(
+                            onClick = { haptics.click(); showQuickEditor = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = stringResource(R.string.dax_quick_editor_open),
+                                modifier = Modifier.padding(start = 8.dp),
                             )
                         }
                     }

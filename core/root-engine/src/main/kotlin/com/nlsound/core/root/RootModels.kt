@@ -49,11 +49,6 @@ enum class ConfigSourceType {
     NLSOUND_OVERLAY,
 }
 
-enum class PersistenceStrategy {
-    SYSTEMLESS_MODULE,
-    DIRECT_SQLITE_SYNC,
-}
-
 data class ExternalModInfo(
     val sourceType: ConfigSourceType = ConfigSourceType.OEM_STOCK,
     val moduleId: String = "",

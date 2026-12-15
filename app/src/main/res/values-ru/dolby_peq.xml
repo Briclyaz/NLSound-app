@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dolby_peq_title">PEQ</string>
+    <string name="dolby_peq_mode_parametric">Параметрик</string>
+    <string name="dolby_peq_mode_draw">Рисование</string>
+    <string name="dolby_peq_add_filter">Добавить фильтр</string>
+    <string name="dolby_peq_enable_filter">Включить фильтр</string>
+    <string name="dolby_peq_draw_clear">Очистить</string>
+    <string name="dolby_peq_clipping_warning">Возможен клиппинг</string>
+    <string name="dolby_peq_dsp_title">Фаза и предусиление</string>
+    <string name="dolby_peq_phase_linear">Линейная</string>
+    <string name="dolby_peq_phase_minimum">Минимальная</string>
+    <string name="dolby_peq_base_oem">Поверх кривой OEM</string>
+    <string name="dolby_peq_phase_overlay">Показать фазу φ°</string>
+    <string name="dolby_peq_summary_oem">OEM</string>
+    <string name="dolby_peq_summary_flat">0 дБ</string>
+    <string name="dolby_peq_summary_delay_lr">L/R</string>
+    <string name="dolby_peq_autoeq_short">AutoEQ</string>
+    <string name="dolby_peq_autoeq_title">Импорт / экспорт AutoEQ</string>
+    <string name="dolby_peq_autoeq_found">Найдено фильтров: %1$d</string>
+    <string name="dolby_peq_autoeq_example">Preamp: -4.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 3.8 dB Q 0.71</string>
+</resources>

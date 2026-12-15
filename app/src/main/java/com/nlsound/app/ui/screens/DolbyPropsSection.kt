@@ -1,8 +1,10 @@
 package com.nlsound.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,9 +23,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +56,8 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
         if (dax.dolbyProps.isEmpty() && !dax.isScanningProps) dax.scanDolbyProperties()
     }
 
-    var showInactive by remember { mutableStateOf(false) }
-    var editingProp by remember { mutableStateOf<DolbySystemProperty?>(null) }
+    var showInactive by rememberSaveable { mutableStateOf(false) }
+    var editingPropName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val allProps = dax.dolbyProps
     val activeProps = allProps.filter { it.status != PropVerificationStatus.UNVERIFIED_PLACEBO }
@@ -92,14 +96,16 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
         }
 
         if (showInactive && displayed.isNotEmpty()) {
-            BentoCard(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
             ) {
                 Text(
                     text = stringResource(R.string.dax_props_inactive_notice),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(14.dp),
                 )
             }
         }
@@ -122,22 +128,24 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
             )
         } else {
             displayed.forEach { prop ->
-                DolbyPropCard(
-                    prop = prop,
-                    onDirectValueChange = { newVal -> dax.setDolbyProperty(prop.name, newVal, persistToModule = true) },
-                    onTapStringEdit = { editingProp = prop },
-                )
+                key(prop.name) {
+                    DolbyPropCard(
+                        prop = prop,
+                        onDirectValueChange = { newVal -> dax.setDolbyProperty(prop.name, newVal, persistToModule = true) },
+                        onTapStringEdit = { editingPropName = prop.name },
+                    )
+                }
             }
         }
     }
 
-    val target = editingProp
+    val target = allProps.firstOrNull { it.name == editingPropName }
     if (target != null) {
-        var valueText by remember(target.name) {
+        var valueText by rememberSaveable(target.name) {
             mutableStateOf(target.persistedValue.ifBlank { target.currentValue.ifBlank { target.defaultValue } })
         }
         AlertDialog(
-            onDismissRequest = { editingProp = null },
+            onDismissRequest = { editingPropName = null },
             shape = RoundedCornerShape(28.dp),
             title = { Text(stringResource(R.string.dax_props_edit_title), fontWeight = FontWeight.Bold) },
             text = {
@@ -159,14 +167,14 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
             confirmButton = {
                 Button(
                     onClick = {
-                        editingProp = null
+                        editingPropName = null
                         dax.setDolbyProperty(target.name, valueText, persistToModule = true)
                     },
                     shape = RoundedCornerShape(50),
                 ) { Text(stringResource(R.string.action_apply)) }
             },
             dismissButton = {
-                TextButton(onClick = { editingProp = null }) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = { editingPropName = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -177,6 +185,26 @@ private fun parseIntRange(hint: String): IntRange? {
     val a = m.groupValues[1].toIntOrNull() ?: return null
     val b = m.groupValues[2].toIntOrNull() ?: return null
     return if (b > a) a..b else null
+}
+
+@Composable
+private fun DolbyPropCardContainer(
+    isInactive: Boolean,
+    onClick: (() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (isInactive) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), content = content)
+        }
+    } else {
+        BentoCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, content = content)
+    }
 }
 
 @Composable
@@ -195,14 +223,13 @@ private fun DolbyPropCard(
     val currentInt = prop.currentValue.toIntOrNull() ?: prop.persistedValue.toIntOrNull() ?: prop.defaultValue.toIntOrNull() ?: intRange?.first ?: 0
     var sliderInt by remember(prop.name, currentInt) { mutableIntStateOf(currentInt) }
 
-    BentoCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = if (isInactive) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerLow,
+    DolbyPropCardContainer(
+        isInactive = isInactive,
         onClick = if (isStringEditable) onTapStringEdit else null,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = if (isInactive) Arrangement.spacedBy(10.dp) else Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(prop.name, style = MaterialTheme.typography.labelLarge.tabularMono(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -223,13 +250,13 @@ private fun DolbyPropCard(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
-                isStringEditable -> Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
+                else -> Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(
                         text = prop.currentValue.ifBlank { prop.defaultValue.ifBlank { stringResource(R.string.dax_props_unset) } },
                         style = MaterialTheme.typography.labelMedium.tabularMono(),
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = if (isInactive) 5.dp else 4.dp),
                     )
                 }
             }
@@ -237,12 +264,14 @@ private fun DolbyPropCard(
 
         if (intRange != null) {
             Spacer(Modifier.height(6.dp))
+            val span = intRange.last - intRange.first
             ExpressiveSlider(
+                useNativeMiuix = false,
                 value = sliderInt.coerceIn(intRange.first, intRange.last).toFloat(),
                 onValueChange = { sliderInt = it.roundToInt().coerceIn(intRange.first, intRange.last) },
                 onValueChangeFinished = { if (sliderInt.toString() != prop.currentValue.trim()) onDirectValueChange(sliderInt.toString()) },
                 valueRange = intRange.first.toFloat()..intRange.last.toFloat(),
-                steps = (intRange.last - intRange.first - 1).coerceAtLeast(0),
+                steps = if (span in 2..16) span - 1 else 0,
             )
         }
 
@@ -259,6 +288,32 @@ private fun DolbyPropCard(
                     color = if (isInactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                 )
+            }
+            if (prop.isReadOnly) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = stringResource(R.string.dsp_props_badge_ro),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            if (prop.rangeHint.isNotBlank() && !isBoolFlag) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Text(
+                        text = stringResource(R.string.dsp_props_range_label, prop.rangeHint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
             }
             prop.verifiedBinaries.take(2).forEach { bin ->
                 Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHighest) {

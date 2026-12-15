@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dax_chart_lock">Lock</string>
+    <string name="dax_chart_unlock">Unlock</string>
+
+    <string name="dax_chart_regulator_stress_band">S%1$d</string>
+    <string name="dax_chart_regulator_stress_hud">%1$s · %2$s</string>
+
+    <string name="dax_chart_mbdrc_node_gain_status">%1$s: %2$s dBFS / %3$s</string>
+
+    <string name="dax_chart_bass_enhancer_hud">%1$s dB · %2$d Hz</string>
+    <string name="dax_chart_bass_extraction_hud">Cut %1$d Hz</string>
+
+    <string name="dax_chart_vb_src_low">Src low</string>
+    <string name="dax_chart_vb_src_high">Src high</string>
+    <string name="dax_chart_vb_mix_low">Mix low</string>
+    <string name="dax_chart_vb_mix_high">Mix high</string>
+    <string name="dax_chart_vb_src_short">Src</string>
+    <string name="dax_chart_vb_mix_short">Mix</string>
+    <string name="dax_chart_vb_frequency_range">%1$d–%2$d Hz</string>
+    <string name="dax_chart_vb_spectrum_summary">%1$d–%2$d Hz · %3$d–%4$d Hz</string>
+    <string name="dax_chart_vb_frequency_hud">%1$s · %2$d Hz</string>
+    <string name="dax_chart_vb_gain_hud">%1$s · %2$s</string>
+    <string name="dax_chart_vb_compressor_hud">%1$s dBFS · %2$s</string>
+    <string name="dax_chart_vb_compressor_summary">%1$s dBFS · %2$s:1</string>
+
+    <string name="dax_chart_dynamics_sibilance_hud">B%1$d · %2$s</string>
+    <string name="dax_chart_dynamics_leveler_hud">In %1$s · Out %2$s dBFS</string>
+
+    <string name="dax_chart_stage_headphone_hud">±%1$d° · Dist. %2$d</string>
+    <string name="dax_chart_stage_angle_hud">%1$s · %2$d°</string>
+    <string name="dax_chart_stage_front_short">F</string>
+    <string name="dax_chart_stage_height_short">H</string>
+    <string name="dax_chart_stage_surround_short">S</string>
+    <string name="dax_chart_stage_front">Front</string>
+    <string name="dax_chart_stage_height">Height</string>
+    <string name="dax_chart_stage_surround">Surround</string>
+</resources>

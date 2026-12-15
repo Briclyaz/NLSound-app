@@ -130,7 +130,6 @@ private class FakeRootBackend(
     override suspend fun setDolbySystemProfile(profileId: Int, profileName: String): Result<String> = Result.success("ok")
     override suspend fun readDolbyLiveState(): Result<LiveSqliteState> = Result.success(LiveSqliteState())
     override suspend fun commitDolbySystemlessXml(targetXmlPath: String, patchedXml: String, appVersionName: String, appVersionCode: Int): Result<String> = Result.success("ok")
-    override suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> = Result.success("ok")
     override suspend fun clearDolbyOverlayOnly(): Result<String> {
         dolbyCleared = true
         return Result.success("cleared")

@@ -636,9 +636,6 @@ class RealRootBackend(
         appVersionCode: Int,
     ): Result<String> = client.commitDolbySystemlessXml(targetXmlPath, patchedXml, appVersionName, appVersionCode)
 
-    override suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> =
-        client.commitDolbyDirectSqlite(tuningName, columnName, newValue)
-
     override suspend fun clearDolbyOverlayOnly(): Result<String> =
         client.clearDolbyOverlayOnly()
 

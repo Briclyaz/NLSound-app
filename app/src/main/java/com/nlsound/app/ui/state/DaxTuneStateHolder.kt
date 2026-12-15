@@ -17,6 +17,7 @@ import com.daxtune.core.model.ComplexEqEngine
 import com.daxtune.core.model.ComplexEqTuningState
 import com.daxtune.core.model.DapEffectPacketEncoder
 import com.daxtune.core.model.DaxDocument
+import com.daxtune.core.model.EqBand
 import com.daxtune.core.model.LosslessDax3XmlAdapter
 import com.daxtune.core.model.ParamUnit
 import com.daxtune.core.model.ParameterRegistry
@@ -31,7 +32,6 @@ import com.nlsound.core.root.DolbyHealthReport
 import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.DolbyIssueCode
 import com.nlsound.core.root.DolbySystemProperty
-import com.nlsound.core.root.PersistenceStrategy
 import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.TeeVerificationResult
 import kotlinx.coroutines.CoroutineScope
@@ -101,13 +101,9 @@ class DaxTuneStateHolder(
         private set
     var autoPersistEnabled by mutableStateOf(prefs.getBoolean("auto_persist_enabled", true))
         private set
-    var persistenceStrategy by mutableStateOf(
-        runCatching {
-            PersistenceStrategy.valueOf(prefs.getString("persistence_strategy", PersistenceStrategy.SYSTEMLESS_MODULE.name)!!)
-        }.getOrDefault(PersistenceStrategy.SYSTEMLESS_MODULE),
-    )
-        private set
     var showUnusedProfiles by mutableStateOf(prefs.getBoolean("show_unused_profiles", false))
+        private set
+    var showStockCurve by mutableStateOf(prefs.getBoolean("show_stock_curve", false))
         private set
     var syncSystemProfile by mutableStateOf(prefs.getBoolean("sync_system_profile", true))
         private set
@@ -333,14 +329,14 @@ class DaxTuneStateHolder(
         prefs.edit().putBoolean("auto_persist_enabled", enabled).apply()
     }
 
-    fun updatePersistenceStrategy(strategy: PersistenceStrategy) {
-        persistenceStrategy = strategy
-        prefs.edit().putString("persistence_strategy", strategy.name).apply()
-    }
-
     fun updateShowUnusedProfiles(enabled: Boolean) {
         showUnusedProfiles = enabled
         prefs.edit().putBoolean("show_unused_profiles", enabled).apply()
+    }
+
+    fun updateShowStockCurve(enabled: Boolean) {
+        showStockCurve = enabled
+        prefs.edit().putBoolean("show_stock_curve", enabled).apply()
     }
 
     fun updateSyncSystemProfile(enabled: Boolean) {
@@ -651,7 +647,9 @@ class DaxTuneStateHolder(
         val spec = ParameterRegistry.findByTag("graphic-equalizer-bands")
         val clamped = spec?.clampForTier(rawGain, expertModeUnlocked) ?: rawGain
         val updatedGeqs = doc.geqPresets.map { g ->
-            if (g.id != presetId) g else g.copy(bands = g.bands.mapIndexed { i, b -> if (i == bandIndex) b.copy(gainRaw = clamped) else b })
+            if (g.id != presetId) g else g.copy(bands = g.bands.mapIndexed { i, b ->
+                if (i == bandIndex) EqBand(b.frequencyHz, clamped) else b
+            })
         }
         workingDocument = doc.copy(geqPresets = updatedGeqs)
         scheduleAutoPersist()
@@ -730,12 +728,7 @@ class DaxTuneStateHolder(
             }
         }
         workingDocument = doc.copy(tunings = updatedTunings)
-        if (persistenceStrategy == PersistenceStrategy.DIRECT_SQLITE_SYNC) {
-            val col = xmlTag.replace('-', '_')
-            scope.launch { backend.commitDolbyDirectSqlite(tuningName, col, finalValue) }
-        } else {
-            scheduleAutoPersist()
-        }
+        scheduleAutoPersist()
 
         if (livePreviewEnabled && spec != null && spec.fourcc != 0) {
             val intVal = when {
@@ -940,8 +933,20 @@ class DaxTuneStateHolder(
         val tuning = doc.tunings.firstOrNull { it.name == tuningName } ?: return
         val current = tuning.getBassMbdrcBands()
         if (bandIndex !in current.indices) return
-        val newBands = current.mapIndexed { i, b -> if (i == bandIndex) updatedBand else b }
-        val csv = BassMbdrcBand.serializeAll(newBands)
+        updateAllBassMbdrcBands(tuningName, current.mapIndexed { i, band ->
+            if (i == bandIndex) updatedBand else band
+        })
+    }
+
+    fun updateAllBassMbdrcBands(tuningName: String, bands: List<BassMbdrcBand>) {
+        val doc = workingDocument ?: return
+        val tuning = doc.tunings.firstOrNull { it.name == tuningName } ?: return
+        val current = tuning.getBassMbdrcBands()
+        val fallback = bands.lastOrNull() ?: current.lastOrNull() ?: return
+        val normalized = List(BassMbdrcBand.BAND_COUNT) { i ->
+            bands.getOrNull(i) ?: current.getOrNull(i) ?: fallback
+        }
+        val csv = BassMbdrcBand.serializeAll(normalized)
         val updatedTunings = doc.tunings.map { t ->
             if (t.name != tuningName) t else {
                 val map = t.params.toMutableMap()
@@ -951,11 +956,19 @@ class DaxTuneStateHolder(
         }
         workingDocument = doc.copy(tunings = updatedTunings)
         scheduleAutoPersist()
+
         if (livePreviewEnabled) {
-            val cmds = DapEffectPacketEncoder.endpointOnlyDevices(tuning.endpointType)
-                .map { DapEffectPacketEncoder.encodeBassMbdrcTuning(it, newBands) }
+            val devices = DapEffectPacketEncoder.endpointOnlyDevices(tuning.endpointType)
+            val cmds = devices.map { dev -> DapEffectPacketEncoder.encodeBassMbdrcTuning(dev, normalized) }
             sendLive(DapEffectPacketEncoder.encodePacket(cmds))
         }
+    }
+
+    fun resetBassMbdrcBands(tuningName: String) {
+        val baseTuning = baseDocument?.tunings?.firstOrNull { it.name == tuningName } ?: return
+        val baseBands = baseTuning.getBassMbdrcBands()
+        if (baseBands.isEmpty()) return
+        updateAllBassMbdrcBands(tuningName, baseBands)
     }
 
     fun updateSibilanceAmounts(tuningName: String, left: List<Int>, right: List<Int>) {
@@ -1029,7 +1042,9 @@ class DaxTuneStateHolder(
         val spec = ParameterRegistry.findByTag("ieq-bands")
         val clamped = spec?.clampForTier(rawGain, expertModeUnlocked) ?: rawGain
         val updatedIeqs = doc.ieqPresets.map { g ->
-            if (g.id != presetId) g else g.copy(bands = g.bands.mapIndexed { i, b -> if (i == bandIndex) b.copy(gainRaw = clamped) else b })
+            if (g.id != presetId) g else g.copy(bands = g.bands.mapIndexed { i, b ->
+                if (i == bandIndex) EqBand(b.frequencyHz, clamped) else b
+            })
         }
         workingDocument = doc.copy(ieqPresets = updatedIeqs)
         scheduleAutoPersist()

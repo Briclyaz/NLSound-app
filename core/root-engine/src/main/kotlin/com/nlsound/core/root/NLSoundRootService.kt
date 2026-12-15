@@ -343,17 +343,6 @@ class NLSoundRootService : RootService() {
                 }
             }
 
-            MSG_DOLBY_COMMIT_SQLITE -> {
-                val tuning = req.getString(KEY_TUNING_NAME, "")
-                val col = req.getString(KEY_SQLITE_COL, "")
-                val value = req.getString(KEY_SQLITE_VAL, "")
-                val (ok, msg) = PureKotlinRootOps.commitDolbyDirectSqliteTuningParam(tuning, col, value)
-                Bundle().apply {
-                    putBoolean(KEY_OK, ok)
-                    putString(KEY_MESSAGE, msg)
-                }
-            }
-
             MSG_DOLBY_CLEAR_OVERLAY -> {
                 effectTransport.release()
                 val (ok, msg) = PureKotlinRootOps.clearDolbyOverlayOnly()
@@ -464,7 +453,6 @@ class NLSoundRootService : RootService() {
         const val MSG_DOLBY_SET_SYSTEM_PROFILE = 204
         const val MSG_DOLBY_READ_LIVE_SQLITE = 205
         const val MSG_DOLBY_COMMIT_SYSTEMLESS = 206
-        const val MSG_DOLBY_COMMIT_SQLITE = 207
         const val MSG_DOLBY_CLEAR_OVERLAY = 208
         const val MSG_DOLBY_TEE_VERIFY = 209
         const val MSG_DOLBY_SCAN_PROPS = 210
@@ -521,9 +509,6 @@ class NLSoundRootService : RootService() {
         const val KEY_OEM_IPC_FILE = "oem_ipc_file"
         const val KEY_PACKET = "packet"
         const val KEY_STAGED_FILE = "staged_file"
-        const val KEY_TUNING_NAME = "tuning_name"
-        const val KEY_SQLITE_COL = "sqlite_col"
-        const val KEY_SQLITE_VAL = "sqlite_val"
         const val KEY_TEE_LINES = "tee_lines"
         const val KEY_TEE_KEYS = "tee_keys"
         const val KEY_TEE_VALS = "tee_vals"
