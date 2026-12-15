@@ -10,6 +10,7 @@ enum class PatchTargetType {
     PROFILE_PARAM,
     PROFILE_ENDPOINT_PARAM,
     PROFILE_ENDPOINT_IEQ_REF,
+    PROFILE_IEQ_REF,
     TUNING_PARAM,
     TUNING_OPTIMIZER_BAND,
     TUNING_REGULATOR_BAND
@@ -124,6 +125,12 @@ data class SemanticPatch(
                             tag, entry.value, oldVal
                         )
                     }
+                }
+                if (p.selectedIeqPresetId != bp.selectedIeqPresetId && p.selectedIeqPresetId != null) {
+                    entries += PatchEntry(
+                        PatchTargetType.PROFILE_IEQ_REF, p.id.toString(), "",
+                        "ieq_preset", p.selectedIeqPresetId.toString(), bp.selectedIeqPresetId?.toString()
+                    )
                 }
                 for ((epId, ep) in p.endpoints) {
                     val bep = bp.endpoints[epId] ?: continue

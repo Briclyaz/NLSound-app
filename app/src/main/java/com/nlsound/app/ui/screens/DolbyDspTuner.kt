@@ -427,7 +427,8 @@ private fun TunerSectionEditor(
 
         TunerSection.IEQ -> {
                 val ep = selectedProfile?.endpoints?.get(controller.selectedEndpoint)
-                val activeIeqId = ep?.selectedIeqPresetId ?: workDoc.ieqPresets.firstOrNull()?.id
+                val profileLevelIeq = selectedProfile?.selectedIeqPresetId != null
+                val activeIeqId = ep?.selectedIeqPresetId ?: selectedProfile?.selectedIeqPresetId ?: workDoc.ieqPresets.firstOrNull()?.id
                 val activeIeq = workDoc.ieqPresets.firstOrNull { it.id == activeIeqId }
                 val baseIeq = baseDoc.ieqPresets.firstOrNull { it.id == activeIeqId }
                 val ieqHasChanges = remember(activeIeq, baseIeq) {
@@ -439,9 +440,9 @@ private fun TunerSectionEditor(
                 ExpressiveTunerCard {
                     EqualizerCardHeader(
                         title = stringResource(R.string.dax_cat_ieq),
-                        checked = ep?.getBool("ieq-enable"),
+                        checked = if (profileLevelIeq) selectedProfile?.getBool("ieq-enable") else ep?.getBool("ieq-enable"),
                         onCheckedChange = if (ep != null) {
-                            { controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-enable", it.toString()) }
+                            { if (profileLevelIeq) controller.updateProfileParam(selectedProfile.id, "ieq-enable", it.toString()) else controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-enable", it.toString()) }
                         } else null,
                         canReset = ieqHasChanges && !ieqLocked,
                         onReset = activeIeq?.let { p -> { controller.resetIeqPreset(p.id) } },
@@ -451,13 +452,13 @@ private fun TunerSectionEditor(
                     if (ep != null) {
                         TunerSliderParamRow(
                             label = stringResource(R.string.dsp_tuner_ieq_amount),
-                            rawValue = ep.getInt("ieq-amount", 5),
+                            rawValue = if (profileLevelIeq) (selectedProfile?.getInt("ieq-amount", 5) ?: 5) else ep.getInt("ieq-amount", 5),
                             minRaw = 0, maxRaw = 16, unit = ParamUnit.INTEGER,
-                            onChanged = { controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-amount", it.toString()) },
+                            onChanged = { if (profileLevelIeq) controller.updateProfileParam(selectedProfile.id, "ieq-amount", it.toString()) else controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-amount", it.toString()) },
                             enabled = !ieqLocked
                         )
                         if (workDoc.ieqPresets.isNotEmpty()) {
-                            val activeIeqIdx = workDoc.ieqPresets.indexOfFirst { it.id == ep.selectedIeqPresetId }
+                            val activeIeqIdx = workDoc.ieqPresets.indexOfFirst { it.id == activeIeqId }
                             ExpressiveConnectedToggleGroup(
                                 options = workDoc.ieqPresets.map { ieqP ->
                                     ieqP.name.ifBlank { "#${ieqP.id}" }.replaceFirstChar { it.uppercase() }
@@ -465,7 +466,8 @@ private fun TunerSectionEditor(
                                 selectedIndex = activeIeqIdx,
                                 onSelected = { idx ->
                                     val chosen = workDoc.ieqPresets.getOrNull(idx) ?: return@ExpressiveConnectedToggleGroup
-                                    controller.updateProfileEndpointIeqPreset(selectedProfile.id, ep.endpointId, chosen.id)
+                                    if (profileLevelIeq) controller.updateProfileIeqPreset(selectedProfile.id, chosen.id)
+                                    else controller.updateProfileEndpointIeqPreset(selectedProfile.id, ep.endpointId, chosen.id)
                                 },
                                 enabled = !ieqLocked,
                                 height = 40.dp
@@ -490,7 +492,7 @@ private fun TunerSectionEditor(
                             minRaw = if (controller.expertModeUnlocked) (ieqSpec?.hardMin ?: -480) else (ieqSpec?.standardMin ?: -192),
                             maxRaw = if (controller.expertModeUnlocked) (ieqSpec?.hardMax ?: 480) else (ieqSpec?.standardMax ?: 256),
                             accentColor = MaterialTheme.colorScheme.secondary,
-                            enabled = ep?.getBool("ieq-enable") == true,
+                            enabled = if (profileLevelIeq) (selectedProfile?.getBool("ieq-enable") == true) else (ep?.getBool("ieq-enable") == true),
                             showHeader = false,
                             externalLocked = ieqLocked,
                             onPointChanged = { idx, newRaw -> controller.updateIeqBand(activeIeq.id, idx, newRaw) }

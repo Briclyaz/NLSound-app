@@ -146,7 +146,8 @@ data class DaxProfile(
     val name: String,
     val group: String,
     val params: Map<String, RawParamEntry>,
-    val endpoints: Map<String, ProfileEndpoint>
+    val endpoints: Map<String, ProfileEndpoint>,
+    val selectedIeqPresetId: Int? = null
 ) {
     fun getBool(tag: String, default: Boolean = false): Boolean =
         params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default

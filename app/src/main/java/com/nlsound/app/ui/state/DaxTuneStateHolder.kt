@@ -1037,6 +1037,16 @@ class DaxTuneStateHolder(
         if (livePreviewEnabled) sendIeqFullSync(profileId, endpointId, explicitPresetId = ieqPresetId)
     }
 
+    fun updateProfileIeqPreset(profileId: Int, ieqPresetId: Int) {
+        val doc = workingDocument ?: return
+        val updatedProfiles = doc.profiles.map { p ->
+            if (p.id != profileId) p else p.copy(selectedIeqPresetId = ieqPresetId)
+        }
+        workingDocument = doc.copy(profiles = updatedProfiles)
+        scheduleAutoPersist()
+        if (livePreviewEnabled) sendIeqFullSync(profileId, selectedEndpoint, explicitPresetId = ieqPresetId)
+    }
+
     fun updateIeqBand(presetId: Int, bandIndex: Int, rawGain: Int) {
         val doc = workingDocument ?: return
         val spec = ParameterRegistry.findByTag("ieq-bands")
