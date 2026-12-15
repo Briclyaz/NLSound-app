@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dolby_peq_title">PEQ</string>
+    <string name="dolby_peq_mode_parametric">Parametric</string>
+    <string name="dolby_peq_mode_draw">Draw</string>
+    <string name="dolby_peq_add_filter">Add filter</string>
+    <string name="dolby_peq_enable_filter">Enable filter</string>
+    <string name="dolby_peq_draw_clear">Clear</string>
+    <string name="dolby_peq_clipping_warning">Clipping possible</string>
+    <string name="dolby_peq_dsp_title">Phase &amp; Preamp</string>
+    <string name="dolby_peq_phase_linear">Linear</string>
+    <string name="dolby_peq_phase_minimum">Minimum</string>
+    <string name="dolby_peq_base_oem">Overlay OEM curve</string>
+    <string name="dolby_peq_phase_overlay">Phase overlay φ°</string>
+    <string name="dolby_peq_summary_oem">OEM</string>
+    <string name="dolby_peq_summary_flat">0 dB</string>
+    <string name="dolby_peq_summary_delay_lr">L/R</string>
+    <string name="dolby_peq_autoeq_short">AutoEQ</string>
+    <string name="dolby_peq_autoeq_title">AutoEQ Import / Export</string>
+    <string name="dolby_peq_autoeq_found">Filters detected: %1$d</string>
+    <string name="dolby_peq_autoeq_example">Preamp: -4.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 3.8 dB Q 0.71</string>
+</resources>

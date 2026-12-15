@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -249,6 +250,7 @@ private fun NLSoundAppRoot(
     val visitedScreens = remember { VisitedScreensRegistry() }
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
+    val dolbyScreenState = rememberSaveableStateHolder()
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
     var splashAnimationDone by rememberSaveable { mutableStateOf(false) }
     var isForeground by remember { mutableStateOf(true) }
@@ -513,11 +515,13 @@ private fun NLSoundAppRoot(
                                                 onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
                                             )
 
-                                            MainTab.DOLBY -> DolbyTuningContent(
-                                                uiState = uiState,
-                                                dax = dax,
-                                                onOpenSystemTuning = { selectedTab = MainTab.SOUND },
-                                            )
+                                            MainTab.DOLBY -> dolbyScreenState.SaveableStateProvider(MainTab.DOLBY.name) {
+                                                DolbyTuningContent(
+                                                    uiState = uiState,
+                                                    dax = dax,
+                                                    onOpenSystemTuning = { selectedTab = MainTab.SOUND },
+                                                )
+                                            }
 
                                             MainTab.DIAGNOSTICS -> DiagnosticsScreen(
                                                 uiState = uiState,

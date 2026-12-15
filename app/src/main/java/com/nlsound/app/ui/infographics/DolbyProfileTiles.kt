@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -179,9 +180,11 @@ fun DolbyRouteAndProfileSelector(
     onSelectEndpoint: (String) -> Unit,
     onSelectProfile: (DaxProfile) -> Unit,
     onSelectTuning: (String) -> Unit,
+    systemActiveTuningName: String? = null,
+    onRefreshLiveState: (() -> Unit)? = null,
 ) {
     val haptics = rememberAppHaptics()
-    var showProfileTiles by remember { mutableStateOf(defaultProfilesExpanded) }
+    var showProfileTiles by rememberSaveable { mutableStateOf(defaultProfilesExpanded) }
     var showTuningSheet by remember { mutableStateOf(false) }
 
     val visibleProfiles = remember(profiles, selectedProfileId, showUnusedProfiles) {
@@ -189,6 +192,7 @@ fun DolbyRouteAndProfileSelector(
     }
     val activeProfile = visibleProfiles.firstOrNull { it.id == selectedProfileId } ?: visibleProfiles.firstOrNull()
     val activeTuning = matchingTunings.firstOrNull { it.name == selectedTuningName } ?: matchingTunings.firstOrNull()
+    val liveTuningName = systemActiveTuningName ?: selectedTuningName
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(
@@ -223,6 +227,7 @@ fun DolbyRouteAndProfileSelector(
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(enabled = matchingTunings.size > 1) {
                                 haptics.click()
+                                onRefreshLiveState?.invoke()
                                 showTuningSheet = true
                             }
                             .padding(vertical = 4.dp),
@@ -230,7 +235,12 @@ fun DolbyRouteAndProfileSelector(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.dax_tuner_active_tuning), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val label = if (liveTuningName == activeTuning?.name) {
+                                R.string.dax_tuner_active_tuning
+                            } else {
+                                R.string.dsp_tuner_selected_tuning
+                            }
+                            Text(stringResource(label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
                                 text = activeTuning?.let(::formatTuningDisplayName) ?: selectedTuningName,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -238,6 +248,15 @@ fun DolbyRouteAndProfileSelector(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (systemActiveTuningName != null && liveTuningName.isNotBlank() && liveTuningName != activeTuning?.name) {
+                                Text(
+                                    text = stringResource(R.string.dsp_tuner_live_tuning, liveTuningName),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         if (matchingTunings.size > 1) {
                             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -353,7 +372,7 @@ fun DolbyRouteAndProfileSelector(
                                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (isSelected) {
+                            if (tuning.name == liveTuningName) {
                                 Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
                                     Text(
                                         text = stringResource(R.string.dax_tuning_badge_active),

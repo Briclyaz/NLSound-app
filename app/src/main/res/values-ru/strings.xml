@@ -336,7 +336,7 @@
     <string name="dax_props_inactive_count">Неактивные (%1$d)</string>
     <string name="dax_props_inactive_notice">Эти свойства не найдены в активных библиотеках Dolby на вашем устройстве и, вероятно, не влияют на звук.</string>
     <string name="dax_props_empty_tab">В этой категории нет свойств.</string>
-    <string name="dax_props_badge_verified">ELF OK</string>
+    <string name="dax_props_badge_verified">Активно</string>
     <string name="dax_props_badge_inactive">НЕАКТИВНО</string>
     <string name="dax_props_unset">(не задано)</string>
     <string name="dax_props_edit_title">Изменить свойство</string>
@@ -475,14 +475,11 @@
     <string name="settings_expert_dialog_body">Режим эксперта убирает программные ограничения цифрового усиления и открывает пороги Регулятора динамиков Dolby. Чрезмерные значения могут вызвать клиппинг или повреждение динамиков.</string>
     <string name="settings_expert_enable">Разблокировать</string>
     <string name="settings_dolby_title">Движок Dolby Atmos</string>
-    <string name="settings_dolby_subtitle">Живой предпросмотр, способ сохранения и синхронизация маршрута</string>
+    <string name="settings_dolby_subtitle">Предпросмотр, автосохранение и автовыбор маршрута</string>
     <string name="settings_dax_live_preview">Предпросмотр в реальном времени</string>
     <string name="settings_dax_live_preview_desc">Отправлять изменения в Dolby AudioEffect мгновенно при движении ползунков.</string>
     <string name="settings_dax_auto_persist">Автосохранение в nlsound_engine</string>
     <string name="settings_dax_auto_persist_desc">Фоновая запись изменений в единый модуль; при отключении появится кнопка ручного сохранения.</string>
-    <string name="settings_dax_strategy_label">Способ сохранения</string>
-    <string name="settings_dax_strategy_systemless">Systemless-модуль</string>
-    <string name="settings_dax_strategy_sqlite">Прямая SQLite</string>
     <string name="settings_dax_autofollow">Автовыбор маршрута</string>
     <string name="settings_dax_autofollow_desc">Автоматически переключать цель тюнинга при подключении наушников, USB или Bluetooth.</string>
     <string name="settings_dax_sync_profile">Синхронизация профиля системы</string>

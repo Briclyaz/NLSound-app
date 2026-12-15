@@ -88,7 +88,6 @@ private class IntegrityTestBackend : RootBackend {
     override suspend fun setDolbySystemProfile(profileId: Int, profileName: String): Result<String> = Result.success("ok")
     override suspend fun readDolbyLiveState(): Result<LiveSqliteState> = Result.success(LiveSqliteState())
     override suspend fun commitDolbySystemlessXml(targetXmlPath: String, patchedXml: String, appVersionName: String, appVersionCode: Int): Result<String> = Result.success("ok")
-    override suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> = Result.success("ok")
     override suspend fun clearDolbyOverlayOnly(): Result<String> = Result.success("ok")
     override suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult> = Result.success(TeeVerificationResult(true, emptyList(), emptyMap()))
     override suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> = Result.success(emptyList())

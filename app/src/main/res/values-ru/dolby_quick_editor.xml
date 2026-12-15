@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dax_quick_editor_title">Быстрый доступ</string>
+    <string name="dax_quick_editor_active">Активные</string>
+    <string name="dax_quick_editor_available">Доступные</string>
+    <string name="dax_quick_editor_defaults">По умолчанию</string>
+    <string name="dax_quick_editor_move_up">Переместить «%1$s» вверх</string>
+    <string name="dax_quick_editor_move_down">Переместить «%1$s» вниз</string>
+    <string name="dax_quick_editor_remove">Убрать «%1$s» из быстрого доступа</string>
+    <string name="dax_quick_editor_add">Добавить в быстрый доступ</string>
+    <string name="dax_qt_optimizer">Оптимизатор звука</string>
+    <string name="dax_qt_virtual_bass">Виртуальный бас</string>
+    <string name="dax_qt_surround_decoder">Декодер объёма</string>
+    <string name="dax_qt_bass_mbdrc">Bass MBDRC</string>
+    <string name="dax_qt_volume_modeler">Моделирование громкости</string>
+    <string name="dax_quick_editor_open">Настроить быстрый доступ</string>
+</resources>

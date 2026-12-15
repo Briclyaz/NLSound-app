@@ -1009,34 +1009,6 @@ object PureKotlinRootOps {
         }
     }
 
-    fun commitDolbyDirectSqliteTuningParam(
-        tuningName: String,
-        columnName: String,
-        newValue: String,
-    ): Pair<Boolean, String> {
-        val dbFile = File(RootPaths.DOLBY_SQLITE_DB_PATH)
-        if (!dbFile.exists()) return false to "dax_sqlite3.db not found"
-        if (!columnName.matches(Regex("^[a-z0-9_]+$"))) return false to "Invalid column: $columnName"
-        return try {
-            val db = SQLiteDatabase.openDatabase(RootPaths.DOLBY_SQLITE_DB_PATH, null, SQLiteDatabase.OPEN_READWRITE)
-            db.use {
-                val stmt = it.compileStatement("UPDATE tunings SET $columnName = ? WHERE name = ?")
-                stmt.bindString(1, newValue)
-                stmt.bindString(2, tuningName)
-                val rows = stmt.executeUpdateDelete()
-                stmt.close()
-                runShell(
-                    "chown media:audio ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} && " +
-                        "chmod 0600 ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} && " +
-                        "chcon u:object_r:vendor_data_file:s0 ${shellQuote(RootPaths.DOLBY_SQLITE_DB_PATH)} 2>/dev/null || true",
-                )
-                true to "Updated $rows row(s) in dax_sqlite3.db ($columnName)"
-            }
-        } catch (t: Throwable) {
-            false to "SQLite update failed: ${t.message}"
-        }
-    }
-
     fun readLiveSqliteState(): LiveSqliteState {
         val meta = readSqliteMetadata(File(RootPaths.DOLBY_SQLITE_DB_PATH))
         return LiveSqliteState(

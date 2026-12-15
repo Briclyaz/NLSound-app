@@ -1,0 +1,32 @@
+name: Verify Android build
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-android-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Unit tests and unsigned release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Android build
+        uses: ./.github/actions/setup-android-build
+
+      - name: Run unit tests
+        run: ./gradlew test testDebugUnitTest --no-daemon
+
+      - name: Build unsigned release with R8
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk

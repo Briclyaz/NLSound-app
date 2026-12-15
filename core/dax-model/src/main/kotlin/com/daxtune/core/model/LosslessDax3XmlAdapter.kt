@@ -24,7 +24,7 @@ interface DaxConfigAdapter {
 }
 
 /**
- * Lossless DAX3 XML DOM/AST adapter verified against OPLUS DAX3_3.8.5.20_r1 (format_version 3.5.1).
+ * DAX3 XML adapter verified against OPLUS format versions 3.3.0 and 3.5.1.
  * Preserves all unknown OEM tags, attributes, comments, and node ordering verbatim.
  */
 class LosslessDax3XmlAdapter : DaxConfigAdapter {
@@ -59,10 +59,12 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         val profiles = mutableListOf<DaxProfile>()
         val tunings = mutableListOf<DaxTuning>()
 
-        for (child in childElements(root)) {
+        val children = childElements(root)
+        val ieq = IeqIndex(children)
+        for (child in children) {
             when (child.tagName) {
-                "preset" -> parsePreset(child, ieqPresets, geqPresets)
-                "profile" -> profiles += parseProfile(child)
+                "preset" -> parsePreset(child, ieq, ieqPresets, geqPresets)
+                "profile" -> profiles += parseProfile(child, ieq)
                 "tuning" -> tunings += parseTuning(child)
             }
         }
@@ -87,6 +89,7 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         if (patch.entries.isEmpty()) return rawXml
         val doc = parseDom(rawXml)
         val root = doc.documentElement
+        val ieq = IeqIndex(childElements(root))
 
         for (entry in patch.entries) {
             when (entry.targetType) {
@@ -104,11 +107,7 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
                 }
 
                 PatchTargetType.IEQ_BAND -> {
-                    val preset = childElements(root).firstOrNull {
-                        it.tagName == "preset" &&
-                            it.getAttribute("type") == "ieq" &&
-                            it.getAttribute("id") == entry.containerId
-                    } ?: continue
+                    val preset = ieq.preset(entry.containerId) ?: continue
                     val data = firstChildElement(preset, "data") ?: continue
                     val bandsEl = firstChildElement(data, "ieq-bands") ?: continue
                     val bandIdx = entry.subKey.toIntOrNull() ?: continue
@@ -133,8 +132,16 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
                     val profile = findProfileEl(root, entry.containerId) ?: continue
                     val data = firstChildElement(profile, "data") ?: continue
                     val ep = findEndpointEl(data, entry.subKey) ?: continue
-                    val inc = firstChildElement(ep, "include")
-                    inc?.setAttribute("ieq_preset", entry.newValue)
+                    val preset = ieq.preset(entry.newValue) ?: continue
+                    val ref = ieq.reference(childElements(ep)) ?: continue
+                    ref.include.setAttribute(ref.attribute, preset.getAttribute("id"))
+                }
+
+                PatchTargetType.PROFILE_IEQ_REF -> {
+                    val profile = findProfileEl(root, entry.containerId) ?: continue
+                    val preset = ieq.preset(entry.newValue) ?: continue
+                    val ref = ieq.reference(childElements(profile)) ?: continue
+                    ref.include.setAttribute(ref.attribute, preset.getAttribute("id"))
                 }
 
                 PatchTargetType.TUNING_PARAM -> {
@@ -166,16 +173,87 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         return serializeDom(doc)
     }
 
+    private data class IeqReference(val include: Element, val attribute: String, val id: Int)
+
+    /**
+     * DAX 3.3 uses named IEQ IDs, while 3.5 uses numbers. Resolve references against
+     * the entire document, including profiles that precede their preset definitions.
+     * Only model and patch IDs are canonicalized. XML always keeps its original IDs.
+     */
+    private inner class IeqIndex(children: List<Element>) {
+        private val ids = mutableMapOf<String, Int>()
+        private val elements = mutableMapOf<Int, Element>()
+        private val otherPresetIds = mutableSetOf<String>()
+
+        init {
+            val named = sortedMapOf<String, Element>()
+            for (el in children) {
+                if (el.tagName != "preset") continue
+                val raw = el.getAttribute("id")
+                if (raw.isBlank()) continue
+                if (el.getAttribute("type") != "ieq") {
+                    otherPresetIds += raw
+                    continue
+                }
+                val data = firstChildElement(el, "data") ?: continue
+                if (firstChildElement(data, "ieq-bands") == null) continue
+                val number = raw.toIntOrNull()
+                if (number == null) named[raw] = el else register(raw, number, el)
+            }
+            // Explicit numeric IDs take precedence. The three OPLUS curves match
+            // across versions, but detailed and balanced swap declaration order.
+            for ((raw, el) in named) {
+                val standardId = when (raw) {
+                    "ieq_detailed" -> 1
+                    "ieq_balanced" -> 2
+                    "ieq_warm" -> 3
+                    else -> null
+                }
+                // OEM extensions get stable internal IDs independent of XML order.
+                var id = standardId?.takeUnless { it in elements } ?: (raw.hashCode() or Int.MIN_VALUE)
+                while (id in elements) id = if (id == -1) Int.MIN_VALUE else id + 1
+                register(raw, id, el)
+            }
+        }
+
+        private fun register(raw: String, id: Int, el: Element) {
+            if (id in elements) return
+            ids[raw] = id
+            elements[id] = el
+        }
+
+        fun idOf(el: Element): Int? = ids[el.getAttribute("id")]?.takeIf { elements[it] === el }
+
+        fun preset(modelId: String): Element? = modelId.toIntOrNull()?.let { elements[it] }
+
+        fun reference(children: List<Element>): IeqReference? {
+            var generic: IeqReference? = null
+            for (include in children) {
+                if (include.tagName != "include") continue
+                if (include.hasAttribute("ieq_preset")) {
+                    val id = ids[include.getAttribute("ieq_preset")] ?: continue
+                    return IeqReference(include, "ieq_preset", id)
+                }
+                val raw = include.getAttribute("preset")
+                if (raw in otherPresetIds) continue
+                val id = ids[raw] ?: continue
+                if (generic == null) generic = IeqReference(include, "preset", id)
+            }
+            return generic
+        }
+    }
+
     private fun parsePreset(
         el: Element,
+        ieq: IeqIndex,
         ieqOut: MutableList<IeqPreset>,
         geqOut: MutableList<GeqPreset>
     ) {
-        val id = el.getAttribute("id").toIntOrNull() ?: return
         val type = el.getAttribute("type")
         val data = firstChildElement(el, "data") ?: return
         when (type) {
             "ieq" -> {
+                val id = ieq.idOf(el) ?: return
                 val bandsEl = firstChildElement(data, "ieq-bands") ?: return
                 val bands = childElements(bandsEl)
                     .filter { it.tagName == "band_ieq" }
@@ -185,9 +263,14 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
                             gainRaw = it.getAttribute("target").toIntOrNull() ?: 0
                         )
                     }
-                ieqOut += IeqPreset(id = id, name = el.getAttribute("name"), bands = bands)
+                val name = el.getAttribute("name").ifBlank {
+                    val raw = el.getAttribute("id")
+                    if (raw.toIntOrNull() == null) raw.removePrefix("ieq_") else ""
+                }
+                ieqOut += IeqPreset(id = id, name = name, bands = bands)
             }
             "geq" -> {
+                val id = el.getAttribute("id").toIntOrNull() ?: return
                 val bandsEl = firstChildElement(data, "graphic-equalizer-bands") ?: return
                 val bands = childElements(bandsEl)
                     .filter { it.tagName == "band_geq" }
@@ -202,7 +285,7 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         }
     }
 
-    private fun parseProfile(el: Element): DaxProfile {
+    private fun parseProfile(el: Element, ieq: IeqIndex): DaxProfile {
         val id = el.getAttribute("id").toIntOrNull() ?: 0
         val name = el.getAttribute("name")
         val group = el.getAttribute("group")
@@ -214,12 +297,11 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
             for (child in childElements(data)) {
                 if (child.tagName == "endpoint_type") {
                     val epId = child.getAttribute("id").ifBlank { child.getAttribute("name") }
-                    var selectedIeq: Int? = null
+                    val epChildren = childElements(child)
+                    val selectedIeq = ieq.reference(epChildren)?.id
                     val epParams = linkedMapOf<String, RawParamEntry>()
-                    for (epChild in childElements(child)) {
-                        if (epChild.tagName == "include") {
-                            selectedIeq = epChild.getAttribute("ieq_preset").toIntOrNull()
-                        } else {
+                    for (epChild in epChildren) {
+                        if (epChild.tagName != "include") {
                             epParams[epChild.tagName] = elementToRawParam(epChild)
                         }
                     }
@@ -229,7 +311,8 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
                 }
             }
         }
-        return DaxProfile(id, name, group, params, endpoints)
+        val profileIeq = ieq.reference(childElements(el))?.id
+        return DaxProfile(id, name, group, params, endpoints, profileIeq)
     }
 
     private fun parseTuning(el: Element): DaxTuning {

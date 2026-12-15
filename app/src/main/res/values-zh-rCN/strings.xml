@@ -336,7 +336,7 @@
     <string name="dax_props_inactive_count">未引用（%1$d）</string>
     <string name="dax_props_inactive_notice">这些属性未出现在当前设备已加载的杜比二进制库中，可能不会对声音产生影响。</string>
     <string name="dax_props_empty_tab">该分类下暂无属性。</string>
-    <string name="dax_props_badge_verified">ELF 有效</string>
+    <string name="dax_props_badge_verified">已激活</string>
     <string name="dax_props_badge_inactive">未引用</string>
     <string name="dax_props_unset">（未设置）</string>
     <string name="dax_props_edit_title">编辑属性</string>
@@ -475,14 +475,11 @@
     <string name="settings_expert_dialog_body">专家模式会解除 RX/TX 数字增益软件保护上限，并开放杜比扬声器保护阈值。过高数值可能导致削波失真或损坏扬声器。</string>
     <string name="settings_expert_enable">解锁专家模式</string>
     <string name="settings_dolby_title">Dolby Atmos 引擎</string>
-    <string name="settings_dolby_subtitle">实时预览、持久化策略与音频路由自动同步</string>
+    <string name="settings_dolby_subtitle">实时预览、自动保存和自动切换音频路由</string>
     <string name="settings_dax_live_preview">实时生效预览</string>
     <string name="settings_dax_live_preview_desc">拖动滑块时即时将改动发送到 Dolby AudioEffect。</string>
     <string name="settings_dax_auto_persist">自动保存至 nlsound_engine</string>
     <string name="settings_dax_auto_persist_desc">后台防抖自动写入统一模块；关闭后将显示手动保存按钮。</string>
-    <string name="settings_dax_strategy_label">持久化方式</string>
-    <string name="settings_dax_strategy_systemless">Systemless 模块</string>
-    <string name="settings_dax_strategy_sqlite">直写 SQLite</string>
     <string name="settings_dax_autofollow">自动跟随输出路由</string>
     <string name="settings_dax_autofollow_desc">接入耳机、USB 或蓝牙设备时自动切换调音目标。</string>
     <string name="settings_dax_sync_profile">同步系统杜比模式</string>

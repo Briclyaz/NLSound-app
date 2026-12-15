@@ -88,11 +88,19 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
+        // Local release-like APK for iteration, signed with the debug key.
+        create("releaseFast") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
+        sourceCompatibility = JavaVersion.VERSION_26
+        targetCompatibility = JavaVersion.VERSION_26
     }
 
     buildFeatures {
@@ -117,9 +125,26 @@ android {
     }
 }
 
+androidComponents {
+    beforeVariants(selector().withBuildType("releaseFast")) { variant ->
+        variant.enableLint = false
+    }
+}
+
+composeCompiler {
+    includeSourceInformation = false
+    includeTraceMarkers = false
+}
+
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_21)
+        jvmTarget.set(JvmTarget.JVM_26)
+        freeCompilerArgs.addAll(
+            "-Xfull-value-classes",
+            "-Xno-param-assertions",
+            "-Xno-call-assertions",
+            "-Xno-receiver-assertions"
+        )
     }
 }
 

@@ -86,7 +86,6 @@ interface RootBackend {
         appVersionName: String,
         appVersionCode: Int,
     ): Result<String>
-    suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String>
     suspend fun clearDolbyOverlayOnly(): Result<String>
     suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult>
     suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>>

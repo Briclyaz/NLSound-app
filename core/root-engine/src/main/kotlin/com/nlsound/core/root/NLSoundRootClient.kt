@@ -406,19 +406,6 @@ class NLSoundRootClient(private val context: Context) {
         }
     }
 
-    suspend fun commitDolbyDirectSqlite(tuningName: String, columnName: String, newValue: String): Result<String> {
-        val req = Bundle().apply {
-            putString(NLSoundRootService.KEY_TUNING_NAME, tuningName)
-            putString(NLSoundRootService.KEY_SQLITE_COL, columnName)
-            putString(NLSoundRootService.KEY_SQLITE_VAL, newValue)
-        }
-        return sendRequest(NLSoundRootService.MSG_DOLBY_COMMIT_SQLITE, req).mapCatching { b ->
-            val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")
-            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error(msg)
-            msg
-        }
-    }
-
     suspend fun clearDolbyOverlayOnly(): Result<String> =
         sendRequest(NLSoundRootService.MSG_DOLBY_CLEAR_OVERLAY).mapCatching { b ->
             val msg = b.getString(NLSoundRootService.KEY_MESSAGE, "")

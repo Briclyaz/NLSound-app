@@ -336,7 +336,7 @@
     <string name="dax_props_inactive_count">Inactive (%1$d)</string>
     <string name="dax_props_inactive_notice">These properties were not found in active Dolby binaries on this device and likely have no effect.</string>
     <string name="dax_props_empty_tab">No properties in this category.</string>
-    <string name="dax_props_badge_verified">ELF OK</string>
+    <string name="dax_props_badge_verified">Active</string>
     <string name="dax_props_badge_inactive">INACTIVE</string>
     <string name="dax_props_unset">(unset)</string>
     <string name="dax_props_edit_title">Edit property</string>
@@ -475,14 +475,11 @@
     <string name="settings_expert_dialog_body">Expert Mode removes software safety caps on RX/TX digital gain and unlocks Dolby Speaker Regulator limits. Extreme values can cause clipping or physical speaker damage.</string>
     <string name="settings_expert_enable">Unlock Expert</string>
     <string name="settings_dolby_title">Dolby Atmos Engine</string>
-    <string name="settings_dolby_subtitle">Live preview, persistence strategy, and automatic route sync</string>
+    <string name="settings_dolby_subtitle">Live preview, autosave, and automatic route switching</string>
     <string name="settings_dax_live_preview">Real-time live preview</string>
     <string name="settings_dax_live_preview_desc">Stream changes immediately to Dolby AudioEffect while adjusting sliders.</string>
     <string name="settings_dax_auto_persist">Auto-save to nlsound_engine</string>
     <string name="settings_dax_auto_persist_desc">Debounced background commit to unified module; disable for manual save button.</string>
-    <string name="settings_dax_strategy_label">Persistence strategy</string>
-    <string name="settings_dax_strategy_systemless">Systemless Module</string>
-    <string name="settings_dax_strategy_sqlite">Direct SQLite</string>
     <string name="settings_dax_autofollow">Auto-follow audio route</string>
     <string name="settings_dax_autofollow_desc">Automatically switch tuning target when headphones, USB, or Bluetooth connect.</string>
     <string name="settings_dax_sync_profile">Sync system Dolby profile</string>

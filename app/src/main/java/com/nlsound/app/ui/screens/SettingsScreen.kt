@@ -74,7 +74,6 @@ import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.previewColorsFor
 import com.nlsound.app.ui.theme.tabularMono
-import com.nlsound.core.root.PersistenceStrategy
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -338,27 +337,6 @@ fun SettingsScreen(
                         )
                     }
                     ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        Text(
-                            text = stringResource(R.string.settings_dax_strategy_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        ExpressiveConnectedToggleGroup(
-                            options = listOf(
-                                stringResource(R.string.settings_dax_strategy_systemless),
-                                stringResource(R.string.settings_dax_strategy_sqlite),
-                            ),
-                            selectedIndex = if (dax.persistenceStrategy == PersistenceStrategy.SYSTEMLESS_MODULE) 0 else 1,
-                            onSelected = { idx ->
-                                dax.updatePersistenceStrategy(
-                                    if (idx == 0) PersistenceStrategy.SYSTEMLESS_MODULE else PersistenceStrategy.DIRECT_SQLITE_SYNC,
-                                )
-                            },
-                            height = 40.dp,
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
                         SettingsSwitchRow(
                             title = stringResource(R.string.settings_dax_autofollow),
                             subtitle = stringResource(R.string.settings_dax_autofollow_desc),
@@ -374,12 +352,20 @@ fun SettingsScreen(
                             onCheckedChange = { dax.updateSyncSystemProfile(it) },
                         )
                     }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
                         SettingsSwitchRow(
                             title = stringResource(R.string.settings_dax_unused_profiles),
                             subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
                             checked = dax.showUnusedProfiles,
                             onCheckedChange = { dax.updateShowUnusedProfiles(it) },
+                        )
+                    }
+                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.dsp_settings_show_stock_curve),
+                            subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
+                            checked = dax.showStockCurve,
+                            onCheckedChange = { dax.updateShowStockCurve(it) },
                         )
                     }
                 }

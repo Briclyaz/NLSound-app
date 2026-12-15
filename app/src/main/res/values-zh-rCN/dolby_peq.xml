@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dolby_peq_title">PEQ</string>
+    <string name="dolby_peq_mode_parametric">参数均衡</string>
+    <string name="dolby_peq_mode_draw">手绘</string>
+    <string name="dolby_peq_add_filter">添加滤波器</string>
+    <string name="dolby_peq_enable_filter">启用滤波器</string>
+    <string name="dolby_peq_draw_clear">清除</string>
+    <string name="dolby_peq_clipping_warning">可能发生削波</string>
+    <string name="dolby_peq_dsp_title">相位与前置增益</string>
+    <string name="dolby_peq_phase_linear">线性</string>
+    <string name="dolby_peq_phase_minimum">最小</string>
+    <string name="dolby_peq_base_oem">叠加原厂曲线</string>
+    <string name="dolby_peq_phase_overlay">叠加相位曲线 φ°</string>
+    <string name="dolby_peq_summary_oem">原厂</string>
+    <string name="dolby_peq_summary_flat">0 dB</string>
+    <string name="dolby_peq_summary_delay_lr">L/R</string>
+    <string name="dolby_peq_autoeq_short">AutoEQ</string>
+    <string name="dolby_peq_autoeq_title">导入 / 导出 AutoEQ</string>
+    <string name="dolby_peq_autoeq_found">检测到 %1$d 个滤波器</string>
+    <string name="dolby_peq_autoeq_example">Preamp: -4.2 dB\nFilter 1: ON PK Fc 105 Hz Gain 3.8 dB Q 0.71</string>
+</resources>

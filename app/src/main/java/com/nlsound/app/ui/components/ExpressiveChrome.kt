@@ -1006,27 +1006,30 @@ fun ExpressiveConnectedToggleGroup(
     height: Dp = 42.dp,
     fillWidth: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
     val haptics = rememberAppHaptics()
+    val groupModifier = (if (fillWidth) modifier.fillMaxWidth() else modifier)
+        .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
     if (LocalUiStyle.current == AppUiStyle.MIUIX) {
         MiuixTabRowWithContour(
             tabs = options,
             selectedTabIndex = selectedIndex.coerceIn(0, options.lastIndex),
             onTabSelected = { idx ->
-                if (idx != selectedIndex) {
+                if (enabled && idx != selectedIndex) {
                     haptics.click()
                     onSelected(idx)
                 }
             },
-            modifier = if (fillWidth) modifier.fillMaxWidth() else modifier,
+            modifier = groupModifier,
             height = height,
         )
         return
     }
 
     Row(
-        modifier = if (fillWidth) modifier.fillMaxWidth() else modifier,
+        modifier = groupModifier,
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1078,6 +1081,7 @@ fun ExpressiveConnectedToggleGroup(
                     .clip(segShape)
                     .background(bg)
                     .clickable(
+                        enabled = enabled,
                         interactionSource = segInteraction,
                         indication = null,
                         role = Role.RadioButton,
