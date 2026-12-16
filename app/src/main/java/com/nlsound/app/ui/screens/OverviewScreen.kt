@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -24,11 +25,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,8 +120,29 @@ fun OverviewScreen(
         else -> "—"
     }
 
+    val listState = rememberLazyListState()
+    val hasWatchdogAlert = !root.watchdogTriggeredReason.isNullOrBlank()
+    val hasIntegrityAlert = uiState.integrityReport.hasAlert
+    val topBannerCount = (if (hasWatchdogAlert) 1 else 0) + (if (hasIntegrityAlert) 1 else 0)
+    var previousTopBannerCount by remember { mutableIntStateOf(topBannerCount) }
+
+    // When an async alert banner (Integrity Guard / Watchdog) inserts above the Hero card after startup,
+    // LazyColumn's key-anchored scroll keeps Hero at index 1 and pushes the banner off-screen above.
+    // Smoothly scroll back to index 0 whenever the user was at the top of the feed.
+    LaunchedEffect(topBannerCount) {
+        if (topBannerCount > previousTopBannerCount) {
+            // Wait for LazyColumn layout pass so the newly inserted banner has shifted the Hero anchor.
+            withFrameNanos { }
+            if (listState.firstVisibleItemIndex <= topBannerCount && listState.firstVisibleItemScrollOffset < 120) {
+                listState.animateScrollToItem(0)
+            }
+        }
+        previousTopBannerCount = topBannerCount
+    }
+
     AdaptiveContentContainer {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -125,12 +150,13 @@ fun OverviewScreen(
             var animIdx = 0
 
             // 1. Watchdog alert banner (only on safety trigger)
-            if (!root.watchdogTriggeredReason.isNullOrBlank()) {
+            if (hasWatchdogAlert) {
                 val idx = animIdx++
                 item(key = "watchdog") {
                     BentoCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .expressiveEntrance(idx, screenKey),
                         containerColor = palette.errorContainer.copy(alpha = 0.85f),
                     ) {
@@ -183,6 +209,7 @@ fun OverviewScreen(
                     BentoCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .expressiveEntrance(idx, screenKey),
                         containerColor = container,
                         onClick = onOpenIntegritySheet,
@@ -260,6 +287,7 @@ fun OverviewScreen(
                 BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .expressiveEntrance(heroIdx, screenKey),
                     backgroundBrush = heroGradient,
                     contentPadding = PaddingValues(0.dp),
@@ -424,6 +452,7 @@ fun OverviewScreen(
                 BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .expressiveEntrance(dolbyIdx, screenKey),
                     containerColor = cardBg,
                     onClick = onOpenDolbyStudio,
@@ -533,7 +562,9 @@ fun OverviewScreen(
                 val backup = uiState.publicBackupStatus
                 val isProtected = backup.stockFileCount > 0 && !integrity.hasAlert
                 AdaptiveBentoPair(
-                    modifier = Modifier.expressiveEntrance(pairIdx, screenKey),
+                    modifier = Modifier
+                        .animateItem()
+                        .expressiveEntrance(pairIdx, screenKey),
                     first = { mod ->
                         BentoCard(
                             modifier = mod,

@@ -3,8 +3,12 @@ package com.nlsound.app.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -77,8 +81,11 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +94,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -262,6 +271,16 @@ fun ExpressiveFloatingToolbar(
                 ) {
                     items.forEach { item ->
                         val selected = item.id == selectedId
+                        val interactionSource = remember(item.id) { MutableInteractionSource() }
+                        val pressed by interactionSource.collectIsPressedAsState()
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (pressed) 0.92f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessHigh,
+                            ),
+                            label = "miuixNavPress",
+                        )
                         val tint by animateColorAsState(
                             targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             label = "miuixNavTint",
@@ -274,9 +293,15 @@ fun ExpressiveFloatingToolbar(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
+                                .graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(activeBg)
                                 .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
                                     role = Role.Tab,
                                     onClick = {
                                         if (!selected) {
@@ -288,11 +313,13 @@ fun ExpressiveFloatingToolbar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = item.icon,
+                                AnimatedNavTabIcon(
+                                    tabId = item.id,
+                                    icon = item.icon,
                                     contentDescription = item.label,
                                     tint = tint,
-                                    modifier = Modifier.size(22.dp),
+                                    selected = selected,
+                                    size = 22.dp,
                                 )
                                 if (item.badgeCount > 0) {
                                     Box(
@@ -385,6 +412,16 @@ fun ExpressiveFloatingToolbar(
                 ) {
                     items.forEach { item ->
                         val selected = item.id == selectedId
+                        val interactionSource = remember(item.id) { MutableInteractionSource() }
+                        val pressed by interactionSource.collectIsPressedAsState()
+                        val pressScale by animateFloatAsState(
+                            targetValue = if (pressed) 0.93f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessHigh,
+                            ),
+                            label = "navPress",
+                        )
                         val bgColor by animateColorAsState(
                             targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -404,10 +441,16 @@ fun ExpressiveFloatingToolbar(
                         Box(
                             modifier = Modifier
                                 .height(46.dp)
+                                .graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
                                 .animateContentSize(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
                                 .clip(RoundedCornerShape(itemCorner))
                                 .background(bgColor)
                                 .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
                                     role = Role.Tab,
                                     onClick = {
                                         if (!selected) {
@@ -424,11 +467,13 @@ fun ExpressiveFloatingToolbar(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = item.icon,
+                                    AnimatedNavTabIcon(
+                                        tabId = item.id,
+                                        icon = item.icon,
                                         contentDescription = item.label,
                                         tint = fgColor,
-                                        modifier = Modifier.size(21.dp),
+                                        selected = selected,
+                                        size = 21.dp,
                                     )
                                     if (item.badgeCount > 0) {
                                         Box(
@@ -566,7 +611,14 @@ fun ExpressiveNavigationRail(
                             }
                         },
                     ) {
-                        Icon(item.icon, contentDescription = item.label, modifier = Modifier.size(22.dp))
+                        AnimatedNavTabIcon(
+                            tabId = item.id,
+                            icon = item.icon,
+                            contentDescription = item.label,
+                            tint = LocalContentColor.current,
+                            selected = selected,
+                            size = 22.dp,
+                        )
                     }
                 },
                 label = {
@@ -580,6 +632,155 @@ fun ExpressiveNavigationRail(
             )
         }
     }
+}
+
+/**
+ * Expressive per-tab icon micro-interaction triggered on selection changes across
+ * Material 3 floating toolbar, MIUIX pill dockbar, and NavigationRail.
+ * Reads all animation values strictly inside `graphicsLayer` for zero recompositions per frame.
+ */
+@Composable
+private fun AnimatedNavTabIcon(
+    tabId: String,
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    selected: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val density = LocalDensity.current
+    val scaleXAnim = remember(tabId) { Animatable(1f) }
+    val scaleYAnim = remember(tabId) { Animatable(1f) }
+    val rotationAnim = remember(tabId) { Animatable(0f) }
+    val offsetYAnim = remember(tabId) { Animatable(0f) }
+    var wasSelected by remember(tabId) { mutableStateOf(selected) }
+
+    LaunchedEffect(selected, animationsEnabled) {
+        if (!animationsEnabled) {
+            scaleXAnim.snapTo(1f)
+            scaleYAnim.snapTo(1f)
+            rotationAnim.snapTo(0f)
+            offsetYAnim.snapTo(0f)
+            wasSelected = selected
+            return@LaunchedEffect
+        }
+        val becameSelected = selected && !wasSelected
+        wasSelected = selected
+
+        if (becameSelected) {
+            val bouncy = spring<Float>(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+            val snappy = spring<Float>(
+                dampingRatio = 0.55f,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+            val liftPx = with(density) { 3.dp.toPx() }
+            when (tabId) {
+                "overview" -> {
+                    scaleXAnim.snapTo(0.84f)
+                    scaleYAnim.snapTo(0.84f)
+                    rotationAnim.snapTo(-14f)
+                    launch { scaleXAnim.animateTo(1f, bouncy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                    launch { rotationAnim.animateTo(0f, snappy) }
+                }
+
+                "sound" -> {
+                    // Equalizer sliders snapping into groove
+                    scaleXAnim.snapTo(1.14f)
+                    scaleYAnim.snapTo(0.80f)
+                    offsetYAnim.snapTo(-liftPx)
+                    launch { scaleXAnim.animateTo(1f, bouncy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                    launch { offsetYAnim.animateTo(0f, bouncy) }
+                }
+
+                "dolby" -> {
+                    // Wide surround soundstage bloom
+                    scaleXAnim.snapTo(0.78f)
+                    scaleYAnim.snapTo(0.88f)
+                    launch { scaleXAnim.animateTo(1f, snappy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                }
+
+                "diagnostics" -> {
+                    // Live ECG double-pulse beat
+                    launch {
+                        scaleXAnim.animateTo(1.22f, tween(90))
+                        scaleXAnim.animateTo(0.95f, tween(80))
+                        scaleXAnim.animateTo(1.12f, tween(85))
+                        scaleXAnim.animateTo(1f, bouncy)
+                    }
+                    launch {
+                        scaleYAnim.animateTo(1.22f, tween(90))
+                        scaleYAnim.animateTo(0.95f, tween(80))
+                        scaleYAnim.animateTo(1.12f, tween(85))
+                        scaleYAnim.animateTo(1f, bouncy)
+                    }
+                    launch {
+                        offsetYAnim.animateTo(-liftPx * 0.85f, tween(90))
+                        offsetYAnim.animateTo(0f, bouncy)
+                    }
+                }
+
+                "recovery" -> {
+                    // Shield drop-and-lock settle
+                    scaleXAnim.snapTo(0.86f)
+                    scaleYAnim.snapTo(0.86f)
+                    offsetYAnim.snapTo(-liftPx * 1.25f)
+                    rotationAnim.snapTo(-9f)
+                    launch { scaleXAnim.animateTo(1f, bouncy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                    launch { offsetYAnim.animateTo(0f, snappy) }
+                    launch { rotationAnim.animateTo(0f, snappy) }
+                }
+
+                "settings" -> {
+                    // Mechanical gear cog 60-degree spin
+                    rotationAnim.snapTo(0f)
+                    scaleXAnim.snapTo(0.90f)
+                    scaleYAnim.snapTo(0.90f)
+                    launch { rotationAnim.animateTo(60f, snappy) }
+                    launch { scaleXAnim.animateTo(1f, bouncy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                }
+
+                else -> {
+                    scaleXAnim.snapTo(0.86f)
+                    scaleYAnim.snapTo(0.86f)
+                    launch { scaleXAnim.animateTo(1f, bouncy) }
+                    launch { scaleYAnim.animateTo(1f, bouncy) }
+                }
+            }
+        } else if (!selected) {
+            val settle = spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+            launch { scaleXAnim.animateTo(1f, settle) }
+            launch { scaleYAnim.animateTo(1f, settle) }
+            launch { offsetYAnim.animateTo(0f, settle) }
+            launch { rotationAnim.animateTo(0f, settle) }
+        }
+    }
+
+    Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scaleXAnim.value
+                scaleY = scaleYAnim.value
+                rotationZ = rotationAnim.value
+                translationY = offsetYAnim.value
+            },
+    )
 }
 
 /**
