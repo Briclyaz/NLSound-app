@@ -107,6 +107,15 @@ class DaxTuneStateHolder(
         private set
     var syncSystemProfile by mutableStateOf(prefs.getBoolean("sync_system_profile", true))
         private set
+    var predictiveBackStyle by mutableStateOf(
+        runCatching { PredictiveBackStyle.valueOf(prefs.getString("predictive_back_style", PredictiveBackStyle.COLOR_OS.name)!!) }
+            .getOrDefault(PredictiveBackStyle.COLOR_OS)
+    )
+        private set
+    var predictiveBackScrim by mutableStateOf(prefs.getBoolean("predictive_back_scrim", true))
+        private set
+    var predictiveBackFullScreenSwipe by mutableStateOf(prefs.getBoolean("predictive_back_full_screen_swipe", true))
+        private set
     var quickToggleIds by mutableStateOf(loadQuickToggleIds())
         private set
 
@@ -342,6 +351,21 @@ class DaxTuneStateHolder(
     fun updateSyncSystemProfile(enabled: Boolean) {
         syncSystemProfile = enabled
         prefs.edit().putBoolean("sync_system_profile", enabled).apply()
+    }
+
+    fun updatePredictiveBackStyle(style: PredictiveBackStyle) {
+        predictiveBackStyle = style
+        prefs.edit().putString("predictive_back_style", style.name).apply()
+    }
+
+    fun updatePredictiveBackScrim(enabled: Boolean) {
+        predictiveBackScrim = enabled
+        prefs.edit().putBoolean("predictive_back_scrim", enabled).apply()
+    }
+
+    fun updatePredictiveBackFullScreenSwipe(enabled: Boolean) {
+        predictiveBackFullScreenSwipe = enabled
+        prefs.edit().putBoolean("predictive_back_full_screen_swipe", enabled).apply()
     }
 
     private fun loadQuickToggleIds(): List<QuickToggleId> {

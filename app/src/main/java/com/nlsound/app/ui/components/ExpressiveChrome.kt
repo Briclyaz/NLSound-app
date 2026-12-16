@@ -1514,7 +1514,7 @@ fun AppAdaptiveBottomSheet(
         }
     } else {
         val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-        ModalBottomSheet(
+        DaxPredictiveModalSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),

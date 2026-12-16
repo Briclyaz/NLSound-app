@@ -760,4 +760,12 @@
     <string name="backup_confirm_friendly_body">Перед изменениями мы сохраним %1$d заводских файлов, чтобы вы всегда могли вернуть исходный звук в одно нажатие.</string>
     <string name="backup_confirm_files_toggle">Посмотреть сохраняемые файлы (%1$d)</string>
     <string name="backup_confirm_progress_friendly">Сохраняем %1$d из %2$d…</string>
+  <string name="settings_predictive_back">Жест назад</string>
+  <string name="settings_predictive_back_style">Стиль анимации</string>
+  <string name="predictive_back_style_coloros">ColorOS</string>
+  <string name="predictive_back_style_material3">Material 3</string>
+  <string name="settings_predictive_back_scrim">Затемнение фона</string>
+  <string name="settings_predictive_back_scrim_desc">Показывать затемнение за уходящим экраном.</string>
+  <string name="settings_predictive_back_full_screen_swipe">Свайп между разделами</string>
+  <string name="settings_predictive_back_full_screen_swipe_desc">Переключать соседние разделы свайпом по экрану.</string>
 </resources>

@@ -55,6 +55,7 @@ import com.nlsound.app.R
 import com.daxtune.core.model.SemanticPatch
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import androidx.compose.material3.ModalBottomSheet
+import com.nlsound.app.ui.components.DaxPredictiveModalSheet
 import com.nlsound.app.ui.components.DaxSectionCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -484,7 +485,7 @@ private fun PresetImportSheet(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
@@ -548,7 +549,7 @@ private fun PresetExportSheet(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
@@ -617,7 +618,7 @@ private fun PresetImportCompatSheet(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
-    ModalBottomSheet(
+    DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
