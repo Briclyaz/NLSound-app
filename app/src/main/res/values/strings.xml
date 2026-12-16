@@ -86,8 +86,17 @@
     <string name="pipeline_stage_source">Source</string>
     <string name="pipeline_stage_af">AudioFlinger</string>
     <string name="pipeline_stage_dsp">DSP / Dolby</string>
+    <string name="pipeline_stage_dsp_generic">DSP / Effects</string>
     <string name="pipeline_stage_hal">HAL / ALSA</string>
     <string name="pipeline_stage_output">Output</string>
+    <string name="pipeline_out_speaker">Speaker</string>
+    <string name="pipeline_out_wired">Wired Headphones</string>
+    <string name="pipeline_out_usb_dac">USB DAC</string>
+    <string name="pipeline_out_bt_a2dp">Bluetooth A2DP</string>
+    <string name="pipeline_out_bt_ble">Bluetooth LE Audio</string>
+    <string name="pipeline_out_hdmi">HDMI</string>
+    <string name="pipeline_out_earpiece">Earpiece</string>
+    <string name="pipeline_out_other">Audio Output</string>
     <string name="chart_cfg_mixer">Mixer XML</string>
     <string name="chart_cfg_policy">Policy XML</string>
     <string name="chart_cfg_effects">Effects</string>
@@ -179,7 +188,9 @@
     <string name="tweak_hifi_direct_path_title">Hi-Fi Codec Direct Path (DSP Bypass)</string>
     <string name="tweak_hifi_direct_path_desc">Sets hifi.int_codec=true and dsp.pathdelay=false. Warning: on Qualcomm/Xiaomi/OPLUS ROMs this can break or bypass Dolby Atmos.</string>
     <string name="tweak_disable_all_fx_title">Bypass ALL Audio Effects (incl. Dolby)</string>
+    <string name="tweak_disable_all_fx_title_no_dolby">Bypass ALL Audio Effects</string>
     <string name="tweak_disable_all_fx_desc">Strips post-processing from audio_effects.xml, disables effect packages, and blocks Dolby Atmos for a raw signal path.</string>
+    <string name="tweak_disable_all_fx_desc_no_dolby">Strips post-processing from audio_effects.xml and disables system effect packages for a raw signal path.</string>
     <string name="tweak_dolby_bypass_badge">Bypasses Dolby on AAudio streams</string>
     <string name="tweak_dolby_risk_badge">Warning: may interfere with Dolby Atmos</string>
     <string name="tweak_effects_policy_title">System Effects Policy</string>
@@ -469,8 +480,10 @@
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>
     <string name="settings_safety_title">Safety &amp; Advanced</string>
     <string name="settings_safety_subtitle">Shared across System Audio and Dolby Atmos</string>
+    <string name="settings_safety_subtitle_no_dolby">Advanced controls and safety limits for System Audio</string>
     <string name="settings_expert_title">Expert Mode</string>
     <string name="settings_expert_desc">Unlock hardware-limit gain sliders, Dolby Speaker Regulator, raw XML dump, and ELF prop editing.</string>
+    <string name="settings_expert_desc_no_dolby">Unlock hardware-limit RX/TX gain sliders and raw diagnostic inspection.</string>
     <string name="settings_expert_dialog_title">Enable Expert Mode?</string>
     <string name="settings_expert_dialog_body">Expert Mode removes software safety caps on RX/TX digital gain and unlocks Dolby Speaker Regulator limits. Extreme values can cause clipping or physical speaker damage.</string>
     <string name="settings_expert_enable">Unlock Expert</string>

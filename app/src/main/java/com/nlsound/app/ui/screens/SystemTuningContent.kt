@@ -118,6 +118,7 @@ private data class SoundCategoryMeta(
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
+    hasDolby: Boolean = false,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
     onResetDraftToStock: () -> Unit,
     onDiscardDraft: () -> Unit,
@@ -1044,7 +1045,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_aaudio_mmap_desc else R.string.tweak_friendly_aaudio_desc),
                                             checked = draft.aaudioMmapLowLatency,
                                             onChecked = { on -> onUpdateDraft { it.copy(aaudioMmapLowLatency = on) } },
-                                            warningBadge = if (draft.aaudioMmapLowLatency) stringResource(R.string.tweak_dolby_bypass_badge) else null,
+                                            warningBadge = if (hasDolby && draft.aaudioMmapLowLatency) stringResource(R.string.tweak_dolby_bypass_badge) else null,
                                             compliance = complianceMap[TweakCheckId.AAUDIO_MMAP],
                                             isAppliedByNlSound = active.aaudioMmapLowLatency,
                                             expertMode = expert,
@@ -1058,7 +1059,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_hifi_direct_path_desc else R.string.tweak_friendly_hifi_direct_desc),
                                             checked = draft.hifiDirectPathProps,
                                             onChecked = { on -> onUpdateDraft { it.copy(hifiDirectPathProps = on) } },
-                                            warningBadge = if (draft.hifiDirectPathProps) stringResource(R.string.tweak_dolby_risk_badge) else null,
+                                            warningBadge = if (hasDolby && draft.hifiDirectPathProps) stringResource(R.string.tweak_dolby_risk_badge) else null,
                                             compliance = complianceMap[TweakCheckId.HIFI_DIRECT_PATH],
                                             isAppliedByNlSound = active.hifiDirectPathProps,
                                             expertMode = expert,
@@ -1081,15 +1082,27 @@ fun SystemTuningContent(
                                 if (showDisableAll) {
                                     item(key = "disable_all") {
                                         TweakSwitchCard(
-                                            title = stringResource(if (expert) R.string.tweak_disable_all_fx_title else R.string.tweak_friendly_disable_all_title),
-                                            subtitle = stringResource(if (expert) R.string.tweak_disable_all_fx_desc else R.string.tweak_friendly_disable_all_desc),
+                                            title = stringResource(
+                                                when {
+                                                    !expert -> R.string.tweak_friendly_disable_all_title
+                                                    hasDolby -> R.string.tweak_disable_all_fx_title
+                                                    else -> R.string.tweak_disable_all_fx_title_no_dolby
+                                                },
+                                            ),
+                                            subtitle = stringResource(
+                                                when {
+                                                    !expert -> R.string.tweak_friendly_disable_all_desc
+                                                    hasDolby -> R.string.tweak_disable_all_fx_desc
+                                                    else -> R.string.tweak_disable_all_fx_desc_no_dolby
+                                                },
+                                            ),
                                             checked = draft.isDisableAllEffects,
                                             onChecked = { on ->
                                                 onUpdateDraft {
                                                     it.copy(effectsPolicy = if (on) EffectsPolicyOption.DISABLE_ALL else EffectsPolicyOption.STOCK)
                                                 }
                                             },
-                                            warningBadge = if (draft.isDisableAllEffects) stringResource(R.string.effects_disable_dolby_note) else null,
+                                            warningBadge = if (hasDolby && draft.isDisableAllEffects) stringResource(R.string.effects_disable_dolby_note) else null,
                                             compliance = complianceMap[TweakCheckId.DISABLE_ALL_EFFECTS],
                                             isAppliedByNlSound = active.isDisableAllEffects,
                                             expertMode = expert,

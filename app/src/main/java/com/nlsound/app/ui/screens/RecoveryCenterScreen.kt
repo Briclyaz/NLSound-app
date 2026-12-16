@@ -284,7 +284,11 @@ fun RecoveryCenterScreen(
 
                     Spacer(Modifier.height(16.dp))
 
-                    // 3 visual state tiles: Stock Originals, Dolby Backup, Restore Points
+                    // Visual state tiles: Stock Originals, Dolby Backup (only when present), Restore Points
+                    val showDolbyRecovery = dax.isDolbyPresentOnDevice ||
+                        uiState.diagnostics.audioFlinger.hasDolbyEffect ||
+                        goldenReady ||
+                        dax.env?.dolbyOverlayInstalled == true
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -295,12 +299,14 @@ fun RecoveryCenterScreen(
                             accentColor = if (backup.stockFileCount > 0) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        SafetyStatTile(
-                            value = stringResource(if (goldenReady) R.string.recovery_stat_saved else R.string.recovery_stat_none),
-                            label = "Dolby",
-                            accentColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (showDolbyRecovery) {
+                            SafetyStatTile(
+                                value = stringResource(if (goldenReady) R.string.recovery_stat_saved else R.string.recovery_stat_none),
+                                label = "Dolby",
+                                accentColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         SafetyStatTile(
                             value = uiState.history.size.toString(),
                             label = stringResource(R.string.recovery_stat_points),
@@ -687,20 +693,29 @@ fun RecoveryCenterScreen(
                             ),
                             height = 44.dp,
                         )
+                        val showClearDolbyBtn = dax.isDolbyPresentOnDevice ||
+                            uiState.diagnostics.audioFlinger.hasDolbyEffect ||
+                            dax.env?.dolbyOverlayInstalled == true
                         ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.recovery_clear_dolby_action),
-                                    style = ExpressiveButtonStyle.OUTLINED,
-                                    enabled = !uiState.isApplying && dax.isDolbyDetected,
-                                    onClick = { showClearDolbyDialog = true },
-                                ),
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.recovery_reboot_action),
-                                    style = ExpressiveButtonStyle.OUTLINED,
-                                    onClick = { showRebootDialog = true },
-                                ),
-                            ),
+                            items = buildList {
+                                if (showClearDolbyBtn) {
+                                    add(
+                                        ExpressiveActionItem(
+                                            label = stringResource(R.string.recovery_clear_dolby_action),
+                                            style = ExpressiveButtonStyle.OUTLINED,
+                                            enabled = !uiState.isApplying && dax.isDolbyDetected,
+                                            onClick = { showClearDolbyDialog = true },
+                                        ),
+                                    )
+                                }
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.recovery_reboot_action),
+                                        style = ExpressiveButtonStyle.OUTLINED,
+                                        onClick = { showRebootDialog = true },
+                                    ),
+                                )
+                            },
                             height = 42.dp,
                         )
                         ExpressiveActionButtonGroup(

@@ -86,8 +86,17 @@
     <string name="pipeline_stage_source">音源</string>
     <string name="pipeline_stage_af">AudioFlinger</string>
     <string name="pipeline_stage_dsp">DSP / 杜比</string>
+    <string name="pipeline_stage_dsp_generic">DSP / 音效</string>
     <string name="pipeline_stage_hal">HAL / ALSA</string>
     <string name="pipeline_stage_output">输出</string>
+    <string name="pipeline_out_speaker">扬声器</string>
+    <string name="pipeline_out_wired">有线耳机</string>
+    <string name="pipeline_out_usb_dac">USB DAC</string>
+    <string name="pipeline_out_bt_a2dp">蓝牙 A2DP</string>
+    <string name="pipeline_out_bt_ble">蓝牙 LE 音频</string>
+    <string name="pipeline_out_hdmi">HDMI</string>
+    <string name="pipeline_out_earpiece">听筒</string>
+    <string name="pipeline_out_other">音频输出</string>
     <string name="chart_cfg_mixer">Mixer XML</string>
     <string name="chart_cfg_policy">Policy XML</string>
     <string name="chart_cfg_effects">音效配置</string>
@@ -179,7 +188,9 @@
     <string name="tweak_hifi_direct_path_title">Hi-Fi 编解码直通路径（绕过 DSP）</string>
     <string name="tweak_hifi_direct_path_desc">设置 hifi.int_codec=true 与 dsp.pathdelay=false。注意：在高通/小米/OPLUS 固件上可能导致 Dolby Atmos 失效或被绕过。</string>
     <string name="tweak_disable_all_fx_title">完全绕过所有系统音效（含杜比）</string>
+    <string name="tweak_disable_all_fx_title_no_dolby">完全绕过所有系统音效</string>
     <string name="tweak_disable_all_fx_desc">清除 audio_effects.xml 后处理、冻结系统音效包并屏蔽 Dolby Atmos，以换取完全纯净的直通通路。</string>
+    <string name="tweak_disable_all_fx_desc_no_dolby">清除 audio_effects.xml 后处理并停用系统音效包，以换取完全纯净的直通通路。</string>
     <string name="tweak_dolby_bypass_badge">AAudio 流将绕过杜比</string>
     <string name="tweak_dolby_risk_badge">风险：可能干扰 Dolby Atmos</string>
     <string name="tweak_effects_policy_title">系统音效策略</string>
@@ -469,8 +480,10 @@
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>
     <string name="settings_safety_title">安全与高级功能</string>
     <string name="settings_safety_subtitle">系统音效与 Dolby Atmos 全局共用</string>
+    <string name="settings_safety_subtitle_no_dolby">系统音效的高级选项与安全限制</string>
     <string name="settings_expert_title">专家模式</string>
     <string name="settings_expert_desc">解锁 RX/TX 增益安全上限、杜比扬声器保护器、原始 XML 视图及 ELF 属性编辑。</string>
+    <string name="settings_expert_desc_no_dolby">解锁 RX/TX 增益安全上限与扩展诊断视图。</string>
     <string name="settings_expert_dialog_title">开启专家模式？</string>
     <string name="settings_expert_dialog_body">专家模式会解除 RX/TX 数字增益软件保护上限，并开放杜比扬声器保护阈值。过高数值可能导致削波失真或损坏扬声器。</string>
     <string name="settings_expert_enable">解锁专家模式</string>

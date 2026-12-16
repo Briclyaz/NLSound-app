@@ -403,7 +403,9 @@ fun OverviewScreen(
                 }
             }
 
-            // 4. Dolby Atmos Visual Card
+            // 4. Dolby Atmos Visual Card (only shown when Dolby stack is present on device or in AudioFlinger)
+            val showDolbyCard = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+            if (showDolbyCard) {
             val dolbyIdx = animIdx++
             item(key = "dolby_card") {
                 val activeProfileName = dax.workingDocument?.profiles
@@ -522,6 +524,7 @@ fun OverviewScreen(
                         }
                     }
                 }
+            }
             }
 
             // 5. Visual Quick Cards Pair: Safety & Backups + USB Microphone

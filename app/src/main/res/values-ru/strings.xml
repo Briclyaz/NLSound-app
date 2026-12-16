@@ -86,8 +86,17 @@
     <string name="pipeline_stage_source">Источник</string>
     <string name="pipeline_stage_af">AudioFlinger</string>
     <string name="pipeline_stage_dsp">DSP / Dolby</string>
+    <string name="pipeline_stage_dsp_generic">DSP / Эффекты</string>
     <string name="pipeline_stage_hal">HAL / ALSA</string>
     <string name="pipeline_stage_output">Выход</string>
+    <string name="pipeline_out_speaker">Динамик</string>
+    <string name="pipeline_out_wired">Проводные наушники</string>
+    <string name="pipeline_out_usb_dac">USB-ЦАП</string>
+    <string name="pipeline_out_bt_a2dp">Bluetooth A2DP</string>
+    <string name="pipeline_out_bt_ble">Bluetooth LE Audio</string>
+    <string name="pipeline_out_hdmi">HDMI</string>
+    <string name="pipeline_out_earpiece">Разговорный динамик</string>
+    <string name="pipeline_out_other">Аудиовыход</string>
     <string name="chart_cfg_mixer">Mixer XML</string>
     <string name="chart_cfg_policy">Policy XML</string>
     <string name="chart_cfg_effects">Эффекты</string>
@@ -179,7 +188,9 @@
     <string name="tweak_hifi_direct_path_title">Hi-Fi тракт кодека (обход DSP)</string>
     <string name="tweak_hifi_direct_path_desc">Выставляет hifi.int_codec=true и dsp.pathdelay=false. Внимание: на прошивках Qualcomm/Xiaomi/OPLUS это может ломать или обходить Dolby Atmos.</string>
     <string name="tweak_disable_all_fx_title">Полный обход ВСЕХ эффектов (вкл. Dolby)</string>
+    <string name="tweak_disable_all_fx_title_no_dolby">Полный обход ВСЕХ эффектов</string>
     <string name="tweak_disable_all_fx_desc">Вырезает постобработку в audio_effects.xml, отключает системные пакеты эффектов и блокирует Dolby Atmos ради чистого тракта.</string>
+    <string name="tweak_disable_all_fx_desc_no_dolby">Вырезает постобработку в audio_effects.xml и отключает системные пакеты эффектов ради чистого тракта.</string>
     <string name="tweak_dolby_bypass_badge">Обходит Dolby для AAudio-потоков</string>
     <string name="tweak_dolby_risk_badge">Риск: может нарушать работу Dolby Atmos</string>
     <string name="tweak_effects_policy_title">Политика системных эффектов</string>
@@ -469,8 +480,10 @@
     <string name="settings_haptics_desc">Мягкие отсечки при движении ползунков и нажатии кнопок.</string>
     <string name="settings_safety_title">Безопасность и расширенные функции</string>
     <string name="settings_safety_subtitle">Единый режим для системного звука и Dolby Atmos</string>
+    <string name="settings_safety_subtitle_no_dolby">Расширенные параметры и пределы безопасности системного звука</string>
     <string name="settings_expert_title">Режим эксперта</string>
     <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор ELF-пропсов.</string>
+    <string name="settings_expert_desc_no_dolby">Снимает программные лимиты усиления RX/TX и открывает расширенные параметры диагностики.</string>
     <string name="settings_expert_dialog_title">Включить режим эксперта?</string>
     <string name="settings_expert_dialog_body">Режим эксперта убирает программные ограничения цифрового усиления и открывает пороги Регулятора динамиков Dolby. Чрезмерные значения могут вызвать клиппинг или повреждение динамиков.</string>
     <string name="settings_expert_enable">Разблокировать</string>

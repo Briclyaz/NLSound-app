@@ -42,6 +42,7 @@ import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.core.audio.AudioOutputDeviceType
 import com.nlsound.core.audio.AudioPipelineNode
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.PipelineNodeHealth
@@ -132,6 +133,8 @@ fun AudioPipelineDiagramCard(
                     isLast = isLast,
                     isNestedBranch = isNestedDsp,
                     isPlaying = snapshot.isPlaying,
+                    hasDolbyStack = snapshot.hasDolbyStack,
+                    outputDevice = snapshot.outputDevice,
                     pulseState = pulseState,
                     compact = compact,
                 )
@@ -148,6 +151,8 @@ private fun PipelineTreeRow(
     isLast: Boolean,
     isNestedBranch: Boolean,
     isPlaying: Boolean,
+    hasDolbyStack: Boolean,
+    outputDevice: AudioOutputDeviceType,
     pulseState: State<Float>?,
     compact: Boolean,
 ) {
@@ -179,9 +184,17 @@ private fun PipelineTreeRow(
     val stageTitle = when (node.stage) {
         PipelineNodeStage.SOURCE -> stringResource(R.string.pipeline_stage_source)
         PipelineNodeStage.AUDIO_FLINGER -> stringResource(R.string.pipeline_stage_af)
-        PipelineNodeStage.DSP_EFFECTS -> stringResource(R.string.pipeline_stage_dsp)
+        PipelineNodeStage.DSP_EFFECTS -> stringResource(
+            if (hasDolbyStack) R.string.pipeline_stage_dsp else R.string.pipeline_stage_dsp_generic,
+        )
         PipelineNodeStage.HAL_ALSA -> stringResource(R.string.pipeline_stage_hal)
         PipelineNodeStage.OUTPUT -> stringResource(R.string.pipeline_stage_output)
+    }
+
+    val resolvedPrimaryMetric = if (node.stage == PipelineNodeStage.OUTPUT && node.primaryMetric == outputDevice.name) {
+        localizedOutputDeviceName(outputDevice)
+    } else {
+        node.primaryMetric
     }
 
     val trunkColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
@@ -306,7 +319,7 @@ private fun PipelineTreeRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = node.primaryMetric,
+                        text = resolvedPrimaryMetric,
                         style = MaterialTheme.typography.titleSmall.tabularMono(),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -350,4 +363,16 @@ private fun PipelineTreeRow(
             }
         }
     }
+}
+
+@Composable
+private fun localizedOutputDeviceName(device: AudioOutputDeviceType): String = when (device) {
+    AudioOutputDeviceType.SPEAKER -> stringResource(R.string.pipeline_out_speaker)
+    AudioOutputDeviceType.WIRED_HEADPHONE -> stringResource(R.string.pipeline_out_wired)
+    AudioOutputDeviceType.USB_DAC -> stringResource(R.string.pipeline_out_usb_dac)
+    AudioOutputDeviceType.BLUETOOTH_A2DP -> stringResource(R.string.pipeline_out_bt_a2dp)
+    AudioOutputDeviceType.BLUETOOTH_BLE -> stringResource(R.string.pipeline_out_bt_ble)
+    AudioOutputDeviceType.HDMI -> stringResource(R.string.pipeline_out_hdmi)
+    AudioOutputDeviceType.EARPIECE -> stringResource(R.string.pipeline_out_earpiece)
+    AudioOutputDeviceType.OTHER -> stringResource(R.string.pipeline_out_other)
 }

@@ -646,7 +646,8 @@ private fun DiagnosticsOverviewTab(
         }
         }
 
-        // Dolby Atmos Stack Telemetry, Health Check & param.tee Live Verification
+        // Dolby Atmos Stack Telemetry, Health Check & param.tee Live Verification (only when Dolby exists on device or in AudioFlinger)
+        if (dax.isDolbyPresentOnDevice || af.hasDolbyEffect) {
         item(key = "dolby_stack") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
@@ -758,6 +759,7 @@ private fun DiagnosticsOverviewTab(
                     }
                 }
             }
+        }
         }
         }
         }

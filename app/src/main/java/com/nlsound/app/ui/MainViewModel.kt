@@ -349,15 +349,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val activeDolbyProfile = dax.workingDocument?.profiles
             ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
         val health = dax.buildEffectiveHealthReport(state.activeConfig, state.draftConfig)
+        val hasDolby = dax.isDolbyPresentOnDevice || state.diagnostics.audioFlinger.hasDolbyEffect
         return InfographicMath.buildAudioPipeline(
             diag = state.diagnostics,
             dolbyDetected = dax.isDolbyDetected,
             dolbyEnabled = dax.dolbyProcessingEnabled,
             dolbyProfileLabel = activeDolbyProfile,
-            dolbyBroken = health.severity == DolbyHealthSeverity.BROKEN,
-            dolbyDegraded = health.severity == DolbyHealthSeverity.DEGRADED,
+            dolbyBroken = hasDolby && health.severity == DolbyHealthSeverity.BROKEN,
+            dolbyDegraded = hasDolby && health.severity == DolbyHealthSeverity.DEGRADED,
             codecLabel = state.hardware.codecChip?.chipModel.orEmpty(),
             ampLabel = state.hardware.ampChip?.chipModel.orEmpty(),
+            dolbyPresentOnDevice = hasDolby,
         )
     }
 

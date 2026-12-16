@@ -203,6 +203,10 @@ class DaxTuneStateHolder(
             xmlFound = env?.activeXmlPath?.isNotBlank() == true,
             audioEffectAttached = isDolbyDetected,
         )
+        // If Dolby is genuinely absent on this ROM/device, never promote it to BROKEN/DEGRADED due to NLSound system tweaks.
+        if (base.severity == DolbyHealthSeverity.ABSENT && !isDolbyPresentOnDevice) {
+            return base
+        }
         val issues = base.issues.toMutableList()
 
         if (activeConfig.isDisableAllEffects || draftConfig.isDisableAllEffects) {

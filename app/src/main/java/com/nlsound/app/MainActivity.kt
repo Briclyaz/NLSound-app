@@ -157,9 +157,6 @@ private enum class RootGateState {
 private fun swipeProgressForFinger(dx: Float, contentWidthPx: Int): Float =
     (abs(dx) / contentWidthPx.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-private fun MainTab.neighbor(step: Int): MainTab? =
-    MainTab.entries.getOrNull(ordinal + step)
-
 /** Which kind of gesture currently owns the layer preview. */
 private enum class TabGestureMode { NONE, SYSTEM_BACK, PAGER }
 
@@ -318,6 +315,11 @@ private fun NLSoundAppRoot(
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
     var splashAnimationDone by rememberSaveable { mutableStateOf(false) }
     var isForeground by remember { mutableStateOf(true) }
+
+    val showDolbyTab = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+    val visibleTabs = remember(showDolbyTab) {
+        MainTab.entries.filter { it != MainTab.DOLBY || showDolbyTab }
+    }
 
     val tabStateHolder = rememberSaveableStateHolder()
     val haptics = rememberAppHaptics()
@@ -482,7 +484,9 @@ private fun NLSoundAppRoot(
     fun beginPager(step: Int): Boolean {
         if (gestureMode != TabGestureMode.NONE) return false
         val source = selectedTab
-        val target = source.neighbor(step) ?: return false
+        val idx = visibleTabs.indexOf(source)
+        val target = if (idx >= 0) visibleTabs.getOrNull(idx + step) else null
+        if (target == null) return false
         cancelTapImmediately()
         gestureJob?.cancel()
         gestureJob = null
@@ -649,6 +653,14 @@ private fun NLSoundAppRoot(
         progressVelocity = progressVelocity
     )
 
+    LaunchedEffect(showDolbyTab) {
+        if (!showDolbyTab && selectedTab == MainTab.DOLBY) {
+            cancelGestureImmediately()
+            cancelTapImmediately()
+            selectedTab = MainTab.OVERVIEW
+        }
+    }
+
     // Bottom-sheet / sub-route back: dismiss the overlay on commit.
     PredictiveBackHandler(enabled = subRoute != null) { progressFlow ->
         try {
@@ -749,41 +761,55 @@ private fun NLSoundAppRoot(
                 RootGateState.MAIN -> {
                     val widthClass = rememberWindowWidthClass()
                     val useRail = widthClass != AppWindowWidthClass.COMPACT
-                    val dolbyManualPending = if (!dax.autoPersistEnabled) dax.currentDiff.entries.size else 0
-                    val navItems = listOf(
-                        NavDestinationItem(
-                            id = MainTab.OVERVIEW.id,
-                            label = stringResource(R.string.nav_overview),
-                            icon = AppIcons.Overview,
-                        ),
-                        NavDestinationItem(
-                            id = MainTab.SOUND.id,
-                            label = stringResource(R.string.nav_sound),
-                            icon = AppIcons.Tune,
-                            badgeCount = uiState.pendingSystemChangeCount,
-                        ),
-                        NavDestinationItem(
-                            id = MainTab.DOLBY.id,
-                            label = stringResource(R.string.nav_dolby),
-                            icon = AppIcons.SurroundSound,
-                            badgeCount = dolbyManualPending,
-                        ),
-                        NavDestinationItem(
-                            id = MainTab.DIAGNOSTICS.id,
-                            label = stringResource(R.string.nav_diagnostics),
-                            icon = AppIcons.Diagnostics,
-                        ),
-                        NavDestinationItem(
-                            id = MainTab.RECOVERY.id,
-                            label = stringResource(R.string.nav_recovery),
-                            icon = AppIcons.Shield,
-                        ),
-                        NavDestinationItem(
-                            id = MainTab.SETTINGS.id,
-                            label = stringResource(R.string.nav_settings),
-                            icon = AppIcons.Settings,
-                        ),
-                    )
+                    val dolbyManualPending = if (showDolbyTab && !dax.autoPersistEnabled) dax.currentDiff.entries.size else 0
+                    val navItems = buildList {
+                        add(
+                            NavDestinationItem(
+                                id = MainTab.OVERVIEW.id,
+                                label = stringResource(R.string.nav_overview),
+                                icon = AppIcons.Overview,
+                            ),
+                        )
+                        add(
+                            NavDestinationItem(
+                                id = MainTab.SOUND.id,
+                                label = stringResource(R.string.nav_sound),
+                                icon = AppIcons.Tune,
+                                badgeCount = uiState.pendingSystemChangeCount,
+                            ),
+                        )
+                        if (showDolbyTab) {
+                            add(
+                                NavDestinationItem(
+                                    id = MainTab.DOLBY.id,
+                                    label = stringResource(R.string.nav_dolby),
+                                    icon = AppIcons.SurroundSound,
+                                    badgeCount = dolbyManualPending,
+                                ),
+                            )
+                        }
+                        add(
+                            NavDestinationItem(
+                                id = MainTab.DIAGNOSTICS.id,
+                                label = stringResource(R.string.nav_diagnostics),
+                                icon = AppIcons.Diagnostics,
+                            ),
+                        )
+                        add(
+                            NavDestinationItem(
+                                id = MainTab.RECOVERY.id,
+                                label = stringResource(R.string.nav_recovery),
+                                icon = AppIcons.Shield,
+                            ),
+                        )
+                        add(
+                            NavDestinationItem(
+                                id = MainTab.SETTINGS.id,
+                                label = stringResource(R.string.nav_settings),
+                                icon = AppIcons.Settings,
+                            ),
+                        )
+                    }
 
                     // On System Sound tab, pending changes are handled by a dedicated docked bar;
                     // show contextual FAB elsewhere when changes are staged.
@@ -838,6 +864,7 @@ private fun NLSoundAppRoot(
 
                                             MainTab.SOUND -> SystemTuningContent(
                                                 uiState = uiState,
+                                                hasDolby = showDolbyTab,
                                                 onUpdateDraft = viewModel::updateDraft,
                                                 onResetDraftToStock = viewModel::resetDraftToStock,
                                                 onDiscardDraft = viewModel::discardDraftChanges,
@@ -1056,7 +1083,7 @@ private fun NLSoundAppRoot(
                                         ) {
                                             val widthPx = constraints.maxWidth.toFloat()
                                             val heightPx = constraints.maxHeight.toFloat()
-                                            MainTab.entries.filter { it in warmTabsState.value }.forEach { tab ->
+                                            visibleTabs.filter { it in warmTabsState.value }.forEach { tab ->
                                                 key(tab) {
                                                     val outgoingTab = outgoingTabState.value
                                                     val gestureMode = gestureModeState.value

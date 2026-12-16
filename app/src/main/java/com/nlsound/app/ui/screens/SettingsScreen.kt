@@ -270,11 +270,14 @@ fun SettingsScreen(
             }
 
             // 3. Safety & Expert Mode
+            val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
             item(key = "safety") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
                     title = stringResource(R.string.settings_safety_title),
-                    subtitle = stringResource(R.string.settings_safety_subtitle),
+                    subtitle = stringResource(
+                        if (showDolbySettings) R.string.settings_safety_subtitle else R.string.settings_safety_subtitle_no_dolby,
+                    ),
                     modifier = Modifier.expressiveEntrance(4, screenKey),
                 )
                 ExpressiveSegmentedColumn(
@@ -286,7 +289,9 @@ fun SettingsScreen(
                     ) {
                         SettingsSwitchRow(
                             title = stringResource(R.string.settings_expert_title),
-                            subtitle = stringResource(R.string.settings_expert_desc),
+                            subtitle = stringResource(
+                                if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
+                            ),
                             checked = uiState.expertMode,
                             onCheckedChange = { next ->
                                 if (next) {
@@ -309,7 +314,8 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Dolby Atmos Engine Behavior (Segmented List)
+            // 4. Dolby Atmos Engine Behavior (only when Dolby stack is present on device)
+            if (showDolbySettings) {
             item(key = "dolby_engine") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(
@@ -370,6 +376,7 @@ fun SettingsScreen(
                     }
                 }
                 }
+            }
             }
 
             // 5. System Profile JSON Backup / Portability
