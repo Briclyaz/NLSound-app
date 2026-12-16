@@ -483,6 +483,10 @@ class AudioFlingerAndTfaTest {
         assertEquals("WCD937x", HardwareNameFormatter.normalizeChipToken("of:Nwcd937x-codecT<NULL>Cqcom,wcd937x-codec"))
         assertEquals("WCD937x", HardwareNameFormatter.normalizeChipToken("NWCD937X-CODECT"))
         assertEquals("SIPA", HardwareNameFormatter.normalizeChipToken("NSIPA_I2C_LT"))
+        assertEquals(
+            "WCD937x",
+            HardwareNameFormatter.selectBestChipModel(listOf("WSA2_CORE_CLK", "wsa-macro", "of:Nwcd937x-codecT<NULL>Cqcom,wcd937x-codec")),
+        )
         assertEquals("Nekogram", HardwareNameFormatter.humanizePackageName("tw.nekomimi.nekogram"))
         assertEquals("Spotify", HardwareNameFormatter.humanizePackageName("com.spotify.music"))
         assertEquals("Twelve", HardwareNameFormatter.humanizePackageName("org.lineageos.twelve"))

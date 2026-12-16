@@ -201,19 +201,34 @@ object HardwareNameFormatter {
         return normalized.take(24)
     }
 
+    private val nonChipInfraRegex = Regex(
+        """(?:^|[_-])(?:clk|clock|core|macro|vreg|reg|supply|gpio|pinctrl|reset|irq|stub|dummy|ctrl|gdsc|pll|phy|bus|bridge|domain)(?:$|[_-])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val realChipPartRegex = Regex("""^[A-Z]{2,5}[0-9]{2,5}[A-Z0-9]*$""", RegexOption.IGNORE_CASE)
+
     /**
      * Picks the cleanest, most specific chip model from raw driver/sysfs/mixer candidates.
-     * Specific chip variants (e.g. `WCD9385`, `CS35L45`) always win over generic family wildcards (`WCD938x`, `CS35Lxx`).
+     * Filters out kernel infrastructure nodes (clocks, macros, regulators) and prefers genuine
+     * part numbers (e.g. `WCD9385` > `WCD937x` > fallback tokens).
      */
     fun selectBestChipModel(rawCandidates: Collection<String>): String? {
         val cleaned = rawCandidates
+            .filterNot { nonChipInfraRegex.containsMatchIn(it.trim()) }
             .map { normalizeChipToken(it) }
-            .filter { it.length >= 4 && it.any(Char::isDigit) }
+            .filter {
+                it.length >= 4 &&
+                    it.any(Char::isDigit) &&
+                    !nonChipInfraRegex.containsMatchIn(it)
+            }
             .distinct()
         if (cleaned.isEmpty()) return null
 
         return cleaned.sortedWith(
-            compareByDescending<String> { !it.endsWith("x", ignoreCase = true) }
+            compareByDescending<String> { realChipPartRegex.matches(it) }
+                .thenByDescending { it.count(Char::isDigit) >= 2 }
+                .thenByDescending { !it.endsWith("x", ignoreCase = true) }
                 .thenByDescending { it.count(Char::isDigit) }
                 .thenBy { it.length },
         ).firstOrNull()

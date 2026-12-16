@@ -46,11 +46,16 @@ object PureKotlinRootOps {
     )
 
     private val codecDriverKeywords = listOf(
-        "wcd", "wsa", "ak4", "es9", "cs43", "cs42", "rt56", "rt55", "mt63", "max989", "s2m", "aud3",
+        "wcd", "ak4", "es9", "cs43", "cs42", "rt56", "rt55", "mt63", "max989", "s2m", "aud3",
     )
 
     private val smartPaDriverKeywords = listOf(
-        "tfa98", "tfa99", "tas25", "tas27", "cs35l", "aw88", "aw87", "max983", "fs18", "fs19", "sia81", "sipa", "cirrus",
+        "wsa88", "tfa98", "tfa99", "tas25", "tas27", "cs35l", "aw88", "aw87", "max983", "fs18", "fs19", "sia81", "sipa", "cirrus",
+    )
+
+    private val nonChipInfraTokens = listOf(
+        "_clk", "-clk", "clock", "macro", "vreg", "supply", "gpio", "pinctrl",
+        "reset", "irq", "stub", "dummy", "ctrl", "gdsc", "pll", "phy", "bridge", "domain",
     )
 
     // --- Pure-Kotlin Hardware & Config Discovery ---
@@ -234,6 +239,7 @@ object PureKotlinRootOps {
         smartPas: MutableSet<String>,
     ) {
         val low = raw.lowercase()
+        if (nonChipInfraTokens.any { low.contains(it) }) return
         for (kw in smartPaDriverKeywords) {
             if (low.contains(kw)) {
                 val clean = extractChipToken(raw, kw)
