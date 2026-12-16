@@ -760,4 +760,12 @@
     <string name="backup_confirm_friendly_body">Before applying changes, we will save %1$d factory audio files so you can always restore stock sound in one tap.</string>
     <string name="backup_confirm_files_toggle">View files to back up (%1$d)</string>
     <string name="backup_confirm_progress_friendly">Backing up %1$d of %2$d…</string>
+  <string name="settings_predictive_back">Predictive Back</string>
+  <string name="settings_predictive_back_style">Animation style</string>
+  <string name="predictive_back_style_coloros">ColorOS</string>
+  <string name="predictive_back_style_material3">Material 3</string>
+  <string name="settings_predictive_back_scrim">Dim background</string>
+  <string name="settings_predictive_back_scrim_desc">Show the scrim behind the outgoing screen.</string>
+  <string name="settings_predictive_back_full_screen_swipe">Swipe between tabs</string>
+  <string name="settings_predictive_back_full_screen_swipe_desc">Switch adjacent sections by swiping across the screen.</string>
 </resources>

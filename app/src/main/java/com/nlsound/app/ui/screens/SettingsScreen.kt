@@ -68,6 +68,7 @@ import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.expressivePolygonShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
+import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.AppUiStyle
@@ -90,7 +91,6 @@ fun SettingsScreen(
     onSetLanguageTag: (String) -> Unit,
     onExportSystemProfile: () -> Unit,
     onImportSystemProfile: () -> Unit,
-    onOpenRecoveryCenter: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val palette = LocalStatusPalette.current
@@ -401,52 +401,59 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Recovery Center & About (Segmented Group)
+            // 5b. Predictive Back gestures
+            item(key = "predictive_back") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(title = stringResource(R.string.settings_predictive_back))
+                    ExpressiveSegmentedColumn {
+                        ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
+                            Text(
+                                text = stringResource(R.string.settings_predictive_back_style),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(
+                                    stringResource(R.string.predictive_back_style_coloros),
+                                    stringResource(R.string.predictive_back_style_material3),
+                                ),
+                                selectedIndex = if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) 1 else 0,
+                                onSelected = { idx ->
+                                    haptics.click()
+                                    dax.updatePredictiveBackStyle(
+                                        if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS
+                                    )
+                                },
+                                height = 42.dp,
+                            )
+                        }
+                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_predictive_back_scrim),
+                                subtitle = stringResource(R.string.settings_predictive_back_scrim_desc),
+                                checked = dax.predictiveBackScrim,
+                                onCheckedChange = dax::updatePredictiveBackScrim,
+                            )
+                        }
+                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
+                                subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
+                                checked = dax.predictiveBackFullScreenSwipe,
+                                onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 6. About (Segmented Group)
             item(key = "more") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(title = stringResource(R.string.settings_more_title))
                 ExpressiveSegmentedColumn {
-                    ExpressiveSegmentedItem(position = SegmentedPosition.FIRST, onClick = onOpenRecoveryCenter) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Shield,
-                                    kind = ExpressiveShapeKind.FLOWER,
-                                    containerColor = palette.okContainer,
-                                    contentColor = palette.ok,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.recovery_center_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.overview_backup_summary,
-                                            uiState.publicBackupStatus.stockFileCount,
-                                            uiState.history.size,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST, onClick = onOpenAbout) {
+                    ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE, onClick = onOpenAbout) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
