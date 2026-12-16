@@ -32,6 +32,37 @@ object HardwareNameFormatter {
 
     private val trailingWildcardXRegex = Regex("""([0-9])X$""")
 
+    private val ofModaliasWrapperRegex = Regex("""^N([a-zA-Z0-9_.-]+)T(?:<NULL>)?$""")
+
+    private val genericPackageSegments = setOf(
+        // Generic & country-code TLDs
+        "com", "org", "net", "io", "me", "co", "tv", "gg", "ai", "dev", "xyz", "pro", "info", "edu", "gov",
+        "tw", "ru", "ua", "by", "kz", "cn", "jp", "kr", "de", "fr", "uk", "eu", "in", "ch", "nl", "us",
+        "ca", "au", "br", "it", "es", "pl", "tr", "id", "vn", "th", "sg", "hk", "su", "cc", "im",
+        // Generic Android package / media segments
+        "app", "apps", "android", "music", "audio", "player", "media", "mobile", "client", "service",
+        "free", "lite", "beta", "plus", "google", "sec", "uid", "system",
+    )
+
+    /**
+     * Converts a raw Android package name (e.g. `tw.nekomimi.nekogram`, `com.spotify.music`)
+     * into a readable application name when PackageManager metadata is unavailable.
+     */
+    fun humanizePackageName(packageName: String): String {
+        val clean = packageName.substringBefore(':').trim()
+        if (clean.isBlank()) return ""
+        val segments = clean.split('.').filter { it.isNotBlank() }
+        if (segments.isEmpty()) return ""
+        val meaningful = segments.filter { seg ->
+            val low = seg.lowercase()
+            low !in genericPackageSegments && low.length > 2
+        }
+        val candidate = meaningful.lastOrNull()
+            ?: segments.lastOrNull { it.lowercase() !in genericPackageSegments }
+            ?: segments.last()
+        return candidate.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+    }
+
     /**
      * Resolves a clean user-facing device marketing name (e.g. "Xiaomi 13 Ultra") from OEM
      * system properties, falling back gracefully to [model] / [brand].
@@ -121,10 +152,26 @@ object HardwareNameFormatter {
         var cur = raw.trim()
         if (cur.isEmpty()) return ""
 
+        // Unwrap Linux OpenFirmware modalias like "of:Nwcd937x-codecT<NULL>Cqcom,wcd937x-codec"
+        if (cur.startsWith("of:", ignoreCase = true)) {
+            val compatPart = cur.substringAfter('C', "")
+            cur = if (compatPart.isNotBlank()) {
+                compatPart.substringBefore('C')
+            } else {
+                cur.removePrefix("of:").removePrefix("OF:")
+            }
+        }
+        ofModaliasWrapperRegex.matchEntire(cur)?.let { m ->
+            cur = m.groupValues[1]
+        }
+
         // If compatible string like "qcom,wcd9385-codec" or path/address prefix
         if (',' in cur) cur = cur.substringAfterLast(',')
         if (':' in cur) cur = cur.substringAfterLast(':')
         if ('/' in cur) cur = cur.substringAfterLast('/')
+        ofModaliasWrapperRegex.matchEntire(cur)?.let { m ->
+            cur = m.groupValues[1]
+        }
 
         // Strip leading bus / vendor prefixes repeatedly
         repeat(4) {

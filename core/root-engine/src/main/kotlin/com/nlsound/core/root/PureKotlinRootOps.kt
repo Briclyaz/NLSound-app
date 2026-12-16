@@ -194,7 +194,24 @@ object PureKotlinRootOps {
             val nameText = runCatching { File(dev, "name").readText().trim() }.getOrDefault("")
             if (nameText.isNotEmpty()) classifyDriverToken(nameText, codecs, smartPas)
             val modalias = runCatching { File(dev, "modalias").readText().trim() }.getOrDefault("")
-            if (modalias.isNotEmpty()) classifyDriverToken(modalias, codecs, smartPas)
+            if (modalias.isNotEmpty()) {
+                if (modalias.startsWith("of:", ignoreCase = true)) {
+                    // Linux OF modalias: "of:N<name>T<type>C<compat1>C<compat2>"
+                    val afterPrefix = modalias.substring(3)
+                    val compatSegments = afterPrefix.split('C').drop(1)
+                    if (compatSegments.isNotEmpty()) {
+                        compatSegments.forEach { seg ->
+                            val clean = seg.trim()
+                            if (clean.isNotEmpty()) classifyDriverToken(clean, codecs, smartPas)
+                        }
+                    } else {
+                        val nodeName = afterPrefix.removePrefix("N").substringBefore('T').trim()
+                        if (nodeName.isNotEmpty()) classifyDriverToken(nodeName, codecs, smartPas)
+                    }
+                } else {
+                    classifyDriverToken(modalias, codecs, smartPas)
+                }
+            }
             val compatibleFile = File(dev, "of_node/compatible")
             if (compatibleFile.isFile) {
                 runCatching {
@@ -524,7 +541,7 @@ object PureKotlinRootOps {
         val oemPropVersion = getSystemProperty("ro.vendor.dolby.dax.version")
             .ifBlank { getSystemProperty("vendor.audio.dolby.dax.version") }
 
-        val halInfo = detectHalService()
+        val detectedHal = detectHalService()
         val activeXmlPath = findActiveDaxXml() ?: ""
         val spatializerPath = findSpatializerXml() ?: ""
 
@@ -536,6 +553,13 @@ object PureKotlinRootOps {
         val xmlFormatVersion = xmlFmtParsed.ifBlank { dbMeta.xmlVersion }
         val loadedLibs = findLoadedDolbyLibraries()
         val diskLibsPresent = hasDolbyLibsOnDisk()
+        val hasAnyDolbyComponent = activeXmlPath.isNotEmpty() ||
+            loadedLibs.paths.isNotEmpty() ||
+            diskLibsPresent ||
+            effectAttachError.isBlank()
+        val halInfo = detectedHal.ifBlank {
+            if (hasAnyDolbyComponent) "AudioEffect DAP (UUID 9d4921da)" else ""
+        }
         val customBinaryModId = detectCustomDolbyBinaryMod(loadedLibs)
         val resolvedDapCore = liveDapVersion.ifBlank { extractDapCoreVersionFromLoadedLib(loadedLibs) }
         val dapCoreClean = formatDapCoreVersion(resolvedDapCore)
@@ -1268,7 +1292,7 @@ object PureKotlinRootOps {
         }
         val aidl = runShell("service list 2>/dev/null | grep -iE 'dolby.*dms' | head -n 1").trim()
         if (aidl.isNotEmpty()) return "AIDL: $aidl"
-        return "AudioEffect DAP (UUID 9d4921da)"
+        return ""
     }
 
     private fun findActiveDaxXml(): String? {

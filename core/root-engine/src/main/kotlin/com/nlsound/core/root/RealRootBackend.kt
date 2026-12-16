@@ -516,12 +516,7 @@ class RealRootBackend(
             val info = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(info).toString().trim()
         }.getOrDefault("").ifBlank {
-            // Fallback: humanize package segment (e.g. com.spotify.music -> Spotify)
-            val segments = packageName.split('.').filter { it.isNotBlank() }
-            val candidate = segments.firstOrNull {
-                it.lowercase() !in setOf("com", "org", "net", "io", "app", "android", "music", "audio", "player", "media", "mobile", "client")
-            } ?: segments.lastOrNull().orEmpty()
-            candidate.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            HardwareNameFormatter.humanizePackageName(packageName)
         }
     }
 
@@ -537,7 +532,7 @@ class RealRootBackend(
         val matchedClient = playbackClients.firstOrNull { activePid != null && it.pid == activePid }
             ?: playbackClients.firstOrNull()
 
-        var pkg = matchedClient?.packageName.orEmpty()
+        var pkg = matchedClient?.packageName.orEmpty().ifBlank { baseReport.activeSourcePackage }
         if (pkg.isBlank() && activePid != null) {
             pkg = resolvePackageForPid(activePid)
         }

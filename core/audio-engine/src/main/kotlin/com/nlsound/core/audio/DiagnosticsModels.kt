@@ -83,7 +83,19 @@ data class AudioFlingerEffectInfo(
     val category: EffectCategory,
     val isEnabled: Boolean,
     val uuid: String = "",
-)
+) {
+    val isDolby: Boolean
+        get() {
+            val lowName = rawName.lowercase()
+            val lowBrand = brandLabel.lowercase()
+            val lowUuid = uuid.lowercase()
+            return lowBrand.contains("dolby") ||
+                lowName.contains("dolby") ||
+                lowName.contains("dax") ||
+                lowUuid.startsWith("9d4921da") ||
+                lowUuid.startsWith("46d279d9")
+        }
+}
 
 @Serializable
 data class AudioFlingerThreadInfo(
@@ -102,6 +114,7 @@ data class AudioFlingerThreadInfo(
     val fastMixerActive: Boolean,
     val tracks: List<AudioFlingerTrackInfo> = emptyList(),
     val effects: List<AudioFlingerEffectInfo> = emptyList(),
+    val isStandby: Boolean = false,
 )
 
 @Serializable
@@ -137,7 +150,13 @@ data class AudioFlingerReport(
     val activeSourcePid: Int? = null,
     val activeSourceSampleRateHz: Int? = null,
     val activeSourceFormat: String = "",
-)
+) {
+    val hasDolbyEffect: Boolean
+        get() = effects.any { it.isDolby }
+
+    val hasActiveDolbyEffect: Boolean
+        get() = effects.any { it.isDolby && it.isEnabled }
+}
 
 @Serializable
 enum class TinymixCheckStatus {

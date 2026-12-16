@@ -11,6 +11,7 @@ object AudioFlingerParser {
         if (trimmed.isEmpty()) return AudioFlingerReport(rawDump = "", isAvailable = false)
 
         val lines = trimmed.lines()
+        val pidToPackage = parseNotificationClients(lines)
         val threads = mutableListOf<AudioFlingerThreadInfo>()
         val effects = mutableListOf<AudioFlingerEffectInfo>()
 
@@ -23,12 +24,15 @@ object AudioFlingerParser {
         for (idx in threadStartIndices.indices) {
             val start = threadStartIndices[idx]
             val end = if (idx + 1 < threadStartIndices.size) threadStartIndices[idx + 1] else findSectionEnd(lines, start + 1)
-            val parsedThread = parseThreadBlock(lines.subList(start, end), threadHeaderRegex)
+            val parsedThread = parseThreadBlock(lines.subList(start, end), threadHeaderRegex, pidToPackage)
             if (parsedThread != null) {
                 threads += parsedThread
                 effects += parsedThread.effects
             }
         }
+
+        // Also parse Device Effects attached directly to audio devices on Android 12-16
+        effects += parseDeviceEffectsSection(lines)
 
         val dedupedEffects = mutableListOf<AudioFlingerEffectInfo>()
         val seenKeys = HashSet<String>()
@@ -42,7 +46,9 @@ object AudioFlingerParser {
         val primary = threads
             .filter { it.threadType != OutputThreadType.SPATIALIZER && it.threadType != OutputThreadType.DUPLICATING }
             .sortedWith(
-                compareByDescending<AudioFlingerThreadInfo> { it.tracks.any { t -> t.isActive } }
+                compareByDescending<AudioFlingerThreadInfo> { !it.isStandby && it.tracks.any { t -> t.isActive } }
+                    .thenByDescending { !it.isStandby }
+                    .thenByDescending { it.tracks.any { t -> t.isActive } }
                     .thenByDescending { it.isActive }
                     .thenByDescending {
                         it.threadType in setOf(OutputThreadType.DIRECT, OutputThreadType.OFFLOAD, OutputThreadType.MMAP)
@@ -96,8 +102,11 @@ object AudioFlingerParser {
 
     private fun findSectionEnd(lines: List<String>, fromIndex: Int): Int {
         for (i in fromIndex until lines.size) {
-            val l = lines[i]
+            val l = lines[i].trim()
             if (l.startsWith("Input thread ") ||
+                l.startsWith("Orphan Effect Chains") ||
+                l.startsWith("Device Effects:") ||
+                l.startsWith("## BEGIN ") ||
                 l.startsWith("Global session refs:") ||
                 l.startsWith("Hardware status:") ||
                 l.startsWith("Notification Clients:") ||
@@ -107,7 +116,59 @@ object AudioFlingerParser {
         return lines.size
     }
 
-    private fun parseThreadBlock(block: List<String>, headerRegex: Regex): AudioFlingerThreadInfo? {
+    private fun parseNotificationClients(lines: List<String>): Map<Int, String> {
+        val map = LinkedHashMap<Int, String>()
+        var inClients = false
+        val rowRegex = Regex("""^\s*(\d+)\s+(\d+)\s+(\S+)\s*$""")
+        for (line in lines) {
+            val t = line.trim()
+            if (t.startsWith("Notification Clients:", ignoreCase = true)) {
+                inClients = true
+                continue
+            }
+            if (!inClients) continue
+            if (t.isEmpty() ||
+                t.startsWith("Global session refs:", ignoreCase = true) ||
+                t.startsWith("Hardware status:", ignoreCase = true) ||
+                t.startsWith("## BEGIN", ignoreCase = true) ||
+                t.startsWith("Output thread", ignoreCase = true)
+            ) {
+                break
+            }
+            if (t.startsWith("pid", ignoreCase = true)) continue
+            val m = rowRegex.matchEntire(line) ?: continue
+            val pid = m.groupValues[1].toIntOrNull() ?: continue
+            val pkg = m.groupValues[3].trim()
+            if (pkg.isNotEmpty() && '.' in pkg) {
+                map[pid] = pkg
+            }
+        }
+        return map
+    }
+
+    private fun parseDeviceEffectsSection(lines: List<String>): List<AudioFlingerEffectInfo> {
+        val start = lines.indexOfFirst { it.trim().equals("Device Effects:", ignoreCase = true) }
+        if (start < 0 || start + 1 >= lines.size) return emptyList()
+        var end = lines.size
+        for (i in (start + 1) until lines.size) {
+            val t = lines[i].trim()
+            if (t.startsWith("Sound Dose:", ignoreCase = true) ||
+                t.startsWith("## BEGIN", ignoreCase = true) ||
+                t.startsWith("Power Tokens:", ignoreCase = true) ||
+                t.startsWith("Patches:", ignoreCase = true)
+            ) {
+                end = i
+                break
+            }
+        }
+        return parseEffectsInLines(lines.subList(start + 1, end))
+    }
+
+    private fun parseThreadBlock(
+        block: List<String>,
+        headerRegex: Regex,
+        pidToPackage: Map<Int, String>,
+    ): AudioFlingerThreadInfo? {
         val m = headerRegex.find(block.firstOrNull() ?: return null) ?: return null
         val name = m.groupValues[2].trim()
         val rawType = m.groupValues[4].trim().uppercase()
@@ -156,7 +217,7 @@ object AudioFlingerParser {
                 .find(joined)?.groupValues?.get(1)?.trim().orEmpty()
 
         val outputDevice = classifyDevice(rawDevice)
-        val tracks = parseTracksInThread(liveBlock)
+        val tracks = parseTracksInThread(liveBlock, pidToPackage)
         val effects = parseEffectsInThread(liveBlock)
         val active = !isStandby || tracks.any { it.isActive }
         val fastMixerActive = resolveFastMixerActive(
@@ -182,10 +243,14 @@ object AudioFlingerParser {
             fastMixerActive = fastMixerActive,
             tracks = tracks,
             effects = effects,
+            isStandby = isStandby,
         )
     }
 
-    private fun parseTracksInThread(block: List<String>): List<AudioFlingerTrackInfo> {
+    private fun parseTracksInThread(
+        block: List<String>,
+        pidToPackage: Map<Int, String>,
+    ): List<AudioFlingerTrackInfo> {
         val tracks = mutableListOf<AudioFlingerTrackInfo>()
         var inTracksSection = false
         val tracksHeaderRegex = Regex("""(?:\d+\s+)?Tracks\s+of\s+which\s+\d+\s+are\s+active""", RegexOption.IGNORE_CASE)
@@ -234,12 +299,12 @@ object AudioFlingerParser {
                     ?: rateRegex.findAll(t).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
                 if (activeMatch != null || rateMatch != null) {
                     val isAct = activeMatch?.groupValues?.get(1).equals("yes", ignoreCase = true)
-                    // Right after "yes"/"no" is the Client PID column on Android 10–16
+                    // Right after "yes"/"no" is the Client PID column (Android 10-14: "14231", Android 15-16: "16004/  10175")
                     val clientPid = if (activeMatch != null) {
                         val afterActive = t.substring(activeMatch.range.last + 1).trim()
-                        val tokens = afterActive.split(Regex("""\s+"""))
-                        tokens.firstOrNull()?.toIntOrNull()?.takeIf { it > 0 }
+                        Regex("""^(\d+)""").find(afterActive)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
                     } else null
+                    val clientPkg = clientPid?.let { pidToPackage[it] }.orEmpty()
 
                     val flagsInt = flagsAndFmt?.groupValues?.get(1)?.toIntOrNull(16)
                     val hex8Match = flagsAndFmt?.groupValues?.get(2) ?: hex8Only?.groupValues?.get(1)
@@ -253,6 +318,7 @@ object AudioFlingerParser {
                         formatLabel = fmtLabel,
                         rawLine = t,
                         clientPid = clientPid,
+                        clientPackage = clientPkg,
                         isFastTrack = isFast,
                         hasExplicitFlags = flagsInt != null || leadingFastTypeRegex.containsMatchIn(t),
                     )
@@ -307,8 +373,16 @@ object AudioFlingerParser {
     }
 
     private fun parseEffectsInThread(liveBlock: List<String>): List<AudioFlingerEffectInfo> {
-        val effectsStart = liveBlock.indexOfFirst { it.trim().startsWith("Effect Chains", ignoreCase = true) }
+        val effectsStart = liveBlock.indexOfFirst {
+            val t = it.trim()
+            t.startsWith("Effect Chains", ignoreCase = true) ||
+                Regex("""^\d+\s+Effect\s+Chains\b""", RegexOption.IGNORE_CASE).containsMatchIn(t)
+        }
         if (effectsStart < 0) return emptyList()
+        val header = liveBlock[effectsStart].trim()
+        if (Regex("""^0\s+Effect\s+Chains\b""", RegexOption.IGNORE_CASE).containsMatchIn(header)) {
+            return emptyList()
+        }
         return parseEffectsInLines(liveBlock.subList(effectsStart, liveBlock.size))
     }
 
@@ -319,15 +393,94 @@ object AudioFlingerParser {
             """name\s*[:=]\s*["']?([^,"'()\n]+?)(?=\s+[a-zA-Z_]+\s*[:=]|[,"'()\n]|$)""",
             RegexOption.IGNORE_CASE,
         )
+        val descriptorNameRegex = Regex("""^-\s*name\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        val descriptorImplRegex = Regex("""^-\s*implementor\s*:\s*(.+)$""", RegexOption.IGNORE_CASE)
+        val effectIdHeaderRegex = Regex("""^Effect\s+ID\s+\d+\s*:\s*$""", RegexOption.IGNORE_CASE)
+        // Android 12-16 AudioFlinger EffectModule table row under "Session State Registered Internal Enabled Suspended:"
+        val stateTableRowRegex = Regex("""^\d+\s+\d+\s+([yn])\s+([yn])\s+([yn])\s+([yn])\b""", RegexOption.IGNORE_CASE)
         val uuidRegex = Regex("""[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}""")
 
-        for (i in lines.indices) {
+        var i = 0
+        while (i < lines.size) {
             val line = lines[i].trim()
-            if (line.isEmpty() || line.contains("0 effects", ignoreCase = true)) continue
-            val looksLikeEffect = (line.contains("Effect ", ignoreCase = true) && !line.startsWith("Effect Chains", ignoreCase = true)) ||
+            if (line.isEmpty() || line.contains("0 effects", ignoreCase = true)) {
+                i++
+                continue
+            }
+
+            // Modern Android 12-16 multi-line "Effect ID <N>:" block
+            if (effectIdHeaderRegex.matches(line)) {
+                var end = i + 1
+                while (end < lines.size) {
+                    val next = lines[end].trim()
+                    if (effectIdHeaderRegex.matches(next) ||
+                        next.startsWith("Output thread", ignoreCase = true) ||
+                        next.startsWith("Input thread", ignoreCase = true) ||
+                        next.startsWith("Orphan Effect Chains", ignoreCase = true) ||
+                        next.startsWith("Local log", ignoreCase = true) ||
+                        next.startsWith("## BEGIN", ignoreCase = true) ||
+                        Regex("""^Effect\s+ID\s+\d+\s+HAL\s+dump""", RegexOption.IGNORE_CASE).containsMatchIn(next)
+                    ) break
+                    end++
+                }
+                val block = lines.subList(i + 1, end).map { it.trim() }
+                var name = ""
+                var implementor = ""
+                var uuid = ""
+                var typeUuid = ""
+                var enabledFromTable: Boolean? = null
+
+                for (bl in block) {
+                    if (enabledFromTable == null) {
+                        val row = stateTableRowRegex.find(bl)
+                        if (row != null) {
+                            val enabledFlag = row.groupValues[3].equals("y", ignoreCase = true)
+                            val suspendedFlag = row.groupValues[4].equals("y", ignoreCase = true)
+                            enabledFromTable = enabledFlag && !suspendedFlag
+                        }
+                    }
+                    if (uuid.isEmpty() && bl.startsWith("- UUID:", ignoreCase = true)) {
+                        uuid = uuidRegex.find(bl)?.value.orEmpty()
+                    } else if (typeUuid.isEmpty() && bl.startsWith("- TYPE:", ignoreCase = true)) {
+                        typeUuid = uuidRegex.find(bl)?.value.orEmpty()
+                    } else if (name.isEmpty()) {
+                        descriptorNameRegex.matchEntire(bl)?.groupValues?.get(1)?.trim()?.let { name = it }
+                    } else if (implementor.isEmpty()) {
+                        descriptorImplRegex.matchEntire(bl)?.groupValues?.get(1)?.trim()?.let { implementor = it }
+                    }
+                }
+                val resolvedUuid = uuid.ifBlank { typeUuid }
+                val joinedBlock = block.joinToString(" ")
+                val resolvedName = name.ifBlank { extractKnownEffectToken(joinedBlock).orEmpty() }
+                if (resolvedName.length >= 2 && !resolvedName.equals("none", ignoreCase = true)) {
+                    val isEnabled = enabledFromTable ?: parseLegacyEffectEnabled(joinedBlock)
+                    val (brandLabel, category) = classifyEffect(resolvedName, implementor, resolvedUuid)
+                    val info = AudioFlingerEffectInfo(
+                        rawName = resolvedName,
+                        brandLabel = brandLabel,
+                        category = category,
+                        isEnabled = isEnabled,
+                        uuid = resolvedUuid,
+                    )
+                    val dedupKey = effectDedupKey(info)
+                    if (seen.add(dedupKey)) {
+                        result += info
+                    }
+                }
+                i = end
+                continue
+            }
+
+            // Legacy / compact single-line format: "Effect 0x... name=... state=ACTIVE uuid=..."
+            val looksLikeEffect = (line.contains("Effect ", ignoreCase = true) &&
+                !line.startsWith("Effect Chains", ignoreCase = true) &&
+                !line.contains("HAL dump", ignoreCase = true)) ||
                 line.contains("uuid", ignoreCase = true) ||
                 uuidRegex.containsMatchIn(line)
-            if (!looksLikeEffect) continue
+            if (!looksLikeEffect) {
+                i++
+                continue
+            }
 
             val sliceLines = mutableListOf(line)
             for (j in (i + 1) until minOf(i + 4, lines.size)) {
@@ -341,27 +494,16 @@ object AudioFlingerParser {
             val name = nameRegex.find(line)?.groupValues?.get(1)?.trim()
                 ?: nameRegex.find(contextSlice)?.groupValues?.get(1)?.trim()
                 ?: extractKnownEffectToken(contextSlice)
-                ?: continue
-            if (name.length < 2 || name.equals("none", ignoreCase = true)) continue
-
-            val uuid = uuidRegex.find(contextSlice)?.value.orEmpty()
-            val isEnabled = when {
-                contextSlice.contains("DISABLED", ignoreCase = true) -> false
-                contextSlice.contains("BYPASSED", ignoreCase = true) -> false
-                contextSlice.contains("SUSPENDED", ignoreCase = true) -> false
-                contextSlice.contains("INITIALIZED", ignoreCase = true) -> false
-                contextSlice.contains("STOPPED", ignoreCase = true) -> false
-                contextSlice.contains("STOPPING", ignoreCase = true) -> false
-                contextSlice.contains("DESTROYED", ignoreCase = true) -> false
-                contextSlice.contains("state=0", ignoreCase = true) -> false
-                contextSlice.contains("ENABLED", ignoreCase = true) -> true
-                contextSlice.contains("ACTIVE", ignoreCase = true) -> true
-                contextSlice.contains("STARTING", ignoreCase = true) -> true
-                contextSlice.contains("state=1", ignoreCase = true) -> true
-                else -> false
+                ?: run { i++; continue }
+            if (name.length < 2 || name.equals("none", ignoreCase = true)) {
+                i++
+                continue
             }
 
-            val (brandLabel, category) = classifyEffect(name)
+            val uuid = uuidRegex.find(contextSlice)?.value.orEmpty()
+            val isEnabled = parseLegacyEffectEnabled(contextSlice)
+
+            val (brandLabel, category) = classifyEffect(name, "", uuid)
             val info = AudioFlingerEffectInfo(
                 rawName = name,
                 brandLabel = brandLabel,
@@ -370,11 +512,28 @@ object AudioFlingerParser {
                 uuid = uuid,
             )
             val dedupKey = effectDedupKey(info)
-            if (dedupKey in seen) continue
-            seen += dedupKey
-            result += info
+            if (seen.add(dedupKey)) {
+                result += info
+            }
+            i++
         }
         return result
+    }
+
+    private fun parseLegacyEffectEnabled(contextSlice: String): Boolean = when {
+        contextSlice.contains("DISABLED", ignoreCase = true) -> false
+        contextSlice.contains("BYPASSED", ignoreCase = true) -> false
+        contextSlice.contains("SUSPENDED", ignoreCase = true) -> false
+        contextSlice.contains("INITIALIZED", ignoreCase = true) -> false
+        contextSlice.contains("STOPPED", ignoreCase = true) -> false
+        contextSlice.contains("STOPPING", ignoreCase = true) -> false
+        contextSlice.contains("DESTROYED", ignoreCase = true) -> false
+        contextSlice.contains("state=0", ignoreCase = true) -> false
+        contextSlice.contains("ENABLED", ignoreCase = true) -> true
+        contextSlice.contains("ACTIVE", ignoreCase = true) -> true
+        contextSlice.contains("STARTING", ignoreCase = true) -> true
+        contextSlice.contains("state=1", ignoreCase = true) -> true
+        else -> false
     }
 
     private fun extractKnownEffectToken(text: String): String? {
@@ -388,10 +547,12 @@ object AudioFlingerParser {
         return known.firstOrNull { text.contains(it, ignoreCase = true) }
     }
 
-    private fun classifyEffect(rawName: String): Pair<String, EffectCategory> {
-        val low = rawName.lowercase()
+    private fun classifyEffect(rawName: String, implementor: String = "", uuid: String = ""): Pair<String, EffectCategory> {
+        val low = "$rawName $implementor".lowercase()
+        val lowUuid = uuid.lowercase()
         return when {
-            low.contains("dolby") || low.contains("dax") || low.contains("dap") -> "Dolby Atmos" to EffectCategory.VENDOR_DSP
+            low.contains("dolby") || low.contains("dax") || low.contains("dap") ||
+                lowUuid.startsWith("9d4921da") || lowUuid.startsWith("46d279d9") -> "Dolby Atmos" to EffectCategory.VENDOR_DSP
             low.contains("dirac") -> "Dirac Audio" to EffectCategory.VENDOR_DSP
             low.contains("misound") -> "MiSound" to EffectCategory.VENDOR_DSP
             low.contains("dts") -> "DTS" to EffectCategory.VENDOR_DSP

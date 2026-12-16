@@ -303,4 +303,189 @@ class AudioFlingerAndTfaTest {
         assertEquals(6, mmapReport.primaryThread?.latencyMs)
         assertFalse(mmapReport.primaryThread!!.fastMixerActive)
     }
+
+    @Test
+    fun parsesAndroid16DumpPrefersNonStandbyThreadParsesPidUidAndExcludesOrphanEffects() {
+        val rawAf = """
+            Notification Clients:
+               pid    uid  name
+              2049   1000  android.uid.system
+              4345  10112  org.lineageos.audiofx
+             16004  10175  tw.nekomimi.nekogram
+
+            Output thread 0xb40000720a76cd00, name AudioOut_D, tid 1951, type 0 (MIXER):
+              Standby: yes
+              Sample rate: 48000 Hz
+              HAL format: 0x4 (AUDIO_FORMAT_PCM_8_24_BIT)
+              Channel count: 2
+              Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              4 Tracks of which 1 are active
+                Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                   S     66    yes    2049/   1000     209      43 A  0x200 00000001 00000003  44100  1   d  4
+              0 Effect Chains
+
+            Output thread 0xb4000071f7330d00, name AudioOut_25, tid 1968, type 0 (MIXER):
+              Standby: no
+              Sample rate: 48000 Hz
+              HAL format: 0x4 (AUDIO_FORMAT_PCM_8_24_BIT)
+              Channel count: 2
+              Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              1 Tracks of which 1 are active
+                Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT
+                         98    yes   16004/  10175     561      75 A  0x000 00000001 00000003  48000  3   1  3
+              0 Effect Chains
+              Orphan Effect Chains
+                2 effects for session 113
+                Effect ID 11:
+                  Session State Registered Internal Enabled Suspended:
+                  00113   002   y          n        y       n
+                  Descriptor:
+                  - UUID: c8e70ecd-48ca-456e-8a4f-0002a5d5c51b
+                  - name: Equalizer
+                  - implementor: NXP Software Ltd.
+        """.trimIndent()
+
+        val report = AudioFlingerParser.parse(rawAf)
+        assertEquals("AudioOut_25", report.primaryThread?.name)
+        assertFalse(report.primaryThread!!.isStandby)
+        assertEquals(16004, report.activeSourcePid)
+        assertEquals("tw.nekomimi.nekogram", report.activeSourcePackage)
+        assertEquals(48000, report.activeSourceSampleRateHz)
+        assertFalse(report.isResampling)
+        assertTrue("Orphan effect chains must not count as active DSP", report.effects.isEmpty())
+        assertFalse(report.hasDolbyEffect)
+
+        val snap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(
+                audioFlinger = report,
+                streams = listOf(
+                    ActiveAudioStream(
+                        source = "ALSA pcm1p",
+                        cardName = "parrotqrdsndcar",
+                        path = "/proc/asound",
+                        format = "S24_LE",
+                        sampleRate = "48000 Hz",
+                        channels = "2 ch",
+                        rawDetails = "",
+                    ),
+                ),
+            ),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+            dolbyBroken = true, // must be ignored when Dolby is absent
+            codecLabel = "NWCD937X-CODECT",
+            ampLabel = "NSIPA_I2C_LT",
+            dolbyPresentOnDevice = false,
+        )
+
+        assertFalse(snap.hasDolbyStack)
+        val src = snap.nodes.first { it.stage == PipelineNodeStage.SOURCE }
+        assertEquals("Nekogram", src.primaryMetric)
+        val dsp = snap.nodes.first { it.stage == PipelineNodeStage.DSP_EFFECTS }
+        assertEquals("Direct / Flat", dsp.primaryMetric)
+        assertEquals("0 DSP", dsp.secondaryMetric)
+        val hal = snap.nodes.first { it.stage == PipelineNodeStage.HAL_ALSA }
+        assertEquals("48 kHz", hal.primaryMetric)
+        assertTrue(hal.branchTags.contains("WCD937x"))
+        val out = snap.nodes.first { it.stage == PipelineNodeStage.OUTPUT }
+        assertEquals("SPEAKER", out.primaryMetric)
+        assertTrue(out.branchTags.contains("parrotqrdsndcar"))
+    }
+
+    @Test
+    fun parsesAndroid16MultilineEffectIdBlocksForGenericDspAndDolby() {
+        val rawWithEq = """
+            Output thread 0xb4000071f7330d00, name AudioOut_25, tid 1968, type 0 (MIXER):
+              Standby: no
+              Sample rate: 48000 Hz
+              HAL format: 0x4 (AUDIO_FORMAT_PCM_8_24_BIT)
+              Channel count: 2
+              Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              1 Tracks of which 1 are active
+                Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate
+                         98    yes   16004/  10175     561      75 A  0x000 00000001 00000003  48000
+              1 Effect Chains
+                2 effects for session 561
+                Effect ID 11:
+                  Session State Registered Internal Enabled Suspended:
+                  00561   002   y          n        y       n
+                  Descriptor:
+                  - UUID: c8e70ecd-48ca-456e-8a4f-0002a5d5c51b
+                  - TYPE: 0bed4300-ddd6-11db-8f34-0002a5d5c51b
+                  - name: Equalizer
+                  - implementor: NXP Software Ltd.
+                Effect ID 11 HAL dump:
+                Effect ID 19:
+                  Session State Registered Internal Enabled Suspended:
+                  00561   000   y          n        n       n
+                  Descriptor:
+                  - UUID: 14804144-a5ee-4d24-aa88-0002a5d5c51b
+                  - name: Dynamic Bass Boost
+                  - implementor: NXP Software Ltd.
+        """.trimIndent()
+
+        val eqReport = AudioFlingerParser.parse(rawWithEq)
+        assertEquals(2, eqReport.effects.size)
+        assertEquals(1, eqReport.coloringEffects.size)
+        assertEquals("Equalizer", eqReport.coloringEffects.first().brandLabel)
+        assertFalse(eqReport.hasDolbyEffect)
+
+        val eqSnap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(audioFlinger = eqReport),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+            dolbyPresentOnDevice = false,
+        )
+        assertFalse(eqSnap.hasDolbyStack)
+        val eqDsp = eqSnap.nodes.first { it.stage == PipelineNodeStage.DSP_EFFECTS }
+        assertEquals("Equalizer", eqDsp.primaryMetric)
+        assertEquals("1 DSP", eqDsp.secondaryMetric)
+
+        val rawWithDolby = """
+            Output thread 0xb4000071f7330d00, name AudioOut_D, tid 1951, type 0 (MIXER):
+              Standby: no
+              Sample rate: 48000 Hz
+              HAL format: 0x4 (AUDIO_FORMAT_PCM_8_24_BIT)
+              Channel count: 2
+              Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+              1 Effect Chains
+                1 effects for session 0
+                Effect ID 7:
+                  Session State Registered Internal Enabled Suspended:
+                  00000   002   y          n        y       n
+                  Descriptor:
+                  - UUID: 9d4921da-8225-4f29-aefa-39537a04bcaa
+                  - TYPE: 46d279d9-9be7-453d-9d7c-ef937f675587
+                  - name: DAP
+                  - implementor: Dolby Laboratories
+        """.trimIndent()
+
+        val dolbyReport = AudioFlingerParser.parse(rawWithDolby)
+        assertTrue(dolbyReport.hasDolbyEffect)
+        assertTrue(dolbyReport.hasActiveDolbyEffect)
+        val dolbySnap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(audioFlinger = dolbyReport),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+            dolbyPresentOnDevice = false,
+        )
+        assertTrue(dolbySnap.hasDolbyStack)
+        val dolbyDsp = dolbySnap.nodes.first { it.stage == PipelineNodeStage.DSP_EFFECTS }
+        assertEquals("Dolby Atmos", dolbyDsp.primaryMetric)
+        assertEquals(PipelineNodeHealth.ACTIVE, dolbyDsp.health)
+    }
+
+    @Test
+    fun normalizesOfModaliasChipsAndHumanizesPackageNames() {
+        assertEquals("WCD937x", HardwareNameFormatter.normalizeChipToken("of:Nwcd937x-codecT<NULL>Cqcom,wcd937x-codec"))
+        assertEquals("WCD937x", HardwareNameFormatter.normalizeChipToken("NWCD937X-CODECT"))
+        assertEquals("SIPA", HardwareNameFormatter.normalizeChipToken("NSIPA_I2C_LT"))
+        assertEquals("Nekogram", HardwareNameFormatter.humanizePackageName("tw.nekomimi.nekogram"))
+        assertEquals("Spotify", HardwareNameFormatter.humanizePackageName("com.spotify.music"))
+        assertEquals("Twelve", HardwareNameFormatter.humanizePackageName("org.lineageos.twelve"))
+        assertEquals("Youtube", HardwareNameFormatter.humanizePackageName("com.google.android.apps.youtube.music"))
+    }
 }

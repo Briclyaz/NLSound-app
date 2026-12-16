@@ -34,6 +34,7 @@ data class AudioPipelineSnapshot(
     val isBitPerfectClean: Boolean,
     val isResampling: Boolean,
     val outputDevice: AudioOutputDeviceType,
+    val hasDolbyStack: Boolean = false,
 )
 
 /**
@@ -102,6 +103,7 @@ object InfographicMath {
         dolbyDegraded: Boolean = false,
         codecLabel: String = "",
         ampLabel: String = "",
+        dolbyPresentOnDevice: Boolean = dolbyDetected,
     ): AudioPipelineSnapshot {
         val af = diag.audioFlinger
         val primary = af.primaryThread
@@ -117,13 +119,15 @@ object InfographicMath {
         val sourceApp = af.activeSourceApp.ifBlank {
             activeTrack?.clientAppLabel.orEmpty()
         }.ifBlank {
-            af.activeSourcePackage.substringAfterLast('.').replaceFirstChar { it.uppercase() }.takeIf { af.activeSourcePackage.isNotBlank() }.orEmpty()
+            HardwareNameFormatter.humanizePackageName(
+                af.activeSourcePackage.ifBlank { activeTrack?.clientPackage.orEmpty() },
+            )
         }
         val resolvedSrcRateHz = activeTrack?.sampleRateHz
             ?: af.activeSourceSampleRateHz
             ?: primary?.halSampleRateHz?.takeIf { isPlaying }
         val srcRate = resolvedSrcRateHz?.let { AudioFlingerParser.formatHz(it) }
-            ?: hwStream?.sampleRate?.takeIf { it != "-" }
+            ?: hwStream?.sampleRate?.takeIf { it != "-" }?.let { formatRateString(it) }
             ?: "—"
         val srcFmt = activeTrack?.formatLabel?.takeIf { it != "—" && it.isNotBlank() }
             ?: af.activeSourceFormat.takeIf { it.isNotBlank() }
@@ -176,32 +180,50 @@ object InfographicMath {
             if (activeCount > 0) add("$activeCount track${if (activeCount > 1) "s" else ""}")
         }
 
+        val afDolbyActive = af.hasActiveDolbyEffect
+        val hasDolbyStack = dolbyPresentOnDevice || dolbyDetected || af.hasDolbyEffect
+        val effectiveDolbyBroken = hasDolbyStack && dolbyBroken
+        val effectiveDolbyDegraded = hasDolbyStack && dolbyDegraded
+        val effectiveDolbyActive = afDolbyActive || (dolbyDetected && dolbyEnabled)
+        val activeAfEffects = af.effects.filter { it.isEnabled }
+        val nonDolbyColoring = af.coloringEffects.filterNot { it.isDolby }
+
         val dspPrimary = when {
-            dolbyBroken -> "Dolby Atmos"
-            dolbyDetected && dolbyEnabled -> "Dolby Atmos"
-            af.coloringEffects.isNotEmpty() -> af.coloringEffects.first().brandLabel
+            effectiveDolbyBroken -> "Dolby Atmos"
+            effectiveDolbyActive -> "Dolby Atmos"
+            af.coloringEffects.isNotEmpty() -> af.coloringEffects.first().brandLabel.ifBlank { af.coloringEffects.first().rawName }
+            activeAfEffects.isNotEmpty() -> activeAfEffects.first().brandLabel.ifBlank { activeAfEffects.first().rawName }
             dolbyDetected && !dolbyEnabled -> "Dolby Atmos"
             else -> "Direct / Flat"
         }
         val dspSecondary = when {
-            dolbyBroken -> "Error / Blocked"
-            dolbyDetected && dolbyEnabled -> buildString {
-                append(dolbyProfileLabel.ifBlank { "DAX3" })
-                if (dolbyDegraded) append(" · Warn")
+            effectiveDolbyBroken -> "Error / Blocked"
+            effectiveDolbyActive -> buildString {
+                append(dolbyProfileLabel.ifBlank { if (dolbyDetected) "DAX3" else "Active" })
+                if (effectiveDolbyDegraded) append(" · Warn")
+                if (nonDolbyColoring.isNotEmpty()) append(" · +${nonDolbyColoring.size}")
             }
-            dolbyDetected && !dolbyEnabled -> "Bypass"
             af.coloringEffects.size > 1 -> "+${af.coloringEffects.size - 1}"
+            af.coloringEffects.size == 1 -> "1 DSP"
+            activeAfEffects.isNotEmpty() -> "${activeAfEffects.size} FX"
+            dolbyDetected && !dolbyEnabled -> "Bypass"
             else -> "0 DSP"
         }
         val dspHealth = when {
-            dolbyBroken || dolbyDegraded -> PipelineNodeHealth.WARNING
-            af.coloringEffects.isEmpty() && (!dolbyDetected || !dolbyEnabled) -> PipelineNodeHealth.OPTIMAL
-            dolbyDetected && dolbyEnabled -> PipelineNodeHealth.ACTIVE
+            effectiveDolbyBroken || effectiveDolbyDegraded -> PipelineNodeHealth.WARNING
+            af.coloringEffects.isEmpty() && !effectiveDolbyActive -> PipelineNodeHealth.OPTIMAL
+            effectiveDolbyActive -> PipelineNodeHealth.ACTIVE
             else -> PipelineNodeHealth.WARNING
         }
-        val dspTags = af.effects.filter { it.isEnabled }.map { it.brandLabel.ifBlank { it.rawName } }.distinct().take(3)
+        val dspTags = activeAfEffects
+            .map { it.brandLabel.ifBlank { it.rawName } }
+            .distinct()
+            .let { list ->
+                if (list.size == 1 && list.first().equals(dspPrimary, ignoreCase = true)) emptyList()
+                else list.take(3)
+            }
 
-        val halRate = hwStream?.sampleRate?.takeIf { it != "-" }
+        val halRate = hwStream?.sampleRate?.takeIf { it != "-" }?.let { formatRateString(it) }
             ?: primary?.halSampleRateHz?.let { AudioFlingerParser.formatHz(it) }
             ?: "—"
         val halFmt = hwStream?.format?.takeIf { it != "-" }
@@ -212,8 +234,9 @@ object InfographicMath {
         } else {
             PipelineNodeHealth.IDLE
         }
+        val cleanCodec = HardwareNameFormatter.normalizeChipToken(codecLabel).ifBlank { codecLabel }
         val halTags = buildList {
-            if (codecLabel.isNotBlank()) add(codecLabel)
+            if (cleanCodec.isNotBlank()) add(cleanCodec)
             if (hwStream != null) add(hwStream.source)
         }
 
@@ -224,7 +247,6 @@ object InfographicMath {
         }
         val outPrimary = when {
             diag.bluetooth.isConnected -> diag.bluetooth.codecName.ifBlank { "A2DP" }
-            hwStream != null -> hwStream.cardName
             else -> outDevice.name
         }
         val outSecondary = when {
@@ -233,12 +255,16 @@ object InfographicMath {
             primary?.channelCount != null -> "${primary.channelCount} ch"
             else -> "—"
         }
+        val cleanAmp = HardwareNameFormatter.normalizeChipToken(ampLabel).ifBlank { ampLabel }
         val outTags = buildList {
-            if (ampLabel.isNotBlank() && outDevice == AudioOutputDeviceType.SPEAKER) add(ampLabel)
+            if (cleanAmp.isNotBlank() && outDevice == AudioOutputDeviceType.SPEAKER) add(cleanAmp)
             if (diag.bluetooth.isConnected && diag.bluetooth.channelMode.isNotBlank()) add(diag.bluetooth.channelMode)
+            if (!diag.bluetooth.isConnected && hwStream != null && hwStream.cardName.isNotBlank()) {
+                add(hwStream.cardName)
+            }
         }
 
-        val isClean = isPlaying && af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty()
+        val isClean = isPlaying && af.isAvailable && !af.isResampling && af.coloringEffects.isEmpty() && !effectiveDolbyActive
 
         return AudioPipelineSnapshot(
             nodes = listOf(
@@ -252,6 +278,12 @@ object InfographicMath {
             isBitPerfectClean = isClean,
             isResampling = af.isResampling,
             outputDevice = outDevice,
+            hasDolbyStack = hasDolbyStack,
         )
+    }
+
+    private fun formatRateString(raw: String): String {
+        val hz = Regex("""(\d{4,6})""").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+        return if (hz != null) AudioFlingerParser.formatHz(hz) else raw
     }
 }
