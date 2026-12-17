@@ -711,7 +711,7 @@ private fun PeqActions(
             border = BorderStroke(
                 1.dp,
                 if (isClipping) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                else MaterialTheme.colorScheme.outlineVariant,
             ),
         ) {
             Row(
@@ -737,7 +737,7 @@ private fun PeqActions(
             },
             enabled = !isLocked,
             shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Text(stringResource(R.string.dolby_peq_autoeq_short))
         }
@@ -781,7 +781,6 @@ private fun PeqSliderRow(
             }
         }
         ExpressiveSlider(
-            useNativeMiuix = false,
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             enabled = enabled,
             onValueChange = onValueChange,
@@ -888,7 +887,7 @@ private fun DspSettingsSheet(
                 val mode = if (index == 0) ComplexEqPhaseMode.LINEAR else ComplexEqPhaseMode.MINIMUM
                 onUpdate(state.copy(phaseMode = mode), true)
             },
-            height = 38.dp,
+            height = 40.dp,
             enabled = !isLocked,
         )
         if (hasOemCurve || state.baseMode == ComplexEqBaseMode.OVERLAY_OEM) {
@@ -1044,5 +1043,5 @@ private fun signedDb(value: Float): String = "%+.1f dB".format(Locale.US, cleanZ
 
 @Composable
 private fun PeqDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

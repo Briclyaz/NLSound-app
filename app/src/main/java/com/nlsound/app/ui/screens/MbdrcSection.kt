@@ -105,7 +105,7 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
                     onClick = { if (baseBand != null) onEdit(index, baseBand) }
                 )
             ),
-            height = 38.dp,
+            height = 40.dp,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
         )
         DaxSliderRow(
@@ -142,7 +142,7 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
             onChanged = { onEdit(index, band.copy(releaseMs = it)) }
         )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         DaxFineValuesSection(
             title = stringResource(R.string.dsp_mbdrc_fine_values),
             showLabel = stringResource(R.string.dsp_mbdrc_show_fine),

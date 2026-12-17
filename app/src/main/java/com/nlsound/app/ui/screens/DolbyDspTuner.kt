@@ -545,7 +545,7 @@ private fun TunerSectionEditor(
                                     }
                                 }
                             },
-                            height = 38.dp
+                            height = 40.dp
                         )
                         val optEditRight = !linkOptimizerChannels && editRightChannel
                         val optWorkingPoints = remember(selectedTuning.optimizerBands, optEditRight) {

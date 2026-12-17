@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.BuildConfig
@@ -45,15 +43,12 @@ import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.ExpressiveShapeBadge
-import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.NLMonogramLogo
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
-import com.nlsound.app.ui.components.expressivePolygonShape
+import com.nlsound.app.ui.components.TonalIconContainer
+import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.RootPaths
@@ -62,7 +57,7 @@ private const val NLSOUND_GITHUB_URL = "https://github.com/Briclyaz/NLSound-app"
 private const val NLSOUND_TELEGRAM_URL = "https://t.me/nlsound_team"
 private const val DAXTUNE_GITHUB_URL = "https://github.com/pohorg43/daxtune"
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
@@ -70,9 +65,6 @@ fun AboutScreen(
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val screenKey = "about"
-
-    RememberScreenFirstOpenEffect(screenKey)
 
     fun openUrl(url: String) {
         runCatching {
@@ -108,12 +100,9 @@ fun AboutScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Hero Brand Card with Cookie9Sided expressive monogram container
                 BentoCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(0, screenKey),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -122,13 +111,13 @@ fun AboutScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(104.dp)
-                                .clip(expressivePolygonShape(ExpressiveShapeKind.COOKIE_9))
+                                .size(96.dp)
+                                .clip(expressiveBrandMonogramShape())
                                 .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
                             NLMonogramLogo(
-                                size = 76.dp,
+                                size = 70.dp,
                                 showBadgeBackground = false,
                                 monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 accentColor = MaterialTheme.colorScheme.primary,
@@ -137,7 +126,6 @@ fun AboutScreen(
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusPill(
@@ -162,35 +150,27 @@ fun AboutScreen(
                     }
                 }
 
-                // Co-Developer Attribution: DaxTune (GPL-3.0)
                 SectionHeader(
                     title = stringResource(R.string.about_daxtune_section),
                     subtitle = stringResource(R.string.about_daxtune_license),
-                    modifier = Modifier.expressiveEntrance(1, screenKey),
                 )
                 BentoCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(2, screenKey),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.48f),
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        ExpressiveShapeBadge(
+                        TonalIconContainer(
                             icon = AppIcons.SurroundSound,
-                            kind = ExpressiveShapeKind.CLOVER_4,
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                            contentColor = MaterialTheme.colorScheme.onSecondary,
-                            size = 42.dp,
-                            iconSize = 21.dp,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "DaxTune",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = "pohorg43/daxtune · GNU GPL-3.0",
@@ -214,20 +194,12 @@ fun AboutScreen(
                                 onClick = { openUrl(DAXTUNE_GITHUB_URL) },
                             ),
                         ),
-                        height = 42.dp,
+                        height = 44.dp,
                     )
                 }
 
-                // Community & Source Code Links
-                SectionHeader(
-                    title = stringResource(R.string.about_links_title),
-                    modifier = Modifier.expressiveEntrance(3, screenKey),
-                )
-                BentoCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(4, screenKey),
-                ) {
+                SectionHeader(title = stringResource(R.string.about_links_title))
+                BentoCard(modifier = Modifier.fillMaxWidth()) {
                     ExpressiveActionButtonGroup(
                         items = listOf(
                             ExpressiveActionItem(
@@ -245,14 +217,8 @@ fun AboutScreen(
                     )
                 }
 
-                // Architecture Specs (Segmented List)
-                SectionHeader(
-                    title = stringResource(R.string.about_architecture_title),
-                    modifier = Modifier.expressiveEntrance(5, screenKey),
-                )
-                ExpressiveSegmentedColumn(
-                    modifier = Modifier.expressiveEntrance(6, screenKey),
-                ) {
+                SectionHeader(title = stringResource(R.string.about_architecture_title))
+                ExpressiveSegmentedColumn {
                     ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
                         AdaptiveKeyValueRow(stringResource(R.string.about_spec_design), "Material 3 Expressive")
                     }

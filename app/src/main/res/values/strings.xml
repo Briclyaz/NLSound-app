@@ -449,8 +449,6 @@
     <string name="theme_preset_midnight_coral_sub">Signature coral</string>
     <string name="theme_preset_monet">Monet</string>
     <string name="theme_preset_monet_sub">Wallpaper dynamic</string>
-    <string name="theme_preset_miuix">MIUIX</string>
-    <string name="theme_preset_miuix_sub">HyperOS clean</string>
     <string name="theme_preset_warm_tube">Warm Tube</string>
     <string name="theme_preset_warm_tube_sub">Analog Hi-Fi</string>
     <string name="theme_preset_studio_mono">Studio Mono</string>
@@ -469,12 +467,6 @@
     <string name="settings_monet_title">Dynamic Color (Monet)</string>
     <string name="settings_monet_desc">Adapt palette from wallpaper colors; disable for Midnight Coral brand theme.</string>
     <string name="settings_language_label">App language</string>
-    <string name="settings_ui_style_title">Interface engine</string>
-    <string name="settings_ui_style_subtitle">Switch the entire UI framework between Material 3 Expressive and native MIUIX (HyperOS)</string>
-    <string name="settings_ui_style_material">Material 3</string>
-    <string name="settings_ui_style_miuix">MIUIX (HyperOS)</string>
-    <string name="settings_miuix_monet_title">Dynamic Monet colors</string>
-    <string name="settings_miuix_monet_subtitle">Adapt MIUIX accents to system wallpaper instead of classic HyperOS blue.</string>
     <string name="settings_lang_system">System</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>

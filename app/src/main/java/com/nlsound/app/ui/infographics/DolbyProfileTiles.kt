@@ -215,13 +215,13 @@ fun DolbyRouteAndProfileSelector(
                         options = listOf(stringResource(R.string.dax_endpoint_speaker), stringResource(R.string.dax_endpoint_headphone)),
                         selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
                         onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
-                        height = 38.dp,
+                        height = 40.dp,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
 
                 if (matchingTunings.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -349,9 +349,9 @@ fun DolbyRouteAndProfileSelector(
                             onSelectTuning(tuning.name)
                             showTuningSheet = false
                         },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -417,7 +417,7 @@ private fun DolbyProfileTileCard(
         modifier = modifier.height(92.dp),
         shape = RoundedCornerShape(22.dp),
         border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
-        else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (nativeBitmap != null) {

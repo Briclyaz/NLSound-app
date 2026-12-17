@@ -630,7 +630,6 @@ fun DspCurveCanvas(
         }
 
         ExpressiveSlider(
-            useNativeMiuix = false,
             value = selectedPoint.rawValue.coerceIn(minRaw, maxRaw).toFloat(),
             onValueChange = { raw ->
                 if (!isLocked) {

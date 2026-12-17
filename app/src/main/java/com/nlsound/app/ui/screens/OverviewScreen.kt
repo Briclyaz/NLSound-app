@@ -36,9 +36,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
@@ -51,12 +49,9 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveShapeBadge
-import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.ExpressiveSwitch
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
+import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.DolbySpatialIllustration
 import com.nlsound.app.ui.infographics.SafetyShieldIllustration
@@ -93,24 +88,14 @@ fun OverviewScreen(
     val root = uiState.rootStatus
     val expert = uiState.expertMode
     val activeCount = uiState.activeConfig.activeCount
-    val screenKey = "overview"
     var showQuickEditor by rememberSaveable { mutableStateOf(false) }
     if (showQuickEditor) {
         DolbyQuickToggleSheet(dax, onDismiss = { showQuickEditor = false })
     }
 
-    RememberScreenFirstOpenEffect(screenKey)
-
     val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
     }
-
-    val heroGradient = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = surfaceStyle.heroGradientTopAlpha * 0.9f),
-            MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    )
 
     val rootLabel = when {
         root.managerType == RootManagerType.KERNELSU -> "KernelSU"
@@ -147,39 +132,31 @@ fun OverviewScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            var animIdx = 0
-
             // 1. Watchdog alert banner (only on safety trigger)
             if (hasWatchdogAlert) {
-                val idx = animIdx++
                 item(key = "watchdog") {
                     BentoCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem()
-                            .expressiveEntrance(idx, screenKey),
-                        containerColor = palette.errorContainer.copy(alpha = 0.85f),
+                            .animateItem(),
+                        containerColor = palette.errorContainer,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ExpressiveShapeBadge(
+                            TonalIconContainer(
                                 icon = AppIcons.Warning,
-                                kind = ExpressiveShapeKind.SOFT_BURST,
-                                containerColor = palette.error.copy(alpha = 0.2f),
-                                contentColor = palette.error,
-                                size = 42.dp,
-                                iconSize = 20.dp,
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = stringResource(R.string.overview_watchdog_title),
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.error,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                                 Text(
                                     text = root.watchdogTriggeredReason.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
                         }
@@ -190,7 +167,6 @@ fun OverviewScreen(
             // 2. Integrity Guard alert banner (only on verified alert)
             val integrity = uiState.integrityReport
             if (integrity.hasAlert) {
-                val idx = animIdx++
                 val isOta = integrity.status == IntegrityStatus.OTA_DETECTED
                 val isAml = integrity.status == IntegrityStatus.AML_MERGED
                 val accent = when {
@@ -199,9 +175,9 @@ fun OverviewScreen(
                     else -> palette.error
                 }
                 val container = when {
-                    isOta -> palette.infoContainer.copy(alpha = 0.82f)
-                    isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warnContainer.copy(alpha = 0.82f)
-                    else -> palette.errorContainer.copy(alpha = 0.84f)
+                    isOta -> palette.infoContainer
+                    isAml || integrity.status == IntegrityStatus.LEGACY_CONFLICT -> palette.warnContainer
+                    else -> palette.errorContainer
                 }
                 val culpritLabel = integrity.culpritModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
                     ?: integrity.legacyModules.firstOrNull()?.let { "${it.name} (${it.moduleId})" }
@@ -209,8 +185,7 @@ fun OverviewScreen(
                     BentoCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem()
-                            .expressiveEntrance(idx, screenKey),
+                            .animateItem(),
                         containerColor = container,
                         onClick = onOpenIntegritySheet,
                     ) {
@@ -234,7 +209,6 @@ fun OverviewScreen(
                                         else -> stringResource(R.string.integrity_banner_title_tampered)
                                     },
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
                                     color = accent,
                                 )
                                 val desc = when {
@@ -281,15 +255,13 @@ fun OverviewScreen(
                 }
             }
 
-            // 3. Expressive Acoustic Hero Card — clean, visual, human-friendly
-            val heroIdx = animIdx++
+            // 3. Expressive Acoustic Hero Card — clean tonal surface without gradient wash
             item(key = "hero") {
                 BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateItem()
-                        .expressiveEntrance(heroIdx, screenKey),
-                    backgroundBrush = heroGradient,
+                        .animateItem(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     // Animated acoustic wave stage
@@ -309,7 +281,7 @@ fun OverviewScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -320,7 +292,7 @@ fun OverviewScreen(
                                     stringResource(R.string.overview_status_stock_pill)
                                 },
                                 color = if (activeCount > 0) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = if (activeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                                containerColor = if (activeCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                             )
 
                             if (uiState.isScanningHardware) {
@@ -332,15 +304,14 @@ fun OverviewScreen(
                                         onRefreshScan()
                                     },
                                     colors = IconButtonDefaults.iconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                     ),
-                                    modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(
                                         imageVector = AppIcons.Refresh,
                                         contentDescription = stringResource(R.string.action_rescan),
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -356,8 +327,7 @@ fun OverviewScreen(
                     ) {
                         Text(
                             text = hw.displayName.ifBlank { stringResource(R.string.overview_scanning_device) },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.headlineSmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -386,8 +356,8 @@ fun OverviewScreen(
                                         haptics.click()
                                         onOpenDiagnostics()
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -434,7 +404,6 @@ fun OverviewScreen(
             // 4. Dolby Atmos Visual Card (only shown when Dolby stack is present on device or in AudioFlinger)
             val showDolbyCard = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
             if (showDolbyCard) {
-            val dolbyIdx = animIdx++
             item(key = "dolby_card") {
                 val activeProfileName = dax.workingDocument?.profiles
                     ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
@@ -444,16 +413,15 @@ fun OverviewScreen(
                 val isDolbyActive = dax.isDolbyDetected && dax.dolbyProcessingEnabled && !isBroken
 
                 val cardBg = when {
-                    isBroken -> palette.errorContainer.copy(alpha = 0.45f)
-                    isDegraded -> palette.warnContainer.copy(alpha = 0.36f)
-                    else -> MaterialTheme.colorScheme.surfaceContainer
+                    isBroken -> palette.errorContainer
+                    isDegraded -> palette.warnContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerLow
                 }
 
                 BentoCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateItem()
-                        .expressiveEntrance(dolbyIdx, screenKey),
+                        .animateItem(),
                     containerColor = cardBg,
                     onClick = onOpenDolbyStudio,
                 ) {
@@ -475,7 +443,6 @@ fun OverviewScreen(
                             Text(
                                 text = stringResource(R.string.dolby_title),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
                             )
                             val subtitle = when {
                                 isBroken -> stringResource(R.string.dax_overview_broken_hint)
@@ -487,7 +454,7 @@ fun OverviewScreen(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isBroken) palette.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isBroken) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -534,8 +501,7 @@ fun OverviewScreen(
                             Text(
                                 text = if (isBroken || isAbsent) stringResource(R.string.dax_open_diagnostics)
                                 else stringResource(R.string.overview_open_dolby_studio),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelLarge,
                             )
                         }
                     }
@@ -557,21 +523,18 @@ fun OverviewScreen(
             }
 
             // 5. Visual Quick Cards Pair: Safety & Backups + USB Microphone
-            val pairIdx = animIdx++
             item(key = "quick_pair") {
                 val backup = uiState.publicBackupStatus
                 val isProtected = backup.stockFileCount > 0 && !integrity.hasAlert
                 AdaptiveBentoPair(
-                    modifier = Modifier
-                        .animateItem()
-                        .expressiveEntrance(pairIdx, screenKey),
+                    modifier = Modifier.animateItem(),
                     first = { mod ->
                         BentoCard(
                             modifier = mod,
                             containerColor = if (isProtected) {
-                                palette.okContainer.copy(alpha = 0.34f)
+                                palette.okContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.surfaceContainerLow
                             },
                             onClick = onOpenRecoveryCenter,
                         ) {
@@ -584,7 +547,6 @@ fun OverviewScreen(
                             Text(
                                 text = stringResource(R.string.overview_safety_title),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -610,9 +572,9 @@ fun OverviewScreen(
                         BentoCard(
                             modifier = mod,
                             containerColor = if (usbOn) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.surfaceContainerLow
                             },
                             onClick = onToggleUsbMic,
                         ) {
@@ -635,7 +597,7 @@ fun OverviewScreen(
                             Text(
                                 text = stringResource(R.string.overview_usb_mic_friendly_title),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                color = if (usbOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -643,7 +605,7 @@ fun OverviewScreen(
                             Text(
                                 text = stringResource(R.string.overview_usb_mic_hint),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (usbOn) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )

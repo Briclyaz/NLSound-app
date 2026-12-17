@@ -157,17 +157,29 @@ private fun PipelineTreeRow(
     compact: Boolean,
 ) {
     val palette = LocalStatusPalette.current
-    val (targetAccent, targetContainer) = when {
+    val (targetAccent, targetContainer, targetOnContainer) = when {
         node.stage == PipelineNodeStage.DSP_EFFECTS && node.health == PipelineNodeHealth.ACTIVE ->
-            MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            Triple(
+                MaterialTheme.colorScheme.secondary,
+                MaterialTheme.colorScheme.secondaryContainer,
+                MaterialTheme.colorScheme.onSecondaryContainer,
+            )
         node.health == PipelineNodeHealth.OPTIMAL ->
-            palette.ok to palette.okContainer.copy(alpha = 0.56f)
+            Triple(palette.ok, palette.okContainer, MaterialTheme.colorScheme.onSurface)
         node.health == PipelineNodeHealth.ACTIVE ->
-            MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f)
+            Triple(
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.onPrimaryContainer,
+            )
         node.health == PipelineNodeHealth.WARNING ->
-            palette.warn to palette.warnContainer.copy(alpha = 0.56f)
+            Triple(palette.warn, palette.warnContainer, MaterialTheme.colorScheme.onSurface)
         else ->
-            MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f)
+            Triple(
+                MaterialTheme.colorScheme.onSurfaceVariant,
+                MaterialTheme.colorScheme.surfaceContainer,
+                MaterialTheme.colorScheme.onSurface,
+            )
     }
 
     val accent by animateColorAsState(
@@ -179,6 +191,11 @@ private fun PipelineTreeRow(
         targetValue = targetContainer,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "nodeContainer",
+    )
+    val onContainer by animateColorAsState(
+        targetValue = targetOnContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "nodeOnContainer",
     )
 
     val stageTitle = when (node.stage) {
@@ -276,8 +293,9 @@ private fun PipelineTreeRow(
 
         // Right Tonal Node Surface (borderless MD3 Expressive)
         Surface(
-            shape = RoundedCornerShape(if (compact) 18.dp else 20.dp),
+            shape = MaterialTheme.shapes.large,
             color = container,
+            contentColor = onContainer,
             modifier = Modifier
                 .weight(1f)
                 .padding(vertical = if (compact) 3.dp else 4.dp),
@@ -322,7 +340,7 @@ private fun PipelineTreeRow(
                         text = resolvedPrimaryMetric,
                         style = MaterialTheme.typography.titleSmall.tabularMono(),
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = onContainer,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -332,7 +350,7 @@ private fun PipelineTreeRow(
                         Text(
                             text = node.branchTags.first(),
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
-                            color = accent.copy(alpha = 0.92f),
+                            color = accent,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -347,8 +365,8 @@ private fun PipelineTreeRow(
                     ) {
                         node.branchTags.forEach { tag ->
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             ) {
                                 Text(
                                     text = tag,

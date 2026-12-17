@@ -1,7 +1,6 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -109,8 +107,8 @@ fun PlanReviewSheet(
 
             if (plan.requiresReboot) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = palette.warnContainer.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.large,
+                    color = palette.warnContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -135,9 +133,8 @@ fun PlanReviewSheet(
 
             if (plan.warnings.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = palette.warnContainer.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, palette.warn.copy(alpha = 0.45f)),
+                    shape = MaterialTheme.shapes.large,
+                    color = palette.warnContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -159,8 +156,8 @@ fun PlanReviewSheet(
                     haptics.click()
                     showTechDetails = !showTechDetails
                 },
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -200,8 +197,8 @@ fun PlanReviewSheet(
                         val expanded = expandedFilePath == fc.originalPath
                         Surface(
                             onClick = { expandedFilePath = if (expanded) null else fc.originalPath },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -235,8 +232,8 @@ fun PlanReviewSheet(
 
                     if (plan.propChanges.isNotEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -258,8 +255,8 @@ fun PlanReviewSheet(
 
                     if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -288,8 +285,8 @@ fun PlanReviewSheet(
 
                     if (plan.packageChanges.isNotEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -311,7 +308,7 @@ fun PlanReviewSheet(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -416,8 +413,8 @@ fun BackupConfirmSheet(
                     haptics.click()
                     showFileList = !showFileList
                 },
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -494,8 +491,8 @@ fun BackupConfirmSheet(
 
             if (!pending.errorText.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.errorContainer.copy(alpha = 0.7f),
+                    shape = MaterialTheme.shapes.medium,
+                    color = palette.errorContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(

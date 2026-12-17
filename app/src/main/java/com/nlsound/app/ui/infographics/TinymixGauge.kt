@@ -31,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.AnimatedNumericText
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
@@ -116,8 +115,8 @@ fun TinymixVerificationGauge(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                AnimatedNumericText(
-                    value = if (total > 0) "$pct%" else "—",
+                Text(
+                    text = if (total > 0) "$pct%" else "—",
                     style = MaterialTheme.typography.titleLarge.tabularMono(),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,

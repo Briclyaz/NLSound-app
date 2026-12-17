@@ -449,8 +449,6 @@
     <string name="theme_preset_midnight_coral_sub">标志珊瑚红</string>
     <string name="theme_preset_monet">莫奈取色</string>
     <string name="theme_preset_monet_sub">壁纸动态色</string>
-    <string name="theme_preset_miuix">MIUIX</string>
-    <string name="theme_preset_miuix_sub">HyperOS 风格</string>
     <string name="theme_preset_warm_tube">暖调胆机</string>
     <string name="theme_preset_warm_tube_sub">模拟 Hi-Fi</string>
     <string name="theme_preset_studio_mono">监听灰</string>
@@ -469,12 +467,6 @@
     <string name="settings_monet_title">动态取色（Monet）</string>
     <string name="settings_monet_desc">跟随系统壁纸调整配色；关闭后使用标志性的午夜珊瑚主题。</string>
     <string name="settings_language_label">应用语言</string>
-    <string name="settings_ui_style_title">界面引擎</string>
-    <string name="settings_ui_style_subtitle">在 Material 3 Expressive 与原生 MIUIX（HyperOS）之间无缝切换整套 UI</string>
-    <string name="settings_ui_style_material">Material 3</string>
-    <string name="settings_ui_style_miuix">MIUIX（HyperOS）</string>
-    <string name="settings_miuix_monet_title">动态莫奈配色</string>
-    <string name="settings_miuix_monet_subtitle">让 MIUIX 强调色跟随系统壁纸，替代经典 HyperOS 蓝。</string>
     <string name="settings_lang_system">跟随系统</string>
     <string name="settings_haptics_title">触感反馈</string>
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,15 +55,12 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ReadableDiffView
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.SafetyShieldIllustration
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.TransactionTrigger
@@ -91,12 +86,8 @@ fun RecoveryCenterScreen(
     onSetForcePriorityOnBoot: (Boolean) -> Unit,
 ) {
     val palette = LocalStatusPalette.current
-    val surfaceStyle = LocalSurfaceStyle.current
     val haptics = rememberAppHaptics()
     val expert = uiState.expertMode
-    val screenKey = "recovery"
-
-    RememberScreenFirstOpenEffect(screenKey)
 
     var showAllHistory by rememberSaveable { mutableStateOf(false) }
     var expandedTxId by remember { mutableStateOf<Long?>(null) }
@@ -215,17 +206,12 @@ fun RecoveryCenterScreen(
         integrity.status == IntegrityStatus.LEGACY_CONFLICT
     val isErrorState = integrity.hasAlert && !isWarningState
 
-    val heroBrush = Brush.verticalGradient(
-        colors = listOf(
-            when {
-                isErrorState -> palette.errorContainer.copy(alpha = 0.72f)
-                isWarningState -> palette.warnContainer.copy(alpha = 0.68f)
-                isProtected -> palette.okContainer.copy(alpha = 0.68f)
-                else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = surfaceStyle.heroGradientTopAlpha * 0.7f)
-            },
-            MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    )
+    val heroContainerColor = when {
+        isErrorState -> palette.errorContainer
+        isWarningState -> palette.warnContainer
+        isProtected -> palette.okContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
 
     val visibleHistory = remember(uiState.history, showAllHistory) {
         if (showAllHistory) uiState.history else uiState.history.take(5)
@@ -240,10 +226,8 @@ fun RecoveryCenterScreen(
             // 1. Visual Safety Center Hero Card
             item(key = "safety_hero") {
                 BentoCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(0, screenKey),
-                    backgroundBrush = heroBrush,
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = heroContainerColor,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -347,9 +331,7 @@ fun RecoveryCenterScreen(
             if (expert) {
                 item(key = "expert_backup_meta") {
                     BentoCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expressiveEntrance(1, screenKey),
+                        modifier = Modifier.fillMaxWidth(),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
                         Row(
@@ -416,7 +398,7 @@ fun RecoveryCenterScreen(
                                         )
                                     }
                                 },
-                                height = 38.dp,
+                                height = 40.dp,
                             )
                         }
                     }
@@ -434,9 +416,7 @@ fun RecoveryCenterScreen(
             if (uiState.history.isEmpty()) {
                 item(key = "timeline_empty") {
                     BentoCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .expressiveEntrance(2, screenKey),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = stringResource(R.string.recovery_history_empty),
@@ -487,7 +467,7 @@ fun RecoveryCenterScreen(
                                     .height(16.dp)
                                     .background(
                                         if (isFirst) Color.Transparent
-                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        else MaterialTheme.colorScheme.outlineVariant,
                                     ),
                             )
                             Box(
@@ -496,7 +476,7 @@ fun RecoveryCenterScreen(
                                     .clip(CircleShape)
                                     .background(
                                         if (isFirst) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f),
+                                        else MaterialTheme.colorScheme.secondary,
                                     ),
                             )
                             Box(
@@ -505,7 +485,7 @@ fun RecoveryCenterScreen(
                                     .weight(1f)
                                     .background(
                                         if (isLast) Color.Transparent
-                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        else MaterialTheme.colorScheme.outlineVariant,
                                     ),
                             )
                         }
@@ -516,7 +496,7 @@ fun RecoveryCenterScreen(
                                 .weight(1f)
                                 .padding(bottom = 2.dp),
                             containerColor = if (isFirst) {
-                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainer
                             },
@@ -557,7 +537,7 @@ fun RecoveryCenterScreen(
                             ) {
                                 Column {
                                     Spacer(Modifier.height(10.dp))
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     Spacer(Modifier.height(10.dp))
 
                                     if (!expert) {
@@ -664,9 +644,7 @@ fun RecoveryCenterScreen(
             // 3. Calm Reset & Maintenance Controls
             item(key = "reset_controls") {
                 BentoCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressiveEntrance(3, screenKey),
+                    modifier = Modifier.fillMaxWidth(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ) {
                     Text(
@@ -746,8 +724,8 @@ private fun SafetyStatTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -47,7 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveBentoPair
@@ -62,13 +60,12 @@ import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.expressiveSubTabTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.AudioPipelineDiagramCard
 import com.nlsound.app.ui.infographics.TinymixVerificationGauge
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -91,9 +88,7 @@ fun DiagnosticsScreen(
     onExportSupportPack: () -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val screenKey = "diagnostics"
-
-    RememberScreenFirstOpenEffect(screenKey)
+    val animationsEnabled = rememberSystemAnimationsEnabled()
 
     AdaptiveContentContainer {
         Column(
@@ -108,37 +103,34 @@ fun DiagnosticsScreen(
                 selectedIndex = selectedTab,
                 onSelected = { selectedTab = it },
                 height = 42.dp,
-                modifier = Modifier
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
-                    .expressiveEntrance(0, screenKey),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
             )
 
-                val motion = MaterialTheme.motionScheme
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = { expressiveSubTabTransition(targetState - initialState, motion) },
-                    label = "diagSubTabTransition",
-                ) { tab ->
-                    if (tab == 0) {
-                        DiagnosticsOverviewTab(
-                            uiState = uiState,
-                            dax = dax,
-                            pipelineSnapshot = pipelineSnapshot,
-                            screenKey = screenKey,
-                            onRefresh = onRefresh,
-                            onToggleLivePoll = onToggleLivePoll,
-                            onRestartAudio = onRestartAudio,
-                            onExportSupportPack = onExportSupportPack,
-                        )
-                    } else {
-                        DiagnosticsRawDumpTab(
-                            uiState = uiState,
-                            dax = dax,
-                        )
-                    }
+            val motion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { expressiveSubTabTransition(targetState - initialState, motion, animationsEnabled) },
+                label = "diagSubTabTransition",
+            ) { tab ->
+                if (tab == 0) {
+                    DiagnosticsOverviewTab(
+                        uiState = uiState,
+                        dax = dax,
+                        pipelineSnapshot = pipelineSnapshot,
+                        onRefresh = onRefresh,
+                        onToggleLivePoll = onToggleLivePoll,
+                        onRestartAudio = onRestartAudio,
+                        onExportSupportPack = onExportSupportPack,
+                    )
+                } else {
+                    DiagnosticsRawDumpTab(
+                        uiState = uiState,
+                        dax = dax,
+                    )
                 }
             }
         }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -147,7 +139,6 @@ private fun DiagnosticsOverviewTab(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
     pipelineSnapshot: AudioPipelineSnapshot,
-    screenKey: String,
     onRefresh: () -> Unit,
     onToggleLivePoll: (Boolean) -> Unit,
     onRestartAudio: () -> Unit,
@@ -169,9 +160,7 @@ private fun DiagnosticsOverviewTab(
         // Quick Controls Bar
         item(key = "quick_controls") {
         BentoCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .expressiveEntrance(1, screenKey),
+            modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(14.dp),
         ) {
             Row(
@@ -250,7 +239,6 @@ private fun DiagnosticsOverviewTab(
         AudioPipelineDiagramCard(
             snapshot = pipelineSnapshot,
             compact = false,
-            modifier = Modifier.expressiveEntrance(2, screenKey),
         )
         }
 
@@ -260,11 +248,8 @@ private fun DiagnosticsOverviewTab(
         SectionHeader(
             title = stringResource(R.string.diag_device_identity_title),
             subtitle = stringResource(R.string.diag_device_identity_subtitle),
-            modifier = Modifier.expressiveEntrance(3, screenKey),
         )
-        ExpressiveSegmentedColumn(
-            modifier = Modifier.expressiveEntrance(4, screenKey),
-        ) {
+        ExpressiveSegmentedColumn {
             ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
                 AdaptiveKeyValueRow(
                     label = stringResource(R.string.diag_device_name),
@@ -310,12 +295,9 @@ private fun DiagnosticsOverviewTab(
         SectionHeader(
             title = stringResource(R.string.diag_af_title),
             subtitle = stringResource(R.string.diag_af_subtitle),
-            modifier = Modifier.expressiveEntrance(5, screenKey),
         )
         BentoCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .expressiveEntrance(6, screenKey),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             val primary = af.primaryThread
             if (!af.isAvailable || primary == null) {
@@ -376,8 +358,8 @@ private fun DiagnosticsOverviewTab(
                 if (af.isResampling) {
                     Spacer(Modifier.height(10.dp))
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.warnContainer.copy(alpha = 0.72f),
+                        shape = MaterialTheme.shapes.medium,
+                        color = palette.warnContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -396,7 +378,7 @@ private fun DiagnosticsOverviewTab(
 
                 if (diag.alignmentChecks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.diag_alignment_title),
@@ -437,7 +419,7 @@ private fun DiagnosticsOverviewTab(
 
                 if (af.effects.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.diag_active_effects_title, af.effects.count { it.isEnabled }, af.effects.size),
@@ -604,8 +586,8 @@ private fun DiagnosticsOverviewTab(
                             TinymixCheckStatus.INVALID -> Triple(palette.error, palette.errorContainer, "ERR")
                         }
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
@@ -739,13 +721,13 @@ private fun DiagnosticsOverviewTab(
                         Spacer(Modifier.height(8.dp))
                         if (showRawTee) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = tee.lines.take(80).joinToString("\n"),
-                                    style = MaterialTheme.typography.bodySmall.tabularMono().copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.bodySmall.tabularMono(),
                                     modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
                                 )
                             }
@@ -832,7 +814,7 @@ private fun DiagnosticsRawDumpTab(
             options = sources,
             selectedIndex = sourceIdx,
             onSelected = { sourceIdx = it },
-            height = 38.dp,
+            height = 40.dp,
         )
 
         Row(
@@ -853,7 +835,7 @@ private fun DiagnosticsRawDumpTab(
                         }
                     }
                 },
-                shape = RoundedCornerShape(18.dp),
+                shape = MaterialTheme.shapes.large,
             )
             IconButton(
                 onClick = {
@@ -879,7 +861,7 @@ private fun DiagnosticsRawDumpTab(
         }
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
@@ -892,7 +874,7 @@ private fun DiagnosticsRawDumpTab(
             }
             Text(
                 text = if (filteredLines.isEmpty()) stringResource(R.string.diag_raw_empty) else filteredLines.joinToString("\n"),
-                style = MaterialTheme.typography.bodySmall.tabularMono().copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                style = MaterialTheme.typography.bodySmall.tabularMono(),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = contentModifier,
             )

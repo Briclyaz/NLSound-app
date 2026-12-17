@@ -113,7 +113,7 @@ internal fun DaxSectionCard(
     BentoCard(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 26.dp,
-        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = contentPadding,
         content = content
     )
@@ -158,7 +158,6 @@ fun DaxSliderRow(
             )
         }
         ExpressiveSlider(
-            useNativeMiuix = false,
             value = value.coerceIn(minRaw, maxRaw).toFloat(),
             onValueChange = { raw ->
                 if (enabled) {

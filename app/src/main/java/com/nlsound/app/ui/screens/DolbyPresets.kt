@@ -407,7 +407,7 @@ private fun SavedPresetsCard(
                 )
             } else {
                 controller.savedPresets.forEachIndexed { i, p ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -461,7 +461,7 @@ private fun SavedPresetsCard(
                                     onClick = { onDelete(p.name) }
                                 )
                             ),
-                            height = 38.dp,
+                            height = 40.dp,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -690,13 +690,13 @@ private fun PresetCompatibilitySummaryCard(
                     value = patch.entries.size.toString(),
                     highlightMismatch = false
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 CompatInfoRow(
                     label = stringResource(R.string.dsp_preset_meta_device),
                     value = patch.deviceModel.ifBlank { "—" },
                     highlightMismatch = !deviceMatch
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 CompatInfoStackedRow(
                     label = stringResource(R.string.dsp_preset_meta_dax),
                     value = patch.daxVersion.ifBlank { "—" },

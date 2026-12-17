@@ -98,8 +98,8 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
         if (showInactive && displayed.isNotEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
             ) {
                 Text(
                     text = stringResource(R.string.dax_props_inactive_notice),
@@ -198,7 +198,7 @@ private fun DolbyPropCardContainer(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), content = content)
         }
@@ -266,7 +266,6 @@ private fun DolbyPropCard(
             Spacer(Modifier.height(6.dp))
             val span = intRange.last - intRange.first
             ExpressiveSlider(
-                useNativeMiuix = false,
                 value = sliderInt.coerceIn(intRange.first, intRange.last).toFloat(),
                 onValueChange = { sliderInt = it.roundToInt().coerceIn(intRange.first, intRange.last) },
                 onValueChangeFinished = { if (sliderInt.toString() != prop.currentValue.trim()) onDirectValueChange(sliderInt.toString()) },

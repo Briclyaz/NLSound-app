@@ -51,6 +51,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -105,10 +107,8 @@ import com.nlsound.app.ui.components.AppWindowWidthClass
 import com.nlsound.app.ui.components.ExpressiveFloatingToolbar
 import com.nlsound.app.ui.components.ExpressiveNavigationRail
 import com.nlsound.app.ui.components.LocalHapticEnabled
-import com.nlsound.app.ui.components.LocalVisitedScreens
 import com.nlsound.app.ui.components.NavDestinationItem
-import com.nlsound.app.ui.components.VisitedScreensRegistry
-import com.nlsound.app.ui.components.expressiveTabTransition
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.BackupConfirmSheet
@@ -122,12 +122,8 @@ import com.nlsound.app.ui.screens.RootGateScreen
 import com.nlsound.app.ui.screens.SettingsScreen
 import com.nlsound.app.ui.screens.SplashScreen
 import com.nlsound.app.ui.screens.SystemTuningContent
-import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.DisplayRefreshRateController
-import com.nlsound.app.ui.theme.LocalMiuixBackdrop
 import com.nlsound.app.ui.theme.NLSoundTheme
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -180,8 +176,6 @@ private class BackTouchTracker(
 
 
 private data class AppChromeThemeSlice(
-    val uiStyle: AppUiStyle,
-    val miuixUseMonet: Boolean,
     val themeMode: com.nlsound.app.ui.theme.AppThemeMode,
     val themePreset: com.nlsound.app.ui.theme.AppThemePreset,
     val hapticsEnabled: Boolean,
@@ -214,8 +208,6 @@ class MainActivity : ComponentActivity() {
             val initial = viewModel.uiState.value
             val initialSlice = remember {
                 AppChromeThemeSlice(
-                    uiStyle = initial.uiStyle,
-                    miuixUseMonet = initial.miuixUseMonet,
                     themeMode = initial.themeMode,
                     themePreset = initial.themePreset,
                     hapticsEnabled = initial.hapticsEnabled,
@@ -225,8 +217,6 @@ class MainActivity : ComponentActivity() {
                 viewModel.uiState
                     .map { st ->
                         AppChromeThemeSlice(
-                            uiStyle = st.uiStyle,
-                            miuixUseMonet = st.miuixUseMonet,
                             themeMode = st.themeMode,
                             themePreset = st.themePreset,
                             hapticsEnabled = st.hapticsEnabled,
@@ -241,8 +231,6 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(LocalHapticEnabled provides themeSlice.hapticsEnabled) {
                 NLSoundTheme(
-                    uiStyle = themeSlice.uiStyle,
-                    miuixUseMonet = themeSlice.miuixUseMonet,
                     themeMode = themeSlice.themeMode,
                     themePreset = themeSlice.themePreset,
                 ) {
@@ -309,7 +297,7 @@ private fun NLSoundAppRoot(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val visitedScreens = remember { VisitedScreensRegistry() }
+    val animationsEnabled = rememberSystemAnimationsEnabled()
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
@@ -735,19 +723,18 @@ private fun NLSoundAppRoot(
     }
     val motion = MaterialTheme.motionScheme
 
-    CompositionLocalProvider(LocalVisitedScreens provides visitedScreens) {
-        AnimatedContent(
-            targetState = gateState,
-            transitionSpec = {
-                (fadeIn(animationSpec = motion.defaultEffectsSpec()) +
-                    scaleIn(initialScale = 0.96f, animationSpec = motion.defaultSpatialSpec()))
-                    .togetherWith(
-                        fadeOut(animationSpec = motion.fastEffectsSpec()) +
-                            scaleOut(targetScale = 1.03f, animationSpec = motion.fastSpatialSpec()),
-                    )
-            },
-            label = "rootGateTransition",
-        ) { gate ->
+    AnimatedContent(
+        targetState = gateState,
+        transitionSpec = {
+            if (!animationsEnabled) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                fadeIn(animationSpec = motion.defaultEffectsSpec())
+                    .togetherWith(fadeOut(animationSpec = motion.fastEffectsSpec()))
+            }
+        },
+        label = "rootGateTransition",
+    ) { gate ->
             when (gate) {
                 RootGateState.SPLASH -> SplashScreen(
                     stage = uiState.splashStage,
@@ -906,8 +893,6 @@ private fun NLSoundAppRoot(
                                             MainTab.SETTINGS -> SettingsScreen(
                                                 uiState = uiState,
                                                 dax = dax,
-                                                onSetUiStyle = viewModel::setUiStyle,
-                                                onSetMiuixUseMonet = viewModel::setMiuixUseMonet,
                                                 onSetThemeMode = viewModel::setThemeMode,
                                                 onSetThemePreset = viewModel::setThemePreset,
                                                 onSetHapticsEnabled = viewModel::setHapticsEnabled,
@@ -1236,16 +1221,34 @@ private fun NLSoundAppRoot(
                             }
                         }
                     }
-                    val miuixBackdrop = if (uiState.uiStyle == AppUiStyle.MIUIX && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
-                        rememberLayerBackdrop()
+                    if (useRail) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (subRoute == null) {
+                                ExpressiveNavigationRail(
+                                    items = navItems,
+                                    selectedId = selectedTab.id,
+                                    onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
+                                    contextualFabCount = contextualCount,
+                                    contextualFabContentDescription = stringResource(R.string.action_review_apply),
+                                    onContextualFabClick = onContextualFab,
+                                )
+                            }
+                            Scaffold(
+                                snackbarHost = { SnackbarHost(snackbarHostState) },
+                                containerColor = MaterialTheme.colorScheme.background,
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            ) { innerPadding ->
+                                contentBlock(Modifier.padding(innerPadding))
+                            }
+                        }
                     } else {
-                        null
-                    }
-                    CompositionLocalProvider(LocalMiuixBackdrop provides miuixBackdrop) {
-                        if (useRail) {
-                            Row(modifier = Modifier.fillMaxSize()) {
+                        Scaffold(
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            bottomBar = {
                                 if (subRoute == null) {
-                                    ExpressiveNavigationRail(
+                                    ExpressiveFloatingToolbar(
                                         items = navItems,
                                         selectedId = selectedTab.id,
                                         onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
@@ -1254,39 +1257,9 @@ private fun NLSoundAppRoot(
                                         onContextualFabClick = onContextualFab,
                                     )
                                 }
-                                Scaffold(
-                                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                                    containerColor = MaterialTheme.colorScheme.background,
-                                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                                ) { innerPadding ->
-                                    contentBlock(Modifier.padding(innerPadding))
-                                }
-                            }
-                        } else {
-                            Scaffold(
-                                snackbarHost = { SnackbarHost(snackbarHostState) },
-                                containerColor = MaterialTheme.colorScheme.background,
-                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                                bottomBar = {
-                                    if (subRoute == null) {
-                                        ExpressiveFloatingToolbar(
-                                            items = navItems,
-                                            selectedId = selectedTab.id,
-                                            onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
-                                            contextualFabCount = contextualCount,
-                                            contextualFabContentDescription = stringResource(R.string.action_review_apply),
-                                            onContextualFabClick = onContextualFab,
-                                        )
-                                    }
-                                },
-                            ) { innerPadding ->
-                                val bgMod = if (miuixBackdrop != null) {
-                                    Modifier.layerBackdrop(miuixBackdrop).padding(innerPadding)
-                                } else {
-                                    Modifier.padding(innerPadding)
-                                }
-                                contentBlock(bgMod)
-                            }
+                            },
+                        ) { innerPadding ->
+                            contentBlock(Modifier.padding(innerPadding))
                         }
                     }
 
@@ -1328,5 +1301,4 @@ private fun NLSoundAppRoot(
                 }
             }
         }
-    }
 }

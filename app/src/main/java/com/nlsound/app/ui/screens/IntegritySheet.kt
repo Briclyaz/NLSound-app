@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -122,9 +120,8 @@ fun IntegrityRepairSheet(
             // Contextual explanation banner (AML or OTA)
             if (isAml || isOta) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isOta) palette.infoContainer.copy(alpha = 0.55f) else palette.warnContainer.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, (if (isOta) palette.info else palette.warn).copy(alpha = 0.45f)),
+                    shape = MaterialTheme.shapes.large,
+                    color = if (isOta) palette.infoContainer else palette.warnContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -152,8 +149,8 @@ fun IntegrityRepairSheet(
             // Identified culprit modules summary
             if (report.culpritModules.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -197,8 +194,8 @@ fun IntegrityRepairSheet(
             // Hybrid strategy picker when a culprit module is identified (non-OTA)
             if (!isOta && hasCulprits) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,8 +292,8 @@ private fun IntegrityIssueRow(
 
     Surface(
         onClick = { if (hasDiff) onToggleExpand() },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

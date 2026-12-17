@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,23 +30,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.SplashStage
-import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.ExpressiveWavyLinearProgress
 import com.nlsound.app.ui.components.NLMonogramLogo
-import com.nlsound.app.ui.components.expressivePolygonShape
-import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.app.ui.components.expressiveBrandMonogramShape
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Material 3 Expressive animated launch splash screen drawing the NL monogram inside a
- * `MaterialShapes.Cookie9Sided` geometric container with an animated wavy progress indicator.
+ * Material 3 Expressive launch screen featuring the authored `Cookie9Sided` NL monogram
+ * and an official wavy linear progress indicator on a clean background surface.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -54,27 +52,32 @@ fun SplashScreen(
     onAnimationFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val progressN = remember { Animatable(0f) }
-    val progressL = remember { Animatable(0f) }
-    val dotScale = remember { Animatable(0f) }
-    val wordmarkAlpha = remember { Animatable(0f) }
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val progressN = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val progressL = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val dotScale = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val wordmarkAlpha = remember { Animatable(if (animationsEnabled) 0f else 1f) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(animationsEnabled) {
+        if (!animationsEnabled) {
+            onAnimationFinished()
+            return@LaunchedEffect
+        }
         val jobN = launch {
             progressN.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
             )
         }
         val jobL = launch {
-            delay(170L)
+            delay(160L)
             progressL.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
             )
         }
         val jobDot = launch {
-            delay(430L)
+            delay(400L)
             dotScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
@@ -84,23 +87,23 @@ fun SplashScreen(
             )
         }
         val jobWord = launch {
-            delay(340L)
+            delay(320L)
             wordmarkAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 340),
+                animationSpec = tween(durationMillis = 320),
             )
         }
         jobN.join()
         jobL.join()
         jobDot.join()
         jobWord.join()
-        delay(160L)
+        delay(120L)
         onAnimationFinished()
     }
 
     val animatedProgress by animateFloatAsState(
         targetValue = stage.progress,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else snap(),
         label = "splashProgress",
     )
 
@@ -113,19 +116,10 @@ fun SplashScreen(
         SplashStage.READY -> stringResource(R.string.splash_step_ready)
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f),
-            MaterialTheme.colorScheme.background,
-            MaterialTheme.colorScheme.background,
-        ),
-    )
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .background(bgBrush)
             .navigationBarsPadding()
             .padding(horizontal = 32.dp),
     ) {
@@ -136,13 +130,13 @@ fun SplashScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(134.dp)
-                    .clip(expressivePolygonShape(ExpressiveShapeKind.COOKIE_9))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                    .size(128.dp)
+                    .clip(expressiveBrandMonogramShape())
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 NLMonogramLogo(
-                    size = 94.dp,
+                    size = 90.dp,
                     progressN = progressN.value,
                     progressL = progressL.value,
                     dotScale = dotScale.value,
@@ -152,11 +146,10 @@ fun SplashScreen(
                     badgeColor = MaterialTheme.colorScheme.surfaceContainer,
                 )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(20.dp))
             Text(
                 text = "NLSound",
                 style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.alpha(wordmarkAlpha.value),
             )
@@ -178,7 +171,7 @@ fun SplashScreen(
             Spacer(Modifier.height(16.dp))
             Text(
                 text = stageLabel,
-                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

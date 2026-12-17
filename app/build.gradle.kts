@@ -169,8 +169,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.foundation)
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.blur)
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

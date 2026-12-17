@@ -20,10 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nlsound.app.ui.theme.AppUiStyle
-import com.nlsound.app.ui.theme.LocalUiStyle
 import com.nlsound.app.ui.theme.tabularMono
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 enum class AppWindowWidthClass {
     COMPACT,
@@ -57,11 +54,8 @@ fun AdaptiveContentContainer(
     maxWidth: Dp = 1040.dp,
     content: @Composable () -> Unit,
 ) {
-    val isMiuix = LocalUiStyle.current == AppUiStyle.MIUIX
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (isMiuix) Modifier.overScrollVertical() else Modifier),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Box(modifier = Modifier.fillMaxWidth().widthIn(max = maxWidth)) {

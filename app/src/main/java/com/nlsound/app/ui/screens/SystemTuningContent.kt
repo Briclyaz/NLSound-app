@@ -68,9 +68,7 @@ import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ReadableDiffView
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.BitDepthDrcChart
 import com.nlsound.app.ui.infographics.HpfResponseChart
@@ -127,7 +125,6 @@ fun SystemTuningContent(
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
-    val screenKey = "sound"
     val hw = uiState.hardware
     val caps = hw.capabilities
     val complianceMap = caps.compliance
@@ -135,8 +132,6 @@ fun SystemTuningContent(
     val draft = uiState.draftConfig
     val expert = uiState.expertMode
     val pendingCount = uiState.pendingSystemChangeCount
-
-    RememberScreenFirstOpenEffect(screenKey)
 
     var selectedCategory by rememberSaveable { mutableStateOf<SoundCategoryId?>(null) }
     var showInlineDiff by remember { mutableStateOf(false) }
@@ -368,11 +363,9 @@ fun SystemTuningContent(
                         item(key = "hub_summary") {
                             val totalActive = draft.activeCount
                             BentoCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .expressiveEntrance(0, screenKey),
+                                modifier = Modifier.fillMaxWidth(),
                                 containerColor = if (totalActive > 0) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainer
                                 },
@@ -394,11 +387,20 @@ fun SystemTuningContent(
                                             },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
+                                            color = if (totalActive > 0) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
                                         )
                                         Text(
                                             text = stringResource(R.string.sound_hub_subtitle),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (totalActive > 0) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                         )
                                     }
                                     if (!draft.isAllStock) {
@@ -422,7 +424,6 @@ fun SystemTuningContent(
                             item(key = "cat_pair_$pairIdx") {
                                 if (pair.size == 2) {
                                     AdaptiveBentoPair(
-                                        modifier = Modifier.expressiveEntrance(pairIdx + 1, screenKey),
                                         first = { mod ->
                                             SoundCategoryHubCard(
                                                 meta = pair[0],
@@ -451,9 +452,7 @@ fun SystemTuningContent(
                                             haptics.click()
                                             selectedCategory = pair[0].id
                                         },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .expressiveEntrance(pairIdx + 1, screenKey),
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                             }
@@ -463,9 +462,7 @@ fun SystemTuningContent(
                         if (engineeringCategory != null) {
                             item(key = "cat_engineering") {
                                 BentoCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .expressiveEntrance(pairs.size + 1, screenKey),
+                                    modifier = Modifier.fillMaxWidth(),
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                     onClick = {
                                         haptics.click()
@@ -782,7 +779,7 @@ fun SystemTuningContent(
                                                         localSteps = chosen.toFloat()
                                                         onUpdateDraft { it.copy(volumeSteps = chosen) }
                                                     },
-                                                    height = 38.dp,
+                                                    height = 40.dp,
                                                 )
                                                 Spacer(Modifier.height(6.dp))
                                                 ExpressiveSlider(
@@ -843,7 +840,7 @@ fun SystemTuningContent(
                                             },
                                             selectedIndex = bitsList.indexOf(draft.bitDepth).coerceAtLeast(0),
                                             onSelected = { idx -> onUpdateDraft { it.copy(bitDepth = bitsList[idx]) } },
-                                            height = 38.dp,
+                                            height = 40.dp,
                                         )
 
                                         Spacer(Modifier.height(16.dp))
@@ -1226,9 +1223,9 @@ fun SystemTuningContent(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 10.dp,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shadowElevation = 3.dp,
                 ) {
                     Column(
                         modifier = Modifier
@@ -1330,7 +1327,7 @@ private fun SoundCategoryHubCard(
     BentoCard(
         modifier = modifier,
         containerColor = if (meta.activeCount > 0) {
-            container.copy(alpha = 0.36f)
+            MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
@@ -1354,11 +1351,17 @@ private fun SoundCategoryHubCard(
                     containerColor = MaterialTheme.colorScheme.primary,
                     mono = true,
                 )
-                meta.allDoneInRom -> StatusPill(
-                    text = "✓",
-                    color = palette.ok,
-                    containerColor = palette.okContainer,
-                )
+                meta.allDoneInRom -> Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = palette.okContainer,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = stringResource(R.string.compliance_badge_done_rom),
+                        tint = palette.ok,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).size(14.dp),
+                    )
+                }
                 else -> Icon(
                     imageVector = AppIcons.ChevronRight,
                     contentDescription = null,
@@ -1403,7 +1406,7 @@ private fun CategoryDetailHeaderCard(
 
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = container.copy(alpha = 0.42f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1413,7 +1416,7 @@ private fun CategoryDetailHeaderCard(
             IconButton(
                 onClick = onBack,
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 modifier = Modifier.size(40.dp),
@@ -1465,7 +1468,7 @@ private fun TweakSwitchCard(
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
         containerColor = if (checked) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+            MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
@@ -1535,9 +1538,10 @@ private fun InlineSwitchRow(
         if (compliance != null && compliance.state != TweakComplianceState.UNAVAILABLE) {
             if (isLockedByStock) {
                 StatusPill(
-                    text = "✓ ${stringResource(R.string.compliance_badge_done_rom)}",
+                    text = stringResource(R.string.compliance_badge_done_rom),
                     color = palette.ok,
                     containerColor = palette.okContainer,
+                    leadingIcon = AppIcons.Check,
                 )
             } else if (expertMode) {
                 TweakComplianceIndicator(
@@ -1575,9 +1579,10 @@ private fun TweakComplianceIndicator(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusPill(
-                    text = "✓ ${stringResource(R.string.compliance_badge_done_nlsound)}",
+                    text = stringResource(R.string.compliance_badge_done_nlsound),
                     color = palette.ok,
                     containerColor = palette.okContainer,
+                    leadingIcon = AppIcons.Check,
                 )
                 if (compliance.evidence.isNotBlank()) {
                     Text(
@@ -1628,7 +1633,7 @@ private fun TweakComplianceIndicator(
                         Text(
                             text = compliance.evidence,
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -1664,7 +1669,7 @@ private fun TweakComplianceIndicator(
                 Text(
                     text = stringResource(R.string.compliance_recommended_single),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 if (compliance.evidence.isNotBlank()) {
                     Text(

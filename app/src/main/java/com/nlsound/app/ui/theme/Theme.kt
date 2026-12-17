@@ -35,17 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.nlsound.app.R
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.ThemeController
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
-
-enum class AppUiStyle {
-    MATERIAL_EXPRESSIVE,
-    MIUIX,
-}
 
 enum class AppThemeMode {
     SYSTEM,
@@ -65,14 +54,12 @@ enum class AppThemePreset {
 
 @Immutable
 data class AppSurfaceStyle(
-    val cardCornerRadius: Dp = 26.dp,
-    val groupOuterRadius: Dp = 24.dp,
-    val groupInnerRadius: Dp = 6.dp,
+    val cardCornerRadius: Dp = 20.dp,
+    val groupOuterRadius: Dp = 20.dp,
+    val groupInnerRadius: Dp = 4.dp,
     val groupItemSpacing: Dp = 2.dp,
     val pillCornerRadius: Dp = 32.dp,
     val subtleOutlineAlpha: Float = 0f,
-    val heroGradientTopAlpha: Float = 0.85f,
-    val isMiuiXStyle: Boolean = false,
 )
 
 @Immutable
@@ -114,8 +101,6 @@ val LocalStatusPalette = staticCompositionLocalOf {
 
 val LocalSurfaceStyle = staticCompositionLocalOf { AppSurfaceStyle() }
 val LocalThemePreset = staticCompositionLocalOf { AppThemePreset.MIDNIGHT_CORAL }
-val LocalUiStyle = staticCompositionLocalOf { AppUiStyle.MATERIAL_EXPRESSIVE }
-val LocalMiuixBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 val LocalMonoFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Monospace }
 
 /**
@@ -201,72 +186,7 @@ private val MidnightCoralLightScheme = lightColorScheme(
     onErrorContainer = Color(0xFF41000F),
 )
 
-// --- 2. MIUIX / HyperOS Signature Cobalt Blue + Crisp Neutral Surfaces ---
-private val MiuiXDarkScheme = darkColorScheme(
-    primary = Color(0xFF4CA3FF),
-    onPrimary = Color(0xFF002145),
-    primaryContainer = Color(0xFF13335A),
-    onPrimaryContainer = Color(0xFFD7E9FF),
-    secondary = Color(0xFF8CC4FF),
-    onSecondary = Color(0xFF0E2942),
-    secondaryContainer = Color(0xFF1E3247),
-    onSecondaryContainer = Color(0xFFDCEEFF),
-    tertiary = Color(0xFF52D8C4),
-    onTertiary = Color(0xFF00322B),
-    tertiaryContainer = Color(0xFF113F39),
-    onTertiaryContainer = Color(0xFFC3F7EE),
-    background = Color(0xFF0A0B0E),
-    onBackground = Color(0xFFF2F4F8),
-    surface = Color(0xFF0A0B0E),
-    onSurface = Color(0xFFF2F4F8),
-    surfaceVariant = Color(0xFF20232A),
-    onSurfaceVariant = Color(0xFF9EA5B4),
-    surfaceContainerLowest = Color(0xFF050608),
-    surfaceContainerLow = Color(0xFF14161B),
-    surfaceContainer = Color(0xFF1B1E24),
-    surfaceContainerHigh = Color(0xFF232730),
-    surfaceContainerHighest = Color(0xFF2C313C),
-    outline = Color(0xFF636B7C),
-    outlineVariant = Color(0xFF2B303B),
-    error = Color(0xFFFF8282),
-    onError = Color(0xFF4D0B0B),
-    errorContainer = Color(0xFF45191B),
-    onErrorContainer = Color(0xFFFFDADA),
-)
-
-private val MiuiXLightScheme = lightColorScheme(
-    primary = Color(0xFF0D84FF),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCEBFF),
-    onPrimaryContainer = Color(0xFF002452),
-    secondary = Color(0xFF3E6899),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE5EFFA),
-    onSecondaryContainer = Color(0xFF122C4A),
-    tertiary = Color(0xFF00897B),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFC6F4EC),
-    onTertiaryContainer = Color(0xFF002923),
-    background = Color(0xFFF3F4F7),
-    onBackground = Color(0xFF14171D),
-    surface = Color(0xFFF3F4F7),
-    onSurface = Color(0xFF14171D),
-    surfaceVariant = Color(0xFFE5E8EF),
-    onSurfaceVariant = Color(0xFF545B6B),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFECEEF3),
-    surfaceContainerHigh = Color(0xFFE4E7EE),
-    surfaceContainerHighest = Color(0xFFDBDFF0),
-    outline = Color(0xFF81899B),
-    outlineVariant = Color(0xFFD5DAE5),
-    error = Color(0xFFE53935),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFE0DF),
-    onErrorContainer = Color(0xFF4A0707),
-)
-
-// --- 3. Warm Tube (Hi-Fi Analog Amber + Espresso Charcoal) ---
+// --- 2. Warm Tube (Hi-Fi Analog Amber + Espresso Charcoal) ---
 private val WarmTubeDarkScheme = darkColorScheme(
     primary = Color(0xFFFFB76B),
     onPrimary = Color(0xFF381E00),
@@ -527,77 +447,43 @@ private val VelvetRoseLightScheme = lightColorScheme(
 )
 
 private val ExpressiveTypography = Typography(
-    displayLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 46.sp, lineHeight = 52.sp, letterSpacing = (-0.7).sp),
-    displayMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.5).sp),
-    displaySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 29.sp, lineHeight = 35.sp, letterSpacing = (-0.35).sp),
-    headlineLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.3).sp),
-    headlineMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-0.2).sp),
-    headlineSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.5.sp, lineHeight = 25.sp),
-    titleLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.5.sp, lineHeight = 24.sp),
-    titleMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, lineHeight = 21.sp),
-    titleSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodyLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, lineHeight = 18.sp),
-    labelMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 14.sp),
-)
-
-private val MiuixTypography = Typography(
-    displayLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 50.sp, letterSpacing = (-0.5).sp),
-    displayMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.3).sp),
-    displaySmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
-    headlineSmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 24.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 23.sp),
-    titleMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 15.5.sp, lineHeight = 21.sp),
-    titleSmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodyLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 21.sp),
-    bodyMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal, fontSize = 13.5.sp, lineHeight = 19.sp),
-    bodySmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, lineHeight = 18.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 14.sp),
+    displayLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
+    displayMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 45.sp, lineHeight = 52.sp),
+    displaySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 44.sp),
+    headlineLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 40.sp),
+    headlineMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp),
+    headlineSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp),
+    titleLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
+    titleSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    bodyLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
+    bodyMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
+    bodySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    labelLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    labelMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    labelSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
 )
 
 fun surfaceStyleFor(
-    uiStyle: AppUiStyle,
     preset: AppThemePreset,
-    isDark: Boolean,
     isOled: Boolean,
 ): AppSurfaceStyle {
-    if (uiStyle == AppUiStyle.MIUIX) {
-        return AppSurfaceStyle(
-            cardCornerRadius = 16.dp,
-            groupOuterRadius = 16.dp,
-            groupInnerRadius = 0.dp,
-            groupItemSpacing = 0.dp,
-            pillCornerRadius = 24.dp,
-            subtleOutlineAlpha = if (isOled) 0.18f else 0f,
-            heroGradientTopAlpha = 0.22f,
-            isMiuiXStyle = true,
-        )
-    }
     return when (preset) {
         AppThemePreset.STUDIO_MONOCHROME -> AppSurfaceStyle(
-            cardCornerRadius = 20.dp,
-            groupOuterRadius = 18.dp,
-            groupInnerRadius = 5.dp,
+            cardCornerRadius = 16.dp,
+            groupOuterRadius = 16.dp,
+            groupInnerRadius = 4.dp,
             groupItemSpacing = 2.dp,
-            pillCornerRadius = 26.dp,
+            pillCornerRadius = 28.dp,
             subtleOutlineAlpha = if (isOled) 0.30f else 0.14f,
-            heroGradientTopAlpha = 0.65f,
         )
         else -> AppSurfaceStyle(
-            cardCornerRadius = 26.dp,
-            groupOuterRadius = 24.dp,
-            groupInnerRadius = 6.dp,
+            cardCornerRadius = 20.dp,
+            groupOuterRadius = 20.dp,
+            groupInnerRadius = 4.dp,
             groupItemSpacing = 2.dp,
             pillCornerRadius = 32.dp,
             subtleOutlineAlpha = if (isOled) 0.24f else 0f,
-            heroGradientTopAlpha = 0.86f,
         )
     }
 }
@@ -644,6 +530,13 @@ fun resolveColorScheme(
         AppThemePreset.VELVET_ROSE -> Color(0xFF241A29)
         else -> Color(0xFF1E2034)
     }
+    val highestTint = when (preset) {
+        AppThemePreset.WARM_TUBE -> Color(0xFF2D261F)
+        AppThemePreset.STUDIO_MONOCHROME -> Color(0xFF282C35)
+        AppThemePreset.EMERALD_MATCHA -> Color(0xFF23332B)
+        AppThemePreset.VELVET_ROSE -> Color(0xFF302337)
+        else -> Color(0xFF272A44)
+    }
     return base.copy(
         background = Color.Black,
         surface = Color.Black,
@@ -651,7 +544,7 @@ fun resolveColorScheme(
         surfaceContainerLow = lowTint,
         surfaceContainer = medTint,
         surfaceContainerHigh = highTint,
-        surfaceContainerHighest = highTint.copy(alpha = 1f),
+        surfaceContainerHighest = highestTint,
     )
 }
 
@@ -688,8 +581,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NLSoundTheme(
-    uiStyle: AppUiStyle = AppUiStyle.MATERIAL_EXPRESSIVE,
-    miuixUseMonet: Boolean = false,
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     content: @Composable () -> Unit,
@@ -701,15 +592,21 @@ fun NLSoundTheme(
         AppThemeMode.DARK, AppThemeMode.OLED -> true
     }
     val isOled = themeMode == AppThemeMode.OLED
-    val isMiuix = uiStyle == AppUiStyle.MIUIX
 
-    val surfaceStyle = surfaceStyleFor(uiStyle, themePreset, isDark, isOled)
+    val surfaceStyle = surfaceStyleFor(themePreset, isOled)
     val shapes = Shapes(
-        extraSmall = RoundedCornerShape(if (isMiuix) 8.dp else 10.dp),
-        small = RoundedCornerShape(if (isMiuix) 12.dp else 14.dp),
-        medium = RoundedCornerShape(if (isMiuix) 16.dp else surfaceStyle.groupOuterRadius - 4.dp),
-        large = RoundedCornerShape(surfaceStyle.cardCornerRadius),
-        extraLarge = RoundedCornerShape(surfaceStyle.pillCornerRadius),
+        extraSmall = RoundedCornerShape(4.dp),
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(16.dp),
+        extraLarge = RoundedCornerShape(28.dp),
+    )
+
+    val colorScheme = resolveColorScheme(
+        preset = themePreset,
+        isDark = isDark,
+        isOled = isOled,
+        context = context,
     )
 
     val statusPalette = if (isDark) {
@@ -718,9 +615,9 @@ fun NLSoundTheme(
             okContainer = Color(0xFF143C31),
             warn = Color(0xFFF9C76B),
             warnContainer = Color(0xFF3E301B),
-            error = Color(0xFFF48EA3),
-            errorContainer = Color(0xFF3C1F34),
-            info = if (isMiuix) Color(0xFF4CA3FF) else Color(0xFF79B8FF),
+            error = colorScheme.error,
+            errorContainer = colorScheme.errorContainer,
+            info = Color(0xFF79B8FF),
             infoContainer = Color(0xFF162E4E),
         )
     } else {
@@ -729,9 +626,9 @@ fun NLSoundTheme(
             okContainer = Color(0xFFD7F5E3),
             warn = Color(0xFFB76800),
             warnContainer = Color(0xFFFFECC8),
-            error = Color(0xFFBA1A3A),
-            errorContainer = Color(0xFFFFD9DF),
-            info = if (isMiuix) Color(0xFF0D84FF) else Color(0xFF1360A8),
+            error = colorScheme.error,
+            errorContainer = colorScheme.errorContainer,
+            info = Color(0xFF1360A8),
             infoContainer = Color(0xFFD4EAFF),
         )
     }
@@ -746,121 +643,22 @@ fun NLSoundTheme(
         }
     }
 
-    if (isMiuix) {
-        val miuixSchemeMode = when {
-            miuixUseMonet && !isOled -> if (isDark) ColorSchemeMode.MonetDark else ColorSchemeMode.MonetLight
-            isDark -> ColorSchemeMode.Dark
-            else -> ColorSchemeMode.Light
-        }
-        val miuixDark = if (isOled) {
-            if (miuixUseMonet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val dyn = dynamicDarkColorScheme(context)
-                miuixDarkColorScheme(
-                    primary = dyn.primary,
-                    onPrimary = dyn.onPrimary,
-                    primaryContainer = dyn.primaryContainer,
-                    onPrimaryContainer = dyn.onPrimaryContainer,
-                    secondary = dyn.secondary,
-                    onSecondary = dyn.onSecondary,
-                    secondaryContainer = dyn.secondaryContainer,
-                    onSecondaryContainer = dyn.onSecondaryContainer,
-                    surface = Color.Black,
-                    background = Color.Black,
-                    surfaceContainer = Color(0xFF141416),
-                    surfaceContainerHigh = Color(0xFF1E1E22),
-                    surfaceContainerHighest = Color(0xFF28282E),
-                )
-            } else {
-                miuixDarkColorScheme(
-                    surface = Color.Black,
-                    background = Color.Black,
-                    surfaceContainer = Color(0xFF141416),
-                    surfaceContainerHigh = Color(0xFF1E1E22),
-                    surfaceContainerHighest = Color(0xFF28282E),
-                )
-            }
-        } else {
-            miuixDarkColorScheme()
-        }
-        val controller = androidx.compose.runtime.remember(miuixSchemeMode, isOled, miuixUseMonet) {
-            ThemeController(
-                colorSchemeMode = miuixSchemeMode,
-                lightColors = miuixLightColorScheme(),
-                darkColors = miuixDark,
-                isDark = isDark,
-            )
-        }
-        MiuixTheme(controller = controller) {
-            val mc = MiuixTheme.colorScheme
-            val baseMat = if (isDark) MiuiXDarkScheme else MiuiXLightScheme
-            val syncedMaterialScheme = baseMat.copy(
-                primary = mc.primary,
-                onPrimary = mc.onPrimary,
-                primaryContainer = mc.primaryContainer,
-                onPrimaryContainer = mc.onPrimaryContainer,
-                secondary = mc.secondary,
-                onSecondary = mc.onSecondary,
-                secondaryContainer = mc.secondaryContainer,
-                onSecondaryContainer = mc.onSecondaryContainer,
-                background = mc.surface,
-                onBackground = mc.onSurface,
-                surface = mc.surface,
-                onSurface = mc.onSurface,
-                surfaceVariant = mc.surfaceVariant,
-                onSurfaceVariant = mc.onSurfaceVariantSummary,
-                surfaceContainerLowest = if (isOled) Color.Black else mc.surface,
-                surfaceContainerLow = mc.surfaceContainer,
-                surfaceContainer = mc.surfaceContainer,
-                surfaceContainerHigh = mc.surfaceContainerHigh,
-                surfaceContainerHighest = mc.surfaceContainerHighest,
-                outline = mc.outline,
-                outlineVariant = mc.dividerLine,
-            )
-            CompositionLocalProvider(
-                LocalStatusPalette provides statusPalette,
-                LocalSurfaceStyle provides surfaceStyle,
-                LocalThemePreset provides themePreset,
-                LocalUiStyle provides uiStyle,
-                LocalMonoFontFamily provides JetBrainsMonoFontFamily,
-            ) {
-                MaterialExpressiveTheme(
-                    colorScheme = syncedMaterialScheme,
-                    typography = MiuixTypography,
-                    shapes = shapes,
-                    motionScheme = MotionScheme.expressive(),
-                ) {
-                    CompositionLocalProvider(
-                        LocalContentColor provides syncedMaterialScheme.onBackground,
-                        content = content,
-                    )
-                }
-            }
-        }
-    } else {
-        val colorScheme = resolveColorScheme(
-            preset = themePreset,
-            isDark = isDark,
-            isOled = isOled,
-            context = context,
-        )
-        CompositionLocalProvider(
-            LocalStatusPalette provides statusPalette,
-            LocalSurfaceStyle provides surfaceStyle,
-            LocalThemePreset provides themePreset,
-            LocalUiStyle provides uiStyle,
-            LocalMonoFontFamily provides JetBrainsMonoFontFamily,
+    CompositionLocalProvider(
+        LocalStatusPalette provides statusPalette,
+        LocalSurfaceStyle provides surfaceStyle,
+        LocalThemePreset provides themePreset,
+        LocalMonoFontFamily provides JetBrainsMonoFontFamily,
+    ) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            typography = ExpressiveTypography,
+            shapes = shapes,
+            motionScheme = MotionScheme.expressive(),
         ) {
-            MaterialExpressiveTheme(
-                colorScheme = colorScheme,
-                typography = ExpressiveTypography,
-                shapes = shapes,
-                motionScheme = MotionScheme.expressive(),
-            ) {
-                CompositionLocalProvider(
-                    LocalContentColor provides colorScheme.onBackground,
-                    content = content,
-                )
-            }
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onBackground,
+                content = content,
+            )
         }
     }
 }

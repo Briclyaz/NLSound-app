@@ -117,9 +117,9 @@ internal fun DolbyQuickToggleEditor(
                 itemsIndexed(activeIds, key = { _, id -> "active_${id.name}" }) { index, id ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().animateItem(fadeSpec, placementSpec, fadeSpec),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = colors.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         QuickToggleRow(id, active = true) { label ->
                             QuickToggleAction(
@@ -160,9 +160,9 @@ internal fun DolbyQuickToggleEditor(
                     Surface(
                         onClick = { haptics.click(); onAdd(id) },
                         modifier = Modifier.fillMaxWidth().animateItem(fadeSpec, placementSpec, fadeSpec),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = MaterialTheme.shapes.large,
                         color = colors.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         QuickToggleRow(id, active = false) {
                             Icon(

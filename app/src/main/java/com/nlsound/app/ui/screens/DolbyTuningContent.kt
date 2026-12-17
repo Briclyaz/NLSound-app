@@ -1,7 +1,6 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,11 +47,10 @@ import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSwitch
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
 import com.nlsound.app.ui.components.expressiveSubTabTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.DolbyProfileTilesGrid
 import com.nlsound.app.ui.state.AudioRouteKind
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -76,9 +73,7 @@ fun DolbyTuningContent(
 ) {
     var subTab by rememberSaveable { mutableStateOf(DolbySubTab.REMOTE) }
     val subTabStates = rememberSaveableStateHolder()
-    val screenKey = "dolby"
-
-    RememberScreenFirstOpenEffect(screenKey)
+    val animationsEnabled = rememberSystemAnimationsEnabled()
 
     val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
@@ -111,7 +106,6 @@ fun DolbyTuningContent(
                         alwaysShowChecklist = true,
                         onRescan = { dax.refreshAll() },
                         onOpenSystemTuning = onOpenSystemTuning,
-                        modifier = Modifier.expressiveEntrance(0, screenKey),
                     )
                 }
                 return@AdaptiveContentContainer
@@ -127,9 +121,7 @@ fun DolbyTuningContent(
                         compactBanner = true,
                         onRescan = { dax.refreshAll() },
                         onOpenSystemTuning = onOpenSystemTuning,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .expressiveEntrance(0, screenKey),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
 
@@ -143,15 +135,13 @@ fun DolbyTuningContent(
                     selectedIndex = subTab.ordinal,
                     onSelected = { subTab = DolbySubTab.entries[it] },
                     height = 40.dp,
-                    modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
-                        .expressiveEntrance(1, screenKey),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
                 )
 
                 val motion = MaterialTheme.motionScheme
                 AnimatedContent(
                     targetState = subTab,
-                    transitionSpec = { expressiveSubTabTransition(targetState.ordinal - initialState.ordinal, motion) },
+                    transitionSpec = { expressiveSubTabTransition(targetState.ordinal - initialState.ordinal, motion, animationsEnabled) },
                     modifier = Modifier.weight(1f),
                     label = "dolbySubTabTransition",
                 ) { activeSub ->
@@ -206,8 +196,7 @@ fun DolbyHealthDiagnosticCard(
 
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        containerColor = container.copy(alpha = 0.55f),
-        borderColor = accent.copy(alpha = 0.5f),
+        containerColor = container,
         contentPadding = PaddingValues(if (compactBanner && !expanded) 14.dp else 16.dp),
     ) {
         Row(
@@ -280,7 +269,7 @@ fun DolbyHealthDiagnosticCard(
 
             if (alwaysShowChecklist) {
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.dax_health_checklist_title),
@@ -369,9 +358,8 @@ private fun DolbyIssueRow(issue: DolbyHealthIssue) {
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, issueAccent.copy(alpha = 0.35f)),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -451,8 +439,7 @@ private fun DolbyRemoteSubScreen(
         // Hero Dolby Atmos Master Card
         BentoCard(
             modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -460,11 +447,16 @@ private fun DolbyRemoteSubScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.dolby_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.dolby_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     Text(
                         text = "$routeLabel · ${dax.realActiveTuningName.ifBlank { dax.selectedTuningName }}",
                         style = MaterialTheme.typography.labelMedium.tabularMono(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -500,7 +492,6 @@ private fun DolbyRemoteSubScreen(
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { haptics.click(); dax.commitManuallyNow(commitMsg) },
-                    shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.dax_commit_manual_btn, diffCount))
@@ -537,7 +528,7 @@ private fun DolbyRemoteSubScreen(
                 Text(stringResource(R.string.dax_quick_toggles_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 dax.quickToggleIds.forEachIndexed { idx, id ->
-                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BoolParamRow(
                         label = localizedQuickToggleLabel(id),
                         checked = dax.isQuickToggleChecked(id),
@@ -556,7 +547,7 @@ private fun DolbyRemoteSubScreen(
                     options = listOf(stringResource(R.string.dax_base_active), stringResource(R.string.dax_base_oem)),
                     selectedIndex = if (dax.useOemStockAsBase) 1 else 0,
                     onSelected = { dax.switchBaseLayer(it == 1) },
-                    height = 38.dp,
+                    height = 40.dp,
                 )
                 Spacer(Modifier.height(10.dp))
             }

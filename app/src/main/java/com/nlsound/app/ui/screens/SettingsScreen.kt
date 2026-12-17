@@ -1,9 +1,7 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -22,14 +20,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.BuildConfig
@@ -57,32 +52,23 @@ import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.ExpressiveShapeBadge
-import com.nlsound.app.ui.components.ExpressiveShapeKind
 import com.nlsound.app.ui.components.ExpressiveSwitch
-import com.nlsound.app.ui.components.RememberScreenFirstOpenEffect
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.expressiveEntrance
-import com.nlsound.app.ui.components.expressivePolygonShape
+import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
-import com.nlsound.app.ui.theme.AppUiStyle
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.previewColorsFor
-import com.nlsound.app.ui.theme.tabularMono
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
-    onSetUiStyle: (AppUiStyle) -> Unit,
-    onSetMiuixUseMonet: (Boolean) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemePreset: (AppThemePreset) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
@@ -96,9 +82,6 @@ fun SettingsScreen(
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
     var showExpertConfirmDialog by remember { mutableStateOf(false) }
-    val screenKey = "settings"
-
-    RememberScreenFirstOpenEffect(screenKey)
 
     val previewDark = when (uiState.themeMode) {
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -128,75 +111,191 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 0. UI Design System Engine (Material 3 Expressive vs Native MIUIX / HyperOS)
-            item(key = "ui_style") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(
-                    title = stringResource(R.string.settings_ui_style_title),
-                    subtitle = stringResource(R.string.settings_ui_style_subtitle),
-                    modifier = Modifier.expressiveEntrance(0, screenKey),
-                )
-                ExpressiveSegmentedColumn(
-                    modifier = Modifier.expressiveEntrance(1, screenKey),
-                ) {
-                    val isMiuix = uiState.uiStyle == AppUiStyle.MIUIX
-                    ExpressiveSegmentedItem(
-                        position = if (isMiuix) SegmentedPosition.FIRST else SegmentedPosition.SINGLE,
+            // 1. Material 3 Color Palette Picker (Android 16 3-tone swatch discs)
+            item(key = "theme_studio") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.settings_theme_studio_title),
+                        subtitle = stringResource(R.string.settings_theme_studio_subtitle),
+                    )
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val styles = listOf(AppUiStyle.MATERIAL_EXPRESSIVE, AppUiStyle.MIUIX)
-                        ExpressiveConnectedToggleGroup(
-                            options = listOf(
-                                stringResource(R.string.settings_ui_style_material),
-                                stringResource(R.string.settings_ui_style_miuix),
-                            ),
-                            selectedIndex = styles.indexOf(uiState.uiStyle).coerceAtLeast(0),
-                            onSelected = { idx -> onSetUiStyle(styles[idx]) },
-                            height = 42.dp,
-                        )
-                    }
-                    if (isMiuix) {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_miuix_monet_title),
-                                subtitle = stringResource(R.string.settings_miuix_monet_subtitle),
-                                checked = uiState.miuixUseMonet,
-                                onCheckedChange = onSetMiuixUseMonet,
+                        items(AppThemePreset.entries, key = { it.name }) { preset ->
+                            PaletteSwatchCard(
+                                preset = preset,
+                                selected = preset == uiState.themePreset,
+                                isDark = previewDark,
+                                isOled = previewOled,
+                                onSelect = {
+                                    haptics.click()
+                                    onSetThemePreset(preset)
+                                },
                             )
                         }
                     }
                 }
+            }
+
+            // 2. Display, Language & Haptics
+            item(key = "appearance") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(title = stringResource(R.string.settings_appearance_title))
+                    ExpressiveSegmentedColumn {
+                        ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
+                            Text(
+                                text = stringResource(R.string.settings_theme_label),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            val themeModes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.OLED)
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(
+                                    stringResource(R.string.settings_theme_system),
+                                    stringResource(R.string.settings_theme_light),
+                                    stringResource(R.string.settings_theme_dark),
+                                    stringResource(R.string.settings_theme_oled),
+                                ),
+                                selectedIndex = themeModes.indexOf(uiState.themeMode).coerceAtLeast(0),
+                                onSelected = { idx -> onSetThemeMode(themeModes[idx]) },
+                                height = 40.dp,
+                            )
+                        }
+
+                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                            Text(
+                                text = stringResource(R.string.settings_language_label),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            val langTags = listOf("", "ru", "en", "zh-CN")
+                            val langIdx = langTags.indexOfFirst { it.equals(uiState.languageTag, ignoreCase = true) }.coerceAtLeast(0)
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(
+                                    stringResource(R.string.settings_lang_system),
+                                    "Русский",
+                                    "English",
+                                    "中文",
+                                ),
+                                selectedIndex = langIdx,
+                                onSelected = { idx -> onSetLanguageTag(langTags[idx]) },
+                                height = 40.dp,
+                            )
+                        }
+
+                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_haptics_title),
+                                subtitle = stringResource(R.string.settings_haptics_desc),
+                                checked = uiState.hapticsEnabled,
+                                onCheckedChange = onSetHapticsEnabled,
+                            )
+                        }
+                    }
                 }
             }
 
-            // 1. Visual Theme Studio (Material 3 Expressive Color Presets)
-            if (uiState.uiStyle == AppUiStyle.MATERIAL_EXPRESSIVE) {
-                item(key = "theme_studio") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.settings_theme_studio_title),
-                            subtitle = stringResource(R.string.settings_theme_studio_subtitle),
-                            modifier = Modifier.expressiveEntrance(2, screenKey),
-                        )
-
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .expressiveEntrance(3, screenKey),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(horizontal = 2.dp),
+            // 3. Safety & Expert Mode
+            val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+            item(key = "safety") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.settings_safety_title),
+                        subtitle = stringResource(
+                            if (showDolbySettings) R.string.settings_safety_subtitle else R.string.settings_safety_subtitle_no_dolby,
+                        ),
+                    )
+                    ExpressiveSegmentedColumn {
+                        ExpressiveSegmentedItem(
+                            position = SegmentedPosition.FIRST,
+                            containerColor = if (uiState.expertMode) palette.warnContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
-                            items(AppThemePreset.entries, key = { it.name }) { preset ->
-                                ThemePresetPreviewCard(
-                                    preset = preset,
-                                    selected = preset == uiState.themePreset,
-                                    isDark = previewDark,
-                                    isOled = previewOled,
-                                    onSelect = {
-                                        haptics.click()
-                                        onSetThemePreset(preset)
-                                    },
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_expert_title),
+                                subtitle = stringResource(
+                                    if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
+                                ),
+                                checked = uiState.expertMode,
+                                onCheckedChange = { next ->
+                                    if (next) {
+                                        showExpertConfirmDialog = true
+                                    } else {
+                                        onSetExpertMode(false)
+                                    }
+                                },
+                            )
+                        }
+                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_integrity_notif_title),
+                                subtitle = stringResource(R.string.settings_integrity_notif_desc),
+                                checked = uiState.integrityNotificationsEnabled,
+                                onCheckedChange = onSetIntegrityNotifications,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Dolby Atmos Engine Behavior (only when Dolby stack is present on device)
+            if (showDolbySettings) {
+                item(key = "dolby_engine") {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SectionHeader(
+                            title = stringResource(R.string.settings_dolby_title),
+                            subtitle = stringResource(R.string.settings_dolby_subtitle),
+                        )
+                        ExpressiveSegmentedColumn {
+                            ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.settings_dax_live_preview),
+                                    subtitle = stringResource(R.string.settings_dax_live_preview_desc),
+                                    checked = dax.livePreviewEnabled,
+                                    onCheckedChange = { dax.updateLivePreview(it) },
+                                )
+                            }
+                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.settings_dax_auto_persist),
+                                    subtitle = stringResource(R.string.settings_dax_auto_persist_desc),
+                                    checked = dax.autoPersistEnabled,
+                                    onCheckedChange = { dax.updateAutoPersist(it) },
+                                )
+                            }
+                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.settings_dax_autofollow),
+                                    subtitle = stringResource(R.string.settings_dax_autofollow_desc),
+                                    checked = dax.autoFollowRoute,
+                                    onCheckedChange = { dax.updateAutoFollowRoute(it) },
+                                )
+                            }
+                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.settings_dax_sync_profile),
+                                    subtitle = stringResource(R.string.settings_dax_sync_profile_desc),
+                                    checked = dax.syncSystemProfile,
+                                    onCheckedChange = { dax.updateSyncSystemProfile(it) },
+                                )
+                            }
+                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.settings_dax_unused_profiles),
+                                    subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
+                                    checked = dax.showUnusedProfiles,
+                                    onCheckedChange = { dax.updateShowUnusedProfiles(it) },
+                                )
+                            }
+                            ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.dsp_settings_show_stock_curve),
+                                    subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
+                                    checked = dax.showStockCurve,
+                                    onCheckedChange = { dax.updateShowStockCurve(it) },
                                 )
                             }
                         }
@@ -204,220 +303,44 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Display, Brightness, Refresh Rate, Language & Haptics (Android 16 Segmented List)
-            item(key = "appearance") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(
-                    title = stringResource(R.string.settings_appearance_title),
-                    modifier = Modifier.expressiveEntrance(2, screenKey),
-                )
-                ExpressiveSegmentedColumn(
-                    modifier = Modifier.expressiveEntrance(3, screenKey),
-                ) {
-                    ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                        Text(
-                            text = stringResource(R.string.settings_theme_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        val themeModes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.OLED)
-                        ExpressiveConnectedToggleGroup(
-                            options = listOf(
-                                stringResource(R.string.settings_theme_system),
-                                stringResource(R.string.settings_theme_light),
-                                stringResource(R.string.settings_theme_dark),
-                                stringResource(R.string.settings_theme_oled),
-                            ),
-                            selectedIndex = themeModes.indexOf(uiState.themeMode).coerceAtLeast(0),
-                            onSelected = { idx -> onSetThemeMode(themeModes[idx]) },
-                            height = 40.dp,
-                        )
-                    }
-
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        Text(
-                            text = stringResource(R.string.settings_language_label),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        val langTags = listOf("", "ru", "en", "zh-CN")
-                        val langIdx = langTags.indexOfFirst { it.equals(uiState.languageTag, ignoreCase = true) }.coerceAtLeast(0)
-                        ExpressiveConnectedToggleGroup(
-                            options = listOf(
-                                stringResource(R.string.settings_lang_system),
-                                "Русский",
-                                "English",
-                                "中文",
-                            ),
-                            selectedIndex = langIdx,
-                            onSelected = { idx -> onSetLanguageTag(langTags[idx]) },
-                            height = 40.dp,
-                        )
-                    }
-
-                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_haptics_title),
-                            subtitle = stringResource(R.string.settings_haptics_desc),
-                            checked = uiState.hapticsEnabled,
-                            onCheckedChange = onSetHapticsEnabled,
-                        )
-                    }
-                }
-                }
-            }
-
-            // 3. Safety & Expert Mode
-            val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
-            item(key = "safety") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(
-                    title = stringResource(R.string.settings_safety_title),
-                    subtitle = stringResource(
-                        if (showDolbySettings) R.string.settings_safety_subtitle else R.string.settings_safety_subtitle_no_dolby,
-                    ),
-                    modifier = Modifier.expressiveEntrance(4, screenKey),
-                )
-                ExpressiveSegmentedColumn(
-                    modifier = Modifier.expressiveEntrance(5, screenKey),
-                ) {
-                    ExpressiveSegmentedItem(
-                        position = SegmentedPosition.FIRST,
-                        containerColor = if (uiState.expertMode) palette.warnContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_expert_title),
-                            subtitle = stringResource(
-                                if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
-                            ),
-                            checked = uiState.expertMode,
-                            onCheckedChange = { next ->
-                                if (next) {
-                                    showExpertConfirmDialog = true
-                                } else {
-                                    onSetExpertMode(false)
-                                }
-                            },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_integrity_notif_title),
-                            subtitle = stringResource(R.string.settings_integrity_notif_desc),
-                            checked = uiState.integrityNotificationsEnabled,
-                            onCheckedChange = onSetIntegrityNotifications,
-                        )
-                    }
-                }
-                }
-            }
-
-            // 4. Dolby Atmos Engine Behavior (only when Dolby stack is present on device)
-            if (showDolbySettings) {
-            item(key = "dolby_engine") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(
-                    title = stringResource(R.string.settings_dolby_title),
-                    subtitle = stringResource(R.string.settings_dolby_subtitle),
-                    modifier = Modifier.expressiveEntrance(6, screenKey),
-                )
-                ExpressiveSegmentedColumn(
-                    modifier = Modifier.expressiveEntrance(7, screenKey),
-                ) {
-                    ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dax_live_preview),
-                            subtitle = stringResource(R.string.settings_dax_live_preview_desc),
-                            checked = dax.livePreviewEnabled,
-                            onCheckedChange = { dax.updateLivePreview(it) },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dax_auto_persist),
-                            subtitle = stringResource(R.string.settings_dax_auto_persist_desc),
-                            checked = dax.autoPersistEnabled,
-                            onCheckedChange = { dax.updateAutoPersist(it) },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dax_autofollow),
-                            subtitle = stringResource(R.string.settings_dax_autofollow_desc),
-                            checked = dax.autoFollowRoute,
-                            onCheckedChange = { dax.updateAutoFollowRoute(it) },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dax_sync_profile),
-                            subtitle = stringResource(R.string.settings_dax_sync_profile_desc),
-                            checked = dax.syncSystemProfile,
-                            onCheckedChange = { dax.updateSyncSystemProfile(it) },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dax_unused_profiles),
-                            subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
-                            checked = dax.showUnusedProfiles,
-                            onCheckedChange = { dax.updateShowUnusedProfiles(it) },
-                        )
-                    }
-                    ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.dsp_settings_show_stock_curve),
-                            subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
-                            checked = dax.showStockCurve,
-                            onCheckedChange = { dax.updateShowStockCurve(it) },
-                        )
-                    }
-                }
-                }
-            }
-            }
-
             // 5. System Profile JSON Backup / Portability
             item(key = "profile_io") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(
-                    title = stringResource(R.string.settings_profiles_title),
-                    subtitle = stringResource(R.string.settings_profiles_subtitle),
-                )
-                ExpressiveSegmentedColumn {
-                    ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE) {
-                        ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.action_export),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    onClick = onExportSystemProfile,
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(
+                        title = stringResource(R.string.settings_profiles_title),
+                        subtitle = stringResource(R.string.settings_profiles_subtitle),
+                    )
+                    ExpressiveSegmentedColumn {
+                        ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE) {
+                            ExpressiveActionButtonGroup(
+                                items = listOf(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.action_export),
+                                        style = ExpressiveButtonStyle.TONAL,
+                                        onClick = onExportSystemProfile,
+                                    ),
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.action_import),
+                                        style = ExpressiveButtonStyle.OUTLINED,
+                                        onClick = onImportSystemProfile,
+                                    ),
                                 ),
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.action_import),
-                                    style = ExpressiveButtonStyle.OUTLINED,
-                                    onClick = onImportSystemProfile,
-                                ),
-                            ),
-                            height = 44.dp,
-                        )
+                                height = 44.dp,
+                            )
+                        }
                     }
-                }
                 }
             }
 
             // 5b. Predictive Back gestures
             item(key = "predictive_back") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeader(title = stringResource(R.string.settings_predictive_back))
                     ExpressiveSegmentedColumn {
                         ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
                             Text(
                                 text = stringResource(R.string.settings_predictive_back_style),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(10.dp))
                             ExpressiveConnectedToggleGroup(
@@ -429,10 +352,10 @@ fun SettingsScreen(
                                 onSelected = { idx ->
                                     haptics.click()
                                     dax.updatePredictiveBackStyle(
-                                        if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS
+                                        if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS,
                                     )
                                 },
-                                height = 42.dp,
+                                height = 40.dp,
                             )
                         }
                         ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
@@ -455,64 +378,61 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. About (Segmented Group)
+            // 6. About
             item(key = "more") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(title = stringResource(R.string.settings_more_title))
-                ExpressiveSegmentedColumn {
-                    ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE, onClick = onOpenAbout) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(title = stringResource(R.string.settings_more_title))
+                    ExpressiveSegmentedColumn {
+                        ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE, onClick = onOpenAbout) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
                             ) {
-                                ExpressiveShapeBadge(
-                                    icon = AppIcons.Info,
-                                    kind = ExpressiveShapeKind.COOKIE_7,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.about_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    TonalIconContainer(
+                                        icon = AppIcons.Info,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
-                                    Text(
-                                        text = "NLSound ${BuildConfig.VERSION_NAME} · DaxTune GPL-3.0",
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.about_title),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            text = "NLSound ${BuildConfig.VERSION_NAME} · DaxTune GPL-3.0",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
+                                StatusPill(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                )
                             }
-                            StatusPill(
-                                text = "v${BuildConfig.VERSION_NAME}",
-                                color = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                mono = true,
-                            )
                         }
                     }
-                }
-
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Android 16 Material You palette swatch card: crisp 3-segment circular tonal disc
+ * (`primaryContainer` top, `primary` bottom-left, `tertiary` bottom-right) with clean selection chrome.
+ */
 @Composable
-private fun ThemePresetPreviewCard(
+private fun PaletteSwatchCard(
     preset: AppThemePreset,
     selected: Boolean,
     isDark: Boolean,
@@ -541,193 +461,67 @@ private fun ThemePresetPreviewCard(
         AppThemePreset.VELVET_ROSE -> R.string.theme_preset_velvet_rose_sub
     }
 
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "themeCardBorder",
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (selected) 2.5.dp else 0.dp,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "themeCardBorderW",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1.0f else 0.97f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "themeCardScale",
-    )
-
     Card(
         onClick = onSelect,
-        modifier = Modifier
-            .width(142.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.width(108.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f) else MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
         ),
-        border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null,
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Live Mini-UI Mockup
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(106.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(preview.background)
-                    .padding(8.dp),
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape),
                 ) {
-                    // Mini Top Bar + Title
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(42.dp)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(preview.onSurface.copy(alpha = 0.78f)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(preview.primary),
-                        )
-                    }
-
-                    // Mini Hero Card
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(preview.primaryContainer)
-                            .padding(horizontal = 7.dp, vertical = 6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(36.dp)
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(preview.primary),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(24.dp)
-                                        .height(3.dp)
-                                        .clip(CircleShape)
-                                        .background(preview.onSurface.copy(alpha = 0.45f)),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .width(22.dp)
-                                    .height(10.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.primary),
-                            )
-                        }
-                    }
-
-                    // Mini Bento / Segmented Pair
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(20.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(preview.surface),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(start = 5.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.secondary),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(20.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(preview.surface),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .padding(start = 5.dp)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.tertiary),
-                            )
-                        }
-                    }
-
-                    // Mini Floating Pill Nav Bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(14.dp)
-                            .clip(CircleShape)
-                            .background(preview.surfaceHigh)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(26.dp)
-                                    .height(8.dp)
-                                    .clip(CircleShape)
-                                    .background(preview.primary),
-                            )
-                            repeat(4) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.5.dp)
-                                        .clip(CircleShape)
-                                        .background(preview.onSurface.copy(alpha = 0.35f)),
-                                )
-                            }
-                        }
-                    }
+                    val w = size.width
+                    val h = size.height
+                    drawArc(
+                        color = preview.primaryContainer,
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = true,
+                        topLeft = Offset.Zero,
+                        size = Size(w, h),
+                    )
+                    drawArc(
+                        color = preview.primary,
+                        startAngle = 90f,
+                        sweepAngle = 90f,
+                        useCenter = true,
+                        topLeft = Offset.Zero,
+                        size = Size(w, h),
+                    )
+                    drawArc(
+                        color = preview.tertiary,
+                        startAngle = 0f,
+                        sweepAngle = 90f,
+                        useCenter = true,
+                        topLeft = Offset.Zero,
+                        size = Size(w, h),
+                    )
                 }
-
                 if (selected) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
                             .size(22.dp)
-                            .clip(expressivePolygonShape(ExpressiveShapeKind.COOKIE_7))
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -735,29 +529,30 @@ private fun ThemePresetPreviewCard(
                             imageVector = AppIcons.Check,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
             }
 
             Column(
-                modifier = Modifier.padding(horizontal = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = stringResource(titleRes),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(subtitleRes),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -782,7 +577,6 @@ private fun SettingsSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
