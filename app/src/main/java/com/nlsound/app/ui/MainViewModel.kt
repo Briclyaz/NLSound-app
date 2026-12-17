@@ -38,6 +38,7 @@ import com.nlsound.core.root.PublicBackupStatus
 import com.nlsound.core.root.RepairCulpritStrategy
 import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.RootStatus
+import com.nlsound.core.root.TransactionStage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -110,16 +111,34 @@ private fun parseOverviewCards(raw: String?): List<OverviewCardId> {
     return parsed
 }
 
-data class PendingBackupConfirmation(
+enum class ApplyFlowPhase {
+    REVIEW,
+    APPLYING,
+    DONE,
+    ERROR,
+}
+
+enum class ApplyPipelineStep {
+    BACKUP,
+    BASELINE,
+    OVERLAYS,
+    RUNTIME,
+    RESTART_AUDIO,
+    FINALIZE,
+}
+
+data class ApplyFlowState(
     val plan: PatchPlan,
-    val trigger: TransactionTrigger,
-    val summary: String,
-    val hotRestartAudio: Boolean,
-    val unbackedFilePaths: List<String> = emptyList(),
-    val isApplying: Boolean = false,
-    val progressDone: Int = 0,
-    val progressTotal: Int = 0,
-    val currentFile: String = "",
+    val phase: ApplyFlowPhase = ApplyFlowPhase.REVIEW,
+    val steps: List<ApplyPipelineStep> = emptyList(),
+    val completedSteps: Set<ApplyPipelineStep> = emptySet(),
+    val activeStep: ApplyPipelineStep? = null,
+    val backupDone: Int = 0,
+    val backupTotal: Int = 0,
+    val backupCurrentFile: String = "",
+    val appliedChangeCount: Int = 0,
+    val requiresReboot: Boolean = false,
+    val hotRestartAudio: Boolean = false,
     val errorText: String? = null,
 )
 
@@ -137,8 +156,7 @@ data class AppUiState(
     val activeConfig: TweakConfig = TweakConfig(),
     val draftConfig: TweakConfig = TweakConfig(),
     val pendingPlan: PatchPlan? = null,
-    val showPlanReviewSheet: Boolean = false,
-    val pendingBackupConfirmation: PendingBackupConfirmation? = null,
+    val applyFlow: ApplyFlowState? = null,
     val diagnostics: DiagnosticsSnapshot = DiagnosticsSnapshot(),
     val history: List<AuditTransactionDetail> = emptyList(),
     val publicBackupStatus: PublicBackupStatus = PublicBackupStatus(),
@@ -414,7 +432,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun discardDraftChanges() {
-        _uiState.update { it.copy(draftConfig = it.activeConfig, pendingPlan = null, showPlanReviewSheet = false) }
+        _uiState.update { it.copy(draftConfig = it.activeConfig, pendingPlan = null, applyFlow = null) }
     }
 
     private fun schedulePlanRebuild() {
@@ -455,98 +473,157 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openPlanReviewSheet() {
         viewModelScope.launch {
-            rebuildPendingPlan()
-            _uiState.update { it.copy(showPlanReviewSheet = true) }
+            val st = _uiState.value
+            val cached = st.pendingPlan?.takeIf {
+                it.previousConfig == st.activeConfig && it.targetConfig == st.draftConfig
+            }
+            val plan = cached ?: rebuildPendingPlan() ?: return@launch
+            val changeCount = _uiState.value.draftConfig.diffCountFrom(_uiState.value.activeConfig)
+            _uiState.update {
+                it.copy(
+                    applyFlow = ApplyFlowState(
+                        plan = plan,
+                        phase = ApplyFlowPhase.REVIEW,
+                        appliedChangeCount = changeCount.coerceAtLeast(1),
+                        requiresReboot = plan.requiresReboot,
+                        hotRestartAudio = !plan.requiresReboot,
+                    ),
+                )
+            }
         }
     }
 
     fun closePlanReviewSheet() {
-        _uiState.update { it.copy(showPlanReviewSheet = false) }
+        if (_uiState.value.applyFlow?.phase == ApplyFlowPhase.APPLYING) return
+        _uiState.update { it.copy(applyFlow = null) }
+    }
+
+    fun rebootAfterApply() {
+        _uiState.update { it.copy(applyFlow = null) }
+        rebootDevice()
     }
 
     fun requestApplyPendingPlan(summary: String, hotRestartAudio: Boolean) {
+        if (_uiState.value.isApplying) return
         viewModelScope.launch {
-            val plan = _uiState.value.pendingPlan ?: rebuildPendingPlan() ?: return@launch
+            val plan = _uiState.value.applyFlow?.plan ?: _uiState.value.pendingPlan ?: rebuildPendingPlan() ?: return@launch
+            val changeCount = _uiState.value.applyFlow?.appliedChangeCount
+                ?: _uiState.value.draftConfig.diffCountFrom(_uiState.value.activeConfig).coerceAtLeast(1)
             val filePaths = plan.fileChanges
                 .filter { it.action != "REMOVED_OVERLAY" }
                 .map { it.originalPath }
                 .distinct()
-            if (filePaths.isEmpty()) {
-                executePlanDirectly(plan, TransactionTrigger.MANUAL, summary, hotRestartAudio)
-                return@launch
-            }
-            val unbackedPaths = withContext(Dispatchers.IO) {
-                container.publicBackupManager.findUnbackedStockFiles(backend, filePaths)
-            }
-            if (unbackedPaths.isEmpty()) {
-                executePlanDirectly(plan, TransactionTrigger.MANUAL, summary, hotRestartAudio)
+            val unbackedPaths = if (filePaths.isEmpty()) {
+                emptyList()
             } else {
-                _uiState.update {
-                    it.copy(
-                        showPlanReviewSheet = false,
-                        pendingBackupConfirmation = PendingBackupConfirmation(
-                            plan = plan,
-                            trigger = TransactionTrigger.MANUAL,
-                            summary = summary,
-                            hotRestartAudio = hotRestartAudio,
-                            unbackedFilePaths = unbackedPaths,
-                            progressTotal = unbackedPaths.size,
-                        ),
-                    )
+                withContext(Dispatchers.IO) {
+                    container.publicBackupManager.findUnbackedStockFiles(backend, filePaths)
                 }
             }
-        }
-    }
-
-    fun dismissBackupConfirmation() {
-        _uiState.update { it.copy(pendingBackupConfirmation = null) }
-    }
-
-    fun confirmBackupAndApply() {
-        val pending = _uiState.value.pendingBackupConfirmation ?: return
-        if (pending.isApplying) return
-        viewModelScope.launch {
-            val filePaths = pending.unbackedFilePaths.ifEmpty {
-                pending.plan.fileChanges
-                    .filter { it.action != "REMOVED_OVERLAY" }
-                    .map { it.originalPath }
-                    .distinct()
+            val pipelineSteps = buildList {
+                if (unbackedPaths.isNotEmpty()) add(ApplyPipelineStep.BACKUP)
+                add(ApplyPipelineStep.BASELINE)
+                if (plan.fileChanges.isNotEmpty() || plan.removedOverlayPaths.isNotEmpty()) {
+                    add(ApplyPipelineStep.OVERLAYS)
+                }
+                if (plan.propChanges.isNotEmpty() ||
+                    plan.alsaChanges.isNotEmpty() ||
+                    plan.sysfsChanges.isNotEmpty() ||
+                    plan.packageChanges.isNotEmpty()
+                ) {
+                    add(ApplyPipelineStep.RUNTIME)
+                }
+                if (hotRestartAudio) add(ApplyPipelineStep.RESTART_AUDIO)
+                add(ApplyPipelineStep.FINALIZE)
             }
+
             _uiState.update {
                 it.copy(
-                    pendingBackupConfirmation = pending.copy(isApplying = true, errorText = null, progressDone = 0, progressTotal = filePaths.size),
+                    isApplying = true,
+                    applyFlow = ApplyFlowState(
+                        plan = plan,
+                        phase = ApplyFlowPhase.APPLYING,
+                        steps = pipelineSteps,
+                        completedSteps = emptySet(),
+                        activeStep = pipelineSteps.first(),
+                        backupDone = 0,
+                        backupTotal = unbackedPaths.size,
+                        appliedChangeCount = changeCount,
+                        requiresReboot = plan.requiresReboot,
+                        hotRestartAudio = hotRestartAudio,
+                    ),
                 )
             }
-            val backupRes = container.publicBackupManager.backupFilesBeforeApply(
-                backend = backend,
-                filePaths = filePaths,
-                deviceCodename = _uiState.value.hardware.deviceCodename,
-                reason = pending.summary,
-                onProgress = { done, total, path ->
+
+            if (unbackedPaths.isNotEmpty()) {
+                val backupRes = container.publicBackupManager.backupFilesBeforeApply(
+                    backend = backend,
+                    filePaths = unbackedPaths,
+                    deviceCodename = _uiState.value.hardware.deviceCodename,
+                    reason = summary,
+                    onProgress = { done, total, path ->
+                        _uiState.update { cur ->
+                            cur.copy(
+                                applyFlow = cur.applyFlow?.copy(
+                                    backupDone = done,
+                                    backupTotal = total,
+                                    backupCurrentFile = path,
+                                ),
+                            )
+                        }
+                    },
+                )
+                if (!backupRes.success) {
                     _uiState.update { cur ->
                         cur.copy(
-                            pendingBackupConfirmation = cur.pendingBackupConfirmation?.copy(
-                                progressDone = done,
-                                progressTotal = total,
-                                currentFile = path,
+                            isApplying = false,
+                            applyFlow = cur.applyFlow?.copy(
+                                phase = ApplyFlowPhase.ERROR,
+                                activeStep = null,
+                                errorText = backupRes.errorMessage ?: "Backup failed",
                             ),
                         )
                     }
-                },
-            )
-            if (!backupRes.success) {
+                    return@launch
+                }
                 _uiState.update { cur ->
                     cur.copy(
-                        pendingBackupConfirmation = cur.pendingBackupConfirmation?.copy(
-                            isApplying = false,
-                            errorText = backupRes.errorMessage ?: "Backup failed",
+                        applyFlow = cur.applyFlow?.copy(
+                            completedSteps = cur.applyFlow.completedSteps + ApplyPipelineStep.BACKUP,
                         ),
                     )
                 }
-                return@launch
             }
-            _uiState.update { it.copy(pendingBackupConfirmation = null) }
-            executePlanDirectly(pending.plan, pending.trigger, pending.summary, pending.hotRestartAudio)
+
+            executePlanDirectly(
+                plan = plan,
+                trigger = TransactionTrigger.MANUAL,
+                summary = summary,
+                hotRestartAudio = hotRestartAudio,
+                trackApplyFlow = true,
+            )
+        }
+    }
+
+    private fun advanceApplyFlowStep(stage: TransactionStage) {
+        val mapped = when (stage) {
+            TransactionStage.CAPTURING_BASELINE -> ApplyPipelineStep.BASELINE
+            TransactionStage.DEPLOYING_OVERLAYS -> ApplyPipelineStep.OVERLAYS
+            TransactionStage.APPLYING_RUNTIME -> ApplyPipelineStep.RUNTIME
+            TransactionStage.RESTARTING_AUDIO -> ApplyPipelineStep.RESTART_AUDIO
+            TransactionStage.FINALIZING -> ApplyPipelineStep.FINALIZE
+        }
+        _uiState.update { cur ->
+            val flow = cur.applyFlow ?: return@update cur
+            val idx = flow.steps.indexOf(mapped)
+            if (idx < 0) return@update cur
+            val doneBefore = flow.steps.take(idx).toSet()
+            cur.copy(
+                applyFlow = flow.copy(
+                    completedSteps = flow.completedSteps + doneBefore,
+                    activeStep = mapped,
+                ),
+            )
         }
     }
 
@@ -556,8 +633,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         summary: String,
         hotRestartAudio: Boolean,
         cleanRebuild: Boolean = false,
+        trackApplyFlow: Boolean = false,
     ) {
-        _uiState.update { it.copy(isApplying = true, showPlanReviewSheet = false) }
+        _uiState.update { cur ->
+            cur.copy(
+                isApplying = true,
+                applyFlow = if (trackApplyFlow) cur.applyFlow else null,
+            )
+        }
         val res = container.transactionExecutor.execute(
             backend = backend,
             plan = plan,
@@ -565,38 +648,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             summary = summary,
             hotRestartAudio = hotRestartAudio,
             cleanRebuild = cleanRebuild,
+            onStage = { stage ->
+                if (trackApplyFlow) advanceApplyFlowStep(stage)
+            },
         )
         val backupStatus = container.publicBackupManager.inspectStatus(backend)
         val rootStatus = backend.detectRootStatus()
-        _uiState.update {
-            it.copy(
+        _uiState.update { cur ->
+            val nextFlow = if (trackApplyFlow) {
+                cur.applyFlow?.let { flow ->
+                    if (res.success) {
+                        flow.copy(
+                            phase = ApplyFlowPhase.DONE,
+                            activeStep = null,
+                            completedSteps = flow.steps.toSet(),
+                            errorText = null,
+                        )
+                    } else {
+                        flow.copy(
+                            phase = ApplyFlowPhase.ERROR,
+                            activeStep = null,
+                            errorText = res.errorMessage ?: "Apply failed",
+                        )
+                    }
+                }
+            } else {
+                null
+            }
+            cur.copy(
                 isApplying = false,
-                activeConfig = if (res.success) plan.targetConfig else it.activeConfig,
-                draftConfig = if (res.success) plan.targetConfig else it.draftConfig,
-                pendingPlan = null,
+                activeConfig = if (res.success) plan.targetConfig else cur.activeConfig,
+                draftConfig = if (res.success) plan.targetConfig else cur.draftConfig,
+                pendingPlan = if (res.success) null else cur.pendingPlan,
+                applyFlow = nextFlow,
                 publicBackupStatus = backupStatus,
                 rootStatus = rootStatus,
             )
         }
         if (res.success) {
             clearStockFileCache()
-            _messages.tryEmit(
-                when {
-                    trigger == TransactionTrigger.CLEAN_REAPPLY -> UiMessage.Res(R.string.msg_reapply_done_reboot)
-                    plan.requiresReboot -> UiMessage.Res(R.string.msg_applied_reboot_recommended)
-                    else -> UiMessage.Res(R.string.msg_applied_success)
-                },
-            )
-            val refreshedHw = backend.scanHardwareProfile(
-                remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
-            )
-            _uiState.update { it.copy(hardware = refreshedHw) }
-            dax.refreshAll()
-            refreshDiagnostics()
-            if (cleanRebuild) {
-                runIntegrityCheck(silent = true)
+            if (!trackApplyFlow) {
+                _messages.tryEmit(
+                    when {
+                        trigger == TransactionTrigger.CLEAN_REAPPLY -> UiMessage.Res(R.string.msg_reapply_done_reboot)
+                        plan.requiresReboot -> UiMessage.Res(R.string.msg_applied_reboot_recommended)
+                        else -> UiMessage.Res(R.string.msg_applied_success)
+                    },
+                )
             }
-        } else {
+            viewModelScope.launch {
+                val refreshedHw = backend.scanHardwareProfile(
+                    remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
+                )
+                _uiState.update { it.copy(hardware = refreshedHw) }
+                dax.refreshAll()
+                refreshDiagnostics()
+                if (cleanRebuild) {
+                    runIntegrityCheck(silent = true)
+                }
+            }
+        } else if (!trackApplyFlow) {
             _messages.tryEmit(UiMessage.Raw(res.errorMessage ?: "Apply failed"))
         }
     }

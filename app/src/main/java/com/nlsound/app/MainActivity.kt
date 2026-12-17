@@ -113,7 +113,6 @@ import com.nlsound.app.ui.components.NavDestinationItem
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
-import com.nlsound.app.ui.screens.BackupConfirmSheet
 import com.nlsound.app.ui.screens.DiagnosticsScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
 import com.nlsound.app.ui.screens.IntegrityRepairSheet
@@ -808,25 +807,9 @@ private fun NLSoundAppRoot(
                         )
                     }
 
-                    // On System Sound tab, pending changes are handled by a dedicated docked bar;
-                    // show contextual FAB elsewhere when changes are staged.
-                    val contextualCount = when {
-                        selectedTab == MainTab.SOUND -> 0
-                        selectedTab == MainTab.DOLBY && uiState.pendingSystemChangeCount == 0 -> dolbyManualPending
-                        else -> uiState.pendingSystemChangeCount
-                    }
-                    val dolbyCommittedMsg = stringResource(R.string.dax_manual_commit_done)
                     val usbMicSummary = stringResource(R.string.tx_trigger_usb_tile)
                     val manualApplySummary = stringResource(R.string.tx_trigger_manual)
                     val cleanReapplySummary = stringResource(R.string.tx_trigger_clean_reapply)
-
-                    val onContextualFab: () -> Unit = {
-                        if (selectedTab == MainTab.DOLBY && uiState.pendingSystemChangeCount == 0 && dolbyManualPending > 0) {
-                            dax.commitManuallyNow(dolbyCommittedMsg)
-                        } else if (uiState.pendingSystemChangeCount > 0) {
-                            viewModel.openPlanReviewSheet()
-                        }
-                    }
 
                     val pipelineSnapshot = remember(
                         uiState.diagnostics,
@@ -1234,9 +1217,6 @@ private fun NLSoundAppRoot(
                                     items = navItems,
                                     selectedId = selectedTab.id,
                                     onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
-                                    contextualFabCount = contextualCount,
-                                    contextualFabContentDescription = stringResource(R.string.action_review_apply),
-                                    onContextualFabClick = onContextualFab,
                                 )
                             }
                             Scaffold(
@@ -1258,9 +1238,6 @@ private fun NLSoundAppRoot(
                                         items = navItems,
                                         selectedId = selectedTab.id,
                                         onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
-                                        contextualFabCount = contextualCount,
-                                        contextualFabContentDescription = stringResource(R.string.action_review_apply),
-                                        onContextualFabClick = onContextualFab,
                                     )
                                 }
                             },
@@ -1269,27 +1246,17 @@ private fun NLSoundAppRoot(
                         }
                     }
 
-                    // Pending Plan Review & Diff Sheet
-                    val plan = uiState.pendingPlan
-                    if (uiState.showPlanReviewSheet && plan != null) {
+                    // Unified Phased Tweak Inspector, Live Apply Progress & Reboot Sheet
+                    uiState.applyFlow?.let { flow ->
                         PlanReviewSheet(
-                            plan = plan,
-                            isApplying = uiState.isApplying,
+                            flow = flow,
                             onDismiss = viewModel::closePlanReviewSheet,
                             onDiscard = viewModel::discardDraftChanges,
                             onConfirmApply = { hotRestart ->
                                 viewModel.requestApplyPendingPlan(summary = manualApplySummary, hotRestartAudio = hotRestart)
                             },
+                            onRebootNow = viewModel::rebootAfterApply,
                             expertMode = uiState.expertMode,
-                        )
-                    }
-
-                    // Pre-Apply SHA-256 Backup Confirmation Sheet
-                    uiState.pendingBackupConfirmation?.let { pending ->
-                        BackupConfirmSheet(
-                            pending = pending,
-                            onDismiss = viewModel::dismissBackupConfirmation,
-                            onConfirm = viewModel::confirmBackupAndApply,
                         )
                     }
 

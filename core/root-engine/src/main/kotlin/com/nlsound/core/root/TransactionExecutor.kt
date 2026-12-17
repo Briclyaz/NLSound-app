@@ -14,6 +14,14 @@ fun interface AuditTransactionRecorder {
     suspend fun insert(detail: AuditTransactionDetail): Long
 }
 
+enum class TransactionStage {
+    CAPTURING_BASELINE,
+    DEPLOYING_OVERLAYS,
+    APPLYING_RUNTIME,
+    RESTARTING_AUDIO,
+    FINALIZING,
+}
+
 data class ExecutionResult(
     val success: Boolean,
     val transaction: AuditTransactionDetail? = null,
@@ -52,7 +60,9 @@ class TransactionExecutor(
         hotRestartAudio: Boolean = false,
         cleanRebuild: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
+        onStage: (TransactionStage) -> Unit = {},
     ): ExecutionResult {
+        onStage(TransactionStage.CAPTURING_BASELINE)
         val meta = baselineStore.loadMeta(backend)
 
         // 1. Capture pristine stock originals BEFORE mutating anything
@@ -166,6 +176,7 @@ class TransactionExecutor(
         baselineStore.saveMeta(backend, meta)
 
         // 2. Stage unified companion module overlays & scripts
+        onStage(TransactionStage.DEPLOYING_OVERLAYS)
         val deployed = companionManager.deploySynthesizedState(
             backend = backend,
             state = plan.targetState,
@@ -178,6 +189,9 @@ class TransactionExecutor(
         }
 
         // 3. Reconcile persist.* props immediately
+        if (resolvedPropChanges.isNotEmpty() || resolvedSysfsChanges.isNotEmpty() || resolvedPkgChanges.isNotEmpty() || resolvedAlsaChanges.isNotEmpty()) {
+            onStage(TransactionStage.APPLYING_RUNTIME)
+        }
         for (pc in resolvedPropChanges) {
             if (pc.isPersist) {
                 val after = pc.afterValue
@@ -209,6 +223,7 @@ class TransactionExecutor(
 
         // 6. Optional audio stack hot restart
         if (hotRestartAudio) {
+            onStage(TransactionStage.RESTARTING_AUDIO)
             companionManager.restartAudioStack(backend)
         }
 
@@ -224,6 +239,7 @@ class TransactionExecutor(
         }
 
         // 8. Persist active config, Integrity Guard manifest & audit journal
+        onStage(TransactionStage.FINALIZING)
         saveActiveConfig(backend, plan.targetConfig)
 
         val hotMountedPaths = if (hotRestartAudio) {

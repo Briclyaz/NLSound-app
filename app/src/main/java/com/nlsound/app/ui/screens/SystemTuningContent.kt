@@ -39,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +69,8 @@ import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveRollingLabel
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
-import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressiveDrillTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
@@ -139,16 +138,11 @@ fun SystemTuningContent(
     val pendingCount = uiState.pendingSystemChangeCount
 
     var selectedCategory by rememberSaveable { mutableStateOf<SoundCategoryId?>(null) }
-    var showInlineDiff by remember { mutableStateOf(false) }
     var showUnavailable by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedCategory != null) {
         haptics.click()
         selectedCategory = null
-    }
-
-    LaunchedEffect(pendingCount) {
-        if (pendingCount == 0) showInlineDiff = false
     }
 
     fun isCheckAvailable(id: TweakCheckId): Boolean =
@@ -1276,9 +1270,16 @@ fun SystemTuningContent(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            TonalIconContainer(
+                                icon = AppIcons.Tune,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.tuning_pending_title, pendingCount),
@@ -1301,28 +1302,9 @@ fun SystemTuningContent(
                                     text = metaText,
                                     style = if (expert) MaterialTheme.typography.labelSmall.tabularMono() else MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                            if (expert) {
-                                TextButton(
-                                    enabled = !uiState.isBuildingPlan && uiState.pendingPlan != null,
-                                    onClick = { haptics.click(); showInlineDiff = !showInlineDiff },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                ) {
-                                    Text(if (showInlineDiff) stringResource(R.string.action_hide_diff) else stringResource(R.string.action_live_diff))
-                                }
-                            }
-                        }
-
-                        if (expert && showInlineDiff && uiState.pendingPlan != null) {
-                            val firstDiff = uiState.pendingPlan.fileChanges.firstOrNull { it.unifiedDiff.isNotBlank() }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (firstDiff != null) {
-                                    Text(firstDiff.originalPath, style = MaterialTheme.typography.labelSmall.tabularMono(), color = MaterialTheme.colorScheme.primary)
-                                    ReadableDiffView(unifiedDiff = firstDiff.unifiedDiff, maxLines = 18)
-                                } else {
-                                    Text(stringResource(R.string.tuning_diff_props_alsa_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
                             }
                         }
 

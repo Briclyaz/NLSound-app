@@ -63,8 +63,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -197,9 +195,6 @@ fun ExpressiveFloatingToolbar(
     selectedId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    contextualFabCount: Int = 0,
-    contextualFabContentDescription: String = "",
-    onContextualFabClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberAppHaptics()
     val style = LocalSurfaceStyle.current
@@ -217,26 +212,21 @@ fun ExpressiveFloatingToolbar(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        Surface(
+            shape = RoundedCornerShape(pillRadius),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp,
+            border = outlineBorder,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
-            Surface(
-                shape = RoundedCornerShape(pillRadius),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 0.dp,
-                shadowElevation = 6.dp,
-                border = outlineBorder,
-                modifier = Modifier.weight(1f),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 5.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
                     items.forEach { item ->
                         val selected = item.id == selectedId
                         val interactionSource = remember(item.id) { MutableInteractionSource() }
@@ -337,48 +327,8 @@ fun ExpressiveFloatingToolbar(
                     }
                 }
             }
-
-            AnimatedVisibility(
-                visible = contextualFabCount > 0 && onContextualFabClick != null,
-                enter = scaleIn(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    expandHorizontally(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                exit = scaleOut(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    shrinkHorizontally(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                    fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        haptics.click()
-                        onContextualFabClick?.invoke()
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = contextualFabContentDescription,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = contextualFabCount.toString(),
-                            style = MaterialTheme.typography.labelSmall.tabularMono(),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-                }
-            }
         }
     }
-}
 
 /**
  * Adaptive NavigationRail for Medium / Expanded screens (landscape, foldables, tablets).
@@ -388,42 +338,10 @@ fun ExpressiveNavigationRail(
     items: List<NavDestinationItem>,
     selectedId: String,
     onSelect: (String) -> Unit,
-    contextualFabCount: Int = 0,
-    contextualFabContentDescription: String = "",
-    onContextualFabClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberAppHaptics()
     NavigationRail(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        header = {
-            if (contextualFabCount > 0 && onContextualFabClick != null) {
-                BadgedBox(
-                    badge = {
-                        Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ) {
-                            Text(contextualFabCount.toString())
-                        }
-                    },
-                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-                ) {
-                    FloatingActionButton(
-                        onClick = {
-                            haptics.click()
-                            onContextualFabClick()
-                        },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = contextualFabContentDescription,
-                        )
-                    }
-                }
-            }
-        },
     ) {
         Spacer(Modifier.height(8.dp))
         items.forEach { item ->
