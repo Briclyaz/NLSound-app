@@ -161,7 +161,7 @@ fun PlanReviewSheet(
             val animationsEnabled = rememberSystemAnimationsEnabled()
             val techChevronRotation by animateFloatAsState(
                 targetValue = if (showTechDetails) 180f else 0f,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
                 label = "planTechChevron",
             )
             // Collapsible technical details toggle (expanded automatically in Expert Mode)
@@ -438,7 +438,7 @@ fun BackupConfirmSheet(
             val backupAnimationsEnabled = rememberSystemAnimationsEnabled()
             val fileListChevronRotation by animateFloatAsState(
                 targetValue = if (showFileList) 180f else 0f,
-                animationSpec = if (backupAnimationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                animationSpec = if (backupAnimationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
                 label = "backupFileListChevron",
             )
             // Expandable file list (hidden by default so ordinary users don't see raw system paths)

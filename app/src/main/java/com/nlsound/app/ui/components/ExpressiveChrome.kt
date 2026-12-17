@@ -926,19 +926,19 @@ fun ExpressiveConnectedToggleGroup(
 
             val bg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
                 label = "toggleBg",
             )
             val fg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
                 label = "toggleFg",
             )
 
             val fullCorner = segHeight / 2f
             val innerCorner by animateDpAsState(
                 targetValue = if (isSelected) fullCorner else 8.dp,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Dp>() else snap<Dp>(),
                 label = "toggleInnerCorner",
             )
             val startCorner = if (isFirst || isSelected) fullCorner else innerCorner
@@ -1018,22 +1018,22 @@ fun <T> ExpressiveDropdownSelector(
     val selectedOption = options.firstOrNull { it.value == selectedValue } ?: options.first()
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
         label = "dropdownChevron",
     )
     val triggerBg by animateColorAsState(
         targetValue = if (expanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
         label = "dropdownTriggerBg",
     )
     val triggerFg by animateColorAsState(
         targetValue = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
         label = "dropdownTriggerFg",
     )
     val borderColor by animateColorAsState(
         targetValue = if (expanded) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
         label = "dropdownBorder",
     )
 
@@ -1196,8 +1196,12 @@ fun ExpressiveRollingLabel(
             if (!animationsEnabled) {
                 androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
             } else {
-                (slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
-                    .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
+                (slideInVertically(motion.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()) { it / 2 } +
+                    fadeIn(motion.fastEffectsSpec<Float>()))
+                    .togetherWith(
+                        slideOutVertically(motion.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()) { -it / 2 } +
+                            fadeOut(motion.fastEffectsSpec<Float>()),
+                    )
             }
         },
         modifier = modifier,

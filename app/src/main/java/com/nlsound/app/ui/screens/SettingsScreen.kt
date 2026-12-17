@@ -511,7 +511,7 @@ private fun PaletteSwatchCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>() else snap<androidx.compose.ui.graphics.Color>(),
         label = "swatchContainer",
     )
     val cardBorder by animateColorAsState(
@@ -520,7 +520,7 @@ private fun PaletteSwatchCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>() else snap<androidx.compose.ui.graphics.Color>(),
         label = "swatchBorder",
     )
 

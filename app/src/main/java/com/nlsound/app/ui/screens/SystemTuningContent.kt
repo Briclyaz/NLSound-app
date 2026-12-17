@@ -367,7 +367,7 @@ fun SystemTuningContent(
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainer
                                 },
-                                animationSpec = if (animationsEnabled) motion.fastEffectsSpec() else snap(),
+                                animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
                                 label = "hubSummaryBg",
                             )
                             BentoCard(
@@ -1514,14 +1514,14 @@ private fun TweakSwitchCard(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
         label = "tweakCardBg",
     )
     BentoCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>() else snap<androidx.compose.ui.unit.IntSize>(),
             ),
         containerColor = cardColor,
     ) {

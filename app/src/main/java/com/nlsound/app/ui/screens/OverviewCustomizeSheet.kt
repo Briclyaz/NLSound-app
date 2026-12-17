@@ -1,6 +1,7 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -28,10 +29,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.OverviewCardId
@@ -103,8 +106,10 @@ fun OverviewCustomizeSheet(
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
-    val fadeSpec = if (animationsEnabled) motion.fastEffectsSpec<Float>() else snap()
-    val placementSpec = if (animationsEnabled) motion.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>() else snap()
+    val fadeSpec: FiniteAnimationSpec<Float> =
+        if (animationsEnabled) motion.fastEffectsSpec() else snap()
+    val placementSpec: FiniteAnimationSpec<IntOffset> =
+        if (animationsEnabled) motion.defaultSpatialSpec() else snap()
 
     val supportedAll = OverviewCardId.entries.filter { it != OverviewCardId.DOLBY_STUDIO || dolbyAvailable }
     val active = activeCards.filter { it in supportedAll }
@@ -356,7 +361,7 @@ private fun CardOrderIconButton(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
         },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
         label = "cardOrderTint",
     )
     IconButton(

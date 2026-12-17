@@ -531,7 +531,7 @@ fun RecoveryCenterScreen(
 
                             val txChevronRotation by animateFloatAsState(
                                 targetValue = if (expanded) 180f else 0f,
-                                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
                                 label = "txChevron",
                             )
                             Row(

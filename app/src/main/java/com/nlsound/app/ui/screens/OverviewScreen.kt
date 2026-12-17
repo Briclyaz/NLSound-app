@@ -486,16 +486,16 @@ fun OverviewScreen(
             AnimatedVisibility(
                 visible = showFloatingIntegrityBar,
                 enter = if (animationsEnabled) {
-                    slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
-                        fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
+                    slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()) { it } +
+                        fadeIn(MaterialTheme.motionScheme.fastEffectsSpec<Float>())
                 } else {
-                    fadeIn(snap())
+                    fadeIn(snap<Float>())
                 },
                 exit = if (animationsEnabled) {
-                    slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } +
-                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                    slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()) { it } +
+                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec<Float>())
                 } else {
-                    fadeOut(snap())
+                    fadeOut(snap<Float>())
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -890,8 +890,9 @@ private fun OverviewActiveTweaksCard(
     val cfg = uiState.activeConfig
     val pending = uiState.pendingSystemChangeCount
 
+    val volStepsTag = cfg.volumeSteps?.let { stringResource(R.string.overview_tag_vol_steps, it) }
     val activeTags = buildList {
-        cfg.volumeSteps?.let { add(stringResource(R.string.overview_tag_vol_steps, it)) }
+        if (volStepsTag != null) add(volStepsTag)
         cfg.mediaVolumeGain?.let { g -> add("RX ${if (g > 0) "+$g" else "$g"}") }
         cfg.micSensitivityGain?.let { g -> add("MIC ${if (g > 0) "+$g" else "$g"}") }
         when (cfg.bitDepth) {
@@ -1076,11 +1077,13 @@ private fun OverviewAudioFlingerCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val effectsLabel = stringResource(
+                    R.string.diag_active_effects_title,
+                    af.effects.count { it.isEnabled },
+                    af.effects.size,
+                )
                 Text(
-                    text = buildString {
-                        append(stringResource(R.string.diag_active_effects_title, af.effects.count { it.isEnabled }, af.effects.size))
-                        if (primary.fastMixerActive) append(" · FastMixer")
-                    },
+                    text = if (primary.fastMixerActive) "$effectsLabel · FastMixer" else effectsLabel,
                     style = MaterialTheme.typography.labelSmall.tabularMono(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
