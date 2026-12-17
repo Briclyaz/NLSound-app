@@ -12,6 +12,7 @@ android {
             minorApiLevel = 2
         }
     }
+    buildToolsVersion = "38.0.0-rc1"
 
     defaultConfig {
         minSdk = 31

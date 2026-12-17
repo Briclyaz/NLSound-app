@@ -37,7 +37,7 @@ Success means users tune system audio and Dolby Atmos safely on their exact hard
 - **Diagnostics & Recovery:** Live audio signal pipeline (bit-perfect vs resampling), AudioFlinger alignment checks, active AudioEffects, ALSA/USB streams, BT A2DP telemetry, `tinymix` verification, Dolby stack health and `param.tee` capture, raw dump viewer, and support-pack ZIP export. Safety Center covers SHA-256 Golden Stock and Dolby OEM Golden Stock backups, transaction audit timeline with unified diffs and undo/restore, one-tap clean rebuild & reapply, Integrity Guard repair/OTA rebase, Dolby-only reset, and Full Unified Stock Restore.
 - **Technical & legal constraints:**
   - Single unified filesystem contract: `/data/adb/modules/nlsound_engine` and `/data/adb/nlsound_state`.
-  - Native Android (`arm64-v8a`, `minSdk 31`, `targetSdk 36`, Java 21 / Gradle 9.9.4), `android:allowBackup="false"`.
+  - Native Android (`arm64-v8a`, `minSdk 31`, `targetSdk 36`, Java 26 / Gradle 9.10.0-milestone-2), `android:allowBackup="false"`.
   - Trilingual English (`en`), Russian (`ru`), and Simplified Chinese (`zh-CN`) localization with in-app per-app locale switching.
   - Licensed under GNU GPL-3.0 (`LICENSE`); preserve co-developer attribution for DaxTune (`pohorg43/daxtune`, GPL-3.0).
   - Preserve the Expert Mode safety boundary for hardware-risk controls (uncapped RX/TX gain, Dolby Speaker Regulator, raw XML dump, ELF prop editing).

@@ -39,6 +39,7 @@ android {
             minorApiLevel = 2
         }
     }
+    buildToolsVersion = "38.0.0-rc1"
 
     defaultConfig {
         applicationId = "com.nlsound.app"
@@ -179,6 +180,24 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    constraints {
+        implementation(libs.androidx.annotation)
+        implementation(libs.androidx.annotation.experimental)
+        implementation(libs.androidx.autofill)
+        implementation(libs.androidx.concurrent.futures)
+        implementation(libs.androidx.customview.poolingcontainer)
+        implementation(libs.androidx.profileinstaller)
+        implementation(libs.androidx.sqlite)
+        implementation(libs.androidx.sqlite.framework)
+        implementation(libs.androidx.startup.runtime)
+        implementation(libs.androidx.tracing)
+        implementation(libs.androidx.versionedparcelable)
+        implementation(libs.androidx.window)
+        implementation(libs.androidx.window.core)
+        implementation(libs.jetbrains.annotations)
+        implementation(libs.jspecify)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
