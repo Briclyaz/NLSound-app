@@ -463,7 +463,7 @@ private fun PaletteSwatchCard(
 
     Card(
         onClick = onSelect,
-        modifier = Modifier.width(108.dp),
+        modifier = Modifier.width(128.dp),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = if (selected) {
@@ -477,7 +477,7 @@ private fun PaletteSwatchCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

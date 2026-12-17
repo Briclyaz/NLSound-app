@@ -782,13 +782,16 @@ fun ExpressiveActionButtonGroup(
     val morphShapes = ButtonDefaults.shapes()
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
             val itemModifier = Modifier
                 .weight(item.weight)
+                .fillMaxHeight()
                 .heightIn(min = height.coerceAtLeast(40.dp))
             val onPress: () -> Unit = {
                 if (item.isDestructive) haptics.reset() else haptics.click()
@@ -868,9 +871,17 @@ fun ExpressiveActionButtonGroup(
     }
 }
 
+private fun estimateSegmentWeight(label: String): Float {
+    var units = 0f
+    for (ch in label) {
+        units += if (ch.code >= 0x2E80) 1.8f else 1f
+    }
+    return units.coerceIn(3f, 14f) + 4f
+}
+
 /**
  * Material 3 Expressive Connected Toggle Button Group using native Material `Surface(selected, onClick)`
- * with authentic ripple feedback, 48dp minimum touch target, and connected corner-shape morphing.
+ * with authentic ripple feedback, uniform single-line segment height, and connected corner-shape morphing.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -881,12 +892,15 @@ fun ExpressiveConnectedToggleGroup(
     modifier: Modifier = Modifier,
     height: Dp = 40.dp,
     fillWidth: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
     enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val segHeight = height.coerceAtLeast(40.dp)
+    val useProportionalWeights = fillWidth && options.size >= 3
+    val compactText = options.size >= 4 || (options.size == 3 && options.any { it.length > 10 })
     val groupModifier = (if (fillWidth) modifier.fillMaxWidth() else modifier)
         .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
 
@@ -911,7 +925,7 @@ fun ExpressiveConnectedToggleGroup(
                 label = "toggleFg",
             )
 
-            val fullCorner = (height / 2f).coerceAtLeast(20.dp)
+            val fullCorner = segHeight / 2f
             val innerCorner by animateDpAsState(
                 targetValue = if (isSelected) fullCorner else 8.dp,
                 animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
@@ -926,6 +940,7 @@ fun ExpressiveConnectedToggleGroup(
                 bottomEnd = endCorner,
             )
 
+            val segWeight = if (useProportionalWeights) estimateSegmentWeight(label) else 1f
             Surface(
                 selected = isSelected,
                 enabled = enabled,
@@ -938,8 +953,8 @@ fun ExpressiveConnectedToggleGroup(
                 shape = segShape,
                 color = bg,
                 contentColor = fg,
-                modifier = (if (fillWidth) Modifier.weight(1f) else Modifier)
-                    .heightIn(min = height.coerceAtLeast(40.dp)),
+                modifier = (if (fillWidth) Modifier.weight(segWeight) else Modifier)
+                    .height(segHeight),
             ) {
                 Box(
                     modifier = Modifier.padding(contentPadding),
@@ -947,10 +962,12 @@ fun ExpressiveConnectedToggleGroup(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = if (compactText) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = fg,
                         textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
