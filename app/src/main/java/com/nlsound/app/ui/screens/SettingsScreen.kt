@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
@@ -593,7 +592,7 @@ private fun PaletteSwatchCard(
                         size = Size(w, h),
                     )
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = selected,
                     enter = if (animationsEnabled) {
                         scaleIn(initialScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
