@@ -37,14 +37,7 @@ class UnifiedCompanionModuleManager(
         """.trimIndent() + "\n"
     }
 
-    fun buildSepolicyRule(): String = """
-        allow hal_audio_default vendor_file file { read open getattr }
-        allow hal_audio_default vendor_configs_file file { read open getattr }
-        allow hal_audio_default odm_file file { read open getattr }
-        allow audioserver vendor_file file { read open getattr }
-        allow audioserver vendor_configs_file file { read open getattr }
-        allow audioserver odm_file file { read open getattr }
-    """.trimIndent() + "\n"
+    fun buildSepolicyRule(): String = sepolicyRule()
 
     fun buildServiceScript(state: SynthesizedState, forcePriorityOnBoot: Boolean = false): String {
         val sb = StringBuilder()
@@ -375,6 +368,18 @@ class UnifiedCompanionModuleManager(
 
     suspend fun rebootDevice(backend: RootBackend) {
         backend.exec("svc power reboot || reboot")
+    }
+
+    companion object {
+        /** Shared SELinux policy for the unified companion module (read-only vendor config access). */
+        fun sepolicyRule(): String = """
+            allow hal_audio_default vendor_file file { read open getattr }
+            allow hal_audio_default vendor_configs_file file { read open getattr }
+            allow hal_audio_default odm_file file { read open getattr }
+            allow audioserver vendor_file file { read open getattr }
+            allow audioserver vendor_configs_file file { read open getattr }
+            allow audioserver odm_file file { read open getattr }
+        """.trimIndent() + "\n"
     }
 
     private suspend fun collectFilesRecursively(

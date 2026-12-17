@@ -21,6 +21,7 @@ import com.daxtune.core.model.EqBand
 import com.daxtune.core.model.LosslessDax3XmlAdapter
 import com.daxtune.core.model.ParamUnit
 import com.daxtune.core.model.ParameterRegistry
+import com.daxtune.core.model.ParameterSpec
 import com.daxtune.core.model.RawParamEntry
 import com.daxtune.core.model.SafetyTier
 import com.daxtune.core.model.SemanticPatch
@@ -112,8 +113,8 @@ class DaxTuneStateHolder(
             .getOrDefault(PredictiveBackStyle.COLOR_OS)
     )
         private set
-    var predictiveBackScrim by mutableStateOf(prefs.getBoolean("predictive_back_scrim", true))
-        private set
+    /** Background dimming is always enabled; the 2.0.34 user-facing toggle was removed. */
+    val predictiveBackScrim: Boolean = true
     var predictiveBackFullScreenSwipe by mutableStateOf(prefs.getBoolean("predictive_back_full_screen_swipe", true))
         private set
     var quickToggleIds by mutableStateOf(loadQuickToggleIds())
@@ -360,11 +361,6 @@ class DaxTuneStateHolder(
     fun updatePredictiveBackStyle(style: PredictiveBackStyle) {
         predictiveBackStyle = style
         prefs.edit().putString("predictive_back_style", style.name).apply()
-    }
-
-    fun updatePredictiveBackScrim(enabled: Boolean) {
-        predictiveBackScrim = enabled
-        prefs.edit().putBoolean("predictive_back_scrim", enabled).apply()
     }
 
     fun updatePredictiveBackFullScreenSwipe(enabled: Boolean) {
@@ -696,6 +692,25 @@ class DaxTuneStateHolder(
         }
     }
 
+    private fun resolveParamUpdate(xmlTag: String, rawValue: String): Pair<ParameterSpec?, String>? {
+        val spec = ParameterRegistry.findByTag(xmlTag)
+        if (spec?.safetyTier == SafetyTier.EXPERT_HARDWARE_RISK && !expertModeUnlocked) return null
+        val finalValue = rawValue.toIntOrNull()?.let { spec?.clampForTier(it, expertModeUnlocked)?.toString() } ?: rawValue
+        return spec to finalValue
+    }
+
+    private fun rawParamEntry(
+        tag: String,
+        value: String,
+        previous: RawParamEntry? = null,
+    ): RawParamEntry = RawParamEntry(tag, value, previous?.attributes ?: mapOf("value" to value))
+
+    private fun encodedScalarInt(value: String): Int? = when {
+        value.equals("true", true) -> 1
+        value.equals("false", true) -> 0
+        else -> value.toIntOrNull()
+    }
+
     fun updateOptimizerBand(tuningName: String, bandIndex: Int, leftRaw: Int, rightRaw: Int) {
         val doc = workingDocument ?: return
         val spec = ParameterRegistry.findByTag("audio-optimizer-bands")
@@ -743,15 +758,13 @@ class DaxTuneStateHolder(
 
     fun updateTuningParam(tuningName: String, xmlTag: String, rawValue: String) {
         val doc = workingDocument ?: return
-        val spec = ParameterRegistry.findByTag(xmlTag)
-        if (spec?.safetyTier == SafetyTier.EXPERT_HARDWARE_RISK && !expertModeUnlocked) return
-        val finalValue = rawValue.toIntOrNull()?.let { spec?.clampForTier(it, expertModeUnlocked)?.toString() } ?: rawValue
+        val (spec, finalValue) = resolveParamUpdate(xmlTag, rawValue) ?: return
 
         val updatedTunings = doc.tunings.map { t ->
             if (t.name != tuningName) t else {
                 val map = t.params.toMutableMap()
                 val old = map[xmlTag]
-                map[xmlTag] = RawParamEntry(xmlTag, finalValue, old?.attributes ?: mapOf("value" to finalValue))
+                map[xmlTag] = rawParamEntry(xmlTag, finalValue, old)
                 t.copy(params = map)
             }
         }
@@ -759,11 +772,7 @@ class DaxTuneStateHolder(
         scheduleAutoPersist()
 
         if (livePreviewEnabled && spec != null && spec.fourcc != 0) {
-            val intVal = when {
-                finalValue.equals("true", true) -> 1
-                finalValue.equals("false", true) -> 0
-                else -> finalValue.toIntOrNull() ?: return
-            }
+            val intVal = encodedScalarInt(finalValue) ?: return
             val tuning = updatedTunings.firstOrNull { it.name == tuningName } ?: return
             val cmds = buildList {
                 for (dev in DapEffectPacketEncoder.endpointOnlyDevices(tuning.endpointType)) {
@@ -1025,24 +1034,18 @@ class DaxTuneStateHolder(
 
     fun updateProfileParam(profileId: Int, xmlTag: String, rawValue: String) {
         val doc = workingDocument ?: return
-        val spec = ParameterRegistry.findByTag(xmlTag)
-        if (spec?.safetyTier == SafetyTier.EXPERT_HARDWARE_RISK && !expertModeUnlocked) return
-        val finalValue = rawValue.toIntOrNull()?.let { spec?.clampForTier(it, expertModeUnlocked)?.toString() } ?: rawValue
+        val (spec, finalValue) = resolveParamUpdate(xmlTag, rawValue) ?: return
         val updatedProfiles = doc.profiles.map { p ->
             if (p.id != profileId) p else {
                 val params = p.params.toMutableMap()
-                params[xmlTag] = RawParamEntry(xmlTag, finalValue, mapOf("value" to finalValue))
+                params[xmlTag] = rawParamEntry(xmlTag, finalValue)
                 p.copy(params = params)
             }
         }
         workingDocument = doc.copy(profiles = updatedProfiles)
         scheduleAutoPersist()
         if (livePreviewEnabled && spec != null && spec.fourcc != 0) {
-            val intVal = when {
-                finalValue.equals("true", true) -> 1
-                finalValue.equals("false", true) -> 0
-                else -> finalValue.toIntOrNull() ?: return
-            }
+            val intVal = encodedScalarInt(finalValue) ?: return
             val cmds = DapEffectPacketEncoder.profileGlobalDevices().map { DapEffectPacketEncoder.encodeScalar(it, spec.fourcc, intVal) }
             sendLive(DapEffectPacketEncoder.encodePacket(cmds))
         }
@@ -1119,15 +1122,13 @@ class DaxTuneStateHolder(
 
     fun updateProfileEndpointParam(profileId: Int, endpointId: String, xmlTag: String, rawValue: String) {
         val doc = workingDocument ?: return
-        val spec = ParameterRegistry.findByTag(xmlTag)
-        if (spec?.safetyTier == SafetyTier.EXPERT_HARDWARE_RISK && !expertModeUnlocked) return
-        val finalValue = rawValue.toIntOrNull()?.let { spec?.clampForTier(it, expertModeUnlocked)?.toString() } ?: rawValue
+        val (spec, finalValue) = resolveParamUpdate(xmlTag, rawValue) ?: return
         val updatedProfiles = doc.profiles.map { p ->
             if (p.id != profileId) p else {
                 val eps = p.endpoints.toMutableMap()
                 val ep = eps[endpointId] ?: return@map p
                 val params = ep.params.toMutableMap()
-                params[xmlTag] = RawParamEntry(xmlTag, finalValue, mapOf("value" to finalValue))
+                params[xmlTag] = rawParamEntry(xmlTag, finalValue)
                 eps[endpointId] = ep.copy(params = params)
                 p.copy(endpoints = eps)
             }

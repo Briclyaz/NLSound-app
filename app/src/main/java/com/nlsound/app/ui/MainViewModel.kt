@@ -33,6 +33,8 @@ import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.root.AcdbDiscoveryResult
 import com.nlsound.core.root.DolbyHealthSeverity
+import com.nlsound.core.root.ExecutionResult
+import com.nlsound.core.root.IntegrityRepairResult
 import com.nlsound.core.root.IntegrityReport
 import com.nlsound.core.root.IntegrityStatus
 import com.nlsound.core.root.PublicBackupStatus
@@ -840,51 +842,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun undoTransaction(tx: AuditTransactionDetail) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isApplying = true) }
-            val res = container.rollbackCoordinator.undoTransaction(
+        runRollbackAction(R.string.msg_rollback_done) { st ->
+            container.rollbackCoordinator.undoTransaction(
                 backend = backend,
-                hw = _uiState.value.hardware,
+                hw = st.hardware,
                 transaction = tx,
-                expertMode = _uiState.value.expertMode,
+                expertMode = st.expertMode,
             )
-            _uiState.update { it.copy(isApplying = false) }
-            if (res.success) {
-                refreshHardwareAndState()
-                _messages.tryEmit(UiMessage.Res(R.string.msg_rollback_done))
-            } else {
-                res.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
-            }
         }
     }
 
     fun restoreToTransaction(tx: AuditTransactionDetail) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isApplying = true) }
-            val res = container.rollbackCoordinator.restoreToTransactionState(
+        runRollbackAction(R.string.msg_rollback_done) { st ->
+            container.rollbackCoordinator.restoreToTransactionState(
                 backend = backend,
-                hw = _uiState.value.hardware,
+                hw = st.hardware,
                 transaction = tx,
-                expertMode = _uiState.value.expertMode,
+                expertMode = st.expertMode,
             )
-            _uiState.update { it.copy(isApplying = false) }
-            if (res.success) {
-                refreshHardwareAndState()
-                _messages.tryEmit(UiMessage.Res(R.string.msg_rollback_done))
-            } else {
-                res.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
-            }
         }
     }
 
     fun fullStockRestore() {
+        runRollbackAction(R.string.msg_full_stock_restored) { st ->
+            container.rollbackCoordinator.fullStockRestore(backend, st.hardware)
+        }
+    }
+
+    private fun runRollbackAction(
+        @StringRes successMessageRes: Int,
+        action: suspend (AppUiState) -> ExecutionResult,
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isApplying = true) }
-            val res = container.rollbackCoordinator.fullStockRestore(backend, _uiState.value.hardware)
+            val res = action(_uiState.value)
             _uiState.update { it.copy(isApplying = false) }
             if (res.success) {
                 refreshHardwareAndState()
-                _messages.tryEmit(UiMessage.Res(R.string.msg_full_stock_restored))
+                _messages.tryEmit(UiMessage.Res(successMessageRes))
             } else {
                 res.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
             }
@@ -1145,72 +1140,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun repairIntegrity(strategy: RepairCulpritStrategy) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRepairingIntegrity = true) }
-            val st = _uiState.value
-            val result = withContext(Dispatchers.IO) {
-                val bootId = backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
-                val romFp = backend.getProp("ro.build.fingerprint")
-                container.integrityGuard.repairIntegrity(
-                    backend = backend,
-                    hw = st.hardware,
-                    activeConfig = st.activeConfig,
-                    report = st.integrityReport,
-                    strategy = strategy,
-                    expertMode = st.expertMode,
-                    currentRomFingerprint = romFp,
-                    currentBootId = bootId,
-                    baselineStore = container.baselineStore,
-                    planner = container.patchPlanner,
-                    executor = container.transactionExecutor,
-                    companionManager = container.companionManager,
-                )
-            }
-            _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }
-            if (result.success) {
-                IntegrityNotificationHelper.cancelAlert(app)
-                clearStockFileCache()
-                _messages.tryEmit(
-                    UiMessage.Res(
-                        if (result.requiresReboot) R.string.integrity_msg_repaired_reboot else R.string.integrity_msg_repaired_ok,
-                    ),
-                )
-                refreshHardwareAndState()
-            } else {
-                _messages.tryEmit(UiMessage.Raw(result.errorMessage ?: "Repair failed"))
-            }
+        runIntegrityRepairAction(
+            failureMessage = "Repair failed",
+            successMessage = { requiresReboot ->
+                if (requiresReboot) R.string.integrity_msg_repaired_reboot else R.string.integrity_msg_repaired_ok
+            },
+        ) { st, bootId, romFp ->
+            container.integrityGuard.repairIntegrity(
+                backend = backend,
+                hw = st.hardware,
+                activeConfig = st.activeConfig,
+                report = st.integrityReport,
+                strategy = strategy,
+                expertMode = st.expertMode,
+                currentRomFingerprint = romFp,
+                currentBootId = bootId,
+                baselineStore = container.baselineStore,
+                planner = container.patchPlanner,
+                executor = container.transactionExecutor,
+                companionManager = container.companionManager,
+            )
         }
     }
 
     fun rebaseAfterOta() {
+        runIntegrityRepairAction(
+            failureMessage = "OTA rebase failed",
+            successMessage = { R.string.integrity_msg_ota_rebased },
+        ) { st, bootId, romFp ->
+            container.integrityGuard.rebaseAfterOta(
+                backend = backend,
+                hw = st.hardware,
+                activeConfig = st.activeConfig,
+                expertMode = st.expertMode,
+                currentRomFingerprint = romFp,
+                currentBootId = bootId,
+                baselineStore = container.baselineStore,
+                planner = container.patchPlanner,
+                executor = container.transactionExecutor,
+                companionManager = container.companionManager,
+                trueOemStockReader = { path -> backend.readTrueOemStockBytes(path) },
+            )
+        }
+    }
+
+    private fun runIntegrityRepairAction(
+        failureMessage: String,
+        successMessage: (requiresReboot: Boolean) -> Int,
+        action: suspend (AppUiState, bootId: String, romFp: String) -> IntegrityRepairResult,
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRepairingIntegrity = true) }
             val st = _uiState.value
             val result = withContext(Dispatchers.IO) {
                 val bootId = backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
                 val romFp = backend.getProp("ro.build.fingerprint")
-                container.integrityGuard.rebaseAfterOta(
-                    backend = backend,
-                    hw = st.hardware,
-                    activeConfig = st.activeConfig,
-                    expertMode = st.expertMode,
-                    currentRomFingerprint = romFp,
-                    currentBootId = bootId,
-                    baselineStore = container.baselineStore,
-                    planner = container.patchPlanner,
-                    executor = container.transactionExecutor,
-                    companionManager = container.companionManager,
-                    trueOemStockReader = { path -> backend.readTrueOemStockBytes(path) },
-                )
+                action(st, bootId, romFp)
             }
             _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }
             if (result.success) {
                 IntegrityNotificationHelper.cancelAlert(app)
                 clearStockFileCache()
-                _messages.tryEmit(UiMessage.Res(R.string.integrity_msg_ota_rebased))
+                _messages.tryEmit(UiMessage.Res(successMessage(result.requiresReboot)))
                 refreshHardwareAndState()
             } else {
-                _messages.tryEmit(UiMessage.Raw(result.errorMessage ?: "OTA rebase failed"))
+                _messages.tryEmit(UiMessage.Raw(result.errorMessage ?: failureMessage))
             }
         }
     }
@@ -1383,56 +1377,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun isTweakFlagActive(cfg: TweakConfig, id: TweakInspectId): Boolean = when (id) {
-        TweakInspectId.DRC_LIMITERS -> cfg.disableLimitersAndDrc
-        TweakInspectId.SAFE_VOLUME_AAC_DRC -> cfg.bypassSafeVolumeAndAacDrc
-        TweakInspectId.PAL_POWER_THROTTLING -> cfg.disablePalPowerThrottling
-        TweakInspectId.HAL_HIFI_OFFLOAD -> cfg.enableHalHifiAndOffload
-        TweakInspectId.HPF_4HZ -> cfg.headphoneHpf4Hz
-        TweakInspectId.HEADPHONE_ANALOG_HIFI -> cfg.headphoneAnalogHifi
-        TweakInspectId.BLUETOOTH_OPTIMIZATION -> cfg.bluetoothOptimization
-        TweakInspectId.USB_DAC_MIC_FIX -> cfg.usbDacMicFix
-        TweakInspectId.DISABLE_SPATIALIZER -> cfg.effectiveDisableSpatializer
-        TweakInspectId.DISABLE_OEM_EFFECTS -> cfg.effectiveDisableOemEffects
-        TweakInspectId.AAUDIO_MMAP -> cfg.aaudioMmapLowLatency
-        TweakInspectId.HIFI_DIRECT_PATH -> cfg.hifiDirectPathProps
-        TweakInspectId.DIRECT_PCM_ROUTING -> cfg.directPcmRouting
-        TweakInspectId.DISABLE_ALL_EFFECTS -> cfg.isDisableAllEffects
-        TweakInspectId.BUILDPROP_RESAMPLER -> cfg.buildPropEngineTweaks
-        TweakInspectId.HARDWARE_TINYMIX -> cfg.hardwareTinymixTweaks
-        TweakInspectId.VENDOR_FEATURES -> cfg.unlockVendorFeatures
+    private data class TweakFlag(
+        val get: (TweakConfig) -> Boolean,
+        val update: (TweakConfig, Boolean) -> TweakConfig,
+    )
+
+    private fun tweakFlag(id: TweakInspectId): TweakFlag = when (id) {
+        TweakInspectId.DRC_LIMITERS -> TweakFlag({ it.disableLimitersAndDrc }, { cfg, on -> cfg.copy(disableLimitersAndDrc = on) })
+        TweakInspectId.SAFE_VOLUME_AAC_DRC -> TweakFlag({ it.bypassSafeVolumeAndAacDrc }, { cfg, on -> cfg.copy(bypassSafeVolumeAndAacDrc = on) })
+        TweakInspectId.PAL_POWER_THROTTLING -> TweakFlag({ it.disablePalPowerThrottling }, { cfg, on -> cfg.copy(disablePalPowerThrottling = on) })
+        TweakInspectId.HAL_HIFI_OFFLOAD -> TweakFlag({ it.enableHalHifiAndOffload }, { cfg, on -> cfg.copy(enableHalHifiAndOffload = on) })
+        TweakInspectId.HPF_4HZ -> TweakFlag({ it.headphoneHpf4Hz }, { cfg, on -> cfg.copy(headphoneHpf4Hz = on) })
+        TweakInspectId.HEADPHONE_ANALOG_HIFI -> TweakFlag({ it.headphoneAnalogHifi }, { cfg, on -> cfg.copy(headphoneAnalogHifi = on) })
+        TweakInspectId.BLUETOOTH_OPTIMIZATION -> TweakFlag({ it.bluetoothOptimization }, { cfg, on -> cfg.copy(bluetoothOptimization = on) })
+        TweakInspectId.USB_DAC_MIC_FIX -> TweakFlag({ it.usbDacMicFix }, { cfg, on -> cfg.copy(usbDacMicFix = on) })
+        TweakInspectId.DISABLE_SPATIALIZER -> TweakFlag(
+            { it.effectiveDisableSpatializer },
+            { cfg, on ->
+                cfg.copy(
+                    disableSpatializer = on,
+                    effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
+                )
+            },
+        )
+        TweakInspectId.DISABLE_OEM_EFFECTS -> TweakFlag(
+            { it.effectiveDisableOemEffects },
+            { cfg, on ->
+                cfg.copy(
+                    disableOemEffects = on,
+                    effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
+                )
+            },
+        )
+        TweakInspectId.AAUDIO_MMAP -> TweakFlag({ it.aaudioMmapLowLatency }, { cfg, on -> cfg.copy(aaudioMmapLowLatency = on) })
+        TweakInspectId.HIFI_DIRECT_PATH -> TweakFlag({ it.hifiDirectPathProps }, { cfg, on -> cfg.copy(hifiDirectPathProps = on) })
+        TweakInspectId.DIRECT_PCM_ROUTING -> TweakFlag({ it.directPcmRouting }, { cfg, on -> cfg.copy(directPcmRouting = on) })
+        TweakInspectId.DISABLE_ALL_EFFECTS -> TweakFlag(
+            { it.isDisableAllEffects },
+            { cfg, on -> cfg.copy(effectsPolicy = if (on) EffectsPolicyOption.DISABLE_ALL else EffectsPolicyOption.STOCK) },
+        )
+        TweakInspectId.BUILDPROP_RESAMPLER -> TweakFlag({ it.buildPropEngineTweaks }, { cfg, on -> cfg.copy(buildPropEngineTweaks = on) })
+        TweakInspectId.HARDWARE_TINYMIX -> TweakFlag({ it.hardwareTinymixTweaks }, { cfg, on -> cfg.copy(hardwareTinymixTweaks = on) })
+        TweakInspectId.VENDOR_FEATURES -> TweakFlag({ it.unlockVendorFeatures }, { cfg, on -> cfg.copy(unlockVendorFeatures = on) })
     }
+
+    private fun isTweakFlagActive(cfg: TweakConfig, id: TweakInspectId): Boolean = tweakFlag(id).get(cfg)
 
     private fun buildIsolatedTweakTarget(id: TweakInspectId): TweakConfig =
         applyTweakFlag(TweakConfig(), id, true)
 
-    private fun applyTweakFlag(cfg: TweakConfig, id: TweakInspectId, on: Boolean): TweakConfig = when (id) {
-        TweakInspectId.DRC_LIMITERS -> cfg.copy(disableLimitersAndDrc = on)
-        TweakInspectId.SAFE_VOLUME_AAC_DRC -> cfg.copy(bypassSafeVolumeAndAacDrc = on)
-        TweakInspectId.PAL_POWER_THROTTLING -> cfg.copy(disablePalPowerThrottling = on)
-        TweakInspectId.HAL_HIFI_OFFLOAD -> cfg.copy(enableHalHifiAndOffload = on)
-        TweakInspectId.HPF_4HZ -> cfg.copy(headphoneHpf4Hz = on)
-        TweakInspectId.HEADPHONE_ANALOG_HIFI -> cfg.copy(headphoneAnalogHifi = on)
-        TweakInspectId.BLUETOOTH_OPTIMIZATION -> cfg.copy(bluetoothOptimization = on)
-        TweakInspectId.USB_DAC_MIC_FIX -> cfg.copy(usbDacMicFix = on)
-        TweakInspectId.DISABLE_SPATIALIZER -> cfg.copy(
-            disableSpatializer = on,
-            effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
-        )
-        TweakInspectId.DISABLE_OEM_EFFECTS -> cfg.copy(
-            disableOemEffects = on,
-            effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
-        )
-        TweakInspectId.AAUDIO_MMAP -> cfg.copy(aaudioMmapLowLatency = on)
-        TweakInspectId.HIFI_DIRECT_PATH -> cfg.copy(hifiDirectPathProps = on)
-        TweakInspectId.DIRECT_PCM_ROUTING -> cfg.copy(directPcmRouting = on)
-        TweakInspectId.DISABLE_ALL_EFFECTS -> cfg.copy(
-            effectsPolicy = if (on) EffectsPolicyOption.DISABLE_ALL else EffectsPolicyOption.STOCK,
-        )
-        TweakInspectId.BUILDPROP_RESAMPLER -> cfg.copy(buildPropEngineTweaks = on)
-        TweakInspectId.HARDWARE_TINYMIX -> cfg.copy(hardwareTinymixTweaks = on)
-        TweakInspectId.VENDOR_FEATURES -> cfg.copy(unlockVendorFeatures = on)
-    }
+    private fun applyTweakFlag(cfg: TweakConfig, id: TweakInspectId, on: Boolean): TweakConfig =
+        tweakFlag(id).update(cfg, on)
 
     override fun onCleared() {
         pollingJob?.cancel()

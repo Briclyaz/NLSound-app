@@ -60,6 +60,7 @@ import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -1357,19 +1358,22 @@ fun SystemTuningContent(
 }
 
 @Composable
+private fun soundCategoryColors(art: SoundCategoryArt): Pair<Color, Color> = when (art) {
+    SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
+    SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
+    SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+    SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
+    SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
+}
+
+@Composable
 private fun SoundCategoryHubCard(
     meta: SoundCategoryMeta,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalStatusPalette.current
-    val (accent, container) = when (meta.art) {
-        SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
-        SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
-        SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
-    }
+    val (accent, container) = soundCategoryColors(meta.art)
 
     BentoCard(
         modifier = modifier,
@@ -1443,13 +1447,7 @@ private fun CategoryDetailHeaderCard(
     meta: SoundCategoryMeta,
     onBack: () -> Unit,
 ) {
-    val (accent, container) = when (meta.art) {
-        SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
-        SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
-        SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
-    }
+    val (accent, container) = soundCategoryColors(meta.art)
 
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1571,35 +1569,13 @@ private fun InlineSwitchRow(
     val effectiveChecked = if (isLockedByStock) true else checked
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (effectiveEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = if (isLockedByStock) stringResource(R.string.compliance_desc_done_rom) else subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            ExpressiveSwitch(
-                checked = effectiveChecked,
-                enabled = effectiveEnabled,
-                onCheckedChange = onChecked,
-            )
-        }
+        DaxSwitchRow(
+            title = title,
+            subtitle = if (isLockedByStock) stringResource(R.string.compliance_desc_done_rom) else subtitle,
+            checked = effectiveChecked,
+            onCheckedChange = onChecked,
+            enabled = effectiveEnabled,
+        )
 
         if (compliance != null && compliance.state != TweakComplianceState.UNAVAILABLE) {
             if (isLockedByStock) {

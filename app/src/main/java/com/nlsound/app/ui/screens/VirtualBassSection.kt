@@ -41,6 +41,7 @@ import com.nlsound.app.ui.infographics.VirtualBassSpectrumCanvas
 import com.nlsound.app.ui.components.DaxCollapsibleSectionCard
 import com.nlsound.app.ui.components.DaxFineValuesSection
 import com.nlsound.app.ui.components.DaxSliderRow
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.tabularMono
@@ -560,43 +561,27 @@ fun VirtualBassSection(
 
                     Spacer(Modifier.height(8.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .toggleable(
-                                value = compChecked,
-                                enabled = !vbLocked,
-                                role = Role.Switch
-                            ) { next ->
-                                if (!vbLocked) {
-                                    haptics.toggle(next)
-                                    writeArray(
-                                        VB_TAG_COMP,
-                                        compressor.mapIndexed { index, value ->
-                                            if (index == 0) {
-                                                if (next) 1 else 0
-                                            } else {
-                                                value
-                                            }
+                    DaxSwitchRow(
+                        title = stringResource(R.string.dsp_vb_compressor_enable),
+                        checked = compChecked,
+                        enabled = !vbLocked,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        toggleRowOnClick = true,
+                        onCheckedChange = { next ->
+                            if (!vbLocked) {
+                                writeArray(
+                                    VB_TAG_COMP,
+                                    compressor.mapIndexed { index, value ->
+                                        if (index == 0) {
+                                            if (next) 1 else 0
+                                        } else {
+                                            value
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dsp_vb_compressor_enable),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = compChecked,
-                            onCheckedChange = null,
-                            enabled = !vbLocked
-                        )
-                    }
+                        },
+                    )
 
                     Spacer(Modifier.height(4.dp))
 

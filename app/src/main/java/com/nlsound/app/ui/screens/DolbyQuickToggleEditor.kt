@@ -1,8 +1,6 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,46 +12,40 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
+import com.nlsound.app.ui.components.DaxAddIconBadge
+import com.nlsound.app.ui.components.DaxIconActionButton
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.QuickToggleId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DolbyQuickToggleSheet(dax: DaxTuneStateHolder, onDismiss: () -> Unit) {
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val sheetState = rememberDaxModalSheetState()
     DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         DolbyQuickToggleEditor(
             activeIds = dax.quickToggleIds,
@@ -122,19 +114,19 @@ internal fun DolbyQuickToggleEditor(
                         border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         QuickToggleRow(id, active = true) { label ->
-                            QuickToggleAction(
+                            DaxIconActionButton(
                                 icon = DolbyQuickToggleIcons.ChevronUp,
                                 description = stringResource(R.string.dax_quick_editor_move_up, label),
                                 enabled = index > 0,
                                 onClick = { haptics.click(); onMove(id, -1) },
                             )
-                            QuickToggleAction(
+                            DaxIconActionButton(
                                 icon = DolbyQuickToggleIcons.ChevronDown,
                                 description = stringResource(R.string.dax_quick_editor_move_down, label),
                                 enabled = index < activeIds.lastIndex,
                                 onClick = { haptics.click(); onMove(id, 1) },
                             )
-                            QuickToggleAction(
+                            DaxIconActionButton(
                                 icon = DolbyQuickToggleIcons.Minus,
                                 description = stringResource(R.string.dax_quick_editor_remove, label),
                                 containerColor = colors.errorContainer,
@@ -165,12 +157,10 @@ internal fun DolbyQuickToggleEditor(
                         border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         QuickToggleRow(id, active = false) {
-                            Icon(
-                                imageVector = DolbyQuickToggleIcons.Plus,
+                            DaxAddIconBadge(
+                                modifier = Modifier.padding(9.dp).size(30.dp),
                                 contentDescription = stringResource(R.string.dax_quick_editor_add),
-                                tint = colors.onPrimaryContainer,
-                                modifier = Modifier.padding(9.dp).size(30.dp)
-                                    .background(colors.primaryContainer, CircleShape).padding(8.dp),
+                                icon = DolbyQuickToggleIcons.Plus,
                             )
                         }
                     }
@@ -206,30 +196,5 @@ private fun QuickToggleRow(
             modifier = Modifier.weight(1f).padding(start = 10.dp, end = 4.dp),
         )
         actions(label)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun QuickToggleAction(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit,
-) {
-    val tint by animateColorAsState(
-        targetValue = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "quickToggleActionTint",
-    )
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(
-            imageVector = icon,
-            contentDescription = description,
-            tint = tint,
-            modifier = Modifier.size(30.dp).background(containerColor, CircleShape).padding(8.dp),
-        )
     }
 }

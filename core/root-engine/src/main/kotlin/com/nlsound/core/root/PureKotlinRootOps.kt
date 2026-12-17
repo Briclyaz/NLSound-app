@@ -318,12 +318,23 @@ object PureKotlinRootOps {
 
     // --- Conflicting Module Detection & 1-Tap Disable ---
 
-    fun detectConflictingModules(): List<ConflictingModuleInfo> {
+    private data class ScannedModuleInfo(
+        val dir: File,
+        val moduleId: String,
+        val name: String,
+        val isLegacyNlsound: Boolean,
+        val isStandaloneDaxTune: Boolean,
+        val isAml: Boolean,
+        val touchesAudioFiles: Boolean,
+    )
+
+    private fun scanActiveModules(
+        includeAml: Boolean = false,
+        includeResourceManager: Boolean = false,
+    ): List<ScannedModuleInfo> {
         val root = File(RootPaths.MODULES_ROOT)
         if (!root.isDirectory) return emptyList()
-        val result = mutableListOf<ConflictingModuleInfo>()
-
-        val modules = root.listFiles()
+        return root.listFiles()
             ?.filter {
                 it.isDirectory &&
                     it.name != RootPaths.COMPANION_MODULE_ID &&
@@ -331,40 +342,54 @@ object PureKotlinRootOps {
                     !File(it, "remove").exists()
             }
             .orEmpty()
-
-        for (mod in modules) {
-            val id = mod.name
-            val propName = parseModulePropName(File(mod, "module.prop")) ?: id
-            val isLegacyNl = id.equals(RootPaths.LEGACY_NLSOUND_MODULE_ID, ignoreCase = true) ||
-                propName.contains("nlsound", ignoreCase = true)
-            val isStandaloneDax = id.equals(RootPaths.STANDALONE_DAXTUNE_MODULE_ID, ignoreCase = true)
-
-            val touchesAudio = isLegacyNl || isStandaloneDax || mod.walkTopDown().maxDepth(5).any { f ->
-                if (!f.isFile) return@any false
-                val n = f.name.lowercase()
-                n.contains("mixer_paths") ||
-                    n.contains("audio_policy") ||
-                    n.contains("audio_effects") ||
-                    n.contains("dax-default") ||
-                    n.contains("dax_default") ||
-                    n.endsWith(".acdb")
-            }
-
-            if (touchesAudio) {
-                result += ConflictingModuleInfo(
+            .map { mod ->
+                val id = mod.name
+                val propName = parseModulePropName(File(mod, "module.prop")) ?: id
+                val isLegacyNl = id.equals(RootPaths.LEGACY_NLSOUND_MODULE_ID, ignoreCase = true) ||
+                    propName.contains("nlsound", ignoreCase = true)
+                val isStandaloneDax = id.equals(RootPaths.STANDALONE_DAXTUNE_MODULE_ID, ignoreCase = true)
+                val isAml = id.equals(RootPaths.AML_MODULE_ID, ignoreCase = true) ||
+                    propName.contains("audio modification library", ignoreCase = true)
+                val touchesAudio = isLegacyNl || isStandaloneDax || (includeAml && isAml) ||
+                    mod.walkTopDown().maxDepth(5).any { f ->
+                        if (!f.isFile) return@any false
+                        val n = f.name.lowercase()
+                        n.contains("mixer_paths") ||
+                            n.contains("audio_policy") ||
+                            n.contains("audio_effects") ||
+                            (includeResourceManager && n.contains("resourcemanager")) ||
+                            n.contains("dax-default") ||
+                            n.contains("dax_default") ||
+                            n.endsWith(".acdb")
+                    }
+                ScannedModuleInfo(
+                    dir = mod,
                     moduleId = id,
                     name = propName,
                     isLegacyNlsound = isLegacyNl,
                     isStandaloneDaxTune = isStandaloneDax,
+                    isAml = isAml,
+                    touchesAudioFiles = touchesAudio,
+                )
+            }
+    }
+
+    fun detectConflictingModules(): List<ConflictingModuleInfo> =
+        scanActiveModules()
+            .filter { it.touchesAudioFiles }
+            .map { mod ->
+                ConflictingModuleInfo(
+                    moduleId = mod.moduleId,
+                    name = mod.name,
+                    isLegacyNlsound = mod.isLegacyNlsound,
+                    isStandaloneDaxTune = mod.isStandaloneDaxTune,
                     touchesAudioFiles = true,
                 )
             }
-        }
-        return result.sortedWith(
-            compareByDescending<ConflictingModuleInfo> { it.isLegacyNlsound || it.isStandaloneDaxTune }
-                .thenBy { it.moduleId },
-        )
-    }
+            .sortedWith(
+                compareByDescending<ConflictingModuleInfo> { it.isLegacyNlsound || it.isStandaloneDaxTune }
+                    .thenBy { it.moduleId },
+            )
 
     fun disableConflictingModule(moduleId: String): Boolean {
         if (moduleId.isBlank() || moduleId.contains('/') || moduleId.contains("..")) return false
@@ -1143,16 +1168,7 @@ object PureKotlinRootOps {
         }
         val sepolicy = File(modRoot, "sepolicy.rule")
         if (!sepolicy.exists()) {
-            sepolicy.writeText(
-                """
-                allow hal_audio_default vendor_file file { read open getattr }
-                allow hal_audio_default vendor_configs_file file { read open getattr }
-                allow hal_audio_default odm_file file { read open getattr }
-                allow audioserver vendor_file file { read open getattr }
-                allow audioserver vendor_configs_file file { read open getattr }
-                allow audioserver odm_file file { read open getattr }
-                """.trimIndent() + "\n",
-            )
+            sepolicy.writeText(UnifiedCompanionModuleManager.sepolicyRule())
             runCatching { Os.chmod(sepolicy.absolutePath, 0b110100100) }
         }
     }
@@ -1499,39 +1515,14 @@ object PureKotlinRootOps {
         val currentRomFp = getSystemProperty("ro.build.fingerprint")
         val bootAlert = runCatching { File(RootPaths.INTEGRITY_BOOT_ALERT_FILE).readText().trim() }.getOrDefault("")
 
-        val root = File(RootPaths.MODULES_ROOT)
-        val activeModuleDirs = if (root.isDirectory) {
-            root.listFiles()?.filter {
-                it.isDirectory &&
-                    it.name != RootPaths.COMPANION_MODULE_ID &&
-                    !File(it, "disable").exists() &&
-                    !File(it, "remove").exists()
-            }.orEmpty()
-        } else {
-            emptyList()
-        }
-
-        val activeModules = activeModuleDirs.map { mod ->
-            val id = mod.name
-            val propName = parseModulePropName(File(mod, "module.prop")) ?: id
-            val isLegacyNl = id.equals(RootPaths.LEGACY_NLSOUND_MODULE_ID, ignoreCase = true) ||
-                propName.contains("nlsound", ignoreCase = true)
-            val isStandaloneDax = id.equals(RootPaths.STANDALONE_DAXTUNE_MODULE_ID, ignoreCase = true)
-            val isAml = id.equals(RootPaths.AML_MODULE_ID, ignoreCase = true) ||
-                propName.contains("audio modification library", ignoreCase = true)
-            val touchesAudio = isLegacyNl || isStandaloneDax || isAml || mod.walkTopDown().maxDepth(5).any { f ->
-                if (!f.isFile) return@any false
-                val n = f.name.lowercase()
-                n.contains("mixer_paths") ||
-                    n.contains("audio_policy") ||
-                    n.contains("audio_effects") ||
-                    n.contains("resourcemanager") ||
-                    n.contains("dax-default") ||
-                    n.contains("dax_default") ||
-                    n.endsWith(".acdb")
-            }
+        val scannedModules = scanActiveModules(
+            includeAml = true,
+            includeResourceManager = true,
+        )
+        val activeModuleDirs = scannedModules.map { it.dir }
+        val activeModules = scannedModules.map { mod ->
             val modProps = LinkedHashMap<String, String>()
-            val propFile = File(mod, "system.prop")
+            val propFile = File(mod.dir, "system.prop")
             if (propFile.isFile) {
                 runCatching {
                     propFile.readLines().forEach { raw ->
@@ -1546,12 +1537,12 @@ object PureKotlinRootOps {
                 }
             }
             IntegrityModuleSummary(
-                moduleId = id,
-                name = propName,
-                isLegacyNlsound = isLegacyNl,
-                isStandaloneDaxTune = isStandaloneDax,
-                isAml = isAml,
-                touchesAudioFiles = touchesAudio,
+                moduleId = mod.moduleId,
+                name = mod.name,
+                isLegacyNlsound = mod.isLegacyNlsound,
+                isStandaloneDaxTune = mod.isStandaloneDaxTune,
+                isAml = mod.isAml,
+                touchesAudioFiles = mod.touchesAudioFiles,
                 overriddenPropKeys = modProps,
             )
         }

@@ -158,6 +158,24 @@ private enum class RootGateState {
 private fun swipeProgressForFinger(dx: Float, contentWidthPx: Int): Float =
     (abs(dx) / contentWidthPx.coerceAtLeast(1)).coerceIn(0f, 1f)
 
+private data class MaterialBackReveal(
+    val eased: Float,
+    val commit: Float,
+    val reveal: Float,
+)
+
+/** Material 3 predictive-back reveal curve shared by tab source/target and scrim layers. */
+private fun materialBackReveal(progress: Float, commitProgress: Float): MaterialBackReveal {
+    val normalizedProgress = progress.coerceIn(0f, 1f)
+    val eased = 1f - (1f - normalizedProgress) * (1f - normalizedProgress)
+    val commit = commitProgress.coerceIn(0f, 1f)
+    return MaterialBackReveal(
+        eased = eased,
+        commit = commit,
+        reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f),
+    )
+}
+
 /** Which kind of gesture currently owns the layer preview. */
 private enum class TabGestureMode { NONE, SYSTEM_BACK, PAGER }
 
@@ -1124,9 +1142,7 @@ private fun NLSoundAppRoot(
                                                                     TabLayerRole.BACK_TARGET -> {
                                                                         val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                                         if (isMaterial3Back) {
-                                                                            val eased = 1f - (1f - progress) * (1f - progress)
-                                                                            val commit = backCommitProgress.value.coerceIn(0f, 1f)
-                                                                            val reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f)
+                                                                            val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
                                                                             val scale = 0.95f + 0.05f * reveal
                                                                             scaleX = scale
                                                                             scaleY = scale
@@ -1137,8 +1153,9 @@ private fun NLSoundAppRoot(
                                                                     TabLayerRole.BACK_SOURCE -> {
                                                                         val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                                         if (isMaterial3Back) {
-                                                                            val eased = 1f - (1f - progress) * (1f - progress)
-                                                                            val commit = backCommitProgress.value.coerceIn(0f, 1f)
+                                                                            val reveal = materialBackReveal(progress, backCommitProgress.value)
+                                                                            val eased = reveal.eased
+                                                                            val commit = reveal.commit
                                                                             val swipeDir = if (gestureSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
                                                                             val maxShiftY = minOf(
                                                                                 with(density) { 28.dp.toPx() },
@@ -1201,9 +1218,7 @@ private fun NLSoundAppRoot(
                                                         alpha = if (gestureModeState.value == TabGestureMode.SYSTEM_BACK) {
                                                             val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                             if (isMaterial3Back) {
-                                                                val eased = 1f - (1f - progress) * (1f - progress)
-                                                                val commit = backCommitProgress.value.coerceIn(0f, 1f)
-                                                                val reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f)
+                                                                val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
                                                                 scrimBaseAlpha * (1f - reveal)
                                                             } else {
                                                                 scrimBaseAlpha * (1f - progress)

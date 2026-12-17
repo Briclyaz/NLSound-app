@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -36,6 +34,7 @@ import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -44,7 +43,6 @@ import com.nlsound.app.ui.components.ExpressiveDropdownOption
 import com.nlsound.app.ui.components.ExpressiveDropdownSelector
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
@@ -159,12 +157,43 @@ fun SettingsScreen(
                             )
                         }
 
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
+                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                            DaxSwitchRow(
                                 title = stringResource(R.string.settings_haptics_title),
                                 subtitle = stringResource(R.string.settings_haptics_desc),
                                 checked = uiState.hapticsEnabled,
                                 onCheckedChange = onSetHapticsEnabled,
+                            )
+                        }
+
+                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+                            Text(
+                                text = stringResource(R.string.settings_predictive_back_style),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            ExpressiveConnectedToggleGroup(
+                                options = listOf(
+                                    stringResource(R.string.predictive_back_style_coloros),
+                                    stringResource(R.string.predictive_back_style_material3),
+                                ),
+                                selectedIndex = if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) 1 else 0,
+                                onSelected = { idx ->
+                                    haptics.click()
+                                    dax.updatePredictiveBackStyle(
+                                        if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS,
+                                    )
+                                },
+                                height = 40.dp,
+                            )
+                        }
+
+                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
+                            DaxSwitchRow(
+                                title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
+                                subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
+                                checked = dax.predictiveBackFullScreenSwipe,
+                                onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
                             )
                         }
                     }
@@ -186,7 +215,7 @@ fun SettingsScreen(
                             position = SegmentedPosition.FIRST,
                             containerColor = if (uiState.expertMode) palette.warnContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         ) {
-                            SettingsSwitchRow(
+                            DaxSwitchRow(
                                 title = stringResource(R.string.settings_expert_title),
                                 subtitle = stringResource(
                                     if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
@@ -202,7 +231,7 @@ fun SettingsScreen(
                             )
                         }
                         ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
+                            DaxSwitchRow(
                                 title = stringResource(R.string.settings_integrity_notif_title),
                                 subtitle = stringResource(R.string.settings_integrity_notif_desc),
                                 checked = uiState.integrityNotificationsEnabled,
@@ -223,7 +252,7 @@ fun SettingsScreen(
                         )
                         ExpressiveSegmentedColumn {
                             ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.settings_dax_live_preview),
                                     subtitle = stringResource(R.string.settings_dax_live_preview_desc),
                                     checked = dax.livePreviewEnabled,
@@ -231,7 +260,7 @@ fun SettingsScreen(
                                 )
                             }
                             ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.settings_dax_auto_persist),
                                     subtitle = stringResource(R.string.settings_dax_auto_persist_desc),
                                     checked = dax.autoPersistEnabled,
@@ -239,7 +268,7 @@ fun SettingsScreen(
                                 )
                             }
                             ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.settings_dax_autofollow),
                                     subtitle = stringResource(R.string.settings_dax_autofollow_desc),
                                     checked = dax.autoFollowRoute,
@@ -247,7 +276,7 @@ fun SettingsScreen(
                                 )
                             }
                             ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.settings_dax_sync_profile),
                                     subtitle = stringResource(R.string.settings_dax_sync_profile_desc),
                                     checked = dax.syncSystemProfile,
@@ -255,7 +284,7 @@ fun SettingsScreen(
                                 )
                             }
                             ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.settings_dax_unused_profiles),
                                     subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
                                     checked = dax.showUnusedProfiles,
@@ -263,7 +292,7 @@ fun SettingsScreen(
                                 )
                             }
                             ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                                SettingsSwitchRow(
+                                DaxSwitchRow(
                                     title = stringResource(R.string.dsp_settings_show_stock_curve),
                                     subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
                                     checked = dax.showStockCurve,
@@ -298,52 +327,6 @@ fun SettingsScreen(
                                     ),
                                 ),
                                 height = 44.dp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5b. Predictive Back gestures
-            item(key = "predictive_back") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(title = stringResource(R.string.settings_predictive_back))
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                            Text(
-                                text = stringResource(R.string.settings_predictive_back_style),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            ExpressiveConnectedToggleGroup(
-                                options = listOf(
-                                    stringResource(R.string.predictive_back_style_coloros),
-                                    stringResource(R.string.predictive_back_style_material3),
-                                ),
-                                selectedIndex = if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) 1 else 0,
-                                onSelected = { idx ->
-                                    haptics.click()
-                                    dax.updatePredictiveBackStyle(
-                                        if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS,
-                                    )
-                                },
-                                height = 40.dp,
-                            )
-                        }
-                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_predictive_back_scrim),
-                                subtitle = stringResource(R.string.settings_predictive_back_scrim_desc),
-                                checked = dax.predictiveBackScrim,
-                                onCheckedChange = dax::updatePredictiveBackScrim,
-                            )
-                        }
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
-                                subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
-                                checked = dax.predictiveBackFullScreenSwipe,
-                                onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
                             )
                         }
                     }
@@ -473,35 +456,5 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        ExpressiveSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }

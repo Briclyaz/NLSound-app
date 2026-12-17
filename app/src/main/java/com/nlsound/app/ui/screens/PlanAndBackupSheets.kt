@@ -66,7 +66,6 @@ import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ExpressiveWavyLinearProgress
-import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.rememberAppHaptics
@@ -380,123 +379,42 @@ private fun ApplyReviewPhase(
             if (showTechDiff) {
                 items(plan.fileChanges, key = { "fc_${it.originalPath}" }) { fc ->
                     val expanded = expandedFilePath == fc.originalPath
-                    Surface(
+                    PlanFileChangeCard(
+                        change = fc,
+                        expanded = expanded,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        showTapHint = false,
                         onClick = {
                             haptics.tick()
                             expandedFilePath = if (expanded) null else fc.originalPath
                         },
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = fc.originalPath,
-                                    style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = if (expanded) 3 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                StatusPill(
-                                    text = fc.action,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    mono = true,
-                                )
-                            }
-                            if (expanded && fc.unifiedDiff.isNotBlank()) {
-                                ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 45)
-                            }
-                        }
-                    }
+                    )
                 }
 
                 if (plan.propChanges.isNotEmpty()) {
                     item(key = "props_block") {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(R.string.plan_section_props, plan.propChanges.size),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                plan.propChanges.forEach { p ->
-                                    Text(
-                                        text = "${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
+                        PlanPropChangesCard(
+                            plan = plan,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
                     }
                 }
 
                 if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
                     item(key = "runtime_block") {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(R.string.plan_section_runtime, plan.alsaChanges.size + plan.sysfsChanges.size),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                plan.alsaChanges.forEach { a ->
-                                    Text(
-                                        text = "ALSA ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                plan.sysfsChanges.forEach { s ->
-                                    Text(
-                                        text = "sysfs ${s.path.substringAfterLast('/')}: ${s.beforeValue ?: "∅"} → ${s.afterValue ?: "∅"}",
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
+                        PlanRuntimeChangesCard(
+                            plan = plan,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
                     }
                 }
 
                 if (plan.packageChanges.isNotEmpty()) {
                     item(key = "packages_block") {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    text = stringResource(R.string.plan_section_packages, plan.packageChanges.size),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                plan.packageChanges.forEach { pkg ->
-                                    Text(
-                                        text = "${pkg.packageName}: ${if (pkg.disabledAfter) "DISABLE" else "ENABLE"}",
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
+                        PlanPackageChangesCard(
+                            plan = plan,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
                     }
                 }
             }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +42,7 @@ import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -157,6 +159,45 @@ fun DolbyTuningContent(
         }
 }
 
+private data class DolbyHealthVisual(
+    val label: String,
+    val accent: Color,
+    val container: Color,
+    val title: String,
+)
+
+@Composable
+private fun dolbyHealthVisual(severity: DolbyHealthSeverity): DolbyHealthVisual {
+    val palette = LocalStatusPalette.current
+    val labelRes = when (severity) {
+        DolbyHealthSeverity.OK -> R.string.dax_health_ok
+        DolbyHealthSeverity.BYPASSED -> R.string.dax_health_bypassed
+        DolbyHealthSeverity.DEGRADED -> R.string.dax_health_degraded
+        DolbyHealthSeverity.BROKEN -> R.string.dax_health_broken
+        DolbyHealthSeverity.ABSENT -> R.string.dax_health_absent
+    }
+    val titleRes = when (severity) {
+        DolbyHealthSeverity.OK -> R.string.dax_health_title_ok
+        DolbyHealthSeverity.BYPASSED -> R.string.dax_health_title_bypassed
+        DolbyHealthSeverity.DEGRADED -> R.string.dax_health_title_degraded
+        DolbyHealthSeverity.BROKEN -> R.string.dax_health_title_broken
+        DolbyHealthSeverity.ABSENT -> R.string.dax_unavailable_title
+    }
+    val (accent, container) = when (severity) {
+        DolbyHealthSeverity.OK -> palette.ok to palette.okContainer
+        DolbyHealthSeverity.BYPASSED -> palette.info to palette.infoContainer
+        DolbyHealthSeverity.DEGRADED -> palette.warn to palette.warnContainer
+        DolbyHealthSeverity.BROKEN -> palette.error to palette.errorContainer
+        DolbyHealthSeverity.ABSENT -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    return DolbyHealthVisual(
+        label = stringResource(labelRes),
+        accent = accent,
+        container = container,
+        title = stringResource(titleRes),
+    )
+}
+
 @Composable
 fun DolbyHealthDiagnosticCard(
     health: DolbyHealthReport,
@@ -171,21 +212,11 @@ fun DolbyHealthDiagnosticCard(
     val haptics = rememberAppHaptics()
     var expanded by remember(health.severity) { mutableStateOf(!compactBanner) }
 
-    val (statusLabel, accent, container) = when (health.severity) {
-        DolbyHealthSeverity.OK -> Triple(stringResource(R.string.dax_health_ok), palette.ok, palette.okContainer)
-        DolbyHealthSeverity.BYPASSED -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
-        DolbyHealthSeverity.DEGRADED -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, palette.warnContainer)
-        DolbyHealthSeverity.BROKEN -> Triple(stringResource(R.string.dax_health_broken), palette.error, palette.errorContainer)
-        DolbyHealthSeverity.ABSENT -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
-    }
-
-    val titleText = when (health.severity) {
-        DolbyHealthSeverity.OK -> stringResource(R.string.dax_health_title_ok)
-        DolbyHealthSeverity.BYPASSED -> stringResource(R.string.dax_health_title_bypassed)
-        DolbyHealthSeverity.DEGRADED -> stringResource(R.string.dax_health_title_degraded)
-        DolbyHealthSeverity.BROKEN -> stringResource(R.string.dax_health_title_broken)
-        DolbyHealthSeverity.ABSENT -> stringResource(R.string.dax_unavailable_title)
-    }
+    val healthVisual = dolbyHealthVisual(health.severity)
+    val statusLabel = healthVisual.label
+    val accent = healthVisual.accent
+    val container = healthVisual.container
+    val titleText = healthVisual.title
 
     val hasSystemTweakCause = health.issues.any {
         it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
@@ -470,14 +501,8 @@ private fun DolbyRemoteSubScreen(
 
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val (hLabel, hFg, hBg) = when (health.severity) {
-                    DolbyHealthSeverity.OK -> Triple(stringResource(R.string.dax_health_ok), palette.ok, palette.okContainer)
-                    DolbyHealthSeverity.BYPASSED -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
-                    DolbyHealthSeverity.DEGRADED -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, palette.warnContainer)
-                    DolbyHealthSeverity.BROKEN -> Triple(stringResource(R.string.dax_health_broken), palette.error, palette.errorContainer)
-                    DolbyHealthSeverity.ABSENT -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
-                }
-                StatusPill(hLabel, hFg, hBg, mono = true)
+                val healthVisual = dolbyHealthVisual(health.severity)
+                StatusPill(healthVisual.label, healthVisual.accent, healthVisual.container, mono = true)
                 if (env != null && env.daxVersion.isNotBlank()) {
                     StatusPill(env.daxVersion, MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.secondaryContainer, mono = true)
                 }
@@ -529,10 +554,10 @@ private fun DolbyRemoteSubScreen(
             } else {
                 dax.quickToggleIds.forEachIndexed { idx, id ->
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    BoolParamRow(
-                        label = localizedQuickToggleLabel(id),
+                    DaxSwitchRow(
+                        title = localizedQuickToggleLabel(id),
                         checked = dax.isQuickToggleChecked(id),
-                        onChecked = { dax.setQuickToggleChecked(id, it) },
+                        onCheckedChange = { dax.setQuickToggleChecked(id, it) },
                     )
                 }
             }
@@ -588,17 +613,5 @@ private fun DolbyRemoteSubScreen(
 
     if (showCustomizeToggles) {
         DolbyQuickToggleSheet(dax, onDismiss = { showCustomizeToggles = false })
-    }
-}
-
-@Composable
-private fun BoolParamRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        ExpressiveSwitch(checked = checked, onCheckedChange = onChecked)
     }
 }

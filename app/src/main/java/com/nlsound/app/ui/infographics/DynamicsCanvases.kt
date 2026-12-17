@@ -49,11 +49,8 @@ private const val SIB_MIN_RAW = -560
 private const val LEVELER_MIN_RAW = -640
 
 /** Plain one-decimal dBFS number without a unit; the unit lives in the HUD string resource. */
-private fun formatLevelerDb(raw: Int): String {
-    val db = raw.coerceIn(LEVELER_MIN_RAW, 0) / 16f
-    val clean = if (db == 0f) 0f else db
-    return String.format(Locale.US, "%.1f", clean)
-}
+private fun formatLevelerDb(raw: Int): String =
+    formatFixedDbValue(raw.coerceIn(LEVELER_MIN_RAW, 0) / 16f)
 
 /**
  * Six downward sibilance cut faders (B1..B6) in -560..0 raw (1/16 dB). The positive

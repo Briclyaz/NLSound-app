@@ -261,37 +261,35 @@ private fun TunerPanel(
         }
     }
 
+    val tunerSections = buildList {
+        add(TunerSection.EQ to R.string.dsp_cat_eq)
+        add(TunerSection.PEQ to R.string.dsp_cat_peq)
+        add(TunerSection.IEQ to R.string.dax_cat_ieq)
+        add(TunerSection.OPTIMIZER to R.string.dax_cat_optimizer)
+        add(TunerSection.BASS to R.string.dsp_cat_bass)
+        add(TunerSection.STAGE to R.string.dsp_cat_stage)
+        add(TunerSection.DYNAMICS to R.string.dsp_cat_dynamics)
+        if (controller.expertModeUnlocked) {
+            add(TunerSection.REGULATOR to R.string.dax_cat_regulator)
+        }
+        add(TunerSection.PROPS to R.string.dsp_cat_props)
+    }
+
     val chipsContent: @Composable ColumnScope.() -> Unit = {
         if (isWidePanel) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TunerChip(TunerSection.EQ, R.string.dsp_cat_eq)
-                TunerChip(TunerSection.PEQ, R.string.dsp_cat_peq)
-                TunerChip(TunerSection.IEQ, R.string.dax_cat_ieq)
-                TunerChip(TunerSection.OPTIMIZER, R.string.dax_cat_optimizer)
-                TunerChip(TunerSection.BASS, R.string.dsp_cat_bass)
-                TunerChip(TunerSection.STAGE, R.string.dsp_cat_stage)
-                TunerChip(TunerSection.DYNAMICS, R.string.dsp_cat_dynamics)
-                if (controller.expertModeUnlocked) {
-                    TunerChip(TunerSection.REGULATOR, R.string.dax_cat_regulator)
+                tunerSections.forEach { (section, labelRes) ->
+                    TunerChip(section, labelRes)
                 }
-                TunerChip(TunerSection.PROPS, R.string.dsp_cat_props)
             }
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(chipScrollState),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                TunerChip(TunerSection.EQ, R.string.dsp_cat_eq)
-                TunerChip(TunerSection.PEQ, R.string.dsp_cat_peq)
-                TunerChip(TunerSection.IEQ, R.string.dax_cat_ieq)
-                TunerChip(TunerSection.OPTIMIZER, R.string.dax_cat_optimizer)
-                TunerChip(TunerSection.BASS, R.string.dsp_cat_bass)
-                TunerChip(TunerSection.STAGE, R.string.dsp_cat_stage)
-                TunerChip(TunerSection.DYNAMICS, R.string.dsp_cat_dynamics)
-                if (controller.expertModeUnlocked) {
-                    TunerChip(TunerSection.REGULATOR, R.string.dax_cat_regulator)
+                tunerSections.forEach { (section, labelRes) ->
+                    TunerChip(section, labelRes)
                 }
-                TunerChip(TunerSection.PROPS, R.string.dsp_cat_props)
             }
         }
         // Clean ColorOS-inspired + M3 Expressive Route, Tuning Sheet & 2x2 Native Dolby Profile Tiles
