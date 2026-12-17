@@ -1,6 +1,6 @@
 pluginManagement {
     plugins {
-        id("com.android.settings") version "9.6.0-alpha09" apply false
+        id("com.android.settings") version "9.7.0-alpha01" apply false
     }
     repositories {
         google {
@@ -45,7 +45,7 @@ dependencyResolutionManagement {
 android {
     // Track R8 alphas independently of the version bundled with AGP.
     r8 {
-        version = "9.7.0-alpha02"
+        version = "9.7.0-alpha03"
     }
 
     // Run R8 in its own JVM so its heap/GC do not compete with Gradle.
@@ -54,7 +54,7 @@ android {
             create("local") {
                 r8 {
                     runInSeparateProcess = true
-                    jvmOptions += listOf("-Xms256m", "-Xmx2048m", "-XX:+UseCompactObjectHeaders", "-XX:+HeapDumpOnOutOfMemoryError")
+                    jvmOptions += listOf("-Xms256m", "-Xmx2048m", "-XX:+UseCompactObjectHeaders", "-XX:+HeapDumpOnOutOfMemoryError", "--sun-misc-unsafe-memory-access=allow")
                 }
             }
             defaultProfile = "local"
