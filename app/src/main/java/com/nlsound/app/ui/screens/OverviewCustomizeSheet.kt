@@ -1,11 +1,9 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,10 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +35,8 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.OverviewCardId
 import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.AppIcons
+import com.nlsound.app.ui.components.DaxAddIconBadge
+import com.nlsound.app.ui.components.DaxIconActionButton
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
@@ -221,10 +218,16 @@ fun OverviewCustomizeSheet(
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CardOrderIconButton(
+                                    DaxIconActionButton(
                                         icon = AppIcons.ChevronUp,
+                                        description = null,
                                         enabled = index > 0,
                                         animationsEnabled = animationsEnabled,
+                                        modifier = Modifier.size(32.dp),
+                                        containerColor = Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        iconSize = 18.dp,
+                                        iconPadding = 0.dp,
                                         onClick = {
                                             haptics.click()
                                             val next = active.toMutableList()
@@ -233,10 +236,16 @@ fun OverviewCustomizeSheet(
                                             onUpdateCards(next)
                                         },
                                     )
-                                    CardOrderIconButton(
+                                    DaxIconActionButton(
                                         icon = AppIcons.ChevronDown,
+                                        description = null,
                                         enabled = index < active.lastIndex,
                                         animationsEnabled = animationsEnabled,
+                                        modifier = Modifier.size(32.dp),
+                                        containerColor = Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        iconSize = 18.dp,
+                                        iconPadding = 0.dp,
                                         onClick = {
                                             haptics.click()
                                             val next = active.toMutableList()
@@ -245,20 +254,20 @@ fun OverviewCustomizeSheet(
                                             onUpdateCards(next)
                                         },
                                     )
-                                    IconButton(
+                                    DaxIconActionButton(
+                                        icon = AppIcons.Close,
+                                        description = null,
+                                        animationsEnabled = animationsEnabled,
+                                        modifier = Modifier.size(34.dp),
+                                        containerColor = Color.Transparent,
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                        iconSize = 18.dp,
+                                        iconPadding = 0.dp,
                                         onClick = {
                                             haptics.click()
                                             onUpdateCards(active.filterNot { it == id })
                                         },
-                                        modifier = Modifier.size(34.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = AppIcons.Close,
-                                            contentDescription = null,
-                                            tint = colors.error,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -324,56 +333,12 @@ fun OverviewCustomizeSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.primaryContainer,
-                                    modifier = Modifier.size(32.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = AppIcons.Add,
-                                            contentDescription = null,
-                                            tint = colors.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                                DaxAddIconBadge(modifier = Modifier.size(32.dp))
                             }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun CardOrderIconButton(
-    icon: ImageVector,
-    enabled: Boolean,
-    animationsEnabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val tint by animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "cardOrderTint",
-    )
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(32.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
-        )
     }
 }

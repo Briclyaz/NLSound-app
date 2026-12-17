@@ -35,20 +35,11 @@ class RollbackCoordinator(
             json.decodeFromString(TweakConfig.serializer(), transaction.previousConfigJson)
         }.getOrDefault(TweakConfig())
 
-        val currentConfig = executor.loadActiveConfig(backend)
-        val meta = baselineStore.loadMeta(backend)
-        val plan = planner.buildPlan(
-            hw = hw,
-            previousConfig = currentConfig,
-            targetConfig = targetConfig,
-            baselineMeta = meta,
-            expertMode = expertMode,
-            stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
-        )
-        return executor.execute(
+        return executeConfigTransition(
             backend = backend,
-            plan = plan,
-            trigger = TransactionTrigger.ROLLBACK,
+            hw = hw,
+            targetConfig = targetConfig,
+            expertMode = expertMode,
             summary = "Undo #${transaction.id}: ${transaction.summary}",
             hotRestartAudio = hotRestartAudio,
         )
@@ -65,6 +56,24 @@ class RollbackCoordinator(
             json.decodeFromString(TweakConfig.serializer(), transaction.appliedConfigJson)
         }.getOrDefault(TweakConfig())
 
+        return executeConfigTransition(
+            backend = backend,
+            hw = hw,
+            targetConfig = targetConfig,
+            expertMode = expertMode,
+            summary = "Restore #${transaction.id}: ${transaction.summary}",
+            hotRestartAudio = hotRestartAudio,
+        )
+    }
+
+    private suspend fun executeConfigTransition(
+        backend: RootBackend,
+        hw: DeviceHardwareProfile,
+        targetConfig: TweakConfig,
+        expertMode: Boolean,
+        summary: String,
+        hotRestartAudio: Boolean,
+    ): ExecutionResult {
         val currentConfig = executor.loadActiveConfig(backend)
         val meta = baselineStore.loadMeta(backend)
         val plan = planner.buildPlan(
@@ -79,7 +88,7 @@ class RollbackCoordinator(
             backend = backend,
             plan = plan,
             trigger = TransactionTrigger.ROLLBACK,
-            summary = "Restore #${transaction.id}: ${transaction.summary}",
+            summary = summary,
             hotRestartAudio = hotRestartAudio,
         )
     }

@@ -56,11 +56,8 @@ private const val VB_GAIN_MAX_DB = 0f
 private enum class VbSpectrumHandle { SRC_LOW, SRC_HIGH, MIX_LOW, MIX_HIGH }
 
 /** Signed one-decimal dB number without unit (unit lives in the string resource). */
-private fun vbFormatSignedDb(raw: Int, locale: Locale = Locale.getDefault()): String {
-    val db = raw / 16f
-    val text = String.format(locale, "%.1f", db)
-    return if (db > 0f) "+$text" else text
-}
+private fun vbFormatSignedDb(raw: Int, locale: Locale = Locale.getDefault()): String =
+    formatSignedDbValue(raw / 16f, locale = locale)
 
 private fun vbFormatRatioNumber(ratioRaw: Int, locale: Locale = Locale.getDefault()): String {
     val ratio = (ratioRaw / 16f).coerceAtLeast(1f)

@@ -109,8 +109,9 @@ fun AdaptiveKeyValueRow(
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     monoValue: Boolean = false,
+    forceStack: Boolean = false,
 ) {
-    val stack = shouldStackAdaptively() || value.length > 22 || (label.length + value.length) > 32
+    val stack = forceStack || shouldStackAdaptively() || value.length > 22 || (label.length + value.length) > 32
     val valStyle = if (monoValue) {
         MaterialTheme.typography.bodyMedium.tabularMono()
     } else {

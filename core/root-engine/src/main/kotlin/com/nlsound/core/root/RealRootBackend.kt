@@ -13,6 +13,7 @@ import com.nlsound.core.audio.AudioPathCategorizer
 import com.nlsound.core.audio.BluetoothAudioStatus
 import com.nlsound.core.audio.ChipInfo
 import com.nlsound.core.audio.CodecVendor
+import com.nlsound.core.audio.ConfigAlignmentCheck
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
 import com.nlsound.core.audio.EffectChainStatus
@@ -547,26 +548,42 @@ class RealRootBackend(
         )
     }
 
+    private data class AudioFlingerTelemetry(
+        val report: AudioFlingerReport,
+        val alignmentChecks: List<ConfigAlignmentCheck>,
+        val streams: List<ActiveAudioStream>,
+        val bluetooth: BluetoothAudioStatus,
+    )
+
+    private suspend fun collectAudioFlingerTelemetry(activeConfig: TweakConfig): AudioFlingerTelemetry {
+        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
+        val report = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
+        return AudioFlingerTelemetry(
+            report = report,
+            alignmentChecks = AudioFlingerParser.evaluateAlignment(report, activeConfig),
+            streams = readActiveStreams(),
+            bluetooth = readBluetoothStatus(),
+        )
+    }
+
+    private fun AudioFlingerReport.toEffectChainStatus(): EffectChainStatus = EffectChainStatus(
+        activeLines = effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
+        hasActiveEffects = effects.any { it.isEnabled },
+    )
+
     override suspend fun collectLivePipelineDiagnostics(
         activeConfig: TweakConfig,
         previous: DiagnosticsSnapshot,
     ): DiagnosticsSnapshot = withContext(Dispatchers.IO) {
-        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
-        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
-        val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
-        val streams = readActiveStreams()
-        val bt = readBluetoothStatus()
+        val telemetry = collectAudioFlingerTelemetry(activeConfig)
 
         previous.copy(
             timestampMillis = System.currentTimeMillis(),
-            streams = streams,
-            bluetooth = bt,
-            effects = EffectChainStatus(
-                activeLines = afReport.effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
-                hasActiveEffects = afReport.effects.any { it.isEnabled },
-            ),
-            audioFlinger = afReport,
-            alignmentChecks = alignment,
+            streams = telemetry.streams,
+            bluetooth = telemetry.bluetooth,
+            effects = telemetry.report.toEffectChainStatus(),
+            audioFlinger = telemetry.report,
+            alignmentChecks = telemetry.alignmentChecks,
         )
     }
 
@@ -581,24 +598,17 @@ class RealRootBackend(
             contentsLines = rawTinymixLines,
             expectedRules = expectedRules,
         )
-        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
-        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
-        val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
-        val streams = readActiveStreams()
-        val bt = readBluetoothStatus()
+        val telemetry = collectAudioFlingerTelemetry(activeConfig)
         val usbMic = exists(RootPaths.USB_MIC_STATE_FILE)
 
         DiagnosticsSnapshot(
             timestampMillis = System.currentTimeMillis(),
-            streams = streams,
-            bluetooth = bt,
-            effects = EffectChainStatus(
-                activeLines = afReport.effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
-                hasActiveEffects = afReport.effects.any { it.isEnabled },
-            ),
-            audioFlinger = afReport,
+            streams = telemetry.streams,
+            bluetooth = telemetry.bluetooth,
+            effects = telemetry.report.toEffectChainStatus(),
+            audioFlinger = telemetry.report,
             tinymix = tinymixReport,
-            alignmentChecks = alignment,
+            alignmentChecks = telemetry.alignmentChecks,
             rawTinymixSnippet = rawTinymixLines.take(120).joinToString("\n"),
             usbMicFixActive = usbMic,
         )

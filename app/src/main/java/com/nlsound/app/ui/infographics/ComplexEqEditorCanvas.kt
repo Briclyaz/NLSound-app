@@ -76,10 +76,7 @@ fun rememberComplexEqRightColor(override: Color = Color.Unspecified): Color = wh
 }
 
 /** Normalizes -0.0 / tiny negatives to 0f so HUD text never renders "-0.0". */
-internal fun formatDbSigned(v: Float): String {
-    val normalized = if (abs(v) < 0.05f) 0f else v
-    return "%+.1f".format(java.util.Locale.US, normalized)
-}
+internal fun formatDbSigned(v: Float): String = formatSignedDbValue(v)
 
 /**
  * Interactive Material 3 Expressive 77-bin Hybrid-QMF Complex Equalizer canvas.
@@ -319,10 +316,7 @@ fun ComplexEqEditorCanvas(
             .coerceIn(ComplexEqEngine.MIN_FREQ_HZ, ComplexEqEngine.MAX_FREQ_HZ)
     }
 
-    fun formatFreqShort(hz: Float): String = when {
-        hz >= 1000f -> "${"%.1f".format(java.util.Locale.US, hz / 1000f)} kHz"
-        else -> "${hz.roundToInt()} Hz"
-    }
+    fun formatFreqShort(hz: Float): String = formatFrequencyValue(hz)
 
     // Precompute QMF bin x-fractions on log scale (bins 0..76)
     val binXFracs = remember {

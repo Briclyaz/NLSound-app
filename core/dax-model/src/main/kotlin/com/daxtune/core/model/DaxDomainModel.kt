@@ -129,16 +129,20 @@ data class RawParamEntry(
     val attributes: Map<String, String> = emptyMap()
 )
 
+private fun Map<String, RawParamEntry>.booleanParam(tag: String, default: Boolean): Boolean =
+    this[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+
+private fun Map<String, RawParamEntry>.intParam(tag: String, default: Int): Int =
+    this[tag]?.value?.toIntOrNull() ?: default
+
 data class ProfileEndpoint(
     val endpointId: String, // e.g. "speaker", "headphone", "other"
     val selectedIeqPresetId: Int?,
     val params: Map<String, RawParamEntry>
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 }
 
 data class DaxProfile(
@@ -149,11 +153,9 @@ data class DaxProfile(
     val endpoints: Map<String, ProfileEndpoint>,
     val selectedIeqPresetId: Int? = null
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 }
 
 data class DeviceTuningRef(
@@ -175,11 +177,9 @@ data class DaxTuning(
     /** Flattened mix_matrix ints from `<output-mode><mix_matrix><element value="..."/>` for live `dom`. */
     val outputMixMatrix: List<Int> = emptyList()
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 
     fun getIntList(tag: String): List<Int> =
         params[tag]?.value?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()

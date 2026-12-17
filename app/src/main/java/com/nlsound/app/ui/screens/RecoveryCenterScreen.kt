@@ -54,6 +54,7 @@ import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.DaxStatTile
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -282,24 +283,36 @@ fun RecoveryCenterScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SafetyStatTile(
+                        DaxStatTile(
                             value = if (backup.stockFileCount > 0) backup.stockFileCount.toString() else "—",
                             label = stringResource(R.string.recovery_stat_originals),
-                            accentColor = if (backup.stockFileCount > 0) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                            valueColor = if (backup.stockFileCount > 0) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                            valueStyle = MaterialTheme.typography.titleMedium,
+                            valueWeight = FontWeight.ExtraBold,
+                            shape = MaterialTheme.shapes.large,
+                            verticalPadding = 10.dp,
                             modifier = Modifier.weight(1f),
                         )
                         if (showDolbyRecovery) {
-                            SafetyStatTile(
+                            DaxStatTile(
                                 value = stringResource(if (goldenReady) R.string.recovery_stat_saved else R.string.recovery_stat_none),
                                 label = "Dolby",
-                                accentColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                                valueColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                                valueStyle = MaterialTheme.typography.titleMedium,
+                                valueWeight = FontWeight.ExtraBold,
+                                shape = MaterialTheme.shapes.large,
+                                verticalPadding = 10.dp,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        SafetyStatTile(
+                        DaxStatTile(
                             value = uiState.history.size.toString(),
                             label = stringResource(R.string.recovery_stat_points),
-                            accentColor = MaterialTheme.colorScheme.primary,
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            valueStyle = MaterialTheme.typography.titleMedium,
+                            valueWeight = FontWeight.ExtraBold,
+                            shape = MaterialTheme.shapes.large,
+                            verticalPadding = 10.dp,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -744,41 +757,6 @@ fun RecoveryCenterScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SafetyStatTile(
-    value: String,
-    label: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

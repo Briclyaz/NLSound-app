@@ -40,6 +40,8 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.infographics.BassEnhancerCanvas
 import com.nlsound.app.ui.infographics.EqualizerCardHeader
 import com.nlsound.app.ui.components.DaxSectionCard
+import com.nlsound.app.ui.components.DaxSwitchRow
+import com.nlsound.app.ui.infographics.formatSignedDbValue
 import com.nlsound.app.ui.components.DaxSliderRow
 import com.nlsound.app.ui.components.rememberAppHaptics
 import java.util.Locale
@@ -65,7 +67,7 @@ private const val BE_EX_MAX_HZ = 500
  * not flip between locales.
  */
 internal fun formatSignedDbText(db: Float): String =
-    String.format(Locale.US, if (db > 0f) "%+.1f" else "%.1f", db)
+    formatSignedDbValue(db)
 
 @Composable
 fun BassEnhancerSection(
@@ -227,37 +229,18 @@ fun BassEnhancerSection(
 
         Spacer(Modifier.height(4.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .toggleable(
-                    value = extractionEnabled,
-                    enabled = !bassLocked,
-                    role = Role.Switch
-                ) { next ->
-                    haptics.toggle(next)
-                    controller.updateTuningParam(
-                        selectedTuning.name, BE_TAG_EX_ENABLE, next.toString()
-                    )
-                }
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.dsp_bass_extraction_title),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = extractionEnabled,
-                onCheckedChange = null,
-                enabled = !bassLocked
-            )
-        }
+        DaxSwitchRow(
+            title = stringResource(R.string.dsp_bass_extraction_title),
+            checked = extractionEnabled,
+            enabled = !bassLocked,
+            modifier = Modifier.padding(vertical = 4.dp),
+            toggleRowOnClick = true,
+            onCheckedChange = { next ->
+                controller.updateTuningParam(
+                    selectedTuning.name, BE_TAG_EX_ENABLE, next.toString()
+                )
+            },
+        )
 
         AnimatedVisibility(
             visible = extractionEnabled,

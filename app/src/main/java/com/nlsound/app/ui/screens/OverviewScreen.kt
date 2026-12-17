@@ -35,7 +35,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +56,8 @@ import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppIcons
+import com.nlsound.app.ui.components.DaxStatTile
+import com.nlsound.app.ui.components.OverviewCardHeader
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -116,7 +117,6 @@ fun OverviewScreen(
     val activeCount = uiState.activeConfig.activeCount
     val showDolbyCard = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
 
-    var showQuickEditor by rememberSaveable { mutableStateOf(false) }
     var showCustomizeSheet by rememberSaveable { mutableStateOf(false) }
     var integrityPillDismissed by rememberSaveable { mutableStateOf(false) }
 
@@ -127,9 +127,6 @@ fun OverviewScreen(
         }
     }
 
-    if (showQuickEditor) {
-        DolbyQuickToggleSheet(dax, onDismiss = { showQuickEditor = false })
-    }
     if (showCustomizeSheet) {
         OverviewCustomizeSheet(
             activeCards = uiState.overviewCards,
@@ -378,7 +375,6 @@ fun OverviewScreen(
                                 dax = dax,
                                 dolbyHealth = dolbyHealth,
                                 onOpenDolbyStudio = onOpenDolbyStudio,
-                                onOpenQuickEditor = { showQuickEditor = true },
                                 modifier = itemMod,
                             )
                         }
@@ -660,7 +656,6 @@ private fun OverviewDolbyCard(
     dax: DaxTuneStateHolder,
     dolbyHealth: com.nlsound.core.root.DolbyHealthReport,
     onOpenDolbyStudio: () -> Unit,
-    onOpenQuickEditor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalStatusPalette.current
@@ -760,19 +755,6 @@ private fun OverviewDolbyCard(
                     text = if (isBroken || isAbsent) stringResource(R.string.dax_open_diagnostics)
                     else stringResource(R.string.overview_open_dolby_studio),
                     style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-
-        if (dax.isDolbyDetected && !isBroken && !isAbsent && dax.workingDocument != null) {
-            TextButton(
-                onClick = { haptics.click(); onOpenQuickEditor() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(AppIcons.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(
-                    text = stringResource(R.string.dax_quick_editor_open),
-                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
         }
@@ -925,47 +907,27 @@ private fun OverviewActiveTweaksCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onOpenSystemTuning,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                TonalIconContainer(
-                    icon = AppIcons.Tune,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    size = 38.dp,
-                    iconSize = 18.dp,
+        OverviewCardHeader(
+            icon = AppIcons.Tune,
+            title = stringResource(R.string.overview_card_tweaks_title),
+            subtitle = if (pending > 0) {
+                stringResource(R.string.tuning_pending_title, pending)
+            } else {
+                stringResource(R.string.overview_card_tweaks_live_sub, cfg.activeCount)
+            },
+            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            subtitleColor = if (pending > 0) palette.warn else MaterialTheme.colorScheme.onSurfaceVariant,
+            subtitleMaxLines = Int.MAX_VALUE,
+            trailing = {
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = stringResource(R.string.overview_card_tweaks_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (pending > 0) {
-                            stringResource(R.string.tuning_pending_title, pending)
-                        } else {
-                            stringResource(R.string.overview_card_tweaks_live_sub, cfg.activeCount)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (pending > 0) palette.warn else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Icon(
-                imageVector = AppIcons.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+            },
+        )
 
         Spacer(Modifier.height(10.dp))
 
@@ -1008,46 +970,23 @@ private fun OverviewAudioFlingerCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onOpenDiagnostics,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                TonalIconContainer(
-                    icon = AppIcons.Diagnostics,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    size = 38.dp,
-                    iconSize = 18.dp,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = stringResource(R.string.overview_card_af_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = primary?.rawDeviceLabel?.ifBlank { primary.outputDevice.name }
-                            ?: stringResource(R.string.diag_af_unavailable),
-                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            val (badgeText, badgeFg, badgeBg) = when {
-                af.isResampling -> Triple(stringResource(R.string.pipeline_verdict_resampling), palette.warn, palette.warnContainer)
-                primary?.isActive == true -> Triple(stringResource(R.string.pipeline_verdict_active), palette.ok, palette.okContainer)
-                else -> Triple(stringResource(R.string.pipeline_verdict_idle), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
-            }
-            StatusPill(text = badgeText, color = badgeFg, containerColor = badgeBg)
+        val (badgeText, badgeFg, badgeBg) = when {
+            af.isResampling -> Triple(stringResource(R.string.pipeline_verdict_resampling), palette.warn, palette.warnContainer)
+            primary?.isActive == true -> Triple(stringResource(R.string.pipeline_verdict_active), palette.ok, palette.okContainer)
+            else -> Triple(stringResource(R.string.pipeline_verdict_idle), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
         }
+        OverviewCardHeader(
+            icon = AppIcons.Diagnostics,
+            title = stringResource(R.string.overview_card_af_title),
+            subtitle = primary?.rawDeviceLabel?.ifBlank { primary.outputDevice.name }
+                ?: stringResource(R.string.diag_af_unavailable),
+            iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            subtitleMono = true,
+            trailing = {
+                StatusPill(text = badgeText, color = badgeFg, containerColor = badgeBg)
+            },
+        )
 
         if (primary != null) {
             Spacer(Modifier.height(12.dp))
@@ -1055,17 +994,17 @@ private fun OverviewAudioFlingerCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OverviewMetricTile(
+                DaxStatTile(
                     value = primary.halSampleRateHz?.let { "${it / 1000f} kHz" } ?: "—",
                     label = stringResource(R.string.diag_af_hal_rate),
                     modifier = Modifier.weight(1f),
                 )
-                OverviewMetricTile(
+                DaxStatTile(
                     value = primary.halFormatLabel.ifBlank { primary.halFormatRaw.ifBlank { "—" } },
                     label = stringResource(R.string.diag_af_hal_format),
                     modifier = Modifier.weight(1f),
                 )
-                OverviewMetricTile(
+                DaxStatTile(
                     value = primary.latencyMs?.let { "$it ms" } ?: "—",
                     label = stringResource(R.string.diag_af_latency),
                     modifier = Modifier.weight(1f),
@@ -1098,39 +1037,7 @@ private fun OverviewAudioFlingerCard(
     }
 }
 
-@Composable
-private fun OverviewMetricTile(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.tabularMono(),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
+
 
 @Composable
 private fun OverviewHardwareStackCard(
@@ -1150,47 +1057,24 @@ private fun OverviewHardwareStackCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onOpenDiagnostics,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                TonalIconContainer(
-                    icon = AppIcons.Memory,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    size = 38.dp,
-                    iconSize = 18.dp,
+        OverviewCardHeader(
+            icon = AppIcons.Memory,
+            title = stringResource(R.string.overview_card_hw_title),
+            subtitle = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
+                .filter { it.isNotBlank() && it != "Android " && it != "UNKNOWN" }
+                .joinToString(" · "),
+            iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            subtitleMono = true,
+            trailing = {
+                StatusPill(
+                    text = rootLabel,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    mono = true,
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = stringResource(R.string.overview_card_hw_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
-                            .filter { it.isNotBlank() && it != "Android " && it != "UNKNOWN" }
-                            .joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            StatusPill(
-                text = rootLabel,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                mono = true,
-            )
-        }
+            },
+        )
 
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

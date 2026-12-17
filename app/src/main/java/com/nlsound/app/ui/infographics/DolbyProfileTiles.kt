@@ -35,10 +35,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
-import androidx.compose.material3.SheetValue
+import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -330,11 +329,10 @@ fun DolbyRouteAndProfileSelector(
     }
 
     if (showTuningSheet) {
-        val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+        val sheetState = rememberDaxModalSheetState()
         DaxPredictiveModalSheet(
             onDismissRequest = { showTuningSheet = false },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp),
