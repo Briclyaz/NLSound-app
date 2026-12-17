@@ -833,4 +833,36 @@
   <string name="settings_predictive_back_scrim_desc">Показывать затемнение за уходящим экраном.</string>
   <string name="settings_predictive_back_full_screen_swipe">Свайп между разделами</string>
   <string name="settings_predictive_back_full_screen_swipe_desc">Переключать соседние разделы свайпом по экрану.</string>
+    <string name="tweak_inspect_status_active">Применён в системе</string>
+    <string name="tweak_inspect_status_staged">Выбран в черновике</string>
+    <string name="tweak_inspect_status_preview">Предпросмотр · выключен</string>
+    <string name="tweak_inspect_loading">Анализируем системные файлы…</string>
+    <string name="tweak_inspect_empty">На этой прошивке данный твик не требует изменения файлов или системных свойств.</string>
+    <string name="tweak_inspect_tap_diff_hint">Нажмите, чтобы открыть diff</string>
+    <string name="tweak_inspect_action_enable">Включить в черновик</string>
+    <string name="tweak_inspect_action_disable">Убрать из черновика</string>
+
+    <string name="onboarding_skip">Пропустить</string>
+    <string name="onboarding_next">Далее</string>
+    <string name="onboarding_finish">Начать работу</string>
+    <string name="onboarding_welcome_title">Добро пожаловать в NLSound</string>
+    <string name="onboarding_welcome_subtitle">Нативная студия настройки звука — логичное перерождение модуля briclyaz/nlsound.</string>
+    <string name="onboarding_choose_language">Язык интерфейса</string>
+    <string name="onboarding_hw_title">Проверка аудиожелеза</string>
+    <string name="onboarding_hw_subtitle">NLSound автоматически определил кодек, усилитель, Dolby Atmos и системные аудиоконфиги вашего устройства.</string>
+    <string name="onboarding_hw_verified">Готово</string>
+    <string name="onboarding_hw_codec">Аудиокодек</string>
+    <string name="onboarding_hw_amp">Усилитель</string>
+    <string name="onboarding_hw_integrated">Встроенный</string>
+    <string name="onboarding_hw_dolby_yes">Обнаружен</string>
+    <string name="onboarding_hw_dolby_no">Не найден</string>
+    <string name="onboarding_hw_configs">Аудиоконфиги</string>
+    <string name="onboarding_hw_configs_val">%1$d XML · %2$d ACDB</string>
+    <string name="onboarding_hw_root">Root-движок</string>
+    <string name="onboarding_theme_title">Оформление и цвета</string>
+    <string name="onboarding_theme_subtitle">Выберите цветовую палитру Material 3 и режим отображения.</string>
+    <string name="onboarding_ready_title">Всё готово</string>
+    <string name="onboarding_ready_subtitle">Железо проверено, можно безопасно приступать к настройке звука.</string>
+    <string name="settings_onboarding_title">Мастер настройки</string>
+    <string name="settings_onboarding_subtitle">Повторно открыть выбор языка, проверку железа и темы</string>
 </resources>

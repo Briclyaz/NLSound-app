@@ -35,13 +35,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -88,9 +88,9 @@ fun AboutScreen(
 
     val tapSpin = remember { Animatable(0f) }
 
-    val ambientRotation = if (animationsEnabled) {
+    val ambientRotationState: State<Float>? = if (animationsEnabled) {
         val infiniteTransition = rememberInfiniteTransition(label = "brandCookieSpin")
-        val angle by infiniteTransition.animateFloat(
+        infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -99,9 +99,8 @@ fun AboutScreen(
             ),
             label = "cookieAngle",
         )
-        angle
     } else {
-        0f
+        null
     }
 
     fun openUrl(url: String) {
@@ -170,7 +169,9 @@ fun AboutScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .rotate(ambientRotation + tapSpin.value)
+                                    .graphicsLayer {
+                                        rotationZ = (ambientRotationState?.value ?: 0f) + tapSpin.value
+                                    }
                                     .clip(expressiveBrandMonogramShape())
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                             )

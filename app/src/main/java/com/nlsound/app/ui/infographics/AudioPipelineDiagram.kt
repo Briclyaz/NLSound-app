@@ -39,7 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.LocalTabActive
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AudioOutputDeviceType
@@ -62,8 +64,11 @@ fun AudioPipelineDiagramCard(
 ) {
     val palette = LocalStatusPalette.current
 
-    // Only run the infinite pulse when audio is actively streaming; read inside Canvas draw scope for 0 recompositions.
-    val pulseState: State<Float>? = if (snapshot.isPlaying) {
+    val tabActive = LocalTabActive.current
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+
+    // Only run the infinite pulse when visible and actively streaming; read inside Canvas draw scope for 0 recompositions.
+    val pulseState: State<Float>? = if (snapshot.isPlaying && tabActive && animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "pipelineTreePulse")
         transition.animateFloat(
             initialValue = 0f,

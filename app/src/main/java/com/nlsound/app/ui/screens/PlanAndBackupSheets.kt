@@ -1,17 +1,14 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -28,9 +25,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -226,181 +223,282 @@ private fun ApplyReviewPhase(
             }
         }
 
-        // Scrollable middle area so action buttons stay comfortably pinned at thumb height
-        Column(
+        // Lazy scrollable middle area prevents Measure/Layout spikes when inspecting many XML diffs
+        val techChevronRotation by animateFloatAsState(
+            targetValue = if (showTechDiff) 180f else 0f,
+            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
+            label = "planTechChevron",
+        )
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (plan.warnings.isNotEmpty()) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = palette.warnContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                item(key = "warnings") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = palette.warnContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        plan.warnings.forEach { warning ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Warning,
-                                    contentDescription = null,
-                                    tint = palette.warn,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(15.dp),
-                                )
-                                Text(
-                                    text = warning,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            plan.warnings.forEach { warning ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Icon(
+                                        imageVector = AppIcons.Warning,
+                                        contentDescription = null,
+                                        tint = palette.warn,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(15.dp),
+                                    )
+                                    Text(
+                                        text = warning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Human-readable tweak change cards (Before -> After)
             if (changes.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    changes.forEach { item ->
-                        TweakChangeCard(item = item)
-                    }
+                items(changes, key = { "chg_${it.title}" }) { item ->
+                    TweakChangeCard(item = item)
                 }
             } else {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.plan_review_friendly_summary, totalTouchPoints),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
-                }
-            }
-
-            // Subtle auto-backup reassurance line
-            if (plan.fileChanges.any { it.action != "REMOVED_OVERLAY" }) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Shield,
-                        contentDescription = null,
-                        tint = palette.ok,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.plan_auto_backup_note),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // Optional Technical Diff accordion (collapsible for regular users, openable by anyone)
-            val techChevronRotation by animateFloatAsState(
-                targetValue = if (showTechDiff) 180f else 0f,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
-                label = "planTechChevron",
-            )
-            Surface(
-                onClick = {
-                    haptics.click()
-                    showTechDiff = !showTechDiff
-                },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (showTechDiff) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Code,
-                        contentDescription = null,
-                        tint = if (showTechDiff) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                item(key = "friendly_summary") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
-                            text = stringResource(R.string.plan_tech_diff_toggle),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = stringResource(R.string.plan_review_friendly_summary, totalTouchPoints),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+
+            if (plan.fileChanges.any { it.action != "REMOVED_OVERLAY" }) {
+                item(key = "backup_note") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Shield,
+                            contentDescription = null,
+                            tint = palette.ok,
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = stringResource(
-                                R.string.plan_review_summary,
-                                plan.fileChanges.size,
-                                plan.propChanges.size,
-                                plan.alsaChanges.size + plan.sysfsChanges.size,
-                            ),
-                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            text = stringResource(R.string.plan_auto_backup_note),
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Icon(
-                        imageVector = AppIcons.ChevronDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(techChevronRotation),
-                    )
                 }
             }
 
-            AnimatedVisibility(
-                visible = showTechDiff,
-                enter = if (animationsEnabled) {
-                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()) +
-                        fadeIn(MaterialTheme.motionScheme.fastEffectsSpec<Float>())
-                } else {
-                    fadeIn(snap<Float>())
-                },
-                exit = if (animationsEnabled) {
-                    shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()) +
-                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec<Float>())
-                } else {
-                    fadeOut(snap<Float>())
-                },
-            ) {
-                TechnicalDiffSection(
-                    plan = plan,
-                    expandedFilePath = expandedFilePath,
-                    onToggleFile = { path ->
-                        haptics.tick()
-                        expandedFilePath = if (expandedFilePath == path) null else path
+            item(key = "tech_diff_toggle") {
+                Surface(
+                    onClick = {
+                        haptics.click()
+                        showTechDiff = !showTechDiff
                     },
-                )
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (showTechDiff) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        },
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Code,
+                            contentDescription = null,
+                            tint = if (showTechDiff) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = stringResource(R.string.plan_tech_diff_toggle),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.plan_review_summary,
+                                    plan.fileChanges.size,
+                                    plan.propChanges.size,
+                                    plan.alsaChanges.size + plan.sysfsChanges.size,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = AppIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(techChevronRotation),
+                        )
+                    }
+                }
+            }
+
+            if (showTechDiff) {
+                items(plan.fileChanges, key = { "fc_${it.originalPath}" }) { fc ->
+                    val expanded = expandedFilePath == fc.originalPath
+                    Surface(
+                        onClick = {
+                            haptics.tick()
+                            expandedFilePath = if (expanded) null else fc.originalPath
+                        },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = fc.originalPath,
+                                    style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = if (expanded) 3 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(
+                                    text = fc.action,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    mono = true,
+                                )
+                            }
+                            if (expanded && fc.unifiedDiff.isNotBlank()) {
+                                ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 45)
+                            }
+                        }
+                    }
+                }
+
+                if (plan.propChanges.isNotEmpty()) {
+                    item(key = "props_block") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.plan_section_props, plan.propChanges.size),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                plan.propChanges.forEach { p ->
+                                    Text(
+                                        text = "${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
+                    item(key = "runtime_block") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.plan_section_runtime, plan.alsaChanges.size + plan.sysfsChanges.size),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                plan.alsaChanges.forEach { a ->
+                                    Text(
+                                        text = "ALSA ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                plan.sysfsChanges.forEach { s ->
+                                    Text(
+                                        text = "sysfs ${s.path.substringAfterLast('/')}: ${s.beforeValue ?: "∅"} → ${s.afterValue ?: "∅"}",
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (plan.packageChanges.isNotEmpty()) {
+                    item(key = "packages_block") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.plan_section_packages, plan.packageChanges.size),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                plan.packageChanges.forEach { pkg ->
+                                    Text(
+                                        text = "${pkg.packageName}: ${if (pkg.disabledAfter) "DISABLE" else "ENABLE"}",
+                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -524,131 +622,6 @@ private fun TweakChangeCard(item: TweakChangeItem) {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TechnicalDiffSection(
-    plan: PatchPlan,
-    expandedFilePath: String?,
-    onToggleFile: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        plan.fileChanges.forEach { fc ->
-            val expanded = expandedFilePath == fc.originalPath
-            Surface(
-                onClick = { onToggleFile(fc.originalPath) },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = fc.originalPath,
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = if (expanded) 3 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(
-                            text = fc.action,
-                            color = MaterialTheme.colorScheme.primary,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            mono = true,
-                        )
-                    }
-                    if (expanded && fc.unifiedDiff.isNotBlank()) {
-                        ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 45)
-                    }
-                }
-            }
-        }
-
-        if (plan.propChanges.isNotEmpty()) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.plan_section_props, plan.propChanges.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    plan.propChanges.forEach { p ->
-                        Text(
-                            text = "${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.plan_section_runtime, plan.alsaChanges.size + plan.sysfsChanges.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    plan.alsaChanges.forEach { a ->
-                        Text(
-                            text = "ALSA ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    plan.sysfsChanges.forEach { s ->
-                        Text(
-                            text = "sysfs ${s.path.substringAfterLast('/')}: ${s.beforeValue ?: "∅"} → ${s.afterValue ?: "∅"}",
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (plan.packageChanges.isNotEmpty()) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = stringResource(R.string.plan_section_packages, plan.packageChanges.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    plan.packageChanges.forEach { pkg ->
-                        Text(
-                            text = "${pkg.packageName}: ${if (pkg.disabledAfter) "DISABLE" else "ENABLE"}",
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

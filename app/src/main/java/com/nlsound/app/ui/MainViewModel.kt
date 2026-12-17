@@ -25,6 +25,7 @@ import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
+import com.nlsound.core.audio.EffectsPolicyOption
 import com.nlsound.core.audio.InfographicMath
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.ProfileSerializer
@@ -142,9 +143,38 @@ data class ApplyFlowState(
     val errorText: String? = null,
 )
 
+enum class TweakInspectId {
+    DRC_LIMITERS,
+    SAFE_VOLUME_AAC_DRC,
+    PAL_POWER_THROTTLING,
+    HAL_HIFI_OFFLOAD,
+    HPF_4HZ,
+    HEADPHONE_ANALOG_HIFI,
+    BLUETOOTH_OPTIMIZATION,
+    USB_DAC_MIC_FIX,
+    DISABLE_SPATIALIZER,
+    DISABLE_OEM_EFFECTS,
+    AAUDIO_MMAP,
+    HIFI_DIRECT_PATH,
+    DIRECT_PCM_ROUTING,
+    DISABLE_ALL_EFFECTS,
+    BUILDPROP_RESAMPLER,
+    HARDWARE_TINYMIX,
+    VENDOR_FEATURES,
+}
+
+data class TweakInspectionState(
+    val tweakId: TweakInspectId,
+    val isLoading: Boolean = true,
+    val isActiveInSystem: Boolean = false,
+    val isEnabledInDraft: Boolean = false,
+    val plan: PatchPlan? = null,
+)
+
 data class AppUiState(
     val isInitializing: Boolean = true,
     val splashStage: SplashStage = SplashStage.CHECKING_ROOT,
+    val showOnboarding: Boolean = false,
     val isScanningHardware: Boolean = false,
     val isApplying: Boolean = false,
     val isBuildingPlan: Boolean = false,
@@ -157,6 +187,7 @@ data class AppUiState(
     val draftConfig: TweakConfig = TweakConfig(),
     val pendingPlan: PatchPlan? = null,
     val applyFlow: ApplyFlowState? = null,
+    val inspectedTweak: TweakInspectionState? = null,
     val diagnostics: DiagnosticsSnapshot = DiagnosticsSnapshot(),
     val history: List<AuditTransactionDetail> = emptyList(),
     val publicBackupStatus: PublicBackupStatus = PublicBackupStatus(),
@@ -191,6 +222,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var livePipelineJob: Job? = null
     private var playbackCallbackDebounceJob: Job? = null
     private var planDebounceJob: Job? = null
+    private var inspectTweakJob: Job? = null
     private var cachedPrePatchedAcdbName: String? = null
     private var cachedPrePatchedAcdb: Map<String, ByteArray> = emptyMap()
     private val stockBytesCache = ConcurrentHashMap<String, ByteArray>()
@@ -268,7 +300,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prefs.edit().putString("language_tag", resolvedLang).apply()
         }
         val savedCards = parseOverviewCards(prefs.getString("overview_cards", null))
+        val onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
         return AppUiState(
+            showOnboarding = !onboardingCompleted,
             themeMode = theme,
             themePreset = preset,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
@@ -1276,11 +1310,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(overviewCards = DEFAULT_OVERVIEW_CARDS) }
     }
 
+    fun completeOnboarding() {
+        prefs.edit().putBoolean("onboarding_completed", true).apply()
+        _uiState.update { it.copy(showOnboarding = false) }
+    }
+
+    fun openOnboarding() {
+        _uiState.update { it.copy(showOnboarding = true) }
+    }
+
+    fun inspectTweak(tweakId: TweakInspectId) {
+        inspectTweakJob?.cancel()
+        val st = _uiState.value
+        val activeFlag = isTweakFlagActive(st.activeConfig, tweakId)
+        val draftFlag = isTweakFlagActive(st.draftConfig, tweakId)
+        _uiState.update {
+            it.copy(
+                inspectedTweak = TweakInspectionState(
+                    tweakId = tweakId,
+                    isLoading = true,
+                    isActiveInSystem = activeFlag,
+                    isEnabledInDraft = draftFlag,
+                    plan = null,
+                ),
+            )
+        }
+        inspectTweakJob = viewModelScope.launch {
+            val meta = withContext(Dispatchers.IO) { container.baselineStore.loadMeta(backend) }
+            val isolatedTarget = buildIsolatedTweakTarget(tweakId).sanitizedForHardware(st.hardware, expertMode = true)
+            val plan = withContext(Dispatchers.Default) {
+                container.patchPlanner.buildPlan(
+                    hw = st.hardware,
+                    previousConfig = TweakConfig(),
+                    targetConfig = isolatedTarget,
+                    baselineMeta = meta,
+                    expertMode = true,
+                    prePatchedAcdbFiles = emptyMap(),
+                    stockReader = ::readCachedStockBytes,
+                )
+            }
+            _uiState.update { cur ->
+                val curInspect = cur.inspectedTweak
+                if (curInspect?.tweakId != tweakId) cur
+                else cur.copy(
+                    inspectedTweak = curInspect.copy(
+                        isLoading = false,
+                        isActiveInSystem = isTweakFlagActive(cur.activeConfig, tweakId),
+                        isEnabledInDraft = isTweakFlagActive(cur.draftConfig, tweakId),
+                        plan = plan,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun closeTweakInspector() {
+        inspectTweakJob?.cancel()
+        _uiState.update { it.copy(inspectedTweak = null) }
+    }
+
+    fun toggleInspectedTweak(tweakId: TweakInspectId) {
+        val nextEnabled = !isTweakFlagActive(_uiState.value.draftConfig, tweakId)
+        updateDraft { cfg -> applyTweakFlag(cfg, tweakId, nextEnabled) }
+        _uiState.update { cur ->
+            val curInspect = cur.inspectedTweak
+            if (curInspect?.tweakId != tweakId) cur
+            else cur.copy(
+                inspectedTweak = curInspect.copy(
+                    isEnabledInDraft = isTweakFlagActive(cur.draftConfig, tweakId),
+                ),
+            )
+        }
+    }
+
+    private fun isTweakFlagActive(cfg: TweakConfig, id: TweakInspectId): Boolean = when (id) {
+        TweakInspectId.DRC_LIMITERS -> cfg.disableLimitersAndDrc
+        TweakInspectId.SAFE_VOLUME_AAC_DRC -> cfg.bypassSafeVolumeAndAacDrc
+        TweakInspectId.PAL_POWER_THROTTLING -> cfg.disablePalPowerThrottling
+        TweakInspectId.HAL_HIFI_OFFLOAD -> cfg.enableHalHifiAndOffload
+        TweakInspectId.HPF_4HZ -> cfg.headphoneHpf4Hz
+        TweakInspectId.HEADPHONE_ANALOG_HIFI -> cfg.headphoneAnalogHifi
+        TweakInspectId.BLUETOOTH_OPTIMIZATION -> cfg.bluetoothOptimization
+        TweakInspectId.USB_DAC_MIC_FIX -> cfg.usbDacMicFix
+        TweakInspectId.DISABLE_SPATIALIZER -> cfg.effectiveDisableSpatializer
+        TweakInspectId.DISABLE_OEM_EFFECTS -> cfg.effectiveDisableOemEffects
+        TweakInspectId.AAUDIO_MMAP -> cfg.aaudioMmapLowLatency
+        TweakInspectId.HIFI_DIRECT_PATH -> cfg.hifiDirectPathProps
+        TweakInspectId.DIRECT_PCM_ROUTING -> cfg.directPcmRouting
+        TweakInspectId.DISABLE_ALL_EFFECTS -> cfg.isDisableAllEffects
+        TweakInspectId.BUILDPROP_RESAMPLER -> cfg.buildPropEngineTweaks
+        TweakInspectId.HARDWARE_TINYMIX -> cfg.hardwareTinymixTweaks
+        TweakInspectId.VENDOR_FEATURES -> cfg.unlockVendorFeatures
+    }
+
+    private fun buildIsolatedTweakTarget(id: TweakInspectId): TweakConfig =
+        applyTweakFlag(TweakConfig(), id, true)
+
+    private fun applyTweakFlag(cfg: TweakConfig, id: TweakInspectId, on: Boolean): TweakConfig = when (id) {
+        TweakInspectId.DRC_LIMITERS -> cfg.copy(disableLimitersAndDrc = on)
+        TweakInspectId.SAFE_VOLUME_AAC_DRC -> cfg.copy(bypassSafeVolumeAndAacDrc = on)
+        TweakInspectId.PAL_POWER_THROTTLING -> cfg.copy(disablePalPowerThrottling = on)
+        TweakInspectId.HAL_HIFI_OFFLOAD -> cfg.copy(enableHalHifiAndOffload = on)
+        TweakInspectId.HPF_4HZ -> cfg.copy(headphoneHpf4Hz = on)
+        TweakInspectId.HEADPHONE_ANALOG_HIFI -> cfg.copy(headphoneAnalogHifi = on)
+        TweakInspectId.BLUETOOTH_OPTIMIZATION -> cfg.copy(bluetoothOptimization = on)
+        TweakInspectId.USB_DAC_MIC_FIX -> cfg.copy(usbDacMicFix = on)
+        TweakInspectId.DISABLE_SPATIALIZER -> cfg.copy(
+            disableSpatializer = on,
+            effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
+        )
+        TweakInspectId.DISABLE_OEM_EFFECTS -> cfg.copy(
+            disableOemEffects = on,
+            effectsPolicy = if (!on && cfg.effectsPolicy == EffectsPolicyOption.PARTIAL) EffectsPolicyOption.STOCK else cfg.effectsPolicy,
+        )
+        TweakInspectId.AAUDIO_MMAP -> cfg.copy(aaudioMmapLowLatency = on)
+        TweakInspectId.HIFI_DIRECT_PATH -> cfg.copy(hifiDirectPathProps = on)
+        TweakInspectId.DIRECT_PCM_ROUTING -> cfg.copy(directPcmRouting = on)
+        TweakInspectId.DISABLE_ALL_EFFECTS -> cfg.copy(
+            effectsPolicy = if (on) EffectsPolicyOption.DISABLE_ALL else EffectsPolicyOption.STOCK,
+        )
+        TweakInspectId.BUILDPROP_RESAMPLER -> cfg.copy(buildPropEngineTweaks = on)
+        TweakInspectId.HARDWARE_TINYMIX -> cfg.copy(hardwareTinymixTweaks = on)
+        TweakInspectId.VENDOR_FEATURES -> cfg.copy(unlockVendorFeatures = on)
+    }
+
     override fun onCleared() {
         pollingJob?.cancel()
         livePipelineJob?.cancel()
         playbackCallbackDebounceJob?.cancel()
         planDebounceJob?.cancel()
+        inspectTweakJob?.cancel()
         runCatching {
             audioManager?.unregisterAudioPlaybackCallback(playbackCallback)
             audioManager?.unregisterAudioDeviceCallback(deviceCallback)

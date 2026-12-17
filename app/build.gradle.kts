@@ -134,6 +134,7 @@ androidComponents {
 composeCompiler {
     includeSourceInformation = false
     includeTraceMarkers = false
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
 }
 
 kotlin {

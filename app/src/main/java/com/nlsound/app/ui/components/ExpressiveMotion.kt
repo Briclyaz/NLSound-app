@@ -14,9 +14,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
+
+/**
+ * True only when the hosting tab/screen is visible and not obscured by a blocking modal sheet.
+ * Infinite ambient animations check this to avoid burning 120fps frames off-screen.
+ */
+val LocalTabActive = compositionLocalOf { true }
 
 @Composable
 fun rememberSystemAnimationsEnabled(): Boolean {

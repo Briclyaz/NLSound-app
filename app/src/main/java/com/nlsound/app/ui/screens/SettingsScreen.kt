@@ -1,15 +1,6 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,11 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.BuildConfig
@@ -67,15 +49,15 @@ import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.ThemeStudioCard
+import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
-import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.previewColorsFor
 
 @Composable
 fun SettingsScreen(
@@ -90,17 +72,11 @@ fun SettingsScreen(
     onExportSystemProfile: () -> Unit,
     onImportSystemProfile: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenOnboarding: () -> Unit = {},
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
     var showExpertConfirmDialog by remember { mutableStateOf(false) }
-
-    val previewDark = when (uiState.themeMode) {
-        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-        AppThemeMode.LIGHT -> false
-        AppThemeMode.DARK, AppThemeMode.OLED -> true
-    }
-    val previewOled = uiState.themeMode == AppThemeMode.OLED
 
     if (showExpertConfirmDialog) {
         AppAdaptiveDialog(
@@ -125,60 +101,28 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 1. Material 3 Color Palette Picker (Android 16 3-tone swatch discs)
+            // 1. Unified Theme & Color Studio (live mini-preview + 2x3 palette grid + mode selector)
             item(key = "theme_studio") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(
                         title = stringResource(R.string.settings_theme_studio_title),
                         subtitle = stringResource(R.string.settings_theme_studio_subtitle),
                     )
-
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(AppThemePreset.entries, key = { it.name }) { preset ->
-                            PaletteSwatchCard(
-                                preset = preset,
-                                selected = preset == uiState.themePreset,
-                                isDark = previewDark,
-                                isOled = previewOled,
-                                onSelect = {
-                                    haptics.click()
-                                    onSetThemePreset(preset)
-                                },
-                            )
-                        }
-                    }
+                    ThemeStudioCard(
+                        themeMode = uiState.themeMode,
+                        themePreset = uiState.themePreset,
+                        onSetThemeMode = onSetThemeMode,
+                        onSetThemePreset = onSetThemePreset,
+                    )
                 }
             }
 
-            // 2. Display, Language & Haptics
+            // 2. Language & Haptics
             item(key = "appearance") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeader(title = stringResource(R.string.settings_appearance_title))
                     ExpressiveSegmentedColumn {
                         ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                            Text(
-                                text = stringResource(R.string.settings_theme_label),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            val themeModes = listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.OLED)
-                            ExpressiveConnectedToggleGroup(
-                                options = listOf(
-                                    stringResource(R.string.settings_theme_system),
-                                    stringResource(R.string.settings_theme_light),
-                                    stringResource(R.string.settings_theme_dark),
-                                    stringResource(R.string.settings_theme_oled),
-                                ),
-                                selectedIndex = themeModes.indexOf(uiState.themeMode).coerceAtLeast(0),
-                                onSelected = { idx -> onSetThemeMode(themeModes[idx]) },
-                                height = 40.dp,
-                            )
-                        }
-
-                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
                             Text(
                                 text = stringResource(R.string.settings_language_label),
                                 style = MaterialTheme.typography.titleSmall,
@@ -406,13 +350,59 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. About
+            // 6. Setup Wizard & About
             item(key = "more") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeader(title = stringResource(R.string.settings_more_title))
                     ExpressiveSegmentedColumn {
                         ExpressiveSegmentedItem(
-                            position = SegmentedPosition.SINGLE,
+                            position = SegmentedPosition.FIRST,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = {
+                                haptics.click()
+                                onOpenOnboarding()
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TonalIconContainer(
+                                    icon = AppIcons.Sparkle,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    size = 42.dp,
+                                    iconSize = 20.dp,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_onboarding_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_onboarding_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        ExpressiveSegmentedItem(
+                            position = SegmentedPosition.LAST,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onOpenAbout,
                         ) {
@@ -481,169 +471,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * Android 16 Material You palette swatch card: crisp 3-segment circular tonal disc
- * (`primaryContainer` top, `primary` bottom-left, `tertiary` bottom-right) with clean selection chrome.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PaletteSwatchCard(
-    preset: AppThemePreset,
-    selected: Boolean,
-    isDark: Boolean,
-    isOled: Boolean,
-    onSelect: () -> Unit,
-) {
-    val context = LocalContext.current
-    val animationsEnabled = rememberSystemAnimationsEnabled()
-    val preview = remember(preset, isDark, isOled) {
-        previewColorsFor(preset = preset, isDark = isDark, isOled = isOled, context = context)
-    }
-    val cardContainer by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>() else snap<androidx.compose.ui.graphics.Color>(),
-        label = "swatchContainer",
-    )
-    val cardBorder by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<androidx.compose.ui.graphics.Color>() else snap<androidx.compose.ui.graphics.Color>(),
-        label = "swatchBorder",
-    )
-
-    val titleRes = when (preset) {
-        AppThemePreset.MIDNIGHT_CORAL -> R.string.theme_preset_midnight_coral
-        AppThemePreset.DYNAMIC_MONET -> R.string.theme_preset_monet
-        AppThemePreset.WARM_TUBE -> R.string.theme_preset_warm_tube
-        AppThemePreset.STUDIO_MONOCHROME -> R.string.theme_preset_studio_mono
-        AppThemePreset.EMERALD_MATCHA -> R.string.theme_preset_emerald_matcha
-        AppThemePreset.VELVET_ROSE -> R.string.theme_preset_velvet_rose
-    }
-    val subtitleRes = when (preset) {
-        AppThemePreset.MIDNIGHT_CORAL -> R.string.theme_preset_midnight_coral_sub
-        AppThemePreset.DYNAMIC_MONET -> R.string.theme_preset_monet_sub
-        AppThemePreset.WARM_TUBE -> R.string.theme_preset_warm_tube_sub
-        AppThemePreset.STUDIO_MONOCHROME -> R.string.theme_preset_studio_mono_sub
-        AppThemePreset.EMERALD_MATCHA -> R.string.theme_preset_emerald_matcha_sub
-        AppThemePreset.VELVET_ROSE -> R.string.theme_preset_velvet_rose_sub
-    }
-
-    Card(
-        onClick = onSelect,
-        modifier = Modifier.width(128.dp),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = cardContainer,
-        ),
-        border = if (selected) BorderStroke(2.dp, cardBorder) else null,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape),
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    drawArc(
-                        color = preview.primaryContainer,
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                    drawArc(
-                        color = preview.primary,
-                        startAngle = 90f,
-                        sweepAngle = 90f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                    drawArc(
-                        color = preview.tertiary,
-                        startAngle = 0f,
-                        sweepAngle = 90f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = selected,
-                    enter = if (animationsEnabled) {
-                        scaleIn(initialScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-                    } else {
-                        fadeIn(snap())
-                    },
-                    exit = if (animationsEnabled) {
-                        scaleOut(targetScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-                    } else {
-                        fadeOut(snap())
-                    },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(subtitleRes),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

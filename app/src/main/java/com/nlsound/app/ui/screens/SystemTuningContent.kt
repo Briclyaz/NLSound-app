@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.TweakInspectId
 import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
@@ -126,6 +127,7 @@ fun SystemTuningContent(
     onDiscardDraft: () -> Unit,
     onOpenPlanReview: () -> Unit,
     onCheckRemoteAcdb: () -> Unit,
+    onInspectTweak: (TweakInspectId) -> Unit = {},
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -893,6 +895,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_drc_desc else R.string.tweak_friendly_drc_desc),
                                             checked = draft.disableLimitersAndDrc,
                                             onChecked = { on -> onUpdateDraft { it.copy(disableLimitersAndDrc = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.DRC_LIMITERS) },
                                             compliance = complianceMap[TweakCheckId.DRC_LIMITERS],
                                             isAppliedByNlSound = active.disableLimitersAndDrc,
                                             expertMode = expert,
@@ -906,6 +909,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_safe_vol_aac_desc else R.string.tweak_friendly_safe_vol_desc),
                                             checked = draft.bypassSafeVolumeAndAacDrc,
                                             onChecked = { on -> onUpdateDraft { it.copy(bypassSafeVolumeAndAacDrc = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.SAFE_VOLUME_AAC_DRC) },
                                             compliance = complianceMap[TweakCheckId.SAFE_VOLUME_AAC_DRC],
                                             isAppliedByNlSound = active.bypassSafeVolumeAndAacDrc,
                                             expertMode = expert,
@@ -919,6 +923,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_pal_throttling_desc else R.string.tweak_friendly_pal_desc),
                                             checked = draft.disablePalPowerThrottling,
                                             onChecked = { on -> onUpdateDraft { it.copy(disablePalPowerThrottling = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.PAL_POWER_THROTTLING) },
                                             compliance = complianceMap[TweakCheckId.PAL_POWER_THROTTLING],
                                             isAppliedByNlSound = active.disablePalPowerThrottling,
                                             expertMode = expert,
@@ -932,6 +937,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_hal_hifi_desc else R.string.tweak_friendly_hal_hifi_desc),
                                             checked = draft.enableHalHifiAndOffload,
                                             onChecked = { on -> onUpdateDraft { it.copy(enableHalHifiAndOffload = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.HAL_HIFI_OFFLOAD) },
                                             compliance = complianceMap[TweakCheckId.HAL_HIFI_OFFLOAD],
                                             isAppliedByNlSound = active.enableHalHifiAndOffload,
                                             expertMode = expert,
@@ -945,7 +951,13 @@ fun SystemTuningContent(
                                     item(key = "hpf") {
                                         val isHpfEffectively4Hz = draft.headphoneHpf4Hz ||
                                             complianceMap[TweakCheckId.HPF_4HZ]?.state == TweakComplianceState.ALREADY_DONE
-                                        BentoCard(modifier = Modifier.fillMaxWidth()) {
+                                        BentoCard(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                haptics.tick()
+                                                onInspectTweak(TweakInspectId.HPF_4HZ)
+                                            },
+                                        ) {
                                             InlineSwitchRow(
                                                 title = stringResource(if (expert) R.string.tweak_hpf_title else R.string.tweak_friendly_hpf_title),
                                                 subtitle = stringResource(if (expert) R.string.tweak_hpf_desc else R.string.tweak_friendly_hpf_desc),
@@ -967,6 +979,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_analog_hifi_desc else R.string.tweak_friendly_analog_hifi_desc),
                                             checked = draft.headphoneAnalogHifi,
                                             onChecked = { on -> onUpdateDraft { it.copy(headphoneAnalogHifi = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.HEADPHONE_ANALOG_HIFI) },
                                             compliance = complianceMap[TweakCheckId.HEADPHONE_ANALOG_HIFI],
                                             isAppliedByNlSound = active.headphoneAnalogHifi,
                                             expertMode = expert,
@@ -980,6 +993,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_bluetooth_desc else R.string.tweak_friendly_bt_desc),
                                             checked = draft.bluetoothOptimization,
                                             onChecked = { on -> onUpdateDraft { it.copy(bluetoothOptimization = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.BLUETOOTH_OPTIMIZATION) },
                                             compliance = complianceMap[TweakCheckId.BLUETOOTH_OPTIMIZATION],
                                             isAppliedByNlSound = active.bluetoothOptimization,
                                             expertMode = expert,
@@ -993,6 +1007,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_usb_mic_desc else R.string.tweak_friendly_usb_mic_desc),
                                             checked = draft.usbDacMicFix,
                                             onChecked = { on -> onUpdateDraft { it.copy(usbDacMicFix = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.USB_DAC_MIC_FIX) },
                                             compliance = complianceMap[TweakCheckId.USB_DAC_MIC_FIX],
                                             isAppliedByNlSound = active.usbDacMicFix,
                                             expertMode = expert,
@@ -1017,6 +1032,7 @@ fun SystemTuningContent(
                                                     )
                                                 }
                                             },
+                                            onInspect = { onInspectTweak(TweakInspectId.DISABLE_SPATIALIZER) },
                                             compliance = complianceMap[TweakCheckId.DISABLE_SPATIALIZER],
                                             isAppliedByNlSound = active.effectiveDisableSpatializer,
                                             expertMode = expert,
@@ -1038,6 +1054,7 @@ fun SystemTuningContent(
                                                     )
                                                 }
                                             },
+                                            onInspect = { onInspectTweak(TweakInspectId.DISABLE_OEM_EFFECTS) },
                                             compliance = complianceMap[TweakCheckId.DISABLE_OEM_EFFECTS],
                                             isAppliedByNlSound = active.effectiveDisableOemEffects,
                                             expertMode = expert,
@@ -1051,6 +1068,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_aaudio_mmap_desc else R.string.tweak_friendly_aaudio_desc),
                                             checked = draft.aaudioMmapLowLatency,
                                             onChecked = { on -> onUpdateDraft { it.copy(aaudioMmapLowLatency = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.AAUDIO_MMAP) },
                                             warningBadge = if (hasDolby && draft.aaudioMmapLowLatency) stringResource(R.string.tweak_dolby_bypass_badge) else null,
                                             compliance = complianceMap[TweakCheckId.AAUDIO_MMAP],
                                             isAppliedByNlSound = active.aaudioMmapLowLatency,
@@ -1065,6 +1083,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_hifi_direct_path_desc else R.string.tweak_friendly_hifi_direct_desc),
                                             checked = draft.hifiDirectPathProps,
                                             onChecked = { on -> onUpdateDraft { it.copy(hifiDirectPathProps = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.HIFI_DIRECT_PATH) },
                                             warningBadge = if (hasDolby && draft.hifiDirectPathProps) stringResource(R.string.tweak_dolby_risk_badge) else null,
                                             compliance = complianceMap[TweakCheckId.HIFI_DIRECT_PATH],
                                             isAppliedByNlSound = active.hifiDirectPathProps,
@@ -1079,6 +1098,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(if (expert) R.string.tweak_direct_pcm_desc else R.string.tweak_friendly_direct_pcm_desc),
                                             checked = draft.directPcmRouting,
                                             onChecked = { on -> onUpdateDraft { it.copy(directPcmRouting = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.DIRECT_PCM_ROUTING) },
                                             compliance = complianceMap[TweakCheckId.DIRECT_PCM_ROUTING],
                                             isAppliedByNlSound = active.directPcmRouting,
                                             expertMode = expert,
@@ -1108,6 +1128,7 @@ fun SystemTuningContent(
                                                     it.copy(effectsPolicy = if (on) EffectsPolicyOption.DISABLE_ALL else EffectsPolicyOption.STOCK)
                                                 }
                                             },
+                                            onInspect = { onInspectTweak(TweakInspectId.DISABLE_ALL_EFFECTS) },
                                             warningBadge = if (hasDolby && draft.isDisableAllEffects) stringResource(R.string.effects_disable_dolby_note) else null,
                                             compliance = complianceMap[TweakCheckId.DISABLE_ALL_EFFECTS],
                                             isAppliedByNlSound = active.isDisableAllEffects,
@@ -1125,6 +1146,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(R.string.tweak_buildprop_desc),
                                             checked = draft.buildPropEngineTweaks,
                                             onChecked = { on -> onUpdateDraft { it.copy(buildPropEngineTweaks = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.BUILDPROP_RESAMPLER) },
                                             compliance = complianceMap[TweakCheckId.BUILDPROP_RESAMPLER],
                                             isAppliedByNlSound = active.buildPropEngineTweaks,
                                             expertMode = true,
@@ -1138,6 +1160,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(R.string.tweak_tinymix_desc),
                                             checked = draft.hardwareTinymixTweaks,
                                             onChecked = { on -> onUpdateDraft { it.copy(hardwareTinymixTweaks = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.HARDWARE_TINYMIX) },
                                             compliance = complianceMap[TweakCheckId.HARDWARE_TINYMIX],
                                             isAppliedByNlSound = active.hardwareTinymixTweaks,
                                             expertMode = true,
@@ -1151,6 +1174,7 @@ fun SystemTuningContent(
                                             subtitle = stringResource(R.string.tweak_vendor_features_desc),
                                             checked = draft.unlockVendorFeatures,
                                             onChecked = { on -> onUpdateDraft { it.copy(unlockVendorFeatures = on) } },
+                                            onInspect = { onInspectTweak(TweakInspectId.VENDOR_FEATURES) },
                                             compliance = complianceMap[TweakCheckId.VENDOR_FEATURES],
                                             isAppliedByNlSound = active.unlockVendorFeatures,
                                             expertMode = true,
@@ -1483,12 +1507,14 @@ private fun TweakSwitchCard(
     subtitle: String,
     checked: Boolean,
     onChecked: (Boolean) -> Unit,
+    onInspect: (() -> Unit)? = null,
     enabled: Boolean = true,
     warningBadge: String? = null,
     compliance: TweakComplianceItem? = null,
     isAppliedByNlSound: Boolean = false,
     expertMode: Boolean = false,
 ) {
+    val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val cardColor by animateColorAsState(
         targetValue = if (checked) {
@@ -1506,6 +1532,12 @@ private fun TweakSwitchCard(
                 animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>() else snap<androidx.compose.ui.unit.IntSize>(),
             ),
         containerColor = cardColor,
+        onClick = onInspect?.let { cb ->
+            {
+                haptics.tick()
+                cb()
+            }
+        },
     ) {
         InlineSwitchRow(
             title = title,

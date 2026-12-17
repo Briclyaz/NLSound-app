@@ -825,4 +825,36 @@
     <string name="backup_confirm_friendly_body">应用更改前，我们将先备份 %1$d 个原厂音频文件，方便您随时一键恢复出厂状态。</string>
     <string name="backup_confirm_files_toggle">查看即将备份的文件 (%1$d)</string>
     <string name="backup_confirm_progress_friendly">正在备份第 %1$d / %2$d 项…</string>
+    <string name="tweak_inspect_status_active">已在系统中生效</string>
+    <string name="tweak_inspect_status_staged">已加入草稿</string>
+    <string name="tweak_inspect_status_preview">预览 · 未启用</string>
+    <string name="tweak_inspect_loading">正在分析系统音频目标…</string>
+    <string name="tweak_inspect_empty">此调校在当前 ROM 上无需修改任何文件或系统属性。</string>
+    <string name="tweak_inspect_tap_diff_hint">点击查看详细 Diff</string>
+    <string name="tweak_inspect_action_enable">加入草稿</string>
+    <string name="tweak_inspect_action_disable">从草稿移除</string>
+
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_finish">开始使用 NLSound</string>
+    <string name="onboarding_welcome_title">欢迎使用 NLSound</string>
+    <string name="onboarding_welcome_subtitle">源自 briclyaz/nlsound 开源音频模块的原生 Android 调音工作室。</string>
+    <string name="onboarding_choose_language">界面语言</string>
+    <string name="onboarding_hw_title">音频硬件检测</string>
+    <string name="onboarding_hw_subtitle">NLSound 已自动扫描您的解码芯片、功放、杜比全景声及音频配置文件。</string>
+    <string name="onboarding_hw_verified">已就绪</string>
+    <string name="onboarding_hw_codec">音频编解码器</string>
+    <string name="onboarding_hw_amp">功放芯片</string>
+    <string name="onboarding_hw_integrated">集成方案</string>
+    <string name="onboarding_hw_dolby_yes">已检测到</string>
+    <string name="onboarding_hw_dolby_no">未检测到</string>
+    <string name="onboarding_hw_configs">音频配置</string>
+    <string name="onboarding_hw_configs_val">%1$d 个 XML · %2$d 个 ACDB</string>
+    <string name="onboarding_hw_root">Root 引擎</string>
+    <string name="onboarding_theme_title">外观与配色</string>
+    <string name="onboarding_theme_subtitle">挑选您喜欢的 Material 3 调色板与深浅色模式。</string>
+    <string name="onboarding_ready_title">准备就绪</string>
+    <string name="onboarding_ready_subtitle">硬件扫描已完成，您现在可以安全地调校系统音效。</string>
+    <string name="settings_onboarding_title">首次设置向导</string>
+    <string name="settings_onboarding_subtitle">重新打开语言、硬件检测与主题配色向导</string>
 </resources>

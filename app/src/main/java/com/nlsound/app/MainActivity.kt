@@ -109,6 +109,7 @@ import com.nlsound.app.ui.components.AppWindowWidthClass
 import com.nlsound.app.ui.components.ExpressiveFloatingToolbar
 import com.nlsound.app.ui.components.ExpressiveNavigationRail
 import com.nlsound.app.ui.components.LocalHapticEnabled
+import com.nlsound.app.ui.components.LocalTabActive
 import com.nlsound.app.ui.components.NavDestinationItem
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
@@ -116,6 +117,7 @@ import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.DiagnosticsScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
 import com.nlsound.app.ui.screens.IntegrityRepairSheet
+import com.nlsound.app.ui.screens.OnboardingScreen
 import com.nlsound.app.ui.screens.OverviewScreen
 import com.nlsound.app.ui.screens.PlanReviewSheet
 import com.nlsound.app.ui.screens.RecoveryCenterScreen
@@ -123,6 +125,7 @@ import com.nlsound.app.ui.screens.RootGateScreen
 import com.nlsound.app.ui.screens.SettingsScreen
 import com.nlsound.app.ui.screens.SplashScreen
 import com.nlsound.app.ui.screens.SystemTuningContent
+import com.nlsound.app.ui.screens.TweakInspectorSheet
 import com.nlsound.app.ui.theme.DisplayRefreshRateController
 import com.nlsound.app.ui.theme.NLSoundTheme
 import kotlinx.coroutines.CancellationException
@@ -147,6 +150,7 @@ private enum class SubRoute {
 private enum class RootGateState {
     SPLASH,
     ROOT_BLOCKED,
+    ONBOARDING,
     MAIN,
 }
 
@@ -728,6 +732,7 @@ private fun NLSoundAppRoot(
     val gateState = when {
         uiState.isInitializing || !splashAnimationDone -> RootGateState.SPLASH
         uiState.isRootBlocked -> RootGateState.ROOT_BLOCKED
+        uiState.showOnboarding -> RootGateState.ONBOARDING
         else -> RootGateState.MAIN
     }
     val motion = MaterialTheme.motionScheme
@@ -752,6 +757,16 @@ private fun NLSoundAppRoot(
 
                 RootGateState.ROOT_BLOCKED -> RootGateScreen(
                     onRetryRoot = { viewModel.bootstrapEnvironment() },
+                )
+
+                RootGateState.ONBOARDING -> OnboardingScreen(
+                    uiState = uiState,
+                    isDolbyDetected = showDolbyTab,
+                    onSetLanguageTag = onApplyLanguage,
+                    onSetThemeMode = viewModel::setThemeMode,
+                    onSetThemePreset = viewModel::setThemePreset,
+                    onRescanHardware = { viewModel.refreshHardwareAndState() },
+                    onFinish = viewModel::completeOnboarding,
                 )
 
                 RootGateState.MAIN -> {
@@ -855,6 +870,7 @@ private fun NLSoundAppRoot(
                                                 onDiscardDraft = viewModel::discardDraftChanges,
                                                 onOpenPlanReview = viewModel::openPlanReviewSheet,
                                                 onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
+                                                onInspectTweak = viewModel::inspectTweak,
                                             )
 
                                             MainTab.DOLBY -> DolbyTuningContent(
@@ -912,6 +928,7 @@ private fun NLSoundAppRoot(
                                                     importSystemProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                                 },
                                                 onOpenAbout = { subRoute = SubRoute.ABOUT },
+                                                onOpenOnboarding = viewModel::openOnboarding,
                                             )
                                         }
                         }
@@ -1165,7 +1182,14 @@ private fun NLSoundAppRoot(
                                                             ),
                                                         contentAlignment = Alignment.TopCenter,
                                                     ) {
-                                                        renderTab(tab, isVisible)
+                                                        val hasBlockingModal = uiState.applyFlow != null ||
+                                                            uiState.showIntegritySheet ||
+                                                            uiState.inspectedTweak != null
+                                                        CompositionLocalProvider(
+                                                            LocalTabActive provides (isVisible && !hasBlockingModal),
+                                                        ) {
+                                                            renderTab(tab, isVisible)
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1257,6 +1281,16 @@ private fun NLSoundAppRoot(
                             },
                             onRebootNow = viewModel::rebootAfterApply,
                             expertMode = uiState.expertMode,
+                        )
+                    }
+
+                    // Per-Tweak System Change Inspector Sheet
+                    uiState.inspectedTweak?.let { inspected ->
+                        TweakInspectorSheet(
+                            state = inspected,
+                            hasDolby = showDolbyTab,
+                            onToggleTweak = { viewModel.toggleInspectedTweak(inspected.tweakId) },
+                            onDismiss = viewModel::closeTweakInspector,
                         )
                     }
 

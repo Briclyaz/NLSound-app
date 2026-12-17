@@ -833,4 +833,36 @@
   <string name="settings_predictive_back_scrim_desc">Show the scrim behind the outgoing screen.</string>
   <string name="settings_predictive_back_full_screen_swipe">Swipe between tabs</string>
   <string name="settings_predictive_back_full_screen_swipe_desc">Switch adjacent sections by swiping across the screen.</string>
+    <string name="tweak_inspect_status_active">Active in system</string>
+    <string name="tweak_inspect_status_staged">Staged in draft</string>
+    <string name="tweak_inspect_status_preview">Preview · not enabled</string>
+    <string name="tweak_inspect_loading">Analyzing system audio targets…</string>
+    <string name="tweak_inspect_empty">No system files or properties need modification for this tweak on the current ROM.</string>
+    <string name="tweak_inspect_tap_diff_hint">Tap to inspect unified diff</string>
+    <string name="tweak_inspect_action_enable">Enable in draft</string>
+    <string name="tweak_inspect_action_disable">Remove from draft</string>
+
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_finish">Start using NLSound</string>
+    <string name="onboarding_welcome_title">Welcome to NLSound</string>
+    <string name="onboarding_welcome_subtitle">Native audio tuning studio built on the legacy of the briclyaz/nlsound root module.</string>
+    <string name="onboarding_choose_language">Interface language</string>
+    <string name="onboarding_hw_title">Audio hardware check</string>
+    <string name="onboarding_hw_subtitle">NLSound automatically inspected your device DAC, amplifier, Dolby stack, and audio XML configs.</string>
+    <string name="onboarding_hw_verified">Ready</string>
+    <string name="onboarding_hw_codec">Audio codec</string>
+    <string name="onboarding_hw_amp">Amplifier</string>
+    <string name="onboarding_hw_integrated">Integrated</string>
+    <string name="onboarding_hw_dolby_yes">Detected</string>
+    <string name="onboarding_hw_dolby_no">Not found</string>
+    <string name="onboarding_hw_configs">Audio configs</string>
+    <string name="onboarding_hw_configs_val">%1$d XML · %2$d ACDB</string>
+    <string name="onboarding_hw_root">Root engine</string>
+    <string name="onboarding_theme_title">Look &amp; colors</string>
+    <string name="onboarding_theme_subtitle">Pick your favorite Material 3 palette and display surface mode.</string>
+    <string name="onboarding_ready_title">All set</string>
+    <string name="onboarding_ready_subtitle">Your device is scanned and ready for safe audio tuning.</string>
+    <string name="settings_onboarding_title">Setup wizard</string>
+    <string name="settings_onboarding_subtitle">Re-run first-time language, hardware, and theme setup</string>
 </resources>

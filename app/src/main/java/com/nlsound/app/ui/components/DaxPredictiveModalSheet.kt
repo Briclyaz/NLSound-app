@@ -82,18 +82,15 @@ fun DaxPredictiveModalSheet(
         }
     }
 
-    // The sheet scrim always fades with the custom downward travel:
-    // alpha = baseAlpha * (1 - dismissalProgress). At rest the native M3 scrim
-    // alpha/visibility is untouched.
-    val dismissalProgress = if (sheetHeightPx > 0) {
-        (predictiveOffset.value / sheetHeightPx.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    // Read predictiveOffset only while a back gesture is actively tracking/committing so idle
+    // sheets trigger zero per-frame recompositions.
     val baseScrimColor = BottomSheetDefaults.ScrimColor
-    val scrimColor = baseScrimColor.copy(
-        alpha = baseScrimColor.alpha * (1f - dismissalProgress)
-    )
+    val scrimColor = if ((backTracking || backCommitted) && sheetHeightPx > 0) {
+        val dismissalProgress = (predictiveOffset.value / sheetHeightPx.toFloat()).coerceIn(0f, 1f)
+        baseScrimColor.copy(alpha = baseScrimColor.alpha * (1f - dismissalProgress))
+    } else {
+        baseScrimColor
+    }
 
     ModalBottomSheet(
         onDismissRequest = dismissOnce,

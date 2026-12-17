@@ -10,7 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.nlsound.app.ui.components.LocalTabActive
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import kotlin.math.PI
 import kotlin.math.cos
@@ -56,25 +58,33 @@ fun SoundWaveHeroIllustration(
     val container = MaterialTheme.colorScheme.primaryContainer
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLowest
 
-    val transition = rememberInfiniteTransition(label = "heroWave")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isScanning) 1800 else 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wavePhase",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "waveBreathe",
-    )
+    val shouldAnimate = LocalTabActive.current && rememberSystemAnimationsEnabled() && (isScanning || isEnhanced)
+    val phaseState: State<Float>?
+    val breatheState: State<Float>?
+    if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "heroWave")
+        phaseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isScanning) 1800 else 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavePhase",
+        )
+        breatheState = transition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "waveBreathe",
+        )
+    } else {
+        phaseState = null
+        breatheState = null
+    }
 
     val wavePath1 = remember { Path() }
     val wavePath2 = remember { Path() }
@@ -82,6 +92,8 @@ fun SoundWaveHeroIllustration(
     val fillPath = remember { Path() }
 
     Canvas(modifier = modifier) {
+        val phase = phaseState?.value ?: 0.7f
+        val breathe = breatheState?.value ?: 1f
         val w = size.width
         val h = size.height
         val cy = h * 0.54f
@@ -219,18 +231,24 @@ fun DolbySpatialIllustration(
     }
     val secondaryAccent = if (isBroken) palette.error else MaterialTheme.colorScheme.primary
 
-    val transition = rememberInfiniteTransition(label = "dolbyStage")
-    val pulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "dolbyPulse",
-    )
+    val shouldAnimate = LocalTabActive.current && rememberSystemAnimationsEnabled() && isActive && !isBroken
+    val pulseState: State<Float>? = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "dolbyStage")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dolbyPulse",
+        )
+    } else {
+        null
+    }
 
     Canvas(modifier = modifier) {
+        val pulse = pulseState?.value ?: 0.35f
         val cx = size.width * 0.5f
         val cy = size.height * 0.5f
         val r = min(size.width, size.height) * 0.46f
@@ -386,21 +404,27 @@ fun SafetyShieldIllustration(
         else -> MaterialTheme.colorScheme.primaryContainer
     }
 
-    val transition = rememberInfiniteTransition(label = "shieldPulse")
-    val auraScale by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "shieldAura",
-    )
+    val shouldAnimate = LocalTabActive.current && rememberSystemAnimationsEnabled() && (hasAlert || isWarning)
+    val auraScaleState: State<Float>? = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "shieldPulse")
+        transition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "shieldAura",
+        )
+    } else {
+        null
+    }
 
     val shieldPath = remember { Path() }
     val checkPath = remember { Path() }
 
     Canvas(modifier = modifier) {
+        val auraScale = auraScaleState?.value ?: 1f
         val cx = size.width * 0.5f
         val cy = size.height * 0.5f
         val u = min(size.width, size.height)
@@ -501,20 +525,26 @@ fun BackupVaultIllustration(
     val okColor = palette.ok
     val okBg = palette.okContainer
 
-    val transition = rememberInfiniteTransition(label = "vaultAnim")
-    val orbit by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isBusy) 1600 else 5600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "vaultOrbit",
-    )
+    val shouldAnimate = rememberSystemAnimationsEnabled() && isBusy
+    val orbitState: State<Float>? = if (shouldAnimate) {
+        val transition = rememberInfiniteTransition(label = "vaultAnim")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "vaultOrbit",
+        )
+    } else {
+        null
+    }
 
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) }
 
     Canvas(modifier = modifier) {
+        val orbit = orbitState?.value ?: 0.5f
         val cx = size.width * 0.5f
         val cy = size.height * 0.5f
         val u = min(size.width, size.height)
