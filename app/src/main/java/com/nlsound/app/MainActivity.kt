@@ -39,6 +39,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
+import com.nlsound.app.ui.components.expressiveDrillTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
@@ -1021,24 +1022,15 @@ private fun NLSoundAppRoot(
                                     }
                                 },
                         ) {
+                            val subRouteAnimationsEnabled = rememberSystemAnimationsEnabled()
                             AnimatedContent(
                                 targetState = subRoute,
                                 transitionSpec = {
-                                    if (targetState != null) {
-                                        (slideInHorizontally(motion.defaultSpatialSpec()) { it / 5 } +
-                                            fadeIn(motion.fastEffectsSpec()))
-                                            .togetherWith(
-                                                scaleOut(targetScale = 0.96f, animationSpec = motion.defaultSpatialSpec()) +
-                                                    fadeOut(motion.fastEffectsSpec()),
-                                            )
-                                    } else {
-                                        (scaleIn(initialScale = 0.96f, animationSpec = motion.defaultSpatialSpec()) +
-                                            fadeIn(motion.fastEffectsSpec()))
-                                            .togetherWith(
-                                                slideOutHorizontally(motion.defaultSpatialSpec()) { it / 5 } +
-                                                    fadeOut(motion.fastEffectsSpec()),
-                                            )
-                                    }
+                                    expressiveDrillTransition(
+                                        forward = targetState != null,
+                                        motionScheme = motion,
+                                        animationsEnabled = subRouteAnimationsEnabled,
+                                    )
                                 },
                                 label = "subRouteTransition",
                             ) { activeSubRoute ->

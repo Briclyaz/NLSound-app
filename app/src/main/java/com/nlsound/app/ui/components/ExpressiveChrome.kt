@@ -1,5 +1,6 @@
 package com.nlsound.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -16,6 +17,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +45,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +58,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -84,16 +91,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.launch
@@ -973,6 +983,234 @@ fun ExpressiveConnectedToggleGroup(
                 }
             }
         }
+    }
+}
+
+data class ExpressiveDropdownOption<T>(
+    val value: T,
+    val label: String,
+    val subtitle: String? = null,
+    val badge: String? = null,
+)
+
+/**
+ * Material 3 Expressive tonal dropdown selector with spring-animated chevron rotation,
+ * expanded tonal highlight, matched popup width, and selected checkmark row indicator.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <T> ExpressiveDropdownSelector(
+    options: List<ExpressiveDropdownOption<T>>,
+    selectedValue: T,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    monoValue: Boolean = false,
+    enabled: Boolean = true,
+) {
+    if (options.isEmpty()) return
+    val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val density = LocalDensity.current
+    var expanded by remember { mutableStateOf(false) }
+    var triggerWidthPx by remember { mutableIntStateOf(0) }
+
+    val selectedOption = options.firstOrNull { it.value == selectedValue } ?: options.first()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+        label = "dropdownChevron",
+    )
+    val triggerBg by animateColorAsState(
+        targetValue = if (expanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "dropdownTriggerBg",
+    )
+    val triggerFg by animateColorAsState(
+        targetValue = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "dropdownTriggerFg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "dropdownBorder",
+    )
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            onClick = {
+                haptics.click()
+                expanded = !expanded
+            },
+            enabled = enabled,
+            shape = MaterialTheme.shapes.large,
+            color = triggerBg,
+            contentColor = triggerFg,
+            border = if (expanded) BorderStroke(1.5.dp, borderColor) else null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .onGloballyPositioned { triggerWidthPx = it.size.width }
+                .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = selectedOption.label,
+                        style = if (monoValue) MaterialTheme.typography.titleSmall.tabularMono() else MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = triggerFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!selectedOption.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = selectedOption.subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!selectedOption.badge.isNullOrBlank()) {
+                    StatusPill(
+                        text = selectedOption.badge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        mono = true,
+                    )
+                }
+                Icon(
+                    imageVector = AppIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRotation),
+                )
+            }
+        }
+
+        val popupWidth = with(density) { triggerWidthPx.toDp() }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            modifier = if (popupWidth > 0.dp) Modifier.widthIn(min = popupWidth) else Modifier,
+        ) {
+            options.forEach { option ->
+                val isSelected = option.value == selectedValue
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = option.label,
+                                    style = if (monoValue) MaterialTheme.typography.bodyMedium.tabularMono() else MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!option.subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = option.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        trailingIcon = {
+                            when {
+                                isSelected -> Icon(
+                                    imageVector = AppIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                !option.badge.isNullOrBlank() -> Text(
+                                    text = option.badge,
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            if (!isSelected) {
+                                haptics.click()
+                                onSelected(option.value)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Rolling vertical counter for live state changes (e.g. active tweak counts),
+ * honoring system Reduce Motion.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveRollingLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelMedium.tabularMono(),
+    color: Color = LocalContentColor.current,
+    fontWeight: FontWeight? = null,
+) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            if (!animationsEnabled) {
+                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+            } else {
+                (slideInVertically(motion.fastSpatialSpec()) { it / 2 } + fadeIn(motion.fastEffectsSpec()))
+                    .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { -it / 2 } + fadeOut(motion.fastEffectsSpec()))
+            }
+        },
+        modifier = modifier,
+        label = "rollingLabel",
+    ) { current ->
+        Text(
+            text = current,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

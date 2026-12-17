@@ -468,6 +468,8 @@
     <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема Midnight Coral.</string>
     <string name="settings_language_label">Язык интерфейса</string>
     <string name="settings_lang_system">Системный</string>
+    <string name="settings_lang_system_desc">По языку системы Android</string>
+    <string name="settings_about_subtitle">Нативное перерождение root-модуля NLSound с бэкапами и студией Dolby Atmos</string>
     <string name="settings_haptics_title">Тактильный отклик</string>
     <string name="settings_haptics_desc">Мягкие отсечки при движении ползунков и нажатии кнопок.</string>
     <string name="settings_safety_title">Безопасность и расширенные функции</string>
@@ -550,13 +552,24 @@
 
     <!-- About Screen -->
     <string name="about_title">О приложении</string>
-    <string name="about_tagline">Точный аппаратно-адаптивный тюнинг звука Android и встроенная студия Dolby Atmos DAX3 на чистом Kotlin без хардкодинга.</string>
+    <string name="about_tagline">Логичное перерождение open-source модуля NLSound в полноценное Android-приложение: живой аппаратный тюнинг звука, снятие DSP-лимитеров, студия Dolby Atmos DAX3 и безопасный откат без прошивки ZIP.</string>
+    <string name="about_lineage_section">От модуля к приложению</string>
+    <string name="about_lineage_subtitle">Наследие open-source проекта NLSound</string>
+    <string name="about_lineage_desc">Создано как современная эволюция системного аудиомодуля NLSound от Briclyaz для Magisk, KernelSU и APatch. Вместо статичных ZIP-архивов и меню в рекавери приложение анализирует конкретное железо устройства и применяет патчи прозрачно, с diff-предпросмотром и защитой оригиналов.</string>
+    <string name="about_lineage_point_1">Снятие программных и DSP-лимитеров, разблокировка суббаса до 4 Гц и точная настройка регистров кодека и SmartPA.</string>
+    <string name="about_lineage_point_2">Расширение шагов громкости до 100, независимое усиление динамиков и наушников и точная регулировка чувствительности микрофона (DEC).</string>
+    <string name="about_lineage_point_3">Единый модуль для Magisk, KernelSU и APatch с SHA-256 хранилищем оригиналов, историей транзакций и возвратом к стоку в один тап.</string>
+    <string name="about_open_module_github">Исходный модуль NLSound</string>
+    <string name="about_open_app_github">GitHub приложения</string>
     <string name="about_daxtune_section">Движок Dolby Atmos (DaxTune)</string>
     <string name="about_daxtune_license">Интегрировано с разрешения автора · GNU GPL-3.0</string>
     <string name="about_daxtune_desc">В NLSound 2.0 целиком встроен движок Dolby Atmos DAX3, 77-полосный гибридный QMF параметрический эквалайзер, lossless XML-патчер, ELF-верификатор пропсов и живой транспорт AudioEffect из проекта DaxTune от соразработчика pohorg43.</string>
     <string name="about_open_daxtune_github">Открыть DaxTune на GitHub</string>
     <string name="about_links_title">Исходный код и сообщество</string>
-    <string name="about_architecture_title">Архитектура</string>
+    <string name="about_architecture_title">Архитектура и стек</string>
+    <string name="about_architecture_subtitle">Нажмите, чтобы раскрыть технические параметры</string>
+    <string name="about_spec_lineage">Основа</string>
+    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
     <string name="about_spec_design">Дизайн-система</string>
     <string name="about_spec_fonts">Типографика</string>
     <string name="about_spec_root">Root-движок</string>

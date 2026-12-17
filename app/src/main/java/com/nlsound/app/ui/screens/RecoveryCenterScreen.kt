@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +61,7 @@ import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.SafetyShieldIllustration
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.LocalStatusPalette
@@ -87,6 +91,7 @@ fun RecoveryCenterScreen(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val expert = uiState.expertMode
 
     var showAllHistory by rememberSaveable { mutableStateOf(false) }
@@ -524,16 +529,44 @@ fun RecoveryCenterScreen(
 
                             Spacer(Modifier.height(8.dp))
 
-                            Text(
-                                text = tx.summary.ifBlank { "#${tx.id}" },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                            val txChevronRotation by animateFloatAsState(
+                                targetValue = if (expanded) 180f else 0f,
+                                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                                label = "txChevron",
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = tx.summary.ifBlank { "#${tx.id}" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = AppIcons.ChevronDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .rotate(txChevronRotation),
+                                )
+                            }
 
                             AnimatedVisibility(
                                 visible = expanded,
-                                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                                exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                                enter = if (animationsEnabled) {
+                                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
+                                } else {
+                                    fadeIn(snap())
+                                },
+                                exit = if (animationsEnabled) {
+                                    shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                                } else {
+                                    fadeOut(snap())
+                                },
                             ) {
                                 Column {
                                     Spacer(Modifier.height(10.dp))

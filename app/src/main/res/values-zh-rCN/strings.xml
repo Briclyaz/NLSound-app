@@ -468,6 +468,8 @@
     <string name="settings_monet_desc">跟随系统壁纸调整配色；关闭后使用标志性的午夜珊瑚主题。</string>
     <string name="settings_language_label">应用语言</string>
     <string name="settings_lang_system">跟随系统</string>
+    <string name="settings_lang_system_desc">跟随 Android 系统语言设置</string>
+    <string name="settings_about_subtitle">NLSound 音频模块的原生进化，集成备份库与 Dolby Atmos 工作室</string>
     <string name="settings_haptics_title">触感反馈</string>
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>
     <string name="settings_safety_title">安全与高级功能</string>
@@ -550,13 +552,24 @@
 
     <!-- About Screen -->
     <string name="about_title">关于 NLSound</string>
-    <string name="about_tagline">精准硬件自适应 Android 音频调优与内置 Dolby Atmos DAX3 工作室 — 纯 Kotlin 实现，零硬编码。</string>
+    <string name="about_tagline">开源 Root 音频模块 NLSound 的原生 Android 重生之作：硬件自适应实时音频调优、解除 DSP 限幅器、Dolby Atmos DAX3 工作室与安全回滚，告别刷写 ZIP。</string>
+    <string name="about_lineage_section">从模块到应用</string>
+    <string name="about_lineage_subtitle">传承自开源项目 NLSound</string>
+    <string name="about_lineage_desc">作为 Briclyaz 为 Magisk、KernelSU 与 APatch 打造的 NLSound 系统音频模块的现代演进版本，本应用不再依赖静态 ZIP 或 Recovery 菜单，而是直接探测设备编解码器与功放硬件，以透明差异预览和原文件保护完成调优。</string>
+    <string name="about_lineage_point_1">解除出厂软件与 DSP 限幅器，解锁低至 4 Hz 超低频响应，精细调节编解码器与 SmartPA 硬件寄存器。</string>
+    <string name="about_lineage_point_2">媒体音量步进扩展至最高 100 级，独立微调扬声器与有线耳机前置增益及麦克风（DEC）灵敏度。</string>
+    <string name="about_lineage_point_3">统一支持 Magisk、KernelSU 与 APatch，内置 SHA-256 原始文件保险库、变更时间线与一键恢复原厂。</string>
+    <string name="about_open_module_github">原版 NLSound 模块</string>
+    <string name="about_open_app_github">应用 GitHub</string>
     <string name="about_daxtune_section">Dolby Atmos 引擎（DaxTune）</string>
     <string name="about_daxtune_license">经作者授权基于 GNU GPL-3.0 协议集成</string>
     <string name="about_daxtune_desc">NLSound 2.0 完整集成了合作开发者 pohorg43 的 DaxTune 引擎，包含 Dolby Atmos DAX3 DSP、77 段混合 QMF 参数均衡器、无损 XML 补丁、ELF 属性验证器与实时 AudioEffect 传输层。</string>
     <string name="about_open_daxtune_github">在 GitHub 打开 DaxTune</string>
     <string name="about_links_title">源码与社区</string>
-    <string name="about_architecture_title">架构信息</string>
+    <string name="about_architecture_title">架构与技术栈</string>
+    <string name="about_architecture_subtitle">点击展开技术细节</string>
+    <string name="about_spec_lineage">前身项目</string>
+    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
     <string name="about_spec_design">设计体系</string>
     <string name="about_spec_fonts">字体排版</string>
     <string name="about_spec_root">Root 引擎</string>

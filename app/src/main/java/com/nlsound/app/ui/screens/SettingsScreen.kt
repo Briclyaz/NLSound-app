@@ -1,5 +1,12 @@
 package com.nlsound.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,8 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,14 +59,18 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
+import com.nlsound.app.ui.components.ExpressiveDropdownOption
+import com.nlsound.app.ui.components.ExpressiveDropdownSelector
 import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
 import com.nlsound.app.ui.components.ExpressiveSegmentedItem
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
 import com.nlsound.app.ui.components.StatusPill
-import com.nlsound.app.ui.components.TonalIconContainer
+import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
@@ -172,18 +185,40 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             Spacer(Modifier.height(10.dp))
-                            val langTags = listOf("", "ru", "en", "zh-CN")
-                            val langIdx = langTags.indexOfFirst { it.equals(uiState.languageTag, ignoreCase = true) }.coerceAtLeast(0)
-                            ExpressiveConnectedToggleGroup(
-                                options = listOf(
-                                    stringResource(R.string.settings_lang_system),
-                                    "Русский",
-                                    "English",
-                                    "中文",
+                            val languageOptions = listOf(
+                                ExpressiveDropdownOption(
+                                    value = "",
+                                    label = stringResource(R.string.settings_lang_system),
+                                    subtitle = stringResource(R.string.settings_lang_system_desc),
+                                    badge = "AUTO",
                                 ),
-                                selectedIndex = langIdx,
-                                onSelected = { idx -> onSetLanguageTag(langTags[idx]) },
-                                height = 40.dp,
+                                ExpressiveDropdownOption(
+                                    value = "ru",
+                                    label = "Русский",
+                                    subtitle = "Russian",
+                                    badge = "RU",
+                                ),
+                                ExpressiveDropdownOption(
+                                    value = "en",
+                                    label = "English",
+                                    subtitle = "English",
+                                    badge = "EN",
+                                ),
+                                ExpressiveDropdownOption(
+                                    value = "zh-CN",
+                                    label = "中文",
+                                    subtitle = "简体中文",
+                                    badge = "ZH",
+                                ),
+                            )
+                            val normalizedLang = languageOptions.firstOrNull {
+                                it.value.equals(uiState.languageTag, ignoreCase = true)
+                            }?.value ?: ""
+                            ExpressiveDropdownSelector(
+                                options = languageOptions,
+                                selectedValue = normalizedLang,
+                                onSelected = onSetLanguageTag,
+                                leadingIcon = AppIcons.Language,
                             )
                         }
 
@@ -383,41 +418,72 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeader(title = stringResource(R.string.settings_more_title))
                     ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE, onClick = onOpenAbout) {
+                        ExpressiveSegmentedItem(
+                            position = SegmentedPosition.SINGLE,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            onClick = onOpenAbout,
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f),
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(expressiveBrandMonogramShape())
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    TonalIconContainer(
-                                        icon = AppIcons.Info,
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    NLMonogramLogo(
+                                        size = 38.dp,
+                                        showBadgeBackground = false,
+                                        monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        accentColor = MaterialTheme.colorScheme.primary,
                                     )
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
                                         Text(
                                             text = stringResource(R.string.about_title),
                                             style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
-                                        Text(
-                                            text = "NLSound ${BuildConfig.VERSION_NAME} · DaxTune GPL-3.0",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        StatusPill(
+                                            text = "v${BuildConfig.VERSION_NAME}",
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            mono = true,
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.settings_about_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = AppIcons.ChevronRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
-                                StatusPill(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                )
                             }
                         }
                     }
@@ -431,6 +497,7 @@ fun SettingsScreen(
  * Android 16 Material You palette swatch card: crisp 3-segment circular tonal disc
  * (`primaryContainer` top, `primary` bottom-left, `tertiary` bottom-right) with clean selection chrome.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PaletteSwatchCard(
     preset: AppThemePreset,
@@ -440,9 +507,28 @@ private fun PaletteSwatchCard(
     onSelect: () -> Unit,
 ) {
     val context = LocalContext.current
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val preview = remember(preset, isDark, isOled) {
         previewColorsFor(preset = preset, isDark = isDark, isOled = isOled, context = context)
     }
+    val cardContainer by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "swatchContainer",
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "swatchBorder",
+    )
 
     val titleRes = when (preset) {
         AppThemePreset.MIDNIGHT_CORAL -> R.string.theme_preset_midnight_coral
@@ -466,13 +552,9 @@ private fun PaletteSwatchCard(
         modifier = Modifier.width(128.dp),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
+            containerColor = cardContainer,
         ),
-        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        border = if (selected) BorderStroke(2.dp, cardBorder) else null,
     ) {
         Column(
             modifier = Modifier
@@ -517,7 +599,21 @@ private fun PaletteSwatchCard(
                         size = Size(w, h),
                     )
                 }
-                if (selected) {
+                AnimatedVisibility(
+                    visible = selected,
+                    enter = if (animationsEnabled) {
+                        scaleIn(initialScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+                    } else {
+                        fadeIn(snap())
+                    },
+                    exit = if (animationsEnabled) {
+                        scaleOut(targetScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+                    } else {
+                        fadeOut(snap())
+                    },
+                ) {
                     Box(
                         modifier = Modifier
                             .size(22.dp)

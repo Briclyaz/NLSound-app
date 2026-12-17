@@ -3,13 +3,13 @@ package com.nlsound.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,12 +64,17 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
+import com.nlsound.app.ui.components.ExpressiveDropdownOption
+import com.nlsound.app.ui.components.ExpressiveDropdownSelector
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.ExpressiveRollingLabel
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressiveDrillTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.BitDepthDrcChart
 import com.nlsound.app.ui.infographics.HpfResponseChart
 import com.nlsound.app.ui.infographics.SoundCategoryArt
@@ -330,25 +335,19 @@ fun SystemTuningContent(
     }
 
     val bottomPadding = if (pendingCount > 0) 144.dp else 24.dp
-    val navSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
 
     AdaptiveContentContainer {
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = selectedCategory,
                 transitionSpec = {
-                    if (targetState != null) {
-                        (slideInHorizontally(navSpatialSpec) { it / 5 } +
-                            fadeIn(navEffectsSpec)) togetherWith
-                            (slideOutHorizontally(navSpatialSpec) { -it / 6 } +
-                                fadeOut(navEffectsSpec))
-                    } else {
-                        (slideInHorizontally(navSpatialSpec) { -it / 5 } +
-                            fadeIn(navEffectsSpec)) togetherWith
-                            (slideOutHorizontally(navSpatialSpec) { it / 6 } +
-                                fadeOut(navEffectsSpec))
-                    }
+                    expressiveDrillTransition(
+                        forward = targetState != null,
+                        motionScheme = motion,
+                        animationsEnabled = animationsEnabled,
+                    )
                 },
                 label = "soundHubNav",
             ) { currentCat ->
@@ -362,13 +361,18 @@ fun SystemTuningContent(
                         // Top friendly status & reset strip
                         item(key = "hub_summary") {
                             val totalActive = draft.activeCount
-                            BentoCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                containerColor = if (totalActive > 0) {
+                            val summaryBg by animateColorAsState(
+                                targetValue = if (totalActive > 0) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainer
                                 },
+                                animationSpec = if (animationsEnabled) motion.fastEffectsSpec() else snap(),
+                                label = "hubSummaryBg",
+                            )
+                            BentoCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                containerColor = summaryBg,
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -379,7 +383,7 @@ fun SystemTuningContent(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Text(
+                                        ExpressiveRollingLabel(
                                             text = if (totalActive > 0) {
                                                 stringResource(R.string.sound_hub_active_title, totalActive)
                                             } else {
@@ -850,24 +854,35 @@ fun SystemTuningContent(
                                             fontWeight = FontWeight.Bold,
                                         )
                                         Spacer(Modifier.height(8.dp))
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            caps.supportedSampleRates.forEach { rate ->
-                                                val lbl = when (rate) {
-                                                    SampleRateOption.STOCK -> stringResource(R.string.option_stock)
-                                                    SampleRateOption.HZ_44100 -> "44.1 kHz"
-                                                    SampleRateOption.HZ_48000 -> "48 kHz"
-                                                    SampleRateOption.HZ_96000 -> "96 kHz"
-                                                    SampleRateOption.HZ_192000 -> "192 kHz"
-                                                    SampleRateOption.HZ_384000 -> "384 kHz"
-                                                }
-                                                FilterChip(
-                                                    selected = draft.sampleRate == rate,
-                                                    onClick = { haptics.click(); onUpdateDraft { it.copy(sampleRate = rate) } },
-                                                    shape = RoundedCornerShape(50),
-                                                    label = { Text(lbl, style = MaterialTheme.typography.labelMedium.tabularMono()) },
-                                                )
+                                        val sampleRateOptions = caps.supportedSampleRates.map { rate ->
+                                            val lbl = when (rate) {
+                                                SampleRateOption.STOCK -> stringResource(R.string.option_stock)
+                                                SampleRateOption.HZ_44100 -> "44.1 kHz"
+                                                SampleRateOption.HZ_48000 -> "48 kHz"
+                                                SampleRateOption.HZ_96000 -> "96 kHz"
+                                                SampleRateOption.HZ_192000 -> "192 kHz"
+                                                SampleRateOption.HZ_384000 -> "384 kHz"
                                             }
+                                            val badge = when (rate) {
+                                                SampleRateOption.HZ_96000,
+                                                SampleRateOption.HZ_192000,
+                                                SampleRateOption.HZ_384000,
+                                                -> "Hi-Res"
+                                                else -> null
+                                            }
+                                            ExpressiveDropdownOption(
+                                                value = rate,
+                                                label = lbl,
+                                                badge = badge,
+                                            )
                                         }
+                                        ExpressiveDropdownSelector(
+                                            options = sampleRateOptions,
+                                            selectedValue = draft.sampleRate,
+                                            onSelected = { rate -> onUpdateDraft { it.copy(sampleRate = rate) } },
+                                            leadingIcon = AppIcons.GraphicEq,
+                                            monoValue = true,
+                                        )
 
                                         Spacer(Modifier.height(12.dp))
                                         BitDepthDrcChart(
@@ -1184,25 +1199,51 @@ fun SystemTuningContent(
                                                 }
                                             }
                                             Spacer(Modifier.height(10.dp))
-                                            val acdbOptions = buildList {
-                                                add(AcdbModeOption.STOCK to R.string.option_stock)
+                                            val acdbDropdownOptions = buildList {
+                                                add(
+                                                    ExpressiveDropdownOption(
+                                                        value = AcdbModeOption.STOCK,
+                                                        label = stringResource(R.string.option_stock),
+                                                    ),
+                                                )
                                                 if (hw.inventory.hasLegacyAcdbFiles) {
-                                                    add(AcdbModeOption.ZERO_BASIC to R.string.acdb_zero_basic)
-                                                    add(AcdbModeOption.ZERO_GENERAL to R.string.acdb_zero_general)
-                                                    if (expert) add(AcdbModeOption.ZERO_SPEAKER to R.string.acdb_zero_speaker)
+                                                    add(
+                                                        ExpressiveDropdownOption(
+                                                            value = AcdbModeOption.ZERO_BASIC,
+                                                            label = stringResource(R.string.acdb_zero_basic),
+                                                        ),
+                                                    )
+                                                    add(
+                                                        ExpressiveDropdownOption(
+                                                            value = AcdbModeOption.ZERO_GENERAL,
+                                                            label = stringResource(R.string.acdb_zero_general),
+                                                        ),
+                                                    )
+                                                    if (expert) {
+                                                        add(
+                                                            ExpressiveDropdownOption(
+                                                                value = AcdbModeOption.ZERO_SPEAKER,
+                                                                label = stringResource(R.string.acdb_zero_speaker),
+                                                            ),
+                                                        )
+                                                    }
                                                 }
-                                                if (hw.supportsPrePatchedAcdb) add(AcdbModeOption.PREPATCHED_GITHUB to R.string.acdb_prepatched)
-                                            }
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                acdbOptions.forEach { (mode, lblRes) ->
-                                                    FilterChip(
-                                                        selected = draft.acdbMode == mode,
-                                                        onClick = { haptics.click(); onUpdateDraft { it.copy(acdbMode = mode) } },
-                                                        shape = RoundedCornerShape(50),
-                                                        label = { Text(stringResource(lblRes)) },
+                                                if (hw.supportsPrePatchedAcdb) {
+                                                    add(
+                                                        ExpressiveDropdownOption(
+                                                            value = AcdbModeOption.PREPATCHED_GITHUB,
+                                                            label = stringResource(R.string.acdb_prepatched),
+                                                            badge = "GitHub",
+                                                        ),
                                                     )
                                                 }
                                             }
+                                            ExpressiveDropdownSelector(
+                                                options = acdbDropdownOptions,
+                                                selectedValue = draft.acdbMode,
+                                                onSelected = { mode -> onUpdateDraft { it.copy(acdbMode = mode) } },
+                                                leadingIcon = AppIcons.Layers,
+                                            )
                                         }
                                     }
                                 }
@@ -1453,6 +1494,7 @@ private fun CategoryDetailHeaderCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TweakSwitchCard(
     title: String,
@@ -1465,13 +1507,23 @@ private fun TweakSwitchCard(
     isAppliedByNlSound: Boolean = false,
     expertMode: Boolean = false,
 ) {
-    BentoCard(
-        modifier = Modifier.fillMaxWidth(),
-        containerColor = if (checked) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val cardColor by animateColorAsState(
+        targetValue = if (checked) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "tweakCardBg",
+    )
+    BentoCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+            ),
+        containerColor = cardColor,
     ) {
         InlineSwitchRow(
             title = title,

@@ -468,6 +468,8 @@
     <string name="settings_monet_desc">Adapt palette from wallpaper colors; disable for Midnight Coral brand theme.</string>
     <string name="settings_language_label">App language</string>
     <string name="settings_lang_system">System</string>
+    <string name="settings_lang_system_desc">Follow Android system language</string>
+    <string name="settings_about_subtitle">Native rebirth of the NLSound root module with backups &amp; Dolby Atmos studio</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>
     <string name="settings_safety_title">Safety &amp; Advanced</string>
@@ -550,13 +552,24 @@
 
     <!-- About Screen -->
     <string name="about_title">About NLSound</string>
-    <string name="about_tagline">Precision hardware-aware Android audio tuning and integrated Dolby Atmos DAX3 studio — pure Kotlin, zero hardcoding.</string>
+    <string name="about_tagline">The logical rebirth of the open-source NLSound root module as a native Android app: live hardware-aware audio tuning, DSP limiter removal, Dolby Atmos DAX3 studio, and safe rollback without flashing ZIPs.</string>
+    <string name="about_lineage_section">From Module to App</string>
+    <string name="about_lineage_subtitle">Built on the open-source NLSound heritage</string>
+    <string name="about_lineage_desc">Created as the modern evolution of Briclyaz\'s NLSound system audio module for Magisk, KernelSU, and APatch. Instead of static ZIP installers and recovery menus, the app probes your exact DAC, codec, and SmartPA hardware to patch cleanly with live diff preview and pristine backups.</string>
+    <string name="about_lineage_point_1">Strip factory software and DSP limiters, unlock sub-bass down to 4 Hz, and tune low-level codec &amp; amplifier registers.</string>
+    <string name="about_lineage_point_2">Expand media volume up to 100 steps, adjust independent speaker &amp; wired preamp gain, and calibrate microphone DEC sensitivity.</string>
+    <string name="about_lineage_point_3">Unified Magisk, KernelSU, and APatch module with SHA-256 original vault, rollback timeline, and one-tap stock restore.</string>
+    <string name="about_open_module_github">Original NLSound Module</string>
+    <string name="about_open_app_github">App GitHub</string>
     <string name="about_daxtune_section">Dolby Atmos Engine Credit</string>
     <string name="about_daxtune_license">Integrated with permission under GNU GPL-3.0</string>
     <string name="about_daxtune_desc">NLSound 2.0 integrates the full Dolby Atmos DAX3 DSP engine, 77-bin Hybrid QMF parametric EQ, lossless XML patcher, ELF property verifier, and live AudioEffect transport from DaxTune by co-developer pohorg43.</string>
     <string name="about_open_daxtune_github">Open DaxTune on GitHub</string>
     <string name="about_links_title">Source &amp; Community</string>
-    <string name="about_architecture_title">Architecture</string>
+    <string name="about_architecture_title">Architecture &amp; Stack</string>
+    <string name="about_architecture_subtitle">Tap to inspect technical details</string>
+    <string name="about_spec_lineage">Lineage</string>
+    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
     <string name="about_spec_design">Design system</string>
     <string name="about_spec_fonts">Typography</string>
     <string name="about_spec_root">Root engine</string>
