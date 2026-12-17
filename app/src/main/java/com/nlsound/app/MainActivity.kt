@@ -102,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.MainViewModel
 import com.nlsound.app.ui.UiMessage
+import com.nlsound.app.ui.resolveAppLanguageTag
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.AppWindowWidthClass
@@ -188,8 +189,9 @@ class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences("nlsound_v2_prefs", Context.MODE_PRIVATE)
-        val tag = prefs.getString("language_tag", "").orEmpty()
-        if (tag.isNotBlank() && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        val systemLocale = newBase.resources.configuration.locales.get(0) ?: Locale.getDefault()
+        val tag = resolveAppLanguageTag(prefs.getString("language_tag", null), systemLocale)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             val locale = Locale.forLanguageTag(tag)
             Locale.setDefault(locale)
             val cfg = Configuration(newBase.resources.configuration)
@@ -203,6 +205,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val lm = getSystemService(LocaleManager::class.java)
+            val desiredTag = viewModel.uiState.value.languageTag
+            val currentLocales = lm?.applicationLocales
+            if (currentLocales == null || currentLocales.isEmpty ||
+                !currentLocales.toLanguageTags().equals(desiredTag, ignoreCase = true)
+            ) {
+                lm?.applicationLocales = LocaleList.forLanguageTags(desiredTag)
+            }
+        }
         handleIncomingIntent(intent)
 
         setContent {
@@ -260,14 +272,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyAppLanguage(tag: String) {
-        viewModel.setLanguageTag(tag)
+        val resolved = resolveAppLanguageTag(tag)
+        viewModel.setLanguageTag(resolved)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val lm = getSystemService(LocaleManager::class.java)
-            lm?.applicationLocales = if (tag.isBlank()) {
-                LocaleList.getEmptyLocaleList()
-            } else {
-                LocaleList.forLanguageTags(tag)
-            }
+            lm?.applicationLocales = LocaleList.forLanguageTags(resolved)
         } else {
             recreate()
         }
@@ -845,9 +854,14 @@ private fun NLSoundAppRoot(
                                                 onOpenDolbyStudio = { selectedTab = MainTab.DOLBY },
                                                 onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
                                                 onOpenRecoveryCenter = { selectedTab = MainTab.RECOVERY },
+                                                onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                                 onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,
+                                                onRunIntegrityCheck = { viewModel.runIntegrityCheck(silent = false) },
+                                                onRestartAudio = viewModel::restartAudioStack,
                                                 onRefreshScan = { viewModel.refreshHardwareAndState() },
+                                                onSetOverviewCards = viewModel::setOverviewCards,
+                                                onResetOverviewCards = viewModel::resetOverviewCards,
                                             )
 
                                             MainTab.SOUND -> SystemTuningContent(

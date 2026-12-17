@@ -76,6 +76,39 @@
     <string name="overview_usb_mic_hint">连接无麦 USB DAC 时强制使用手机内置麦克风</string>
     <string name="overview_presets_title">快捷系统预设</string>
     <string name="overview_presets_subtitle">根据真实硬件动态适配配置，应用前可完整预览差异</string>
+    <string name="action_close">关闭</string>
+    <string name="overview_customize_title">自定义概览卡片</string>
+    <string name="overview_customize_subtitle">选择要在主界面显示的实时信息与交互卡片</string>
+    <string name="overview_customize_action">自定义卡片</string>
+    <string name="overview_customize_reset">重置</string>
+    <string name="overview_customize_active_header">已显示（%1$d）</string>
+    <string name="overview_customize_empty_active">暂无卡片 — 可从下方列表添加。</string>
+    <string name="overview_customize_available_header">可添加的卡片</string>
+    <string name="overview_card_dolby_title">Dolby Atmos</string>
+    <string name="overview_card_dolby_desc">实时开关、当前配置与快捷进入 DAX3 工作室</string>
+    <string name="overview_card_safety_mic_title">安全防护与 USB 麦克风</string>
+    <string name="overview_card_safety_mic_desc">SHA-256 备份库状态及一键切换 USB DAC 麦克风修复</string>
+    <string name="overview_card_pipeline_title">实时音频信号通路</string>
+    <string name="overview_card_pipeline_desc">实时展示 Source → AudioFlinger → DSP → HAL → 输出链路</string>
+    <string name="overview_card_tweaks_title">已启用音效调优</string>
+    <string name="overview_card_tweaks_desc">汇总当前生效的音量步进、位深、采样率、HPF 与限幅器修改</string>
+    <string name="overview_card_tweaks_live_sub">已生效项目：%1$d</string>
+    <string name="overview_card_tweaks_empty">当前为原厂默认音效，点击前往配置音效参数。</string>
+    <string name="overview_tag_vol_steps">%1$d 级</string>
+    <string name="overview_card_af_title">AudioFlinger 实时遥测</string>
+    <string name="overview_card_af_desc">实时 HAL 采样率、位深格式、延迟、FastMixer 与生效音效数</string>
+    <string name="overview_card_hw_title">音频硬件栈</string>
+    <string name="overview_card_hw_desc">探测到的编解码器/DAC、SmartPA 功放、SoC 平台与配置数量</string>
+    <string name="overview_hw_codec_label">编解码器 / DAC</string>
+    <string name="overview_hw_amp_label">SmartPA 功放</string>
+    <string name="overview_hw_configs_label">音频配置</string>
+    <string name="overview_card_tinymix_title">ALSA Tinymix 校验</string>
+    <string name="overview_card_tinymix_desc">环形仪表实时展示混音器寄存器匹配度（正常 / 不匹配）</string>
+    <string name="overview_card_actions_title">快捷操作</string>
+    <string name="overview_card_actions_desc">热重启 Audio HAL、完整性检查及快速跳转各功能页</string>
+    <string name="integrity_bar_compact_ota">请基于新 ROM 重建备份</string>
+    <string name="integrity_bar_compact_culprit">%1$s · 异常 %2$d 项</string>
+    <string name="integrity_bar_compact_counts">发现 %1$d 项异常 · 点击查看</string>
 
     <!-- Audio Signal Pipeline & Infographics -->
     <string name="pipeline_title">实时音频信号通路</string>
@@ -467,8 +500,6 @@
     <string name="settings_monet_title">动态取色（Monet）</string>
     <string name="settings_monet_desc">跟随系统壁纸调整配色；关闭后使用标志性的午夜珊瑚主题。</string>
     <string name="settings_language_label">应用语言</string>
-    <string name="settings_lang_system">跟随系统</string>
-    <string name="settings_lang_system_desc">跟随 Android 系统语言设置</string>
     <string name="settings_about_subtitle">NLSound 音频模块的原生进化，集成备份库与 Dolby Atmos 工作室</string>
     <string name="settings_haptics_title">触感反馈</string>
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>
@@ -566,14 +597,6 @@
     <string name="about_daxtune_desc">NLSound 2.0 完整集成了合作开发者 pohorg43 的 DaxTune 引擎，包含 Dolby Atmos DAX3 DSP、77 段混合 QMF 参数均衡器、无损 XML 补丁、ELF 属性验证器与实时 AudioEffect 传输层。</string>
     <string name="about_open_daxtune_github">在 GitHub 打开 DaxTune</string>
     <string name="about_links_title">源码与社区</string>
-    <string name="about_architecture_title">架构与技术栈</string>
-    <string name="about_architecture_subtitle">点击展开技术细节</string>
-    <string name="about_spec_lineage">前身项目</string>
-    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
-    <string name="about_spec_design">设计体系</string>
-    <string name="about_spec_fonts">字体排版</string>
-    <string name="about_spec_root">Root 引擎</string>
-    <string name="about_spec_module">统一模块</string>
 
     <!-- Quick Settings Tiles -->
     <string name="tile_usb_mic_label">USB DAC 麦克风</string>

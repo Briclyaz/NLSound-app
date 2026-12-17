@@ -187,12 +187,6 @@ fun SettingsScreen(
                             Spacer(Modifier.height(10.dp))
                             val languageOptions = listOf(
                                 ExpressiveDropdownOption(
-                                    value = "",
-                                    label = stringResource(R.string.settings_lang_system),
-                                    subtitle = stringResource(R.string.settings_lang_system_desc),
-                                    badge = "AUTO",
-                                ),
-                                ExpressiveDropdownOption(
                                     value = "ru",
                                     label = "Русский",
                                     subtitle = "Russian",
@@ -213,7 +207,7 @@ fun SettingsScreen(
                             )
                             val normalizedLang = languageOptions.firstOrNull {
                                 it.value.equals(uiState.languageTag, ignoreCase = true)
-                            }?.value ?: ""
+                            }?.value ?: "en"
                             ExpressiveDropdownSelector(
                                 options = languageOptions,
                                 selectedValue = normalizedLang,

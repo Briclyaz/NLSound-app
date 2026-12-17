@@ -76,6 +76,39 @@
     <string name="overview_usb_mic_hint">Микрофон телефона при подключённом USB-ЦАП</string>
     <string name="overview_presets_title">Быстрые системные пресеты</string>
     <string name="overview_presets_subtitle">Подбираются под реальное железо устройства с предпросмотром изменений</string>
+    <string name="action_close">Закрыть</string>
+    <string name="overview_customize_title">Карточки обзора</string>
+    <string name="overview_customize_subtitle">Выберите информационные и интерактивные блоки для главного экрана</string>
+    <string name="overview_customize_action">Настроить карточки</string>
+    <string name="overview_customize_reset">Сбросить</string>
+    <string name="overview_customize_active_header">На экране (%1$d)</string>
+    <string name="overview_customize_empty_active">Все карточки скрыты — добавьте нужные из списка ниже.</string>
+    <string name="overview_customize_available_header">Доступно для добавления</string>
+    <string name="overview_card_dolby_title">Dolby Atmos</string>
+    <string name="overview_card_dolby_desc">Тумблер обработки, активный профиль и быстрый вход в студию DAX3</string>
+    <string name="overview_card_safety_mic_title">Защита и USB-микрофон</string>
+    <string name="overview_card_safety_mic_desc">Статус SHA-256 бэкапов и быстрое переключение микрофона USB-ЦАП</string>
+    <string name="overview_card_pipeline_title">Аудиотракт в реальном времени</string>
+    <string name="overview_card_pipeline_desc">Живая схема пути сигнала: Source → AudioFlinger → DSP → HAL → Выход</string>
+    <string name="overview_card_tweaks_title">Активные твики звука</string>
+    <string name="overview_card_tweaks_desc">Сводка включённых патчей громкости, формата, HPF и лимитеров</string>
+    <string name="overview_card_tweaks_live_sub">Применено параметров: %1$d</string>
+    <string name="overview_card_tweaks_empty">Сейчас активен стоковый звук. Нажмите, чтобы настроить параметры.</string>
+    <string name="overview_tag_vol_steps">%1$d шаг.</string>
+    <string name="overview_card_af_title">Телеметрия AudioFlinger</string>
+    <string name="overview_card_af_desc">Частота HAL, разрядность, задержка, FastMixer и активные эффекты</string>
+    <string name="overview_card_hw_title">Аудиожелезо устройства</string>
+    <string name="overview_card_hw_desc">Обнаруженный ЦАП/кодек, SmartPA-усилитель, SoC и найденные конфиги</string>
+    <string name="overview_hw_codec_label">Кодек / ЦАП</string>
+    <string name="overview_hw_amp_label">Усилитель SmartPA</string>
+    <string name="overview_hw_configs_label">Аудио-конфиги</string>
+    <string name="overview_card_tinymix_title">Проверка ALSA (tinymix)</string>
+    <string name="overview_card_tinymix_desc">Круговая диаграмма совпадения регистров микшера OK / Несовпадение</string>
+    <string name="overview_card_actions_title">Быстрые действия</string>
+    <string name="overview_card_actions_desc">Перезапуск Audio HAL, проверка целостности и переходы к разделам</string>
+    <string name="integrity_bar_compact_ota">Обновите базу под новый ROM</string>
+    <string name="integrity_bar_compact_culprit">%1$s · затронуто: %2$d</string>
+    <string name="integrity_bar_compact_counts">Проблем: %1$d · нажмите для проверки</string>
 
     <!-- Audio Signal Pipeline & Infographics -->
     <string name="pipeline_title">Аудиотракт в реальном времени</string>
@@ -467,8 +500,6 @@
     <string name="settings_monet_title">Динамические цвета (Monet)</string>
     <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема Midnight Coral.</string>
     <string name="settings_language_label">Язык интерфейса</string>
-    <string name="settings_lang_system">Системный</string>
-    <string name="settings_lang_system_desc">По языку системы Android</string>
     <string name="settings_about_subtitle">Нативное перерождение root-модуля NLSound с бэкапами и студией Dolby Atmos</string>
     <string name="settings_haptics_title">Тактильный отклик</string>
     <string name="settings_haptics_desc">Мягкие отсечки при движении ползунков и нажатии кнопок.</string>
@@ -566,14 +597,6 @@
     <string name="about_daxtune_desc">В NLSound 2.0 целиком встроен движок Dolby Atmos DAX3, 77-полосный гибридный QMF параметрический эквалайзер, lossless XML-патчер, ELF-верификатор пропсов и живой транспорт AudioEffect из проекта DaxTune от соразработчика pohorg43.</string>
     <string name="about_open_daxtune_github">Открыть DaxTune на GitHub</string>
     <string name="about_links_title">Исходный код и сообщество</string>
-    <string name="about_architecture_title">Архитектура и стек</string>
-    <string name="about_architecture_subtitle">Нажмите, чтобы раскрыть технические параметры</string>
-    <string name="about_spec_lineage">Основа</string>
-    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
-    <string name="about_spec_design">Дизайн-система</string>
-    <string name="about_spec_fonts">Типографика</string>
-    <string name="about_spec_root">Root-движок</string>
-    <string name="about_spec_module">Единый модуль</string>
 
     <!-- Quick Settings Tiles -->
     <string name="tile_usb_mic_label">Микрофон USB-ЦАП</string>

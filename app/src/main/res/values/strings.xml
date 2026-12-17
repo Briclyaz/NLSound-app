@@ -76,6 +76,39 @@
     <string name="overview_usb_mic_hint">Force phone microphone when a USB DAC is attached</string>
     <string name="overview_presets_title">Quick system presets</string>
     <string name="overview_presets_subtitle">Stage curated hardware-aware profiles and inspect diffs before applying</string>
+    <string name="action_close">Close</string>
+    <string name="overview_customize_title">Overview cards</string>
+    <string name="overview_customize_subtitle">Choose live informational and interactive blocks for the home dashboard</string>
+    <string name="overview_customize_action">Customize cards</string>
+    <string name="overview_customize_reset">Reset</string>
+    <string name="overview_customize_active_header">Shown on Overview (%1$d)</string>
+    <string name="overview_customize_empty_active">No cards pinned — add blocks from the list below.</string>
+    <string name="overview_customize_available_header">Available to add</string>
+    <string name="overview_card_dolby_title">Dolby Atmos</string>
+    <string name="overview_card_dolby_desc">Live processing switch, active profile, and quick jump to DAX3 Studio</string>
+    <string name="overview_card_safety_mic_title">Safety &amp; USB Mic</string>
+    <string name="overview_card_safety_mic_desc">SHA-256 backup vault status and one-tap USB DAC microphone toggle</string>
+    <string name="overview_card_pipeline_title">Live Audio Pipeline</string>
+    <string name="overview_card_pipeline_desc">Real-time signal tree: Source → AudioFlinger → DSP → HAL → Output</string>
+    <string name="overview_card_tweaks_title">Active Sound Tweaks</string>
+    <string name="overview_card_tweaks_desc">Summary of applied volume, bit depth, sample rate, HPF, and limiter patches</string>
+    <string name="overview_card_tweaks_live_sub">%1$d active tweak(s)</string>
+    <string name="overview_card_tweaks_empty">Stock audio is currently active. Tap to configure sound tweaks.</string>
+    <string name="overview_tag_vol_steps">%1$d steps</string>
+    <string name="overview_card_af_title">AudioFlinger Live</string>
+    <string name="overview_card_af_desc">Live HAL sample rate, bit format, latency, FastMixer, and active effects</string>
+    <string name="overview_card_hw_title">Audio Hardware Stack</string>
+    <string name="overview_card_hw_desc">Probed DAC/codec chip, SmartPA amp, SoC platform, and discovered configs</string>
+    <string name="overview_hw_codec_label">Codec / DAC</string>
+    <string name="overview_hw_amp_label">SmartPA Amp</string>
+    <string name="overview_hw_configs_label">Audio configs</string>
+    <string name="overview_card_tinymix_title">ALSA Tinymix Check</string>
+    <string name="overview_card_tinymix_desc">Radial arc gauge showing live mixer register verification (OK / Mismatch)</string>
+    <string name="overview_card_actions_title">Quick Actions</string>
+    <string name="overview_card_actions_desc">Hot-restart Audio HAL, run integrity check, and jump to tools</string>
+    <string name="integrity_bar_compact_ota">Rebase backups for new ROM</string>
+    <string name="integrity_bar_compact_culprit">%1$s · %2$d issue(s)</string>
+    <string name="integrity_bar_compact_counts">%1$d issue(s) · tap to review</string>
 
     <!-- Audio Signal Pipeline & Infographics -->
     <string name="pipeline_title">Live audio signal pipeline</string>
@@ -467,8 +500,6 @@
     <string name="settings_monet_title">Dynamic Color (Monet)</string>
     <string name="settings_monet_desc">Adapt palette from wallpaper colors; disable for Midnight Coral brand theme.</string>
     <string name="settings_language_label">App language</string>
-    <string name="settings_lang_system">System</string>
-    <string name="settings_lang_system_desc">Follow Android system language</string>
     <string name="settings_about_subtitle">Native rebirth of the NLSound root module with backups &amp; Dolby Atmos studio</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>
@@ -566,14 +597,6 @@
     <string name="about_daxtune_desc">NLSound 2.0 integrates the full Dolby Atmos DAX3 DSP engine, 77-bin Hybrid QMF parametric EQ, lossless XML patcher, ELF property verifier, and live AudioEffect transport from DaxTune by co-developer pohorg43.</string>
     <string name="about_open_daxtune_github">Open DaxTune on GitHub</string>
     <string name="about_links_title">Source &amp; Community</string>
-    <string name="about_architecture_title">Architecture &amp; Stack</string>
-    <string name="about_architecture_subtitle">Tap to inspect technical details</string>
-    <string name="about_spec_lineage">Lineage</string>
-    <string name="about_spec_lineage_val">briclyaz/nlsound</string>
-    <string name="about_spec_design">Design system</string>
-    <string name="about_spec_fonts">Typography</string>
-    <string name="about_spec_root">Root engine</string>
-    <string name="about_spec_module">Unified module</string>
 
     <!-- Quick Settings Tiles -->
     <string name="tile_usb_mic_label">USB DAC Mic</string>

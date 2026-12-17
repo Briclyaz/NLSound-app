@@ -54,6 +54,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 enum class SplashStage(val progress: Float) {
@@ -68,6 +69,45 @@ enum class SplashStage(val progress: Float) {
 sealed interface UiMessage {
     data class Res(@param:StringRes val resId: Int, val args: List<Any> = emptyList()) : UiMessage
     data class Raw(val text: String) : UiMessage
+}
+
+enum class OverviewCardId(val defaultVisible: Boolean) {
+    DOLBY_STUDIO(true),
+    SAFETY_AND_MIC(true),
+    AUDIO_PIPELINE(true),
+    ACTIVE_TWEAKS(false),
+    AUDIOFLINGER_LIVE(false),
+    HARDWARE_STACK(false),
+    TINYMIX_GAUGE(false),
+    QUICK_ACTIONS(false),
+}
+
+val DEFAULT_OVERVIEW_CARDS: List<OverviewCardId> =
+    OverviewCardId.entries.filter { it.defaultVisible }
+
+internal fun resolveAppLanguageTag(
+    savedTag: String?,
+    systemLocale: Locale = Locale.getDefault(),
+): String {
+    val clean = savedTag?.trim().orEmpty()
+    if (clean.equals("ru", ignoreCase = true) || clean.lowercase(Locale.ROOT).startsWith("ru-")) return "ru"
+    if (clean.equals("zh-CN", ignoreCase = true) || clean.lowercase(Locale.ROOT).startsWith("zh")) return "zh-CN"
+    if (clean.equals("en", ignoreCase = true) || clean.lowercase(Locale.ROOT).startsWith("en-")) return "en"
+
+    return when (systemLocale.language.lowercase(Locale.ROOT)) {
+        "ru" -> "ru"
+        "zh" -> "zh-CN"
+        else -> "en"
+    }
+}
+
+private fun parseOverviewCards(raw: String?): List<OverviewCardId> {
+    if (raw == null) return DEFAULT_OVERVIEW_CARDS
+    if (raw.isBlank()) return emptyList()
+    val parsed = raw.split(",")
+        .mapNotNull { token -> runCatching { OverviewCardId.valueOf(token.trim()) }.getOrNull() }
+        .distinct()
+    return parsed
 }
 
 data class PendingBackupConfirmation(
@@ -111,7 +151,8 @@ data class AppUiState(
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val hapticsEnabled: Boolean = true,
     val expertMode: Boolean = false,
-    val languageTag: String = "",
+    val languageTag: String = "en",
+    val overviewCards: List<OverviewCardId> = DEFAULT_OVERVIEW_CARDS,
     val lastSupportPackFile: File? = null,
 ) {
     val pendingSystemChangeCount: Int
@@ -203,13 +244,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             AppThemePreset.MIDNIGHT_CORAL
         }
+        val rawLang = prefs.getString("language_tag", null)
+        val resolvedLang = resolveAppLanguageTag(rawLang)
+        if (rawLang.isNullOrBlank() || rawLang != resolvedLang) {
+            prefs.edit().putString("language_tag", resolvedLang).apply()
+        }
+        val savedCards = parseOverviewCards(prefs.getString("overview_cards", null))
         return AppUiState(
             themeMode = theme,
             themePreset = preset,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
             integrityNotificationsEnabled = prefs.getBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, true),
-            languageTag = prefs.getString("language_tag", "").orEmpty(),
+            languageTag = resolvedLang,
+            overviewCards = savedCards,
         )
     }
 
@@ -1101,8 +1149,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLanguageTag(tag: String) {
-        prefs.edit().putString("language_tag", tag).apply()
-        _uiState.update { it.copy(languageTag = tag) }
+        val resolved = resolveAppLanguageTag(tag)
+        prefs.edit().putString("language_tag", resolved).apply()
+        _uiState.update { it.copy(languageTag = resolved) }
+    }
+
+    fun setOverviewCards(cards: List<OverviewCardId>) {
+        val distinct = cards.distinct()
+        prefs.edit().putString("overview_cards", distinct.joinToString(",") { it.name }).apply()
+        _uiState.update { it.copy(overviewCards = distinct) }
+    }
+
+    fun resetOverviewCards() {
+        prefs.edit().remove("overview_cards").apply()
+        _uiState.update { it.copy(overviewCards = DEFAULT_OVERVIEW_CARDS) }
     }
 
     override fun onCleared() {

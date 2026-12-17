@@ -2,20 +2,13 @@ package com.nlsound.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.BuildConfig
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.AdaptiveContentContainer
-import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
@@ -98,7 +86,6 @@ fun AboutScreen(
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    var showSpecs by rememberSaveable { mutableStateOf(false) }
     val tapSpin = remember { Animatable(0f) }
 
     val ambientRotation = if (animationsEnabled) {
@@ -116,12 +103,6 @@ fun AboutScreen(
     } else {
         0f
     }
-
-    val specsChevronRotation by animateFloatAsState(
-        targetValue = if (showSpecs) 180f else 0f,
-        animationSpec = if (animationsEnabled) motion.fastSpatialSpec() else snap(),
-        label = "aboutSpecsChevron",
-    )
 
     fun openUrl(url: String) {
         runCatching {
@@ -374,100 +355,6 @@ fun AboutScreen(
                         ),
                         height = 44.dp,
                     )
-                }
-
-                // Collapsible Technical Architecture accordion
-                BentoCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    onClick = {
-                        haptics.click()
-                        showSpecs = !showSpecs
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            TonalIconContainer(
-                                icon = AppIcons.Layers,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                size = 38.dp,
-                                iconSize = 18.dp,
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = stringResource(R.string.about_architecture_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = stringResource(R.string.about_architecture_subtitle),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = AppIcons.ChevronDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .rotate(specsChevronRotation),
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = showSpecs,
-                        enter = if (animationsEnabled) {
-                            expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.fastEffectsSpec())
-                        } else {
-                            fadeIn(snap())
-                        },
-                        exit = if (animationsEnabled) {
-                            shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.fastEffectsSpec())
-                        } else {
-                            fadeOut(snap())
-                        },
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.about_spec_lineage),
-                                value = stringResource(R.string.about_spec_lineage_val),
-                                monoValue = true,
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.about_spec_design),
-                                value = "Material 3 Expressive",
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.about_spec_fonts),
-                                value = "Onest · JetBrains Mono",
-                                monoValue = true,
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.about_spec_root),
-                                value = "UID 0 Pure-Kotlin Binder",
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.about_spec_module),
-                                value = RootPaths.COMPANION_DIR,
-                                monoValue = true,
-                            )
-                        }
-                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
