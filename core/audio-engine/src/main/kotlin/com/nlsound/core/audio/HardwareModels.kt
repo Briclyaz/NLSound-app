@@ -117,6 +117,7 @@ data class AudioCapabilities(
     val supportsPrePatchedAcdb: Boolean = false,
     val remoteAcdbArchiveName: String? = null,
     val compliance: Map<TweakCheckId, TweakComplianceItem> = emptyMap(),
+    val propGroupSupport: Map<PropTweakGroup, PropGroupSupportSummary> = emptyMap(),
 )
 
 @Serializable
@@ -198,6 +199,7 @@ data class DeviceHardwareProfile(
     val alsaControls: List<AlsaControlInfo> = emptyList(),
     val inventory: AudioFileInventory = AudioFileInventory(),
     val capabilities: AudioCapabilities = AudioCapabilities(),
+    val propTruth: PropTruthReport? = null,
 ) {
     val allCodenameCandidates: List<String>
         get() = (listOf(deviceCodename) + codenameAliases)

@@ -19,6 +19,7 @@ data class SynthesizedState(
     val config: TweakConfig,
     val files: Map<String, SynthesizedFile>,
     val systemProps: LinkedHashMap<String, String>,
+    val propDecisions: List<PropDecisionRecord> = emptyList(),
     val tinymixRules: List<TinymixRule>,
     val sysfsWrites: LinkedHashMap<String, String>,
     val packagesToDisable: Set<String>,
@@ -278,12 +279,13 @@ class OverlaySynthesizer {
             AcdbModeOption.STOCK -> Unit
         }
 
-        val systemProps = AudioPatchFunctions.synthesizeSystemProps(config, hw)
+        val propResolution = AudioPatchFunctions.resolveSystemProps(config, hw)
 
         return SynthesizedState(
             config = config,
             files = synthesizedFiles,
-            systemProps = systemProps,
+            systemProps = propResolution.propsToApply,
+            propDecisions = propResolution.decisions,
             tinymixRules = tinymixRules,
             sysfsWrites = sysfsWrites,
             packagesToDisable = packagesToDisable,

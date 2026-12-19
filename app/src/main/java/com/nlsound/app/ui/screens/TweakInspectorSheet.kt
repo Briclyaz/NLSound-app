@@ -159,12 +159,7 @@ fun TweakInspectorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusPill(
-                        text = stringResource(
-                            R.string.plan_review_summary,
-                            plan.fileChanges.size,
-                            plan.propChanges.size,
-                            plan.alsaChanges.size + plan.sysfsChanges.size,
-                        ),
+                        text = formatPlanSummary(plan),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         mono = true,
@@ -184,7 +179,10 @@ fun TweakInspectorSheet(
                         .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (totalChanges == 0) {
+                    val hasInactiveProps = plan.targetState.propDecisions.any {
+                        it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
+                    }
+                    if (totalChanges == 0 && !hasInactiveProps) {
                         item(key = "empty") {
                             Surface(
                                 shape = MaterialTheme.shapes.large,
@@ -202,22 +200,23 @@ fun TweakInspectorSheet(
                     }
 
                     if (plan.fileChanges.isNotEmpty()) {
-                        items(plan.fileChanges, key = { "insp_fc_${it.originalPath}" }) { fc ->
-                            val expanded = expandedFilePath == fc.originalPath || plan.fileChanges.size == 1
-                            PlanFileChangeCard(
-                                change = fc,
+                        val fileGroups = groupIdenticalFileChanges(plan.fileChanges)
+                        items(fileGroups, key = { "insp_fc_${it.groupKey}" }) { group ->
+                            val expanded = expandedFilePath == group.groupKey || fileGroups.size == 1
+                            PlanFileChangeGroupCard(
+                                group = group,
                                 expanded = expanded,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 showTapHint = true,
                                 onClick = {
                                     haptics.tick()
-                                    expandedFilePath = if (expandedFilePath == fc.originalPath) null else fc.originalPath
+                                    expandedFilePath = if (expandedFilePath == group.groupKey) null else group.groupKey
                                 },
                             )
                         }
                     }
 
-                    if (plan.propChanges.isNotEmpty()) {
+                    if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
                         item(key = "insp_props") {
                             PlanPropChangesCard(
                                 plan = plan,

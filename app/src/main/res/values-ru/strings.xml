@@ -262,7 +262,8 @@
     <string name="dax_health_title_broken">Dolby Atmos не работает или заблокирован</string>
     <string name="dax_health_issues_count">Найдено проблем или предупреждений: %1$d</string>
     <string name="dax_health_checklist_title">Проверка компонентов Dolby в системе</string>
-    <string name="dax_health_open_system_tweaks">Исправить в «Системном звуке»</string>
+    <string name="dax_health_open_system_tweaks">Исправить</string>
+    <string name="dax_xml_load_error_title">Не удалось загрузить конфигурацию Dolby</string>
     <string name="dax_check_xml">Конфиг dax-default.xml</string>
     <string name="dax_check_libs">Библиотеки libswdap / DMS</string>
     <string name="dax_check_hal">HAL-сервис Dolby DMS</string>
@@ -374,7 +375,7 @@
 
     <!-- Dolby ELF Props -->
     <string name="dax_props_title">ELF-верификация пропсов Dolby</string>
-    <string name="dax_props_subtitle">Бинарное сканирование vendor-библиотек Dolby отделяет реально работающие ключи от плацебо.</string>
+    <string name="dax_props_subtitle">Проверка библиотек Dolby отделяет активные свойства от неактивных.</string>
     <string name="dax_props_scanning">Сканирование ELF-библиотек Dolby…</string>
     <string name="dax_props_verified_count">Активные (%1$d)</string>
     <string name="dax_props_inactive_count">Неактивные (%1$d)</string>
@@ -571,8 +572,33 @@
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">Проверка изменений</string>
     <string name="plan_review_summary">Файлов: %1$d · Пропсов: %2$d · Runtime: %3$d</string>
+    <string name="plan_summary_files">Файлов: %1$d</string>
+    <string name="plan_summary_props">Свойств: %1$d</string>
+    <string name="plan_summary_alsa">ALSA/sysfs: %1$d</string>
+    <string name="plan_file_batch_more">и ещё %1$d идентичных</string>
+    <string name="plan_file_batch_count">×%1$d</string>
     <string name="plan_reboot_needed">Нужна перезагрузка</string>
     <string name="plan_section_props">Системные свойства (%1$d)</string>
+    <string name="prop_truth_scanning">Проверка параметров…</string>
+    <string name="plan_prop_default_value">По умолчанию: %1$s</string>
+    <string name="plan_prop_module_override">Модуль: %1$s</string>
+    <string name="plan_props_skipped_both">Скрыто: %1$d неактивных · %2$d уже заданы</string>
+    <string name="plan_props_skipped_inactive">Скрыто неактивных: %1$d</string>
+    <string name="plan_props_skipped_default">Уже задано в системе: %1$d</string>
+    <string name="plan_prop_status_inactive">неактивно</string>
+    <string name="plan_prop_status_already_set">уже задано</string>
+    <string name="plan_prop_origin_default">по умолчанию</string>
+    <string name="prop_group_volume_steps">Шаги громкости</string>
+    <string name="prop_group_bit_depth">Разрядность</string>
+    <string name="prop_group_limiters_drc">Лимитеры и DRC</string>
+    <string name="prop_group_safe_vol_aac">Безопасная громкость и AAC</string>
+    <string name="prop_group_resampler">Звуковой движок</string>
+    <string name="prop_group_aaudio">AAudio</string>
+    <string name="prop_group_hifi_path">Прямой тракт</string>
+    <string name="prop_group_bluetooth">Bluetooth</string>
+    <string name="prop_group_spatializer">Пространственный звук</string>
+    <string name="prop_group_oem_dsp">Системные эффекты</string>
+    <string name="prop_group_disable_all">Обход эффектов</string>
     <string name="plan_section_runtime">ALSA и sysfs (%1$d)</string>
     <string name="plan_section_packages">Пакеты (%1$d)</string>
     <string name="plan_hot_restart_title">Горячий перезапуск Audio HAL</string>

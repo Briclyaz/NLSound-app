@@ -356,6 +356,26 @@ fun SystemTuningContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         // Top friendly status & reset strip
+                        item(key = "prop_truth_progress") {
+                            AnimatedVisibility(visible = uiState.isScanningPropTruth) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.prop_truth_scanning),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    com.nlsound.app.ui.components.ExpressiveWavyLinearProgress(
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+
                         item(key = "hub_summary") {
                             val totalActive = draft.activeCount
                             val summaryBg by animateColorAsState(

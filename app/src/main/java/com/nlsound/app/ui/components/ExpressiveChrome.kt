@@ -1172,6 +1172,20 @@ fun ExpressiveWavyLinearProgress(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+fun ExpressiveWavyLinearProgress(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    LinearWavyProgressIndicator(
+        modifier = modifier,
+        color = color,
+        trackColor = trackColor,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 fun ExpressiveWavyCircularProgress(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,

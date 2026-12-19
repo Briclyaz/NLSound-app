@@ -933,12 +933,19 @@ object PureKotlinRootOps {
         val activeBytes = if (moduleEnabled && payloadFile.isFile && payloadFile.length() > 0L) {
             payloadFile.readBytes()
         } else {
-            activeFile.readBytes()
+            runCatching { activeFile.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                ?: runCatching {
+                    val proc = ProcessBuilder("sh", "-c", "cat ${shellQuote(activeXmlPath)}").start()
+                    val bytes = proc.inputStream.readBytes()
+                    proc.waitFor(10, TimeUnit.SECONDS)
+                    bytes.takeIf { it.isNotEmpty() }
+                }.getOrNull()
+                ?: error("Empty or unreadable Dolby XML: $activeXmlPath")
         }
         activeOut.writeBytes(activeBytes)
         makeWorldReadableInAppDir(activeOut)
 
-        val oemBytes = readTrueOemStockBytes(activeXmlPath)
+        val oemBytes = runCatching { readTrueOemStockBytes(activeXmlPath) }.getOrNull()
         if (oemBytes != null && oemBytes.isNotEmpty()) {
             oemOut.writeBytes(oemBytes)
             makeWorldReadableInAppDir(oemOut)
@@ -946,7 +953,7 @@ object PureKotlinRootOps {
             oemOut.delete()
         }
 
-        ensureDolbyGoldenBackup(activeXmlPath, activeBytes, oemBytes)
+        runCatching { ensureDolbyGoldenBackup(activeXmlPath, activeBytes, oemBytes) }
         return activeOut.absolutePath to (if (oemOut.exists()) oemOut.absolutePath else "")
     }
 
@@ -1094,7 +1101,29 @@ object PureKotlinRootOps {
         }
     }
 
-    fun scanDolbyProperties(): List<DolbySystemProperty> {
+    fun scanAudioPropTruth(
+        scannerBinPath: String,
+        forceRescan: Boolean = false,
+        cacheOnly: Boolean = false,
+    ): com.nlsound.core.audio.PropTruthReport {
+        val liveProps = linkedMapOf<String, String>()
+        val raw = runShell("getprop")
+        val lineRegex = Regex("""^\[([^\]]+)\]: \[(.*)\]$""")
+        for (line in raw.lines()) {
+            val m = lineRegex.matchEntire(line.trim()) ?: continue
+            liveProps[m.groupValues[1]] = m.groupValues[2]
+        }
+        val fp = liveProps["ro.build.fingerprint"].orEmpty()
+        return OverridifyPropEngine.scanOrLoadCached(
+            scannerBinPath = scannerBinPath,
+            buildFingerprint = fp,
+            liveProps = liveProps,
+            forceRescan = forceRescan,
+            cacheOnly = cacheOnly,
+        )
+    }
+
+    fun scanDolbyProperties(scannerBinPath: String): Pair<List<DolbySystemProperty>, String?> {
         val liveProps = linkedMapOf<String, String>()
         val raw = runShell("getprop")
         val lineRegex = Regex("""^\[([^\]]+)\]: \[(.*)\]$""")
@@ -1103,7 +1132,16 @@ object PureKotlinRootOps {
             liveProps[m.groupValues[1]] = m.groupValues[2]
         }
         val persistedProps = readPropStore(RootPaths.DOLBY_PROPS_STORE_FILE)
-        return DolbyElfPropScanner.scanDeviceProperties(liveProps, persistedProps)
+        val truth = OverridifyPropEngine.scanOrLoadCached(
+            scannerBinPath = scannerBinPath,
+            buildFingerprint = liveProps["ro.build.fingerprint"].orEmpty(),
+            liveProps = liveProps,
+            forceRescan = false,
+        )
+        if (!truth.isComplete) {
+            return emptyList<DolbySystemProperty>() to (truth.errorMessage ?: "Overridify prop scan failed")
+        }
+        return OverridifyPropEngine.projectDolbyProperties(truth, liveProps, persistedProps) to null
     }
 
     fun setDolbyProperty(
@@ -1638,6 +1676,12 @@ object PureKotlinRootOps {
         runShell("getprop ${shellQuote(key)}").trim()
 
     fun makeWorldReadableInAppDir(file: File) {
+        runCatching {
+            file.parentFile?.let { parent ->
+                val st = Os.stat(parent.absolutePath)
+                Os.chown(file.absolutePath, st.st_uid, st.st_gid)
+            }
+        }
         runCatching { Os.chmod(file.absolutePath, 0b110100100) } // 0644
     }
 

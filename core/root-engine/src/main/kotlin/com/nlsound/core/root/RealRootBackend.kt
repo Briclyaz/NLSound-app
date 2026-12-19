@@ -43,6 +43,9 @@ class RealRootBackend(
     private val configJson = Json { ignoreUnknownKeys = true }
 
     override val tinymixPath: String by lazy { resolveTinymixBinary() }
+    override val overridifyScannerPath: String by lazy {
+        File(context.applicationInfo.nativeLibraryDir, "liboverridify_scan.so").absolutePath
+    }
 
     private fun resolveTinymixBinary(): String {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libtinymix_ext.so")
@@ -165,7 +168,10 @@ class RealRootBackend(
 
     // --- Dynamic Hardware Scanning (100% Pure Kotlin + Real Live Capabilities, Zero Codenames) ---
 
-    override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile =
+    override suspend fun scanHardwareProfile(
+        remoteAcdbArchiveName: String?,
+        allowColdPropScan: Boolean,
+    ): DeviceHardwareProfile =
         withContext(Dispatchers.IO) {
             val scanPayload = client.scanHardwareFiles().getOrDefault(PureRootHardwareScanPayload())
             val liveProps = readAllLiveProps()
@@ -401,10 +407,21 @@ class RealRootBackend(
                 capabilities = capabilities,
             )
 
+            val propTruth = scanAudioPropTruth(forceRescan = false, cacheOnly = !allowColdPropScan)
+            val profileWithTruth = if (propTruth.isComplete) {
+                baseProfile.copy(propTruth = propTruth)
+            } else {
+                baseProfile
+            }
+            val propGroupSupport = com.nlsound.core.audio.SystemPropCatalog.computeGroupSupport(
+                hw = profileWithTruth,
+                liveProps = liveProps,
+            )
+
             // Live 1:1 compliance audit across ALL discovered XML/conf configs, live props, ALSA & sysfs
             val compliance = TweakComplianceAuditor.audit(
                 TweakComplianceAuditor.AuditInputs(
-                    hw = baseProfile,
+                    hw = profileWithTruth,
                     liveProps = liveProps,
                     mixerXmlSamples = mixerSamples,
                     audioPolicyXmlSamples = policySamples,
@@ -424,7 +441,12 @@ class RealRootBackend(
                 ),
             )
 
-            baseProfile.copy(capabilities = capabilities.copy(compliance = compliance))
+            profileWithTruth.copy(
+                capabilities = capabilities.copy(
+                    compliance = compliance,
+                    propGroupSupport = propGroupSupport,
+                ),
+            )
         }
 
     private suspend fun readConfigTexts(paths: List<String>, maxFiles: Int = 24): List<String> {
@@ -647,8 +669,26 @@ class RealRootBackend(
     override suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult> =
         client.captureDolbyTeeVerification()
 
+    override suspend fun scanAudioPropTruth(
+        forceRescan: Boolean,
+        cacheOnly: Boolean,
+    ): com.nlsound.core.audio.PropTruthReport =
+        client.scanAudioPropTruth(overridifyScannerPath, forceRescan, cacheOnly).getOrElse { err ->
+            com.nlsound.core.audio.PropTruthReport(
+                isComplete = false,
+                errorMessage = err.message ?: "IPC scanAudioPropTruth failed",
+            )
+        }
+
+    override suspend fun collectAudioPropRadar(forceRescan: Boolean): com.nlsound.core.audio.AudioPropRadarReport =
+        withContext(Dispatchers.IO) {
+            val truth = scanAudioPropTruth(forceRescan)
+            val liveProps = readAllLiveProps()
+            OverridifyPropEngine.buildAudioPropRadar(truth, liveProps)
+        }
+
     override suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> =
-        client.scanDolbyProperties()
+        client.scanDolbyProperties(overridifyScannerPath)
 
     override suspend fun setDolbyProperty(
         key: String,

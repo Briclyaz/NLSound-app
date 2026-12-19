@@ -920,6 +920,12 @@ private fun NLSoundAppRoot(
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,
                                                 onClearIgnoredIntegrity = viewModel::clearIgnoredIntegrity,
                                                 onSetForcePriorityOnBoot = viewModel::setForcePriorityOnBoot,
+                                                onExportSystemProfile = {
+                                                    exportSystemProfileLauncher.launch("nlsound_profile_${uiState.hardware.deviceCodename.ifBlank { "device" }}.json")
+                                                },
+                                                onImportSystemProfile = {
+                                                    importSystemProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                                },
                                             )
 
                                             MainTab.SETTINGS -> SettingsScreen(
@@ -939,12 +945,6 @@ private fun NLSoundAppRoot(
                                                     }
                                                 },
                                                 onSetLanguageTag = onApplyLanguage,
-                                                onExportSystemProfile = {
-                                                    exportSystemProfileLauncher.launch("nlsound_profile_${uiState.hardware.deviceCodename.ifBlank { "device" }}.json")
-                                                },
-                                                onImportSystemProfile = {
-                                                    importSystemProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                                },
                                                 onOpenAbout = { subRoute = SubRoute.ABOUT },
                                                 onOpenOnboarding = viewModel::openOnboarding,
                                             )

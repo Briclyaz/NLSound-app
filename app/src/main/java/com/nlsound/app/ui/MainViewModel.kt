@@ -204,6 +204,7 @@ data class AppUiState(
     val expertMode: Boolean = false,
     val languageTag: String = "en",
     val overviewCards: List<OverviewCardId> = DEFAULT_OVERVIEW_CARDS,
+    val isScanningPropTruth: Boolean = false,
     val lastSupportPackFile: File? = null,
 ) {
     val pendingSystemChangeCount: Int
@@ -393,8 +394,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             runIntegrityCheck(silent = true)
+            ensurePropTruthInBackground()
             if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
                 checkRemoteAcdb(silent = true)
+            }
+        }
+    }
+
+    private var coldPropScanJob: Job? = null
+
+    private fun ensurePropTruthInBackground() {
+        if (_uiState.value.hardware.propTruth?.isComplete == true) return
+        if (coldPropScanJob?.isActive == true) return
+        coldPropScanJob = viewModelScope.launch {
+            _uiState.update { it.copy(isScanningPropTruth = true) }
+            try {
+                val truth = backend.scanAudioPropTruth(forceRescan = false, cacheOnly = false)
+                if (truth.isComplete) {
+                    val refreshedHw = backend.scanHardwareProfile(
+                        remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
+                        allowColdPropScan = false,
+                    )
+                    _uiState.update { it.copy(hardware = refreshedHw) }
+                    if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
+                        schedulePlanRebuild()
+                    }
+                    if (dax.dolbyProps.isNotEmpty()) {
+                        dax.scanDolbyProperties()
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(isScanningPropTruth = false) }
             }
         }
     }
@@ -428,6 +458,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dax.refreshAll()
             refreshDiagnostics()
             runIntegrityCheck(silent = true)
+            ensurePropTruthInBackground()
             if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
                 checkRemoteAcdb(silent = true)
             }

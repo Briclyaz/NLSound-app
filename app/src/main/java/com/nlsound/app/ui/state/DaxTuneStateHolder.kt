@@ -573,7 +573,7 @@ class DaxTuneStateHolder(
             val xmlRes = backend.loadDolbyXmlLayers(environment.activeXmlPath)
             isLoading = false
             xmlRes.onFailure { t ->
-                errorMessage = t.message
+                errorMessage = t.message ?: t.javaClass.simpleName
             }.onSuccess { layers ->
                 activeXmlRaw = layers.activeXml
                 oemStockXmlRaw = layers.oemStockXml
@@ -594,7 +594,8 @@ class DaxTuneStateHolder(
     private fun applySelectedBase(preserveEdits: Boolean, patchToRebase: SemanticPatch? = null) {
         val raw = if (useOemStockAsBase && !oemStockXmlRaw.isNullOrBlank()) oemStockXmlRaw!! else activeXmlRaw ?: return
         val parsedBase = runCatching { xmlAdapter.parse(raw) }.getOrElse {
-            errorMessage = it.message
+            errorMessage = "${it.javaClass.simpleName}: ${it.message}"
+            workingDocument = null
             return
         }
         baseDocument = parsedBase

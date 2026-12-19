@@ -36,6 +36,12 @@ data class PropChangeRecord(
     val afterValue: String?,
     val isPersist: Boolean,
     val requiresReboot: Boolean,
+    val group: PropTweakGroup? = null,
+    val beforeIsDefault: Boolean = false,
+    val verifiedBinaries: List<String> = emptyList(),
+    val compiledDefault: String? = null,
+    val valueOrigin: PropValueOrigin = PropValueOrigin.UNKNOWN,
+    val originDetail: String = "",
 )
 
 @Serializable

@@ -23,6 +23,7 @@ object RootPaths {
     const val ACTIVE_CONFIG_FILE = "$STATE_DIR/active_config.json"
     const val SYSTEM_PROPS_STORE_FILE = "$STATE_DIR/system_props.json"
     const val DOLBY_PROPS_STORE_FILE = "$STATE_DIR/dolby_props.json"
+    const val PROP_TRUTH_CACHE_FILE = "$STATE_DIR/prop_truth_cache.json"
     const val BOOT_ATTEMPTS_FILE = "$STATE_DIR/boot_attempts"
     const val WATCHDOG_REPORT_FILE = "$STATE_DIR/watchdog_triggered.txt"
     const val JOURNAL_FILE = "$STATE_DIR/journal.jsonl"
