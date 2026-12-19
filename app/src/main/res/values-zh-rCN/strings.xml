@@ -262,7 +262,8 @@
     <string name="dax_health_title_broken">Dolby Atmos 无法工作或被拦截</string>
     <string name="dax_health_issues_count">发现 %1$d 个警告或异常</string>
     <string name="dax_health_checklist_title">杜比系统组件检查</string>
-    <string name="dax_health_open_system_tweaks">前往「系统音效」修复</string>
+    <string name="dax_health_open_system_tweaks">修复</string>
+    <string name="dax_xml_load_error_title">无法加载杜比配置</string>
     <string name="dax_check_xml">dax-default.xml 配置</string>
     <string name="dax_check_libs">libswdap / DMS 动态库</string>
     <string name="dax_check_hal">Dolby DMS HAL 服务</string>
@@ -374,7 +375,7 @@
 
     <!-- Dolby ELF Props -->
     <string name="dax_props_title">ELF 验证的杜比属性</string>
-    <string name="dax_props_subtitle">直接扫描厂商杜比二进制库，区分真正生效的键值与无效占位属性。</string>
+    <string name="dax_props_subtitle">检测系统杜比库，区分生效属性与未引用属性。</string>
     <string name="dax_props_scanning">正在扫描杜比 ELF 动态库…</string>
     <string name="dax_props_verified_count">生效中（%1$d）</string>
     <string name="dax_props_inactive_count">未引用（%1$d）</string>
@@ -571,8 +572,33 @@
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">核对更改</string>
     <string name="plan_review_summary">文件 %1$d · 属性 %2$d · 运行时 %3$d</string>
+    <string name="plan_summary_files">文件 %1$d</string>
+    <string name="plan_summary_props">属性 %1$d</string>
+    <string name="plan_summary_alsa">ALSA/sysfs %1$d</string>
+    <string name="plan_file_batch_more">另有 %1$d 个相同文件</string>
+    <string name="plan_file_batch_count">×%1$d</string>
     <string name="plan_reboot_needed">建议重启</string>
     <string name="plan_section_props">系统属性（%1$d）</string>
+    <string name="prop_truth_scanning">正在检测参数…</string>
+    <string name="plan_prop_default_value">默认：%1$s</string>
+    <string name="plan_prop_module_override">模块：%1$s</string>
+    <string name="plan_props_skipped_both">已隐藏：%1$d 项未启用 · %2$d 项已生效</string>
+    <string name="plan_props_skipped_inactive">已隐藏未启用：%1$d</string>
+    <string name="plan_props_skipped_default">系统已生效：%1$d</string>
+    <string name="plan_prop_status_inactive">未启用</string>
+    <string name="plan_prop_status_already_set">已生效</string>
+    <string name="plan_prop_origin_default">默认</string>
+    <string name="prop_group_volume_steps">音量步进</string>
+    <string name="prop_group_bit_depth">位深</string>
+    <string name="prop_group_limiters_drc">限幅与动态压缩</string>
+    <string name="prop_group_safe_vol_aac">安全音量与 AAC</string>
+    <string name="prop_group_resampler">音频引擎</string>
+    <string name="prop_group_aaudio">AAudio</string>
+    <string name="prop_group_hifi_path">直通路径</string>
+    <string name="prop_group_bluetooth">蓝牙音频</string>
+    <string name="prop_group_spatializer">空间音频</string>
+    <string name="prop_group_oem_dsp">系统音效</string>
+    <string name="prop_group_disable_all">绕过全部音效</string>
     <string name="plan_section_runtime">ALSA 与 sysfs（%1$d）</string>
     <string name="plan_section_packages">软件包（%1$d）</string>
     <string name="plan_hot_restart_title">热重启 Audio HAL</string>

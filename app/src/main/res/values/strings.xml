@@ -262,7 +262,8 @@
     <string name="dax_health_title_broken">Dolby Atmos is not working or blocked</string>
     <string name="dax_health_issues_count">%1$d warning(s) or issue(s) found</string>
     <string name="dax_health_checklist_title">Dolby system component checks</string>
-    <string name="dax_health_open_system_tweaks">Fix in System Audio</string>
+    <string name="dax_health_open_system_tweaks">Fix</string>
+    <string name="dax_xml_load_error_title">Failed to load Dolby config</string>
     <string name="dax_check_xml">dax-default.xml config</string>
     <string name="dax_check_libs">libswdap / DMS libraries</string>
     <string name="dax_check_hal">Dolby DMS HAL service</string>
@@ -374,7 +375,7 @@
 
     <!-- Dolby ELF Props -->
     <string name="dax_props_title">ELF-Verified Dolby Properties</string>
-    <string name="dax_props_subtitle">Scanned directly from vendor Dolby binaries so placebo keys are separated from active hooks.</string>
+    <string name="dax_props_subtitle">Checks system Dolby libraries to separate active properties from inactive ones.</string>
     <string name="dax_props_scanning">Scanning Dolby ELF libraries…</string>
     <string name="dax_props_verified_count">Active (%1$d)</string>
     <string name="dax_props_inactive_count">Inactive (%1$d)</string>
@@ -571,8 +572,33 @@
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">Review changes</string>
     <string name="plan_review_summary">%1$d files · %2$d props · %3$d runtime</string>
+    <string name="plan_summary_files">Files: %1$d</string>
+    <string name="plan_summary_props">Props: %1$d</string>
+    <string name="plan_summary_alsa">ALSA/sysfs: %1$d</string>
+    <string name="plan_file_batch_more">+%1$d identical files</string>
+    <string name="plan_file_batch_count">×%1$d</string>
     <string name="plan_reboot_needed">Reboot needed</string>
     <string name="plan_section_props">System properties (%1$d)</string>
+    <string name="prop_truth_scanning">Checking parameters…</string>
+    <string name="plan_prop_default_value">Default: %1$s</string>
+    <string name="plan_prop_module_override">Module: %1$s</string>
+    <string name="plan_props_skipped_both">Hidden: %1$d inactive · %2$d already set</string>
+    <string name="plan_props_skipped_inactive">Hidden inactive: %1$d</string>
+    <string name="plan_props_skipped_default">Already set in system: %1$d</string>
+    <string name="plan_prop_status_inactive">inactive</string>
+    <string name="plan_prop_status_already_set">already set</string>
+    <string name="plan_prop_origin_default">default</string>
+    <string name="prop_group_volume_steps">Volume steps</string>
+    <string name="prop_group_bit_depth">Bit depth</string>
+    <string name="prop_group_limiters_drc">Limiters &amp; DRC</string>
+    <string name="prop_group_safe_vol_aac">Safe volume &amp; AAC</string>
+    <string name="prop_group_resampler">Audio engine</string>
+    <string name="prop_group_aaudio">AAudio</string>
+    <string name="prop_group_hifi_path">Direct path</string>
+    <string name="prop_group_bluetooth">Bluetooth</string>
+    <string name="prop_group_spatializer">Spatial audio</string>
+    <string name="prop_group_oem_dsp">System effects</string>
+    <string name="prop_group_disable_all">Effects bypass</string>
     <string name="plan_section_runtime">ALSA &amp; sysfs (%1$d)</string>
     <string name="plan_section_packages">Packages (%1$d)</string>
     <string name="plan_hot_restart_title">Hot-restart Audio HAL</string>

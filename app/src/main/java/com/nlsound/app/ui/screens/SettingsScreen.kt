@@ -67,8 +67,6 @@ fun SettingsScreen(
     onSetExpertMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
     onSetLanguageTag: (String) -> Unit,
-    onExportSystemProfile: () -> Unit,
-    onImportSystemProfile: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
 ) {
@@ -304,36 +302,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. System Profile JSON Backup / Portability
-            item(key = "profile_io") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_profiles_title),
-                        subtitle = stringResource(R.string.settings_profiles_subtitle),
-                    )
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE) {
-                            ExpressiveActionButtonGroup(
-                                items = listOf(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.action_export),
-                                        style = ExpressiveButtonStyle.TONAL,
-                                        onClick = onExportSystemProfile,
-                                    ),
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.action_import),
-                                        style = ExpressiveButtonStyle.OUTLINED,
-                                        onClick = onImportSystemProfile,
-                                    ),
-                                ),
-                                height = 44.dp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6. Setup Wizard & About
+            // 5. Setup Wizard & About
             item(key = "more") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionHeader(title = stringResource(R.string.settings_more_title))

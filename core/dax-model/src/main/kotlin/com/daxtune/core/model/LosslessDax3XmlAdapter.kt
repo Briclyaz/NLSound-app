@@ -446,12 +446,13 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         childElements(root).firstOrNull { it.tagName == "tuning" && it.getAttribute("name") == name }
 
     private fun parseDom(rawXml: String): Document {
+        val clean = rawXml.trimStart('\uFEFF', '\u0000', ' ', '\t', '\r', '\n')
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             isIgnoringComments = false
             isCoalescing = false
         }
-        return factory.newDocumentBuilder().parse(InputSource(StringReader(rawXml)))
+        return factory.newDocumentBuilder().parse(InputSource(StringReader(clean)))
     }
 
     private fun serializeDom(doc: Document): String {

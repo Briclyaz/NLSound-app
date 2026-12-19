@@ -27,6 +27,7 @@ private class FakeRootBackend(
     private val corruptBackupWrites: Boolean = false,
 ) : RootBackend {
     override val tinymixPath: String = "/system/bin/tinymix"
+    override val overridifyScannerPath: String = "/nonexistent/liboverridify_scan.so"
 
     val files = LinkedHashMap<String, ByteArray>()
     val dirs = LinkedHashSet<String>()
@@ -106,7 +107,10 @@ private class FakeRootBackend(
         }.distinct()
     }
 
-    override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile = DeviceHardwareProfile()
+    override suspend fun scanHardwareProfile(
+        remoteAcdbArchiveName: String?,
+        allowColdPropScan: Boolean,
+    ): DeviceHardwareProfile = DeviceHardwareProfile()
     override suspend fun collectDiagnostics(expectedRules: List<TinymixRule>, activeConfig: TweakConfig): DiagnosticsSnapshot = DiagnosticsSnapshot()
     override suspend fun readLiveAlsaControls(): List<AlsaControlInfo> = emptyList()
     override suspend fun readActiveStreams(): List<ActiveAudioStream> = emptyList()

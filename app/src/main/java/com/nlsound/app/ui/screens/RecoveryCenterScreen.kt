@@ -89,6 +89,8 @@ fun RecoveryCenterScreen(
     onOpenIntegritySheet: () -> Unit,
     onClearIgnoredIntegrity: () -> Unit,
     onSetForcePriorityOnBoot: (Boolean) -> Unit,
+    onExportSystemProfile: () -> Unit,
+    onImportSystemProfile: () -> Unit,
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
@@ -420,6 +422,39 @@ fun RecoveryCenterScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // System Profile JSON Backup / Portability
+            item(key = "profile_io") {
+                BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.settings_profiles_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_profiles_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ExpressiveActionButtonGroup(
+                        items = listOf(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.action_export),
+                                style = ExpressiveButtonStyle.TONAL,
+                                onClick = onExportSystemProfile,
+                            ),
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.action_import),
+                                style = ExpressiveButtonStyle.OUTLINED,
+                                onClick = onImportSystemProfile,
+                            ),
+                        ),
+                        height = 42.dp,
+                    )
                 }
             }
 

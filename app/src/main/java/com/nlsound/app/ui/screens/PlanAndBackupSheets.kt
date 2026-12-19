@@ -354,12 +354,7 @@ private fun ApplyReviewPhase(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = stringResource(
-                                    R.string.plan_review_summary,
-                                    plan.fileChanges.size,
-                                    plan.propChanges.size,
-                                    plan.alsaChanges.size + plan.sysfsChanges.size,
-                                ),
+                                text = formatPlanSummary(plan),
                                 style = MaterialTheme.typography.labelSmall.tabularMono(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -377,21 +372,25 @@ private fun ApplyReviewPhase(
             }
 
             if (showTechDiff) {
-                items(plan.fileChanges, key = { "fc_${it.originalPath}" }) { fc ->
-                    val expanded = expandedFilePath == fc.originalPath
-                    PlanFileChangeCard(
-                        change = fc,
+                val fileGroups = groupIdenticalFileChanges(plan.fileChanges)
+                items(fileGroups, key = { "fc_${it.groupKey}" }) { group ->
+                    val expanded = expandedFilePath == group.groupKey
+                    PlanFileChangeGroupCard(
+                        group = group,
                         expanded = expanded,
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                         showTapHint = false,
                         onClick = {
                             haptics.tick()
-                            expandedFilePath = if (expanded) null else fc.originalPath
+                            expandedFilePath = if (expanded) null else group.groupKey
                         },
                     )
                 }
 
-                if (plan.propChanges.isNotEmpty()) {
+                val hasInactiveProps = plan.targetState.propDecisions.any {
+                    it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
+                }
+                if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
                     item(key = "props_block") {
                         PlanPropChangesCard(
                             plan = plan,

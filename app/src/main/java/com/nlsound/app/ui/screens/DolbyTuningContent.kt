@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -95,6 +97,12 @@ fun DolbyTuningContent(
         }
 
             if (!dax.isDolbyDetected) {
+                val hasSystemTweakCause = health.issues.any {
+                    it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
+                        it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
+                        it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
+                        it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -102,31 +110,54 @@ fun DolbyTuningContent(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DolbyHealthDiagnosticCard(
-                        health = health,
-                        extraError = dax.errorMessage,
-                        alwaysShowChecklist = true,
-                        onRescan = { dax.refreshAll() },
-                        onOpenSystemTuning = onOpenSystemTuning,
-                    )
+                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (dax.isDolbyPresentOnDevice) AppIcons.Warning else AppIcons.SurroundSound,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (dax.isDolbyPresentOnDevice) R.string.dax_xml_load_error_title
+                                    else R.string.dax_unavailable_title,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = if (dax.isDolbyPresentOnDevice) {
+                                dax.errorMessage ?: dax.env?.activeXmlPath.orEmpty().ifBlank {
+                                    stringResource(R.string.dax_unavailable_body)
+                                }
+                            } else {
+                                stringResource(R.string.dax_unavailable_body)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (hasSystemTweakCause) {
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = onOpenSystemTuning,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.dax_health_open_system_tweaks))
+                            }
+                        }
+                    }
                 }
                 return@AdaptiveContentContainer
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Collapsible health banner when Dolby is BROKEN or DEGRADED
-                if (health.severity == DolbyHealthSeverity.BROKEN || health.severity == DolbyHealthSeverity.DEGRADED) {
-                    DolbyHealthDiagnosticCard(
-                        health = health,
-                        extraError = dax.errorMessage,
-                        alwaysShowChecklist = health.severity == DolbyHealthSeverity.BROKEN,
-                        compactBanner = true,
-                        onRescan = { dax.refreshAll() },
-                        onOpenSystemTuning = onOpenSystemTuning,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                }
-
                 // 3 DaxTune subtabs: Пульт | DSP Тюнер | Пресеты
                 ExpressiveConnectedToggleGroup(
                     options = listOf(
@@ -149,7 +180,7 @@ fun DolbyTuningContent(
                 ) { activeSub ->
                     subTabStates.SaveableStateProvider(activeSub.name) {
                         when (activeSub) {
-                            DolbySubTab.REMOTE -> DolbyRemoteSubScreen(dax, health)
+                            DolbySubTab.REMOTE -> DolbyRemoteSubScreen(dax, health, onOpenSystemTuning)
                             DolbySubTab.DSP -> DolbyDspSubScreen(dax)
                             DolbySubTab.PRESETS -> DolbyPresetsSubScreen(dax)
                         }
@@ -280,10 +311,17 @@ fun DolbyHealthDiagnosticCard(
         }
 
         if (expanded) {
-            if (health.issues.isEmpty() && health.severity == DolbyHealthSeverity.ABSENT) {
+            if (!extraError.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = extraError ?: stringResource(R.string.dax_unavailable_body),
+                    text = extraError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (health.issues.isEmpty() && health.severity == DolbyHealthSeverity.ABSENT) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.dax_unavailable_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -448,6 +486,7 @@ internal fun localizedQuickToggleLabel(id: QuickToggleId): String = when (id) {
 private fun DolbyRemoteSubScreen(
     dax: DaxTuneStateHolder,
     health: DolbyHealthReport,
+    onOpenSystemTuning: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -455,6 +494,16 @@ private fun DolbyRemoteSubScreen(
     val env = dax.env
     val diffCount = dax.currentDiff.entries.size
     val routeLabel = localizedRouteLabel(dax.detectedRouteKind)
+
+    val hasWarnings = health.issues.isNotEmpty() &&
+        (health.severity == DolbyHealthSeverity.BROKEN || health.severity == DolbyHealthSeverity.DEGRADED)
+    val hasSystemTweakCause = health.issues.any {
+        it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
+            it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
+            it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
+            it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
+    }
+    var warningExpanded by remember(health.severity, health.issues.size) { mutableStateOf(false) }
 
     var showCustomizeToggles by rememberSaveable { mutableStateOf(false) }
     val panicMsg = stringResource(R.string.dax_panic_done)
@@ -467,9 +516,17 @@ private fun DolbyRemoteSubScreen(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Hero Dolby Atmos Master Card
+        // Hero Dolby Atmos Master Card (clickable to expand warnings when present)
         BentoCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (hasWarnings) {
+                        Modifier.clickable { haptics.click(); warningExpanded = !warningExpanded }
+                    } else {
+                        Modifier
+                    },
+                ),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Row(
@@ -500,7 +557,11 @@ private fun DolbyRemoteSubScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val healthVisual = dolbyHealthVisual(health.severity)
                 StatusPill(healthVisual.label, healthVisual.accent, healthVisual.container, mono = true)
                 if (env != null && env.daxVersion.isNotBlank()) {
@@ -510,6 +571,42 @@ private fun DolbyRemoteSubScreen(
                     StatusPill(stringResource(R.string.dax_autosaving), palette.info, palette.infoContainer)
                 } else if (diffCount > 0) {
                     StatusPill(stringResource(R.string.dax_pending_edits, diffCount), palette.warn, palette.warnContainer, mono = true)
+                }
+                if (hasWarnings) {
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        imageVector = if (warningExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = hasWarnings && warningExpanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val healthVisual = dolbyHealthVisual(health.severity)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f))
+                    Text(
+                        text = healthVisual.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    health.issues.forEach { issue ->
+                        DolbyIssueRow(issue = issue)
+                    }
+                    if (hasSystemTweakCause) {
+                        Button(
+                            onClick = { haptics.click(); onOpenSystemTuning() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.dax_health_open_system_tweaks))
+                        }
+                    }
                 }
             }
 
@@ -598,11 +695,6 @@ private fun DolbyRemoteSubScreen(
                         enabled = diffCount > 0,
                         isDestructive = true,
                         onClick = { dax.panicRestoreLive(panicMsg) },
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.action_rescan),
-                        style = ExpressiveButtonStyle.TONAL,
-                        onClick = { dax.refreshAll() },
                     ),
                 ),
                 height = 42.dp,

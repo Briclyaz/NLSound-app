@@ -14,6 +14,7 @@ import com.nlsound.core.audio.TweakConfig
  */
 interface RootBackend {
     val tinymixPath: String
+    val overridifyScannerPath: String
 
     // --- Environment & Shell ---
     suspend fun detectRootStatus(): RootStatus
@@ -42,7 +43,17 @@ interface RootBackend {
     suspend fun listDir(path: String): List<String>
 
     // --- System Audio Scanning & Diagnostics ---
-    suspend fun scanHardwareProfile(remoteAcdbArchiveName: String? = null): DeviceHardwareProfile
+    suspend fun scanHardwareProfile(
+        remoteAcdbArchiveName: String? = null,
+        allowColdPropScan: Boolean = false,
+    ): DeviceHardwareProfile
+    suspend fun scanAudioPropTruth(
+        forceRescan: Boolean = false,
+        cacheOnly: Boolean = false,
+    ): com.nlsound.core.audio.PropTruthReport =
+        com.nlsound.core.audio.PropTruthReport(isComplete = false, errorMessage = "Not implemented")
+    suspend fun collectAudioPropRadar(forceRescan: Boolean = false): com.nlsound.core.audio.AudioPropRadarReport =
+        com.nlsound.core.audio.AudioPropRadarReport(isComplete = false, errorMessage = "Not implemented")
     suspend fun collectDiagnostics(
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,

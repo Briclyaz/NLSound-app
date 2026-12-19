@@ -643,7 +643,6 @@ private fun DiagnosticsOverviewTab(
             health = dolbyHealth,
             extraError = dax.errorMessage,
             alwaysShowChecklist = true,
-            onRescan = { dax.refreshAll() },
         )
 
         if (dax.isDolbyDetected) {
