@@ -35,6 +35,7 @@ data class AudioPipelineSnapshot(
     val isResampling: Boolean,
     val outputDevice: AudioOutputDeviceType,
     val hasDolbyStack: Boolean = false,
+    val isDirectAlsaBypass: Boolean = false,
 )
 
 /**
@@ -109,7 +110,64 @@ object InfographicMath {
         val primary = af.primaryThread
         val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
             ?: af.threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }
-        val hwStream = diag.streams.firstOrNull { it.source != "AudioFlinger" }
+        val hwStream = diag.streams.firstOrNull { it.isDirectBypass && it.source != "AudioFlinger" }
+            ?: diag.streams.firstOrNull { it.source != "AudioFlinger" }
+
+        val afStreaming = af.isPlaybackActive || activeTrack != null
+        val isDirectAlsaBypass = hwStream != null && (hwStream.isDirectBypass || !afStreaming)
+        val hasDolbyStack = dolbyPresentOnDevice || dolbyDetected || af.hasDolbyEffect
+
+        if (isDirectAlsaBypass && hwStream != null) {
+            val halRate = hwStream.sampleRate.takeIf { it != "-" }?.let { formatRateString(it) } ?: "—"
+            val halFmt = hwStream.format.takeIf { it != "-" } ?: "—"
+            val directApp = hwStream.ownerApp.ifBlank {
+                HardwareNameFormatter.humanizePackageName(hwStream.ownerPackage)
+            }
+            val srcPrimary = directApp.ifBlank { halRate }
+            val srcSecondary = if (directApp.isNotBlank()) {
+                listOf(halRate, halFmt).filter { it.isNotBlank() && it != "—" }.joinToString(" · ").ifBlank { "Direct ALSA" }
+            } else {
+                halFmt
+            }
+            val srcTags = buildList {
+                if (directApp.isNotBlank() && halRate != "—") add(halRate)
+                if (halFmt != "—") add(halFmt)
+                add(hwStream.source)
+            }
+            val cleanCodec = HardwareNameFormatter.normalizeChipToken(codecLabel).ifBlank { codecLabel }
+            val halTags = buildList {
+                if (cleanCodec.isNotBlank() && hwStream.source != "USB DAC") add(cleanCodec)
+                add(hwStream.source)
+            }
+            val outDevice = when {
+                hwStream.source == "USB DAC" -> AudioOutputDeviceType.USB_DAC
+                diag.bluetooth.isConnected -> AudioOutputDeviceType.BLUETOOTH_A2DP
+                else -> primary?.outputDevice ?: AudioOutputDeviceType.SPEAKER
+            }
+            val outPrimary = when {
+                diag.bluetooth.isConnected -> diag.bluetooth.codecName.ifBlank { "A2DP" }
+                else -> outDevice.name
+            }
+            val outSecondary = hwStream.channels.takeIf { it.isNotBlank() && it != "-" } ?: "—"
+            val cleanAmp = HardwareNameFormatter.normalizeChipToken(ampLabel).ifBlank { ampLabel }
+            val outTags = buildList {
+                if (cleanAmp.isNotBlank() && outDevice == AudioOutputDeviceType.SPEAKER) add(cleanAmp)
+                if (!diag.bluetooth.isConnected && hwStream.cardName.isNotBlank()) add(hwStream.cardName)
+            }
+            return AudioPipelineSnapshot(
+                nodes = listOf(
+                    AudioPipelineNode(PipelineNodeStage.SOURCE, srcPrimary, srcSecondary, PipelineNodeHealth.OPTIMAL, srcTags),
+                    AudioPipelineNode(PipelineNodeStage.HAL_ALSA, halRate, halFmt, PipelineNodeHealth.OPTIMAL, halTags),
+                    AudioPipelineNode(PipelineNodeStage.OUTPUT, outPrimary, outSecondary, PipelineNodeHealth.ACTIVE, outTags),
+                ),
+                isPlaying = true,
+                isBitPerfectClean = true,
+                isResampling = false,
+                outputDevice = outDevice,
+                hasDolbyStack = hasDolbyStack,
+                isDirectAlsaBypass = true,
+            )
+        }
 
         val isPlaying = af.isPlaybackActive ||
             af.activeSourceApp.isNotBlank() ||
@@ -181,7 +239,6 @@ object InfographicMath {
         }
 
         val afDolbyActive = af.hasActiveDolbyEffect
-        val hasDolbyStack = dolbyPresentOnDevice || dolbyDetected || af.hasDolbyEffect
         val effectiveDolbyBroken = hasDolbyStack && dolbyBroken
         val effectiveDolbyDegraded = hasDolbyStack && dolbyDegraded
         val effectiveDolbyActive = afDolbyActive || (dolbyDetected && dolbyEnabled)

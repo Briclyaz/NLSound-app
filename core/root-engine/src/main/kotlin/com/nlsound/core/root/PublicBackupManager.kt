@@ -52,13 +52,13 @@ class PublicBackupManager(
     private val json: Json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true },
 ) {
     companion object {
-        const val DISPLAY_ROOT_PATH = "/storage/emulated/0/NLSound/backups"
-        private const val PRIMARY_ROOT = "/storage/emulated/0/NLSound/backups"
-        private const val FALLBACK_ROOT = "/data/media/0/NLSound/backups"
+        const val DISPLAY_ROOT_PATH = RootPaths.PUBLIC_BACKUP_PRIMARY_ROOT
+        private const val PRIMARY_ROOT = RootPaths.PUBLIC_BACKUP_PRIMARY_ROOT
+        private const val FALLBACK_ROOT = RootPaths.PUBLIC_BACKUP_FALLBACK_ROOT
     }
 
     suspend fun inspectStatus(backend: RootBackend): PublicBackupStatus {
-        val dolbyGolden = backend.exists("${RootPaths.DOLBY_GOLDEN_DIR}/golden_metadata.txt")
+        val dolbyGolden = backend.exists(RootPaths.DOLBY_GOLDEN_META_FILE)
         val root = resolveExistingRoot(backend)
             ?: return PublicBackupStatus(dolbyGoldenExists = dolbyGolden)
         val stockManifest = readManifest(backend, "$root/stock/manifest.json")

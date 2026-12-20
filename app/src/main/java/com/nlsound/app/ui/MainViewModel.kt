@@ -40,6 +40,7 @@ import com.nlsound.core.root.IntegrityStatus
 import com.nlsound.core.root.PublicBackupStatus
 import com.nlsound.core.root.RepairCulpritStrategy
 import com.nlsound.core.root.RootBackend
+import com.nlsound.core.root.RootPaths
 import com.nlsound.core.root.RootStatus
 import com.nlsound.core.root.TransactionStage
 import kotlinx.coroutines.Dispatchers
@@ -218,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as NLSoundApplication
     private val container = app.container
-    private val prefs = app.getSharedPreferences("nlsound_v2_prefs", Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(com.nlsound.app.AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
 
     private var backend: RootBackend = container.createRealBackend()
     private var pollingJob: Job? = null
@@ -577,7 +578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val changeCount = _uiState.value.applyFlow?.appliedChangeCount
                 ?: _uiState.value.draftConfig.diffCountFrom(_uiState.value.activeConfig).coerceAtLeast(1)
             val filePaths = plan.fileChanges
-                .filter { it.action != "REMOVED_OVERLAY" }
+                .filter { it.action != com.nlsound.core.audio.FilePatchAction.REMOVED_OVERLAY }
                 .map { it.originalPath }
                 .distinct()
             val unbackedPaths = if (filePaths.isEmpty()) {
@@ -647,7 +648,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             applyFlow = cur.applyFlow?.copy(
                                 phase = ApplyFlowPhase.ERROR,
                                 activeStep = null,
-                                errorText = backupRes.errorMessage ?: "Backup failed",
+                                errorText = backupRes.errorMessage ?: container.appContext.getString(R.string.backup_error_generic),
                             ),
                         )
                     }
@@ -1133,7 +1134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val report = withContext(Dispatchers.IO) {
                 val guard = container.integrityGuard
                 val manifest = guard.loadManifest(backend)
-                val currentFp = backend.getProp("ro.build.fingerprint")
+                val currentFp = backend.getProp(RootPaths.PROP_BUILD_FINGERPRINT)
                 val checkOem = manifest.romFingerprint.isNotBlank() &&
                     currentFp.isNotBlank() &&
                     manifest.romFingerprint != currentFp
@@ -1160,7 +1161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshManifestAfterDolbyMutation() {
         viewModelScope.launch(Dispatchers.IO) {
-            val romFp = backend.getProp("ro.build.fingerprint")
+            val romFp = backend.getProp(RootPaths.PROP_BUILD_FINGERPRINT)
             container.integrityGuard.captureAndSaveManifest(
                 backend = backend,
                 activeConfig = _uiState.value.activeConfig,
@@ -1224,8 +1225,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRepairingIntegrity = true) }
             val st = _uiState.value
             val result = withContext(Dispatchers.IO) {
-                val bootId = backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
-                val romFp = backend.getProp("ro.build.fingerprint")
+                val bootId = backend.readText(RootPaths.PROC_BOOT_ID_PATH)?.trim().orEmpty()
+                val romFp = backend.getProp(RootPaths.PROP_BUILD_FINGERPRINT)
                 action(st, bootId, romFp)
             }
             _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }

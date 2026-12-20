@@ -154,8 +154,8 @@ class DapAudioEffectTransport {
     }
 
     companion object {
-        val EFFECT_TYPE_DAP: UUID = UUID.fromString("46d279d9-9be7-453d-9d7c-ef937f675587")
-        val EFFECT_UUID_DAP: UUID = UUID.fromString("9d4921da-8225-4f29-aefa-39537a04bcaa")
+        val EFFECT_TYPE_DAP: UUID = com.nlsound.core.audio.DolbyEffectUuids.EFFECT_TYPE_DAP
+        val EFFECT_UUID_DAP: UUID = com.nlsound.core.audio.DolbyEffectUuids.EFFECT_UUID_DAP
         const val GLOBAL_SESSION_ID: Int = 0
         const val CONTROL_PRIORITY: Int = 10
 

@@ -81,7 +81,7 @@ class DaxTuneStateHolder(
     private val onModuleMutated: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("nlsound_dax_prefs", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences(com.nlsound.app.AppPreferences.DAX_PREFS, Context.MODE_PRIVATE)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val xmlAdapter = LosslessDax3XmlAdapter()
     private val presetsDir = File(appContext.filesDir, "dax_presets").apply { mkdirs() }

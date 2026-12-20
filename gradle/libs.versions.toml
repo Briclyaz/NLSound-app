@@ -1,4 +1,9 @@
 [versions]
+compileSdkMajor = "37"
+compileSdkMinor = "2"
+minSdk = "31"
+targetSdk = "36"
+buildTools = "38.0.0-rc1"
 agp = "9.7.0-alpha01"
 kotlin = "2.5.20-dev-8649"
 ksp = "2.3.16"

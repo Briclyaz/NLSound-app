@@ -291,7 +291,7 @@ private fun ApplyReviewPhase(
                 }
             }
 
-            if (plan.fileChanges.any { it.action != "REMOVED_OVERLAY" }) {
+            if (plan.fileChanges.any { it.action != com.nlsound.core.audio.FilePatchAction.REMOVED_OVERLAY }) {
                 item(key = "backup_note") {
                     Row(
                         modifier = Modifier

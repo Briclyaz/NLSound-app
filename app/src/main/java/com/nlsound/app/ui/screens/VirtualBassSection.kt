@@ -73,7 +73,7 @@ private enum class VbView { SPECTRUM, HARMONICS, COMPRESSOR }
 
 private enum class VbBank { SUB, HARM, HYB }
 
-private fun vbRatioText(raw: Int): String = String.format(Locale.US, "%.1f:1", raw / 16f)
+private fun vbRatioText(raw: Int): String = String.format(Locale.US, "%.1f:1", DaxScale.rawToDb(raw))
 
 private fun vbOrderedAttrs(keys: List<String>, values: List<Int>): Map<String, Int> {
     val map = linkedMapOf<String, Int>()
@@ -610,8 +610,7 @@ fun VirtualBassSection(
                         label = stringResource(R.string.dsp_vb_threshold),
                         // Latin dB/dBFS in both locales (resource-owner normalized); swap
                         // the dB unit for dBFS directly instead of slicing a HUD string.
-                        valueText = DaxScale.formatDb(compressor.getOrElse(2) { 0 })
-                            .replace(" dB", " dBFS"),
+                        valueText = DaxScale.formatDbfs(compressor.getOrElse(2) { 0 }),
                         value = compressor.getOrElse(2) { 0 },
                         minRaw = -1600,
                         maxRaw = 0,

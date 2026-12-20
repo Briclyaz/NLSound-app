@@ -479,17 +479,17 @@
     <!-- Settings Screen -->
     <string name="settings_theme_studio_title">Студия тем</string>
     <string name="settings_theme_studio_subtitle">Выберите визуальный стиль и цветовую палитру приложения</string>
-    <string name="theme_preset_midnight_coral">Midnight Coral</string>
+    <string name="theme_preset_midnight_coral">Ночной коралл</string>
     <string name="theme_preset_midnight_coral_sub">Фирменный коралл</string>
-    <string name="theme_preset_monet">Monet</string>
+    <string name="theme_preset_monet">Системная палитра</string>
     <string name="theme_preset_monet_sub">Цвета обоев</string>
-    <string name="theme_preset_warm_tube">Warm Tube</string>
+    <string name="theme_preset_warm_tube">Тёплая лампа</string>
     <string name="theme_preset_warm_tube_sub">Ламповый Hi-Fi</string>
-    <string name="theme_preset_studio_mono">Studio Mono</string>
+    <string name="theme_preset_studio_mono">Студийный моно</string>
     <string name="theme_preset_studio_mono_sub">Строгий графит</string>
-    <string name="theme_preset_emerald_matcha">Matcha</string>
+    <string name="theme_preset_emerald_matcha">Матча</string>
     <string name="theme_preset_emerald_matcha_sub">Мягкий изумруд</string>
-    <string name="theme_preset_velvet_rose">Velvet Rose</string>
+    <string name="theme_preset_velvet_rose">Бархатная роза</string>
     <string name="theme_preset_velvet_rose_sub">Ягодный экспрессив</string>
     <string name="settings_appearance_title">Экран и отклик</string>
     <string name="settings_appearance_subtitle">Темы Material 3 Expressive, палитры и частота обновления</string>
@@ -499,7 +499,7 @@
     <string name="settings_theme_dark">Тёмная</string>
     <string name="settings_theme_oled">OLED</string>
     <string name="settings_monet_title">Динамические цвета (Monet)</string>
-    <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема Midnight Coral.</string>
+    <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема «Ночной коралл».</string>
     <string name="settings_language_label">Язык интерфейса</string>
     <string name="settings_about_subtitle">Нативное перерождение root-модуля NLSound с бэкапами и студией Dolby Atmos</string>
     <string name="settings_haptics_title">Тактильный отклик</string>
@@ -508,7 +508,7 @@
     <string name="settings_safety_subtitle">Единый режим для системного звука и Dolby Atmos</string>
     <string name="settings_safety_subtitle_no_dolby">Расширенные параметры и пределы безопасности системного звука</string>
     <string name="settings_expert_title">Режим эксперта</string>
-    <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор ELF-пропсов.</string>
+    <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор системных свойств.</string>
     <string name="settings_expert_desc_no_dolby">Снимает программные лимиты усиления RX/TX и открывает расширенные параметры диагностики.</string>
     <string name="settings_expert_dialog_title">Включить режим эксперта?</string>
     <string name="settings_expert_dialog_body">Режим эксперта убирает программные ограничения цифрового усиления и открывает пороги Регулятора динамиков Dolby. Чрезмерные значения могут вызвать клиппинг или повреждение динамиков.</string>
@@ -891,4 +891,22 @@
     <string name="onboarding_ready_subtitle">Железо проверено, можно безопасно приступать к настройке звука.</string>
     <string name="settings_onboarding_title">Мастер настройки</string>
     <string name="settings_onboarding_subtitle">Повторно открыть выбор языка, проверку железа и темы</string>
+    <string name="lang_subtitle_ru">Русский</string>
+    <string name="lang_subtitle_en">Английский</string>
+    <string name="lang_subtitle_zh">Китайский (упр.)</string>
+    <string name="plan_pkg_disable">Отключить</string>
+    <string name="plan_pkg_enable">Включить</string>
+    <string name="diag_status_err">ERR</string>
+    <string name="diag_raw_dump_clip_label">Сырой дамп NLSound</string>
+    <string name="diag_source_nlsound_overlay">Единый модуль NLSound</string>
+    <string name="diag_source_oem_stock">Заводской конфиг (OEM)</string>
+    <string name="diag_source_bind_mount">Bind Mount (%1$s)</string>
+    <string name="diag_source_overlayfs">OverlayFS (%1$s)</string>
+    <string name="diag_source_hidden_mount">Скрытая подмена</string>
+    <string name="about_lineage_title">От модуля NLSound к приложению</string>
+    <string name="backup_error_generic">Не удалось создать резервную копию</string>
+    <string name="error_generic">Ошибка</string>
+    <string name="pipeline_verdict_direct_alsa">Прямой ALSA</string>
+    <string name="pipeline_stage_direct_alsa">ALSA (в обход AudioFlinger)</string>
+    <string name="diag_af_bypassed_direct_alsa">AudioFlinger не задействован — активен прямой вывод ALSA</string>
 </resources>

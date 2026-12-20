@@ -660,7 +660,7 @@ fun SystemTuningContent(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                     Text(
-                                                        text = if (expert) "$displayRx ($signStr)" else "$signStr dB",
+                                                        text = if (expert) "$displayRx ($signStr)" else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (displayRx > caps.rxSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
@@ -731,7 +731,7 @@ fun SystemTuningContent(
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text(stringResource(R.string.label_target_value), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     Text(
-                                                        text = if (expert) displayMic.toString() else "$signStr dB",
+                                                        text = if (expert) displayMic.toString() else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (displayMic > caps.micSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
@@ -754,7 +754,7 @@ fun SystemTuningContent(
                                 if (showVolSteps) {
                                     item(key = "vol_steps") {
                                         val volEnabled = draft.volumeSteps != null
-                                        val stepsVal = (draft.volumeSteps ?: 30).coerceIn(15, 100)
+                                        val stepsVal = (draft.volumeSteps ?: 30).coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX)
                                         var localSteps by remember(stepsVal) { mutableFloatStateOf(stepsVal.toFloat()) }
                                         val patchedCurve = remember(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex) {
                                             InfographicMath.computePatchedVolumeCurve(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex, isSpeaker = false)
@@ -809,7 +809,7 @@ fun SystemTuningContent(
                                                     onValueChangeFinished = {
                                                         onUpdateDraft { it.copy(volumeSteps = localSteps.roundToInt()) }
                                                     },
-                                                    valueRange = 15f..100f,
+                                                    valueRange = TweakConfig.VOLUME_STEPS_MIN.toFloat()..TweakConfig.VOLUME_STEPS_MAX.toFloat(),
                                                 )
                                                 Text(
                                                     text = stringResource(R.string.tweak_volume_steps_selected, displaySteps),

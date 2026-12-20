@@ -123,7 +123,7 @@ class IntegrityGuardEngine(
         if (hasDolbyOverlay) {
             val dolbySha = dolbyPayloadBytes.sha256Hex()
             val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget).first.removePrefix("/")
-            moduleFiles[".dolby_payload.xml"] = dolbySha
+            moduleFiles[RootPaths.DOLBY_PAYLOAD_BASENAME] = dolbySha
             if (backend.exists("$modDir/$normalizedRel")) {
                 moduleFiles[normalizedRel] = dolbySha
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.nlsound.app.core.rollback.AuditDatabase
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.core.audio.PatchPlanner
+import com.nlsound.core.root.AcdbRemoteConfig
 import com.nlsound.core.root.AuditTransactionRecorder
 import com.nlsound.core.root.BaselineStore
 import com.nlsound.core.root.GitHubAcdbFetcher
@@ -29,6 +30,7 @@ class AppContainer(context: Context) {
     val companionManager = UnifiedCompanionModuleManager(
         appVersionName = BuildConfig.VERSION_NAME,
         appVersionCode = BuildConfig.VERSION_CODE,
+        appPackageId = BuildConfig.APPLICATION_ID,
     )
     val baselineStore = BaselineStore()
     val integrityGuard = IntegrityGuardEngine()
@@ -47,7 +49,11 @@ class AppContainer(context: Context) {
         baselineStore = baselineStore,
         companionManager = companionManager,
     )
-    val acdbFetcher = GitHubAcdbFetcher()
+    val acdbFetcher = GitHubAcdbFetcher(
+        remoteConfig = AcdbRemoteConfig(
+            userAgent = "NLSound-Android/${BuildConfig.VERSION_NAME}",
+        ),
+    )
     val supportPackBuilder = SupportPackBuilder(appContext)
 
     fun createRealBackend(): RootBackend = RealRootBackend(appContext)

@@ -14,6 +14,7 @@ import com.nlsound.core.audio.SynthesizedState
 class UnifiedCompanionModuleManager(
     private val appVersionName: String = "2.0.0",
     private val appVersionCode: Int = 200,
+    private val appPackageId: String = "com.nlsound.app",
 ) {
 
     fun buildModuleProp(activeChangesCount: Int, hasDolbyOverlay: Boolean = false): String {
@@ -169,8 +170,8 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("""  done < "${'$'}MANIFEST_TSV"""")
         sb.appendLine("""  if [ "${'$'}MANIFEST_ACTIVE" = "1" ] && [ "${'$'}MISMATCHES" -gt 0 ]; then""")
         sb.appendLine("""    echo "mismatches=${'$'}MISMATCHES ts=${'$'}(date +%s)" > "${'$'}ALERT_FILE"""")
-        sb.appendLine("""    am broadcast -a com.nlsound.app.ACTION_INTEGRITY_BOOT_ALERT -n com.nlsound.app/.service.IntegrityAlertReceiver --ei mismatch_count "${'$'}MISMATCHES" >/dev/null 2>&1 || true""")
-        sb.appendLine("""    am broadcast -a com.nlsound.app.ACTION_INTEGRITY_BOOT_ALERT -n com.nlsound.app.debug/com.nlsound.app.service.IntegrityAlertReceiver --ei mismatch_count "${'$'}MISMATCHES" >/dev/null 2>&1 || true""")
+        val alertAction = "$appPackageId.ACTION_INTEGRITY_BOOT_ALERT"
+        sb.appendLine("""    am broadcast -a $alertAction -n $appPackageId/com.nlsound.app.service.IntegrityAlertReceiver --ei mismatch_count "${'$'}MISMATCHES" >/dev/null 2>&1 || true""")
         sb.appendLine("  else")
         sb.appendLine("""    rm -f "${'$'}ALERT_FILE" 2>/dev/null || true""")
         sb.appendLine("  fi")
@@ -372,14 +373,7 @@ class UnifiedCompanionModuleManager(
 
     companion object {
         /** Shared SELinux policy for the unified companion module (read-only vendor config access). */
-        fun sepolicyRule(): String = """
-            allow hal_audio_default vendor_file file { read open getattr }
-            allow hal_audio_default vendor_configs_file file { read open getattr }
-            allow hal_audio_default odm_file file { read open getattr }
-            allow audioserver vendor_file file { read open getattr }
-            allow audioserver vendor_configs_file file { read open getattr }
-            allow audioserver odm_file file { read open getattr }
-        """.trimIndent() + "\n"
+        fun sepolicyRule(): String = SelinuxContextHelper.sepolicyRuleFileContent()
     }
 
     private suspend fun collectFilesRecursively(

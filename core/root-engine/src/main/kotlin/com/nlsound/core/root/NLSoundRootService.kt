@@ -335,8 +335,9 @@ class NLSoundRootService : RootService() {
             MSG_DOLBY_COMMIT_SYSTEMLESS -> {
                 val targetXml = req.getString(KEY_XML_PATH, "")
                 val stagedFile = File(req.getString(KEY_STAGED_FILE, ""))
-                val verName = req.getString(KEY_APP_VER_NAME, "2.0.0")
-                val verCode = req.getInt(KEY_APP_VER_CODE, 200)
+                val (selfVerName, selfVerCode) = resolveSelfVersion()
+                val verName = req.getString(KEY_APP_VER_NAME, selfVerName)
+                val verCode = req.getInt(KEY_APP_VER_CODE, selfVerCode)
                 val (ok, msg) = PureKotlinRootOps.commitDolbySystemlessXml(targetXml, stagedFile, verName, verCode)
                 Bundle().apply {
                     putBoolean(KEY_OK, ok)
@@ -403,8 +404,9 @@ class NLSoundRootService : RootService() {
                 val key = req.getString(KEY_PROP_KEY, "")
                 val value = req.getString(KEY_PROP_VAL, "")
                 val persist = req.getBoolean(KEY_PROP_PERSIST_FLAG, false)
-                val verName = req.getString(KEY_APP_VER_NAME, "2.0.0")
-                val verCode = req.getInt(KEY_APP_VER_CODE, 200)
+                val (selfVerName, selfVerCode) = resolveSelfVersion()
+                val verName = req.getString(KEY_APP_VER_NAME, selfVerName)
+                val verCode = req.getInt(KEY_APP_VER_CODE, selfVerCode)
                 val (ok, msg) = PureKotlinRootOps.setDolbyProperty(key, value, persist, verName, verCode)
                 Bundle().apply {
                     putBoolean(KEY_OK, ok)
@@ -446,6 +448,12 @@ class NLSoundRootService : RootService() {
         if (::workerThread.isInitialized) workerThread.quitSafely()
         super.onDestroy()
     }
+
+    private fun resolveSelfVersion(): Pair<String, Int> = runCatching {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        (info.versionName ?: "") to info.longVersionCode.toInt()
+    }.getOrDefault("" to 0)
 
     companion object {
         // System & file commands

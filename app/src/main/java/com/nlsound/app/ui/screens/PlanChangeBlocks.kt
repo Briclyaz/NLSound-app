@@ -533,7 +533,7 @@ internal fun PlanPackageChangesCard(
         modifier = modifier,
     ) {
         plan.packageChanges.forEach { pkg ->
-            PlanChangeLine("${pkg.packageName}: ${if (pkg.disabledAfter) "DISABLE" else "ENABLE"}")
+            PlanChangeLine("${pkg.packageName}: ${stringResource(if (pkg.disabledAfter) R.string.plan_pkg_disable else R.string.plan_pkg_enable)}")
         }
     }
 }

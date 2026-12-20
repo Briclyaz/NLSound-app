@@ -228,7 +228,7 @@ fun DspCurveCanvas(
     }
     val axisLabelLayouts = remember(textMeasurer, axisLabelStyle, axisLevels) {
         axisLevels.map { raw ->
-            val db = raw / 16f
+            val db = raw / com.daxtune.core.model.DaxScale.TICKS_PER_DB_FLOAT
             val label = when {
                 abs(db) < 0.01f -> "0"
                 db > 0f -> "+${db.roundToInt()}"

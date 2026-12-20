@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.nlsound.app.R
 import com.daxtune.core.model.DaxProfile
+import com.daxtune.core.model.DaxScale
 import com.daxtune.core.model.DaxTuning
 import com.daxtune.core.model.ParamUnit
 import com.daxtune.core.model.ParameterRegistry
@@ -79,8 +80,10 @@ internal fun DynamicsSection(
             isLocked = levelerLocked,
             onTargetsChanged = { inRaw, outRaw ->
                 if (!levelerLocked) {
-                    val snappedIn = ((inRaw / 16f).roundToInt() * 16).coerceIn(-640, 0)
-                    val snappedOut = ((outRaw / 16f).roundToInt() * 16).coerceIn(-640, 0)
+                    val lvlMin = ParameterRegistry.minFor(levelerInTag, fallback = -640)
+                    val lvlMax = ParameterRegistry.maxFor(levelerInTag, fallback = 0)
+                    val snappedIn = ((inRaw / DaxScale.TICKS_PER_DB_FLOAT).roundToInt() * DaxScale.TICKS_PER_DB).coerceIn(lvlMin, lvlMax)
+                    val snappedOut = ((outRaw / DaxScale.TICKS_PER_DB_FLOAT).roundToInt() * DaxScale.TICKS_PER_DB).coerceIn(lvlMin, lvlMax)
                     if (ep.getInt(levelerInTag, -256) != snappedIn) {
                         controller.updateProfileEndpointParam(
                             selectedProfile.id, ep.endpointId, levelerInTag, snappedIn.toString()
@@ -97,21 +100,27 @@ internal fun DynamicsSection(
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_leveler_amount),
             rawValue = ep.getInt(levelerAmountTag),
-            minRaw = 0, maxRaw = 10, unit = ParamUnit.INTEGER,
+            minRaw = ParameterRegistry.minFor(levelerAmountTag, fallback = 0),
+            maxRaw = ParameterRegistry.maxFor(levelerAmountTag, fallback = 10),
+            unit = ParamUnit.INTEGER,
             onChanged = { if (!levelerLocked) controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, levelerAmountTag, it.toString()) },
             enabled = !levelerLocked
         )
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_leveler_in_target),
             rawValue = ep.getInt(levelerInTag, -256),
-            minRaw = -640, maxRaw = 0, unit = ParamUnit.SIXTEENTH_DB, dbFs = true,
+            minRaw = ParameterRegistry.minFor(levelerInTag, fallback = -640),
+            maxRaw = ParameterRegistry.maxFor(levelerInTag, fallback = 0),
+            unit = ParamUnit.SIXTEENTH_DB, dbFs = true,
             onChanged = { if (!levelerLocked) controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, levelerInTag, it.toString()) },
             enabled = !levelerLocked
         )
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_leveler_out_target),
             rawValue = ep.getInt(levelerOutTag, -256),
-            minRaw = -640, maxRaw = 0, unit = ParamUnit.SIXTEENTH_DB, dbFs = true,
+            minRaw = ParameterRegistry.minFor(levelerOutTag, fallback = -640),
+            maxRaw = ParameterRegistry.maxFor(levelerOutTag, fallback = 0),
+            unit = ParamUnit.SIXTEENTH_DB, dbFs = true,
             onChanged = { if (!levelerLocked) controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, levelerOutTag, it.toString()) },
             enabled = !levelerLocked
         )

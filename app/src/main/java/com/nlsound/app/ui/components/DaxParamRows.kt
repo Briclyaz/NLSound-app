@@ -59,6 +59,7 @@ import com.daxtune.core.model.ParamUnit
 import com.nlsound.app.ui.infographics.DaxLockIconButton
 import com.nlsound.app.ui.infographics.DaxResetIconButton
 import com.nlsound.app.ui.infographics.formatFrequencyValue
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -112,7 +113,7 @@ internal fun DaxSectionCard(
 ) {
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 26.dp,
+        cornerRadius = LocalSurfaceStyle.current.cardCornerRadius,
         borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = contentPadding,
         content = content
@@ -463,7 +464,7 @@ internal fun TunerSliderParamRow(
 ) {
     val formatted = when (unit) {
         ParamUnit.SIXTEENTH_DB -> if (dbFs) {
-            DaxScale.formatDb(rawValue).replace(" dB", " dBFS")
+            DaxScale.formatDbfs(rawValue)
         } else {
             DaxScale.formatDb(rawValue)
         }
@@ -472,7 +473,7 @@ internal fun TunerSliderParamRow(
             decimals = 1,
             trimWholeKhz = true,
         )
-        ParamUnit.SIXTEENTH_OCTAVE -> "${"%.2f".format(java.util.Locale.US, rawValue / 16f)} oct"
+        ParamUnit.SIXTEENTH_OCTAVE -> "${"%.2f".format(java.util.Locale.US, DaxScale.rawToOctaves(rawValue))} oct"
         ParamUnit.DB_PER_OCTAVE -> "$rawValue dB/oct"
         ParamUnit.MILLISECONDS -> "$rawValue ms"
         ParamUnit.DEGREES -> "$rawValue°"

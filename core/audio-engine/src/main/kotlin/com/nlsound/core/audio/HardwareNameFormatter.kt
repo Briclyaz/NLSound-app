@@ -251,6 +251,9 @@ object HardwareNameFormatter {
                 CodecVendor.AKM -> "AKM"
                 CodecVendor.CIRRUS_CODEC -> "Cirrus Logic"
                 CodecVendor.REALTEK -> "Realtek"
+                CodecVendor.MEDIATEK -> "MediaTek"
+                CodecVendor.MAXIM -> "Maxim"
+                CodecVendor.SAMSUNG -> "Samsung"
                 CodecVendor.INTEGRATED_SOC -> "SoC Integrated"
             }
         }
@@ -274,6 +277,8 @@ object HardwareNameFormatter {
                 AmpVendor.TAS -> "Texas Instruments"
                 AmpVendor.AWINIC -> "Awinic"
                 AmpVendor.MAXIM -> "Maxim"
+                AmpVendor.FOURSEMI -> "FourSemi"
+                AmpVendor.SILLUMIN -> "Sillumin"
                 AmpVendor.NONE -> "SmartPA"
             }
         }

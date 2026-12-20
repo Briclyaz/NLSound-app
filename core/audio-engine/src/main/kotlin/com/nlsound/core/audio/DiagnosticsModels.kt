@@ -11,6 +11,10 @@ data class ActiveAudioStream(
     val sampleRate: String,
     val channels: String,
     val rawDetails: String,
+    val ownerPid: Int? = null,
+    val ownerPackage: String = "",
+    val ownerApp: String = "",
+    val isDirectBypass: Boolean = false,
 )
 
 @Serializable
@@ -92,8 +96,7 @@ data class AudioFlingerEffectInfo(
             return lowBrand.contains("dolby") ||
                 lowName.contains("dolby") ||
                 lowName.contains("dax") ||
-                lowUuid.startsWith("9d4921da") ||
-                lowUuid.startsWith("46d279d9")
+                DolbyEffectUuids.matchesDapUuid(lowUuid)
         }
 }
 

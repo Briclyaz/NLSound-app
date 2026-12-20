@@ -19,6 +19,7 @@ object RootPaths {
     const val STATE_DIR = "/data/adb/nlsound_state"
     const val ORIGINALS_DIR = "$STATE_DIR/originals"
     const val DOLBY_GOLDEN_DIR = "$STATE_DIR/dolby_golden"
+    const val DOLBY_GOLDEN_META_FILE = "$DOLBY_GOLDEN_DIR/golden_metadata.txt"
     const val BASELINE_META_FILE = "$STATE_DIR/baseline.json"
     const val ACTIVE_CONFIG_FILE = "$STATE_DIR/active_config.json"
     const val SYSTEM_PROPS_STORE_FILE = "$STATE_DIR/system_props.json"
@@ -40,10 +41,19 @@ object RootPaths {
     const val SYSTEM_PROP_FILE = "$COMPANION_DIR/system.prop"
     const val USB_MIC_STATE_FILE = "$COMPANION_DIR/.usb_mic_fix_active"
     const val USB_MIC_MOUNTS_FILE = "$COMPANION_DIR/.usb_mic_mounts"
-    const val DOLBY_PAYLOAD_FILE = "$COMPANION_DIR/.dolby_payload.xml"
+    const val DOLBY_PAYLOAD_BASENAME = ".dolby_payload.xml"
+    const val DOLBY_PAYLOAD_FILE = "$COMPANION_DIR/$DOLBY_PAYLOAD_BASENAME"
     const val DOLBY_TARGET_PATH_FILE = "$COMPANION_DIR/.dolby_target_path"
     const val DOLBY_COMMIT_SHA_FILE = "$COMPANION_DIR/.dolby_commit_sha256"
     const val DOLBY_COMMIT_BOOT_ID_FILE = "$COMPANION_DIR/.dolby_commit_boot_id"
+
+    // Shared public/kernel/property contracts
+    const val MODULES_PATH_MARKER = "/adb/modules/"
+    const val PUBLIC_DOWNLOADS_DIR = "/sdcard/Download"
+    const val PUBLIC_BACKUP_PRIMARY_ROOT = "/storage/emulated/0/NLSound/backups"
+    const val PUBLIC_BACKUP_FALLBACK_ROOT = "/data/media/0/NLSound/backups"
+    const val PROC_BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
+    const val PROP_BUILD_FINGERPRINT = "ro.build.fingerprint"
 
     // Dolby vendor SQLite database
     const val DOLBY_SQLITE_DB_PATH = "/data/vendor/dolby/dax_sqlite3.db"

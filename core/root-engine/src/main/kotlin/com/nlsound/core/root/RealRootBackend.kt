@@ -333,6 +333,8 @@ class RealRootBackend(
                 bestSmartPa.contains("TAS", true) -> AmpVendor.TAS
                 bestSmartPa.contains("AW8", true) -> AmpVendor.AWINIC
                 bestSmartPa.contains("MAX98", true) -> AmpVendor.MAXIM
+                bestSmartPa.contains("FS18", true) || bestSmartPa.contains("FS19", true) -> AmpVendor.FOURSEMI
+                bestSmartPa.contains("SIA8", true) || bestSmartPa.contains("SIPA", true) -> AmpVendor.SILLUMIN
                 else -> AmpVendor.NONE
             }
             val ampChip = bestSmartPa?.let { modelClean ->
@@ -351,6 +353,9 @@ class RealRootBackend(
                 bestCodec.contains("AK4", true) -> CodecVendor.AKM
                 bestCodec.contains("CS4", true) -> CodecVendor.CIRRUS_CODEC
                 bestCodec.contains("RT5", true) -> CodecVendor.REALTEK
+                bestCodec.contains("MT6", true) -> CodecVendor.MEDIATEK
+                bestCodec.contains("MAX98", true) -> CodecVendor.MAXIM
+                bestCodec.contains("S2M", true) || bestCodec.contains("AUD3", true) -> CodecVendor.SAMSUNG
                 else -> CodecVendor.INTEGRATED_SOC
             }
             val codecChip = bestCodec?.let { modelClean ->
@@ -495,6 +500,10 @@ class RealRootBackend(
                 sampleRate = it.sampleRate,
                 channels = it.channels,
                 rawDetails = "${it.cardName} · ${it.format} · ${it.sampleRate} · ${it.channels}",
+                ownerPid = it.ownerPid,
+                ownerPackage = it.ownerProcess,
+                ownerApp = if (it.isDirectBypass && it.ownerProcess.isNotBlank()) resolveAppDisplayLabel(it.ownerProcess) else "",
+                isDirectBypass = it.isDirectBypass,
             )
         }
     }
@@ -560,7 +569,9 @@ class RealRootBackend(
             pkg = resolvePackageForPid(activePid)
         }
         val appLabel = resolveAppDisplayLabel(pkg)
-        val isPlaybackActive = baseReport.isPlaybackActive || playbackClients.isNotEmpty()
+        val afDefinitelyIdle = baseReport.isAvailable && baseReport.threads.isNotEmpty() && !baseReport.isPlaybackActive
+        val isPlaybackActive = baseReport.isPlaybackActive || (!afDefinitelyIdle && playbackClients.isNotEmpty())
+        if (!isPlaybackActive) return baseReport
 
         return baseReport.copy(
             isPlaybackActive = isPlaybackActive,

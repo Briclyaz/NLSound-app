@@ -88,7 +88,7 @@ class SupportPackBuilder(
                 }
             }
 
-            val publicDst = "/sdcard/Download/$fileName"
+            val publicDst = "${RootPaths.PUBLIC_DOWNLOADS_DIR}/$fileName"
             backend.writeBytes(publicDst, localArchive.readBytes(), "0664")
 
             BuildResult(

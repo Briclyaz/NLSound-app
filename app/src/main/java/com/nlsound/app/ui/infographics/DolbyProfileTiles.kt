@@ -69,6 +69,18 @@ import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.tabularMono
 
+private val NATIVE_DOLBY_TILE_PACKAGES = listOf(
+    "com.oplus.audio.effectcenter",
+    "com.dolby.daxappui",
+    "com.android.settings",
+)
+
+@Volatile
+private var cachedDolbyTilePackage: String? = null
+
+@Volatile
+private var dolbyTilePackageResolved: Boolean = false
+
 private fun loadNativeDolbyTileBitmap(context: Context, profileName: String): ImageBitmap? {
     val key = profileName.lowercase()
     val resName = when {
@@ -84,8 +96,23 @@ private fun loadNativeDolbyTileBitmap(context: Context, profileName: String): Im
     }
     return runCatching {
         val pm = context.packageManager
-        val res = pm.getResourcesForApplication("com.android.settings")
-        val id = res.getIdentifier(resName, "drawable", "com.android.settings")
+        val pkg = if (dolbyTilePackageResolved) {
+            cachedDolbyTilePackage ?: return null
+        } else {
+            val found = NATIVE_DOLBY_TILE_PACKAGES.firstOrNull { candidate ->
+                runCatching {
+                    val res = pm.getResourcesForApplication(candidate)
+                    res.getIdentifier(resName, "drawable", candidate) != 0
+                }.getOrDefault(false)
+            }
+            if (found != null) {
+                cachedDolbyTilePackage = found
+                dolbyTilePackageResolved = true
+            }
+            found ?: return null
+        }
+        val res = pm.getResourcesForApplication(pkg)
+        val id = res.getIdentifier(resName, "drawable", pkg)
         if (id == 0) return null
         val drawable = res.getDrawable(id, null) ?: return null
         val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 420
@@ -401,13 +428,14 @@ private fun DolbyProfileTileCard(
     val nativeBitmap = remember(profile.name) { loadNativeDolbyTileBitmap(context, profile.name) }
     val displayTitle = localizedDolbyProfileName(profile.name)
 
+    val scheme = MaterialTheme.colorScheme
     val key = profile.name.lowercase()
     val fallbackGradient = when {
-        key.contains("dynamic") || key.contains("smart") -> listOf(Color(0xFF5B76E3), Color(0xFF8EA7FF))
-        key.contains("movie") -> listOf(Color(0xFFE06470), Color(0xFFF39AA4))
-        key.contains("game") -> listOf(Color(0xFFDF9E3E), Color(0xFFF2C87A))
-        key.contains("music") -> listOf(Color(0xFFDD7E9A), Color(0xFFF2B6C7))
-        else -> listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+        key.contains("dynamic") || key.contains("smart") -> listOf(scheme.primary, scheme.tertiary)
+        key.contains("movie") -> listOf(scheme.tertiary, scheme.secondary)
+        key.contains("game") -> listOf(scheme.secondary, scheme.primaryContainer)
+        key.contains("music") -> listOf(scheme.primary, scheme.secondary)
+        else -> listOf(scheme.primary, scheme.secondary)
     }
 
     Card(
@@ -431,7 +459,7 @@ private fun DolbyProfileTileCard(
                     .fillMaxWidth()
                     .height(44.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)))),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.58f)))),
             )
 
             Row(

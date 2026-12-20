@@ -115,8 +115,9 @@ fun rememberDaxChartColors(): DaxChartColors {
 @Composable
 fun rememberChartAxisLabelStyle(): TextStyle {
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    return remember(onSurfaceVariant) {
-        DaxTextStyles.monoLabelSmall.copy(
+    val base = MaterialTheme.typography.labelSmall.tabularMono()
+    return remember(onSurfaceVariant, base) {
+        base.copy(
             color = onSurfaceVariant.copy(alpha = 0.65f),
             fontSize = 9.5.sp,
             lineHeight = TextUnit.Unspecified,
@@ -145,6 +146,7 @@ fun DaxChartSurface(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DaxChartHud(
     modifier: Modifier = Modifier,
@@ -156,10 +158,7 @@ fun DaxChartHud(
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
             .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 2600f
-                ),
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                 alignment = Alignment.TopEnd
             ),
         color = Color.Transparent
@@ -191,7 +190,7 @@ fun DaxChartHudText(
     Text(
         text = text,
         color = color,
-        style = DaxTextStyles.monoLabelSmall,
+        style = MaterialTheme.typography.labelSmall.tabularMono(),
         maxLines = 1,
         softWrap = false
     )
