@@ -22,6 +22,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.ui.theme.tabularMono
 
+object AdaptiveBreakpoints {
+    const val COMPACT_MAX_DP = 600
+    const val MEDIUM_MAX_DP = 840
+    const val NARROW_STACK_DP = 360
+    const val BENTO_STACK_DP = 350
+    const val STACK_FONT_SCALE = 1.15f
+    const val BENTO_STACK_FONT_SCALE = 1.25f
+    val MAX_CONTENT_WIDTH: Dp = 1040.dp
+    const val KV_VALUE_MAX_LEN = 22
+    const val KV_TOTAL_MAX_LEN = 32
+}
+
 enum class AppWindowWidthClass {
     COMPACT,
     MEDIUM,
@@ -32,8 +44,8 @@ enum class AppWindowWidthClass {
 fun rememberWindowWidthClass(): AppWindowWidthClass {
     val widthDp = LocalConfiguration.current.screenWidthDp
     return when {
-        widthDp >= 840 -> AppWindowWidthClass.EXPANDED
-        widthDp >= 600 -> AppWindowWidthClass.MEDIUM
+        widthDp >= AdaptiveBreakpoints.MEDIUM_MAX_DP -> AppWindowWidthClass.EXPANDED
+        widthDp >= AdaptiveBreakpoints.COMPACT_MAX_DP -> AppWindowWidthClass.MEDIUM
         else -> AppWindowWidthClass.COMPACT
     }
 }
@@ -42,7 +54,7 @@ fun rememberWindowWidthClass(): AppWindowWidthClass {
 fun shouldStackAdaptively(): Boolean {
     val widthDp = LocalConfiguration.current.screenWidthDp
     val fontScale = LocalDensity.current.fontScale
-    return widthDp < 360 || fontScale > 1.15f
+    return widthDp < AdaptiveBreakpoints.NARROW_STACK_DP || fontScale > AdaptiveBreakpoints.STACK_FONT_SCALE
 }
 
 /**
@@ -51,7 +63,7 @@ fun shouldStackAdaptively(): Boolean {
 @Composable
 fun AdaptiveContentContainer(
     modifier: Modifier = Modifier,
-    maxWidth: Dp = 1040.dp,
+    maxWidth: Dp = AdaptiveBreakpoints.MAX_CONTENT_WIDTH,
     content: @Composable () -> Unit,
 ) {
     Box(
@@ -77,7 +89,7 @@ fun AdaptiveBentoPair(
 ) {
     val widthDp = LocalConfiguration.current.screenWidthDp
     val fontScale = LocalDensity.current.fontScale
-    val stack = widthDp < 350 || fontScale > 1.25f
+    val stack = widthDp < AdaptiveBreakpoints.BENTO_STACK_DP || fontScale > AdaptiveBreakpoints.BENTO_STACK_FONT_SCALE
 
     if (stack) {
         Column(
@@ -109,8 +121,11 @@ fun AdaptiveKeyValueRow(
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
     monoValue: Boolean = false,
+    forceStack: Boolean = false,
 ) {
-    val stack = shouldStackAdaptively() || value.length > 22 || (label.length + value.length) > 32
+    val stack = forceStack || shouldStackAdaptively() ||
+        value.length > AdaptiveBreakpoints.KV_VALUE_MAX_LEN ||
+        (label.length + value.length) > AdaptiveBreakpoints.KV_TOTAL_MAX_LEN
     val valStyle = if (monoValue) {
         MaterialTheme.typography.bodyMedium.tabularMono()
     } else {

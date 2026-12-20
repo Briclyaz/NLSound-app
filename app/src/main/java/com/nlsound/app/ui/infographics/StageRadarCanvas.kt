@@ -276,9 +276,9 @@ fun StageRadarCanvas(
     val frontShort = stringResource(R.string.dax_chart_stage_front_short)
     val heightShort = stringResource(R.string.dax_chart_stage_height_short)
     val surroundShort = stringResource(R.string.dax_chart_stage_surround_short)
-    val frontLabel = stringResource(R.string.dax_chart_stage_front)
-    val heightLabel = stringResource(R.string.dax_chart_stage_height)
-    val surroundLabel = stringResource(R.string.dax_chart_stage_surround)
+    val frontLabel = stringResource(R.string.dsp_stage_front)
+    val heightLabel = stringResource(R.string.dsp_stage_height)
+    val surroundLabel = stringResource(R.string.dsp_stage_surround)
 
     val frontShortHud = stringResource(R.string.dax_chart_stage_angle_hud, frontShort, clampedFront)
     val heightShortHud = stringResource(R.string.dax_chart_stage_angle_hud, heightShort, clampedHeight)

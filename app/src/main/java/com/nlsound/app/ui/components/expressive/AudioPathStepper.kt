@@ -73,6 +73,7 @@ fun AudioPathVerdictBadge(
     modifier: Modifier = Modifier,
 ) {
     val (label, tone) = when {
+        snapshot.isDirectAlsaBypass -> stringResource(R.string.pipeline_verdict_direct_alsa) to BadgeTone.SUCCESS
         snapshot.isResampling -> stringResource(R.string.pipeline_verdict_resampling) to BadgeTone.WARNING
         snapshot.isBitPerfectClean -> stringResource(R.string.pipeline_verdict_clean) to BadgeTone.SUCCESS
         snapshot.isPlaying -> stringResource(R.string.pipeline_verdict_active) to BadgeTone.SUCCESS
@@ -140,6 +141,7 @@ fun AudioPathStepper(
                 isLast = index == snapshot.nodes.lastIndex,
                 isPlaying = snapshot.isPlaying,
                 hasDolbyStack = snapshot.hasDolbyStack,
+                isDirectAlsaBypass = snapshot.isDirectAlsaBypass,
                 outputDevice = snapshot.outputDevice,
                 pulseProgressState = pulseProgressState,
                 dotAlphaState = dotAlphaState,
@@ -157,6 +159,7 @@ private fun AudioPathStepRow(
     isLast: Boolean,
     isPlaying: Boolean,
     hasDolbyStack: Boolean,
+    isDirectAlsaBypass: Boolean = false,
     outputDevice: AudioOutputDeviceType,
     pulseProgressState: State<Float>?,
     dotAlphaState: State<Float>?,
@@ -180,7 +183,9 @@ private fun AudioPathStepRow(
         PipelineNodeStage.DSP_EFFECTS -> stringResource(
             if (hasDolbyStack) R.string.pipeline_stage_dsp else R.string.pipeline_stage_dsp_generic,
         )
-        PipelineNodeStage.HAL_ALSA -> stringResource(R.string.pipeline_stage_hal)
+        PipelineNodeStage.HAL_ALSA -> stringResource(
+            if (isDirectAlsaBypass) R.string.pipeline_stage_direct_alsa else R.string.pipeline_stage_hal,
+        )
         PipelineNodeStage.OUTPUT -> stringResource(R.string.pipeline_stage_output)
     }
 

@@ -13,6 +13,7 @@ import com.nlsound.core.audio.AudioPathCategorizer
 import com.nlsound.core.audio.BluetoothAudioStatus
 import com.nlsound.core.audio.ChipInfo
 import com.nlsound.core.audio.CodecVendor
+import com.nlsound.core.audio.ConfigAlignmentCheck
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
 import com.nlsound.core.audio.EffectChainStatus
@@ -42,6 +43,9 @@ class RealRootBackend(
     private val configJson = Json { ignoreUnknownKeys = true }
 
     override val tinymixPath: String by lazy { resolveTinymixBinary() }
+    override val overridifyScannerPath: String by lazy {
+        File(context.applicationInfo.nativeLibraryDir, "liboverridify_scan.so").absolutePath
+    }
 
     private fun resolveTinymixBinary(): String {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libtinymix_ext.so")
@@ -164,7 +168,10 @@ class RealRootBackend(
 
     // --- Dynamic Hardware Scanning (100% Pure Kotlin + Real Live Capabilities, Zero Codenames) ---
 
-    override suspend fun scanHardwareProfile(remoteAcdbArchiveName: String?): DeviceHardwareProfile =
+    override suspend fun scanHardwareProfile(
+        remoteAcdbArchiveName: String?,
+        allowColdPropScan: Boolean,
+    ): DeviceHardwareProfile =
         withContext(Dispatchers.IO) {
             val scanPayload = client.scanHardwareFiles().getOrDefault(PureRootHardwareScanPayload())
             val liveProps = readAllLiveProps()
@@ -326,6 +333,8 @@ class RealRootBackend(
                 bestSmartPa.contains("TAS", true) -> AmpVendor.TAS
                 bestSmartPa.contains("AW8", true) -> AmpVendor.AWINIC
                 bestSmartPa.contains("MAX98", true) -> AmpVendor.MAXIM
+                bestSmartPa.contains("FS18", true) || bestSmartPa.contains("FS19", true) -> AmpVendor.FOURSEMI
+                bestSmartPa.contains("SIA8", true) || bestSmartPa.contains("SIPA", true) -> AmpVendor.SILLUMIN
                 else -> AmpVendor.NONE
             }
             val ampChip = bestSmartPa?.let { modelClean ->
@@ -344,6 +353,9 @@ class RealRootBackend(
                 bestCodec.contains("AK4", true) -> CodecVendor.AKM
                 bestCodec.contains("CS4", true) -> CodecVendor.CIRRUS_CODEC
                 bestCodec.contains("RT5", true) -> CodecVendor.REALTEK
+                bestCodec.contains("MT6", true) -> CodecVendor.MEDIATEK
+                bestCodec.contains("MAX98", true) -> CodecVendor.MAXIM
+                bestCodec.contains("S2M", true) || bestCodec.contains("AUD3", true) -> CodecVendor.SAMSUNG
                 else -> CodecVendor.INTEGRATED_SOC
             }
             val codecChip = bestCodec?.let { modelClean ->
@@ -400,10 +412,21 @@ class RealRootBackend(
                 capabilities = capabilities,
             )
 
+            val propTruth = scanAudioPropTruth(forceRescan = false, cacheOnly = !allowColdPropScan)
+            val profileWithTruth = if (propTruth.isComplete) {
+                baseProfile.copy(propTruth = propTruth)
+            } else {
+                baseProfile
+            }
+            val propGroupSupport = com.nlsound.core.audio.SystemPropCatalog.computeGroupSupport(
+                hw = profileWithTruth,
+                liveProps = liveProps,
+            )
+
             // Live 1:1 compliance audit across ALL discovered XML/conf configs, live props, ALSA & sysfs
             val compliance = TweakComplianceAuditor.audit(
                 TweakComplianceAuditor.AuditInputs(
-                    hw = baseProfile,
+                    hw = profileWithTruth,
                     liveProps = liveProps,
                     mixerXmlSamples = mixerSamples,
                     audioPolicyXmlSamples = policySamples,
@@ -423,7 +446,12 @@ class RealRootBackend(
                 ),
             )
 
-            baseProfile.copy(capabilities = capabilities.copy(compliance = compliance))
+            profileWithTruth.copy(
+                capabilities = capabilities.copy(
+                    compliance = compliance,
+                    propGroupSupport = propGroupSupport,
+                ),
+            )
         }
 
     private suspend fun readConfigTexts(paths: List<String>, maxFiles: Int = 24): List<String> {
@@ -472,6 +500,10 @@ class RealRootBackend(
                 sampleRate = it.sampleRate,
                 channels = it.channels,
                 rawDetails = "${it.cardName} · ${it.format} · ${it.sampleRate} · ${it.channels}",
+                ownerPid = it.ownerPid,
+                ownerPackage = it.ownerProcess,
+                ownerApp = if (it.isDirectBypass && it.ownerProcess.isNotBlank()) resolveAppDisplayLabel(it.ownerProcess) else "",
+                isDirectBypass = it.isDirectBypass,
             )
         }
     }
@@ -537,7 +569,9 @@ class RealRootBackend(
             pkg = resolvePackageForPid(activePid)
         }
         val appLabel = resolveAppDisplayLabel(pkg)
-        val isPlaybackActive = baseReport.isPlaybackActive || playbackClients.isNotEmpty()
+        val afDefinitelyIdle = baseReport.isAvailable && baseReport.threads.isNotEmpty() && !baseReport.isPlaybackActive
+        val isPlaybackActive = baseReport.isPlaybackActive || (!afDefinitelyIdle && playbackClients.isNotEmpty())
+        if (!isPlaybackActive) return baseReport
 
         return baseReport.copy(
             isPlaybackActive = isPlaybackActive,
@@ -547,26 +581,42 @@ class RealRootBackend(
         )
     }
 
+    private data class AudioFlingerTelemetry(
+        val report: AudioFlingerReport,
+        val alignmentChecks: List<ConfigAlignmentCheck>,
+        val streams: List<ActiveAudioStream>,
+        val bluetooth: BluetoothAudioStatus,
+    )
+
+    private suspend fun collectAudioFlingerTelemetry(activeConfig: TweakConfig): AudioFlingerTelemetry {
+        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
+        val report = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
+        return AudioFlingerTelemetry(
+            report = report,
+            alignmentChecks = AudioFlingerParser.evaluateAlignment(report, activeConfig),
+            streams = readActiveStreams(),
+            bluetooth = readBluetoothStatus(),
+        )
+    }
+
+    private fun AudioFlingerReport.toEffectChainStatus(): EffectChainStatus = EffectChainStatus(
+        activeLines = effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
+        hasActiveEffects = effects.any { it.isEnabled },
+    )
+
     override suspend fun collectLivePipelineDiagnostics(
         activeConfig: TweakConfig,
         previous: DiagnosticsSnapshot,
     ): DiagnosticsSnapshot = withContext(Dispatchers.IO) {
-        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
-        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
-        val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
-        val streams = readActiveStreams()
-        val bt = readBluetoothStatus()
+        val telemetry = collectAudioFlingerTelemetry(activeConfig)
 
         previous.copy(
             timestampMillis = System.currentTimeMillis(),
-            streams = streams,
-            bluetooth = bt,
-            effects = EffectChainStatus(
-                activeLines = afReport.effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
-                hasActiveEffects = afReport.effects.any { it.isEnabled },
-            ),
-            audioFlinger = afReport,
-            alignmentChecks = alignment,
+            streams = telemetry.streams,
+            bluetooth = telemetry.bluetooth,
+            effects = telemetry.report.toEffectChainStatus(),
+            audioFlinger = telemetry.report,
+            alignmentChecks = telemetry.alignmentChecks,
         )
     }
 
@@ -581,24 +631,17 @@ class RealRootBackend(
             contentsLines = rawTinymixLines,
             expectedRules = expectedRules,
         )
-        val rawAfDump = exec("dumpsys media.audio_flinger 2>/dev/null").outputText
-        val afReport = enrichAudioFlingerWithSource(AudioFlingerParser.parse(rawAfDump))
-        val alignment = AudioFlingerParser.evaluateAlignment(afReport, activeConfig)
-        val streams = readActiveStreams()
-        val bt = readBluetoothStatus()
+        val telemetry = collectAudioFlingerTelemetry(activeConfig)
         val usbMic = exists(RootPaths.USB_MIC_STATE_FILE)
 
         DiagnosticsSnapshot(
             timestampMillis = System.currentTimeMillis(),
-            streams = streams,
-            bluetooth = bt,
-            effects = EffectChainStatus(
-                activeLines = afReport.effects.filter { it.isEnabled }.map { "${it.brandLabel} (${it.rawName})" },
-                hasActiveEffects = afReport.effects.any { it.isEnabled },
-            ),
-            audioFlinger = afReport,
+            streams = telemetry.streams,
+            bluetooth = telemetry.bluetooth,
+            effects = telemetry.report.toEffectChainStatus(),
+            audioFlinger = telemetry.report,
             tinymix = tinymixReport,
-            alignmentChecks = alignment,
+            alignmentChecks = telemetry.alignmentChecks,
             rawTinymixSnippet = rawTinymixLines.take(120).joinToString("\n"),
             usbMicFixActive = usbMic,
         )
@@ -637,8 +680,26 @@ class RealRootBackend(
     override suspend fun captureDolbyTeeVerification(): Result<TeeVerificationResult> =
         client.captureDolbyTeeVerification()
 
+    override suspend fun scanAudioPropTruth(
+        forceRescan: Boolean,
+        cacheOnly: Boolean,
+    ): com.nlsound.core.audio.PropTruthReport =
+        client.scanAudioPropTruth(overridifyScannerPath, forceRescan, cacheOnly).getOrElse { err ->
+            com.nlsound.core.audio.PropTruthReport(
+                isComplete = false,
+                errorMessage = err.message ?: "IPC scanAudioPropTruth failed",
+            )
+        }
+
+    override suspend fun collectAudioPropRadar(forceRescan: Boolean): com.nlsound.core.audio.AudioPropRadarReport =
+        withContext(Dispatchers.IO) {
+            val truth = scanAudioPropTruth(forceRescan)
+            val liveProps = readAllLiveProps()
+            OverridifyPropEngine.buildAudioPropRadar(truth, liveProps)
+        }
+
     override suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> =
-        client.scanDolbyProperties()
+        client.scanDolbyProperties(overridifyScannerPath)
 
     override suspend fun setDolbyProperty(
         key: String,

@@ -56,11 +56,8 @@ private const val VB_GAIN_MAX_DB = 0f
 private enum class VbSpectrumHandle { SRC_LOW, SRC_HIGH, MIX_LOW, MIX_HIGH }
 
 /** Signed one-decimal dB number without unit (unit lives in the string resource). */
-private fun vbFormatSignedDb(raw: Int, locale: Locale = Locale.getDefault()): String {
-    val db = raw / 16f
-    val text = String.format(locale, "%.1f", db)
-    return if (db > 0f) "+$text" else text
-}
+private fun vbFormatSignedDb(raw: Int, locale: Locale = Locale.getDefault()): String =
+    formatSignedDbValue(DaxScale.rawToDb(raw), locale = locale)
 
 private fun vbFormatRatioNumber(ratioRaw: Int, locale: Locale = Locale.getDefault()): String {
     val ratio = (ratioRaw / 16f).coerceAtLeast(1f)
@@ -152,16 +149,16 @@ private fun VbSpectrumLegendHud(
     }
     val selectedText = when (selectedHandle) {
         VbSpectrumHandle.SRC_LOW -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_src_low), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_src_low), selectedValue
         )
         VbSpectrumHandle.SRC_HIGH -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_src_high), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_src_high), selectedValue
         )
         VbSpectrumHandle.MIX_LOW -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_mix_low), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_mix_low), selectedValue
         )
         VbSpectrumHandle.MIX_HIGH -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_mix_high), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_mix_high), selectedValue
         )
         null -> null
     }
@@ -797,7 +794,7 @@ fun VirtualBassHarmonicsCanvas(
     val hudText = if (gainsRaw.isEmpty()) {
         ""
     } else {
-        stringResource(R.string.dax_chart_vb_gain_hud, selectedLabel, DaxScale.formatDb(gainsRaw[safeIndex]))
+        stringResource(R.string.dax_chart_regulator_stress_hud, selectedLabel, DaxScale.formatDb(gainsRaw[safeIndex]))
     }
 
     DaxChartSurface(

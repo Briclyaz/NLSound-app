@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +58,8 @@ import com.daxtune.core.model.DaxScale
 import com.daxtune.core.model.ParamUnit
 import com.nlsound.app.ui.infographics.DaxLockIconButton
 import com.nlsound.app.ui.infographics.DaxResetIconButton
+import com.nlsound.app.ui.infographics.formatFrequencyValue
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -112,11 +113,46 @@ internal fun DaxSectionCard(
 ) {
     BentoCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 26.dp,
+        cornerRadius = LocalSurfaceStyle.current.cardCornerRadius,
         borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = contentPadding,
         content = content
     )
+}
+
+/** Shared label/value header + slider body used by integer and float slider rows. */
+@Composable
+internal fun DaxSliderScaffold(
+    label: String,
+    valueText: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    slider: @Composable () -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                maxLines = 1,
+                softWrap = false,
+            )
+            if (trailing != null) trailing()
+        }
+        slider()
+    }
 }
 
 /** Shared integer parameter row; ExpressiveSlider owns gesture feedback and magnetic physics. */
@@ -136,27 +172,7 @@ fun DaxSliderRow(
     val stepCount = (maxRaw - minRaw) / step
     val steps = if (stepCount in 2..16) stepCount - 1 else 0
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium.tabularMono(),
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+    DaxSliderScaffold(label = label, valueText = valueText) {
         ExpressiveSlider(
             value = value.coerceIn(minRaw, maxRaw).toFloat(),
             onValueChange = { raw ->
@@ -345,6 +361,68 @@ internal fun ExpressiveTunerCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/**
+ * Shared NLSound switch row: title, optional subtitle and the expressive switch.
+ * The whole row toggles the value as well as the switch itself.
+ */
+@Composable
+internal fun DaxSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    toggleRowOnClick: Boolean = false,
+) {
+    val haptics = rememberAppHaptics()
+    val titleColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val rowModifier = if (toggleRowOnClick) {
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Switch) {
+                haptics.toggle(!checked)
+                onCheckedChange(!checked)
+            }
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        ExpressiveSwitch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
 @Composable
 internal fun BoolParamRow(
     label: String,
@@ -352,31 +430,13 @@ internal fun BoolParamRow(
     onChecked: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
-    val haptics = rememberAppHaptics()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = {
-                    haptics.toggle(it)
-                    onChecked(it)
-                }
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled
-        )
-    }
+    DaxSwitchRow(
+        title = label,
+        checked = checked,
+        onCheckedChange = onChecked,
+        enabled = enabled,
+        toggleRowOnClick = true,
+    )
 }
 
 /**
@@ -404,16 +464,16 @@ internal fun TunerSliderParamRow(
 ) {
     val formatted = when (unit) {
         ParamUnit.SIXTEENTH_DB -> if (dbFs) {
-            DaxScale.formatDb(rawValue).replace(" dB", " dBFS")
+            DaxScale.formatDbfs(rawValue)
         } else {
             DaxScale.formatDb(rawValue)
         }
-        ParamUnit.HERTZ -> if (rawValue >= 1000) {
-            val khz = rawValue / 1000f
-            if (khz == khz.toInt().toFloat()) "${khz.toInt()} kHz"
-            else "${"%.1f".format(java.util.Locale.US, khz)} kHz"
-        } else "$rawValue Hz"
-        ParamUnit.SIXTEENTH_OCTAVE -> "${"%.2f".format(java.util.Locale.US, rawValue / 16f)} oct"
+        ParamUnit.HERTZ -> formatFrequencyValue(
+            hz = rawValue.toFloat(),
+            decimals = 1,
+            trimWholeKhz = true,
+        )
+        ParamUnit.SIXTEENTH_OCTAVE -> "${"%.2f".format(java.util.Locale.US, DaxScale.rawToOctaves(rawValue))} oct"
         ParamUnit.DB_PER_OCTAVE -> "$rawValue dB/oct"
         ParamUnit.MILLISECONDS -> "$rawValue ms"
         ParamUnit.DEGREES -> "$rawValue°"

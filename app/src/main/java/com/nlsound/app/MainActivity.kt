@@ -158,6 +158,24 @@ private enum class RootGateState {
 private fun swipeProgressForFinger(dx: Float, contentWidthPx: Int): Float =
     (abs(dx) / contentWidthPx.coerceAtLeast(1)).coerceIn(0f, 1f)
 
+private data class MaterialBackReveal(
+    val eased: Float,
+    val commit: Float,
+    val reveal: Float,
+)
+
+/** Material 3 predictive-back reveal curve shared by tab source/target and scrim layers. */
+private fun materialBackReveal(progress: Float, commitProgress: Float): MaterialBackReveal {
+    val normalizedProgress = progress.coerceIn(0f, 1f)
+    val eased = 1f - (1f - normalizedProgress) * (1f - normalizedProgress)
+    val commit = commitProgress.coerceIn(0f, 1f)
+    return MaterialBackReveal(
+        eased = eased,
+        commit = commit,
+        reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f),
+    )
+}
+
 /** Which kind of gesture currently owns the layer preview. */
 private enum class TabGestureMode { NONE, SYSTEM_BACK, PAGER }
 
@@ -191,7 +209,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     override fun attachBaseContext(newBase: Context) {
-        val prefs = newBase.getSharedPreferences("nlsound_v2_prefs", Context.MODE_PRIVATE)
+        val prefs = newBase.getSharedPreferences(AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
         val systemLocale = newBase.resources.configuration.locales.get(0) ?: Locale.getDefault()
         val tag = resolveAppLanguageTag(prefs.getString("language_tag", null), systemLocale)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -857,11 +875,8 @@ private fun NLSoundAppRoot(
                                                 onOpenDolbyStudio = { selectedTab = MainTab.DOLBY },
                                                 onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
                                                 onOpenRecoveryCenter = { selectedTab = MainTab.RECOVERY },
-                                                onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                                 onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,
-                                                onRunIntegrityCheck = { viewModel.runIntegrityCheck(silent = false) },
-                                                onRestartAudio = viewModel::restartAudioStack,
                                                 onRefreshScan = { viewModel.refreshHardwareAndState() },
                                                 onSetOverviewCards = viewModel::setOverviewCards,
                                                 onResetOverviewCards = viewModel::resetOverviewCards,
@@ -932,12 +947,6 @@ private fun NLSoundAppRoot(
                                                     }
                                                 },
                                                 onSetLanguageTag = onApplyLanguage,
-                                                onExportSystemProfile = {
-                                                    exportSystemProfileLauncher.launch("nlsound_profile_${uiState.hardware.deviceCodename.ifBlank { "device" }}.json")
-                                                },
-                                                onImportSystemProfile = {
-                                                    importSystemProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                                                },
                                                 onOpenAbout = { subRoute = SubRoute.ABOUT },
                                                 onOpenOnboarding = viewModel::openOnboarding,
                                             )
@@ -1137,9 +1146,7 @@ private fun NLSoundAppRoot(
                                                                     TabLayerRole.BACK_TARGET -> {
                                                                         val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                                         if (isMaterial3Back) {
-                                                                            val eased = 1f - (1f - progress) * (1f - progress)
-                                                                            val commit = backCommitProgress.value.coerceIn(0f, 1f)
-                                                                            val reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f)
+                                                                            val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
                                                                             val scale = 0.95f + 0.05f * reveal
                                                                             scaleX = scale
                                                                             scaleY = scale
@@ -1150,8 +1157,9 @@ private fun NLSoundAppRoot(
                                                                     TabLayerRole.BACK_SOURCE -> {
                                                                         val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                                         if (isMaterial3Back) {
-                                                                            val eased = 1f - (1f - progress) * (1f - progress)
-                                                                            val commit = backCommitProgress.value.coerceIn(0f, 1f)
+                                                                            val reveal = materialBackReveal(progress, backCommitProgress.value)
+                                                                            val eased = reveal.eased
+                                                                            val commit = reveal.commit
                                                                             val swipeDir = if (gestureSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
                                                                             val maxShiftY = minOf(
                                                                                 with(density) { 28.dp.toPx() },
@@ -1214,9 +1222,7 @@ private fun NLSoundAppRoot(
                                                         alpha = if (gestureModeState.value == TabGestureMode.SYSTEM_BACK) {
                                                             val progress = gestureProgress.value.coerceIn(0f, 1f)
                                                             if (isMaterial3Back) {
-                                                                val eased = 1f - (1f - progress) * (1f - progress)
-                                                                val commit = backCommitProgress.value.coerceIn(0f, 1f)
-                                                                val reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f)
+                                                                val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
                                                                 scrimBaseAlpha * (1f - reveal)
                                                             } else {
                                                                 scrimBaseAlpha * (1f - progress)
@@ -1225,7 +1231,7 @@ private fun NLSoundAppRoot(
                                                             0f
                                                         }
                                                     }
-                                                    .background(Color.Black)
+                                                    .background(MaterialTheme.colorScheme.scrim)
                                             )
                                             Box(
                                                 modifier = Modifier
@@ -1239,7 +1245,7 @@ private fun NLSoundAppRoot(
                                                         translationX = progress * widthPx - 24.dp.toPx()
                                                         alpha = if (colorOsBack) 0.18f * (1f - progress) else 0f
                                                     }
-                                                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black)))
+                                                    .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.scrim)))
                                             )
                                         }
                                     }

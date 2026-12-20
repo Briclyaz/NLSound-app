@@ -210,6 +210,9 @@ data class PureRootAlsaStreamEntry(
     val format: String,
     val sampleRate: String,
     val channels: String,
+    val ownerPid: Int? = null,
+    val ownerProcess: String = "",
+    val isDirectBypass: Boolean = false,
 )
 
 @Serializable

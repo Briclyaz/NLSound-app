@@ -66,7 +66,7 @@ object SystemDolbyProfileBridge {
         var anyOk = false
 
         val oplusCategory = mapDaxProfileToOplusCategory(profileId, profileName)
-        if (oplusCategory != null && File("/product/app/AudioEffectCenter").exists()) {
+        if (oplusCategory != null && hasOplusDolbySupport()) {
             val rc = runCatching {
                 val proc = ProcessBuilder(
                     "/system/bin/settings", "put", "system", "system_dolby_category", oplusCategory.toString(),
@@ -90,6 +90,18 @@ object SystemDolbyProfileBridge {
 
         return anyOk to notes.joinToString("; ")
     }
+
+    private fun hasOplusDolbySupport(): Boolean = runCatching {
+        val pmProc = ProcessBuilder("/system/bin/pm", "path", OPLUS_PKG).redirectErrorStream(true).start()
+        val pmOut = pmProc.inputStream.bufferedReader().readText()
+        pmProc.waitFor(2, TimeUnit.SECONDS)
+        if (pmOut.contains("package:")) return@runCatching true
+        val stProc = ProcessBuilder("/system/bin/settings", "get", "system", "system_dolby_category")
+            .redirectErrorStream(true).start()
+        val stOut = stProc.inputStream.bufferedReader().readText().trim()
+        stProc.waitFor(2, TimeUnit.SECONDS)
+        stOut.toIntOrNull() != null
+    }.getOrDefault(false)
 
     private fun isPackageInstalled(context: Context, pkg: String): Boolean {
         return runCatching {

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,11 +61,63 @@ object DaxChartTokens {
     val PlotBottomWithXAxis = 26.dp
 }
 
+/** Plot insets in px, converted once from the shared [DaxChartTokens] dp values. */
+data class DaxPlotInsetsPx(
+    val left: Float,
+    val right: Float,
+    val top: Float,
+    val bottom: Float,
+)
+
+fun Density.daxPlotInsetsPx(): DaxPlotInsetsPx = DaxPlotInsetsPx(
+    left = DaxChartTokens.PlotLeftWithYAxis.toPx(),
+    right = DaxChartTokens.PlotRightPad.toPx(),
+    top = DaxChartTokens.PlotTopWithHud.toPx(),
+    bottom = DaxChartTokens.PlotBottomWithXAxis.toPx(),
+)
+
+/** Theme-resolved chart palette shared by the Canvas infographics. */
+@Stable
+data class DaxChartColors(
+    val primary: Color,
+    val onPrimary: Color,
+    val secondary: Color,
+    val onSecondary: Color,
+    val tertiary: Color,
+    val onTertiary: Color,
+    val onSurface: Color,
+    val onSurfaceVariant: Color,
+    val outlineVariant: Color,
+    val chartBackground: Color,
+    val zeroAxisColor: Color,
+)
+
+@Composable
+fun rememberDaxChartColors(): DaxChartColors {
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme) {
+        DaxChartColors(
+            primary = scheme.primary,
+            onPrimary = scheme.onPrimary,
+            secondary = scheme.secondary,
+            onSecondary = scheme.onSecondary,
+            tertiary = scheme.tertiary,
+            onTertiary = scheme.onTertiary,
+            onSurface = scheme.onSurface,
+            onSurfaceVariant = scheme.onSurfaceVariant,
+            outlineVariant = scheme.outlineVariant,
+            chartBackground = scheme.surfaceContainerLowest,
+            zeroAxisColor = scheme.onSurfaceVariant.copy(alpha = 0.5f),
+        )
+    }
+}
+
 @Composable
 fun rememberChartAxisLabelStyle(): TextStyle {
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    return remember(onSurfaceVariant) {
-        DaxTextStyles.monoLabelSmall.copy(
+    val base = MaterialTheme.typography.labelSmall.tabularMono()
+    return remember(onSurfaceVariant, base) {
+        base.copy(
             color = onSurfaceVariant.copy(alpha = 0.65f),
             fontSize = 9.5.sp,
             lineHeight = TextUnit.Unspecified,
@@ -93,6 +146,7 @@ fun DaxChartSurface(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DaxChartHud(
     modifier: Modifier = Modifier,
@@ -104,10 +158,7 @@ fun DaxChartHud(
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
             .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 2600f
-                ),
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                 alignment = Alignment.TopEnd
             ),
         color = Color.Transparent
@@ -139,7 +190,7 @@ fun DaxChartHudText(
     Text(
         text = text,
         color = color,
-        style = DaxTextStyles.monoLabelSmall,
+        style = MaterialTheme.typography.labelSmall.tabularMono(),
         maxLines = 1,
         softWrap = false
     )

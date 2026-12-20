@@ -61,10 +61,16 @@ enum class ParamUnit {
  */
 object DaxScale {
     const val TICKS_PER_DB: Int = 16
+    const val TICKS_PER_DB_FLOAT: Float = TICKS_PER_DB.toFloat()
+    const val HALF_DB_STEP_RAW: Int = TICKS_PER_DB / 2
+    const val TICKS_PER_OCTAVE: Int = 16
+    const val TICKS_PER_OCTAVE_FLOAT: Float = TICKS_PER_OCTAVE.toFloat()
 
-    fun rawToDb(raw: Int): Float = raw / 16f
+    fun rawToDb(raw: Int): Float = raw / TICKS_PER_DB_FLOAT
 
-    fun dbToRaw(db: Float): Int = (db * 16f).roundToInt()
+    fun dbToRaw(db: Float): Int = (db * TICKS_PER_DB_FLOAT).roundToInt()
+
+    fun rawToOctaves(raw: Int): Float = raw / TICKS_PER_OCTAVE_FLOAT
 
     fun clampRaw(raw: Int, minRaw: Int, maxRaw: Int): Int = raw.coerceIn(minRaw, maxRaw)
 
@@ -72,6 +78,12 @@ object DaxScale {
         val db = rawToDb(raw)
         val sign = if (db > 0f) "+" else ""
         return "$sign${"%.1f".format(java.util.Locale.US, db)} dB"
+    }
+
+    fun formatDbfs(raw: Int): String {
+        val db = rawToDb(raw)
+        val sign = if (db > 0f) "+" else ""
+        return "$sign${"%.1f".format(java.util.Locale.US, db)} dBFS"
     }
 
     /** Encodes 3- or 4-char ASCII FourCC into little-endian int32 as used by Dap2Process::setParam. */

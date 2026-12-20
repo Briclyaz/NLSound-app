@@ -41,6 +41,7 @@ import com.nlsound.app.ui.infographics.VirtualBassSpectrumCanvas
 import com.nlsound.app.ui.components.DaxCollapsibleSectionCard
 import com.nlsound.app.ui.components.DaxFineValuesSection
 import com.nlsound.app.ui.components.DaxSliderRow
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.tabularMono
@@ -72,7 +73,7 @@ private enum class VbView { SPECTRUM, HARMONICS, COMPRESSOR }
 
 private enum class VbBank { SUB, HARM, HYB }
 
-private fun vbRatioText(raw: Int): String = String.format(Locale.US, "%.1f:1", raw / 16f)
+private fun vbRatioText(raw: Int): String = String.format(Locale.US, "%.1f:1", DaxScale.rawToDb(raw))
 
 private fun vbOrderedAttrs(keys: List<String>, values: List<Int>): Map<String, Int> {
     val map = linkedMapOf<String, Int>()
@@ -191,7 +192,7 @@ fun VirtualBassSection(
         when (view) {
             VbView.SPECTRUM -> stringResource(R.string.dsp_vb_view_spectrum)
             VbView.HARMONICS -> stringResource(R.string.dsp_vb_view_harmonics)
-            VbView.COMPRESSOR -> stringResource(R.string.dsp_vb_view_compressor)
+            VbView.COMPRESSOR -> stringResource(R.string.dsp_vb_compressor_enable)
         }
     }
 
@@ -226,7 +227,7 @@ fun VirtualBassSection(
     ) {
         ExpressiveConnectedToggleGroup(
             options = listOf(
-                stringResource(R.string.dsp_vb_mode_off),
+                stringResource(R.string.plan_val_off),
                 stringResource(R.string.dsp_vb_mode_delay),
                 stringResource(R.string.dsp_vb_mode_harmonic),
                 stringResource(R.string.dsp_vb_mode_hybrid)
@@ -362,8 +363,8 @@ fun VirtualBassSection(
 
                 DaxFineValuesSection(
                     title = stringResource(R.string.dsp_vb_precise_frequencies),
-                    showLabel = stringResource(R.string.dsp_vb_show),
-                    hideLabel = stringResource(R.string.dsp_vb_hide),
+                    showLabel = stringResource(R.string.dsp_stage_show),
+                    hideLabel = stringResource(R.string.dsp_stage_hide),
                     expanded = fineExpanded,
                     onToggle = { fineExpanded = !fineExpanded }
                 ) {
@@ -560,43 +561,27 @@ fun VirtualBassSection(
 
                     Spacer(Modifier.height(8.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .toggleable(
-                                value = compChecked,
-                                enabled = !vbLocked,
-                                role = Role.Switch
-                            ) { next ->
-                                if (!vbLocked) {
-                                    haptics.toggle(next)
-                                    writeArray(
-                                        VB_TAG_COMP,
-                                        compressor.mapIndexed { index, value ->
-                                            if (index == 0) {
-                                                if (next) 1 else 0
-                                            } else {
-                                                value
-                                            }
+                    DaxSwitchRow(
+                        title = stringResource(R.string.dsp_vb_compressor_enable),
+                        checked = compChecked,
+                        enabled = !vbLocked,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        toggleRowOnClick = true,
+                        onCheckedChange = { next ->
+                            if (!vbLocked) {
+                                writeArray(
+                                    VB_TAG_COMP,
+                                    compressor.mapIndexed { index, value ->
+                                        if (index == 0) {
+                                            if (next) 1 else 0
+                                        } else {
+                                            value
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.dsp_vb_compressor_enable),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = compChecked,
-                            onCheckedChange = null,
-                            enabled = !vbLocked
-                        )
-                    }
+                        },
+                    )
 
                     Spacer(Modifier.height(4.dp))
 
@@ -625,8 +610,7 @@ fun VirtualBassSection(
                         label = stringResource(R.string.dsp_vb_threshold),
                         // Latin dB/dBFS in both locales (resource-owner normalized); swap
                         // the dB unit for dBFS directly instead of slicing a HUD string.
-                        valueText = DaxScale.formatDb(compressor.getOrElse(2) { 0 })
-                            .replace(" dB", " dBFS"),
+                        valueText = DaxScale.formatDbfs(compressor.getOrElse(2) { 0 }),
                         value = compressor.getOrElse(2) { 0 },
                         minRaw = -1600,
                         maxRaw = 0,
@@ -658,7 +642,7 @@ fun VirtualBassSection(
                         onChanged = { value -> writeCompIndex(4, value) }
                     )
                     DaxSliderRow(
-                        label = stringResource(R.string.dsp_vb_attack),
+                        label = stringResource(R.string.dsp_mbdrc_attack),
                         valueText = stringResource(
                             R.string.dsp_mbdrc_ms_value,
                             compressor.getOrElse(5) { 1 }

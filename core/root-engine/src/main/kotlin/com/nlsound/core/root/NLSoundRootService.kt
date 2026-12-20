@@ -70,6 +70,7 @@ class NLSoundRootService : RootService() {
         MSG_READ_ALSA_STREAMS,
         MSG_DETECT_CONFLICTS,
         MSG_COLLECT_INTEGRITY_PROBE,
+        MSG_SCAN_AUDIO_PROP_TRUTH,
         -> true
         else -> false
     }
@@ -334,8 +335,9 @@ class NLSoundRootService : RootService() {
             MSG_DOLBY_COMMIT_SYSTEMLESS -> {
                 val targetXml = req.getString(KEY_XML_PATH, "")
                 val stagedFile = File(req.getString(KEY_STAGED_FILE, ""))
-                val verName = req.getString(KEY_APP_VER_NAME, "2.0.0")
-                val verCode = req.getInt(KEY_APP_VER_CODE, 200)
+                val (selfVerName, selfVerCode) = resolveSelfVersion()
+                val verName = req.getString(KEY_APP_VER_NAME, selfVerName)
+                val verCode = req.getInt(KEY_APP_VER_CODE, selfVerCode)
                 val (ok, msg) = PureKotlinRootOps.commitDolbySystemlessXml(targetXml, stagedFile, verName, verCode)
                 Bundle().apply {
                     putBoolean(KEY_OK, ok)
@@ -363,10 +365,28 @@ class NLSoundRootService : RootService() {
                 }
             }
 
-            MSG_DOLBY_SCAN_PROPS -> {
-                val props = PureKotlinRootOps.scanDolbyProperties()
+            MSG_SCAN_AUDIO_PROP_TRUTH -> {
+                val ipcFile = File(req.getString(KEY_IPC_FILE, ""))
+                val scannerBin = req.getString(KEY_SCANNER_BIN, "")
+                val forceRescan = req.getBoolean(KEY_FORCE_RESCAN, false)
+                val cacheOnly = req.getBoolean(KEY_CACHE_ONLY, false)
+                val report = PureKotlinRootOps.scanAudioPropTruth(scannerBin, forceRescan, cacheOnly)
+                ipcFile.parentFile?.mkdirs()
+                ipcFile.writeText(json.encodeToString(com.nlsound.core.audio.PropTruthReport.serializer(), report))
+                PureKotlinRootOps.makeWorldReadableInAppDir(ipcFile)
                 Bundle().apply {
-                    putBoolean(KEY_OK, true)
+                    putBoolean(KEY_OK, report.isComplete)
+                    putString(KEY_IPC_FILE, ipcFile.absolutePath)
+                    if (!report.isComplete) putString(KEY_MESSAGE, report.errorMessage ?: "Prop truth scan failed")
+                }
+            }
+
+            MSG_DOLBY_SCAN_PROPS -> {
+                val scannerBin = req.getString(KEY_SCANNER_BIN, "")
+                val (props, err) = PureKotlinRootOps.scanDolbyProperties(scannerBin)
+                Bundle().apply {
+                    putBoolean(KEY_OK, err == null)
+                    if (err != null) putString(KEY_MESSAGE, err)
                     putStringArrayList(KEY_PROP_NAMES, ArrayList(props.map { it.name }))
                     putStringArrayList(KEY_PROP_VALUES, ArrayList(props.map { it.currentValue }))
                     putStringArrayList(KEY_PROP_PERSISTED, ArrayList(props.map { it.persistedValue }))
@@ -384,8 +404,9 @@ class NLSoundRootService : RootService() {
                 val key = req.getString(KEY_PROP_KEY, "")
                 val value = req.getString(KEY_PROP_VAL, "")
                 val persist = req.getBoolean(KEY_PROP_PERSIST_FLAG, false)
-                val verName = req.getString(KEY_APP_VER_NAME, "2.0.0")
-                val verCode = req.getInt(KEY_APP_VER_CODE, 200)
+                val (selfVerName, selfVerCode) = resolveSelfVersion()
+                val verName = req.getString(KEY_APP_VER_NAME, selfVerName)
+                val verCode = req.getInt(KEY_APP_VER_CODE, selfVerCode)
                 val (ok, msg) = PureKotlinRootOps.setDolbyProperty(key, value, persist, verName, verCode)
                 Bundle().apply {
                     putBoolean(KEY_OK, ok)
@@ -428,6 +449,12 @@ class NLSoundRootService : RootService() {
         super.onDestroy()
     }
 
+    private fun resolveSelfVersion(): Pair<String, Int> = runCatching {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        (info.versionName ?: "") to info.longVersionCode.toInt()
+    }.getOrDefault("" to 0)
+
     companion object {
         // System & file commands
         const val MSG_SCAN_HARDWARE_FILES = 100
@@ -444,6 +471,7 @@ class NLSoundRootService : RootService() {
         const val MSG_BUILD_UNIFIED_POST_FS = 121
         const val MSG_COLLECT_INTEGRITY_PROBE = 122
         const val MSG_READ_OEM_STOCK = 123
+        const val MSG_SCAN_AUDIO_PROP_TRUTH = 124
 
         // Dolby DAX3 commands
         const val MSG_PROBE_DOLBY = 200
@@ -531,5 +559,8 @@ class NLSoundRootService : RootService() {
         const val KEY_HEALTH_JSON = "health_json"
         const val KEY_TARGET_PATHS = "target_paths"
         const val KEY_CHECK_OEM_STOCK = "check_oem_stock"
+        const val KEY_SCANNER_BIN = "scanner_bin"
+        const val KEY_FORCE_RESCAN = "force_rescan"
+        const val KEY_CACHE_ONLY = "cache_only"
     }
 }

@@ -84,6 +84,11 @@ fun AudioPipelineDiagramCard(
     }
 
     val (verdictText, verdictFg, verdictBg) = when {
+        snapshot.isDirectAlsaBypass -> Triple(
+            stringResource(R.string.pipeline_verdict_direct_alsa),
+            palette.ok,
+            palette.okContainer,
+        )
         snapshot.isResampling -> Triple(
             stringResource(R.string.pipeline_verdict_resampling),
             palette.warn,
@@ -139,6 +144,7 @@ fun AudioPipelineDiagramCard(
                     isNestedBranch = isNestedDsp,
                     isPlaying = snapshot.isPlaying,
                     hasDolbyStack = snapshot.hasDolbyStack,
+                    isDirectAlsaBypass = snapshot.isDirectAlsaBypass,
                     outputDevice = snapshot.outputDevice,
                     pulseState = pulseState,
                     compact = compact,
@@ -157,6 +163,7 @@ private fun PipelineTreeRow(
     isNestedBranch: Boolean,
     isPlaying: Boolean,
     hasDolbyStack: Boolean,
+    isDirectAlsaBypass: Boolean = false,
     outputDevice: AudioOutputDeviceType,
     pulseState: State<Float>?,
     compact: Boolean,
@@ -209,7 +216,9 @@ private fun PipelineTreeRow(
         PipelineNodeStage.DSP_EFFECTS -> stringResource(
             if (hasDolbyStack) R.string.pipeline_stage_dsp else R.string.pipeline_stage_dsp_generic,
         )
-        PipelineNodeStage.HAL_ALSA -> stringResource(R.string.pipeline_stage_hal)
+        PipelineNodeStage.HAL_ALSA -> stringResource(
+            if (isDirectAlsaBypass) R.string.pipeline_stage_direct_alsa else R.string.pipeline_stage_hal,
+        )
         PipelineNodeStage.OUTPUT -> stringResource(R.string.pipeline_stage_output)
     }
 

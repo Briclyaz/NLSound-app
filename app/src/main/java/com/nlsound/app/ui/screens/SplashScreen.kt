@@ -148,7 +148,7 @@ fun SplashScreen(
             }
             Spacer(Modifier.height(20.dp))
             Text(
-                text = "NLSound",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.alpha(wordmarkAlpha.value),

@@ -98,11 +98,8 @@ fun OverviewScreen(
     onOpenDolbyStudio: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenRecoveryCenter: () -> Unit,
-    onOpenSettings: () -> Unit,
     onToggleUsbMic: () -> Unit,
     onOpenIntegritySheet: () -> Unit,
-    onRunIntegrityCheck: () -> Unit,
-    onRestartAudio: () -> Unit,
     onRefreshScan: () -> Unit,
     onSetOverviewCards: (List<OverviewCardId>) -> Unit,
     onResetOverviewCards: () -> Unit,
@@ -117,7 +114,6 @@ fun OverviewScreen(
     val activeCount = uiState.activeConfig.activeCount
     val showDolbyCard = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
 
-    var showQuickEditor by rememberSaveable { mutableStateOf(false) }
     var showCustomizeSheet by rememberSaveable { mutableStateOf(false) }
     var integrityBannerDismissed by rememberSaveable { mutableStateOf(false) }
 
@@ -128,9 +124,6 @@ fun OverviewScreen(
         }
     }
 
-    if (showQuickEditor) {
-        DolbyQuickToggleSheet(dax, onDismiss = { showQuickEditor = false })
-    }
     if (showCustomizeSheet) {
         OverviewCustomizeSheet(
             activeCards = uiState.overviewCards,
@@ -262,7 +255,6 @@ fun OverviewScreen(
                                 dax = dax,
                                 dolbyHealth = dolbyHealth,
                                 onOpenDolbyStudio = onOpenDolbyStudio,
-                                onOpenQuickEditor = { showQuickEditor = true },
                                 modifier = itemMod,
                             )
                         }
@@ -316,37 +308,23 @@ fun OverviewScreen(
                                 modifier = itemMod,
                             )
                         }
-
-                        OverviewCardId.QUICK_ACTIONS -> {
-                            OverviewQuickActionsCard(
-                                uiState = uiState,
-                                onRestartAudio = onRestartAudio,
-                                onRunIntegrityCheck = onRunIntegrityCheck,
-                                onOpenDiagnostics = onOpenDiagnostics,
-                                onOpenSettings = onOpenSettings,
-                                onOpenCustomize = { showCustomizeSheet = true },
-                                modifier = itemMod,
-                            )
-                        }
                     }
                 }
 
-                // 4. Customize cards footer pill (only when Quick Actions card is hidden)
-                if (OverviewCardId.QUICK_ACTIONS !in visibleCards) {
-                    item(key = "customize_footer") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OverviewActionPillButton(
-                                icon = AppIcons.Layers,
-                                label = stringResource(R.string.overview_customize_action),
-                                onClick = { showCustomizeSheet = true },
-                                containerColor = cs.surfaceContainerHigh,
-                            )
-                        }
+                // 4. Customize cards footer pill
+                item(key = "customize_footer") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OverviewActionPillButton(
+                            icon = AppIcons.Layers,
+                            label = stringResource(R.string.overview_customize_action),
+                            onClick = { showCustomizeSheet = true },
+                            containerColor = cs.surfaceContainerHigh,
+                        )
                     }
                 }
             }
@@ -589,7 +567,6 @@ private fun OverviewDolbyCard(
     dax: DaxTuneStateHolder,
     dolbyHealth: DolbyHealthReport,
     onOpenDolbyStudio: () -> Unit,
-    onOpenQuickEditor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -687,63 +664,32 @@ private fun OverviewDolbyCard(
                 showDot = badgeDot,
             )
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val studioInteraction = remember { MutableInteractionSource() }
+            Surface(
+                onClick = {
+                    haptics.click()
+                    onOpenDolbyStudio()
+                },
+                interactionSource = studioInteraction,
+                shape = CircleShape,
+                color = cs.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier.expressivePressScale(studioInteraction, pressedScale = 0.96f),
             ) {
-                if (dax.isDolbyDetected && !isBroken && !isAbsent && dax.workingDocument != null) {
-                    val quickInteraction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = {
-                            haptics.click()
-                            onOpenQuickEditor()
-                        },
-                        interactionSource = quickInteraction,
-                        shape = CircleShape,
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(1.dp, ext.cardBorder),
-                        modifier = Modifier
-                            .size(34.dp)
-                            .expressivePressScale(quickInteraction, pressedScale = 0.93f),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = AppIcons.Tune,
-                                contentDescription = stringResource(R.string.dax_quick_editor_open),
-                                tint = cs.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-
-                val studioInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        haptics.click()
-                        onOpenDolbyStudio()
+                Text(
+                    text = if (isBroken || isAbsent) {
+                        stringResource(R.string.nav_diagnostics)
+                    } else {
+                        stringResource(R.string.nav_dolby)
                     },
-                    interactionSource = studioInteraction,
-                    shape = CircleShape,
-                    color = cs.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, ext.cardBorder),
-                    modifier = Modifier.expressivePressScale(studioInteraction, pressedScale = 0.96f),
-                ) {
-                    Text(
-                        text = if (isBroken || isAbsent) {
-                            stringResource(R.string.dax_open_diagnostics)
-                        } else {
-                            stringResource(R.string.overview_open_dolby_studio)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
-                }
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
             }
         }
     }
@@ -938,80 +884,6 @@ private fun OverviewAudioPathCard(
 }
 
 @Composable
-private fun OverviewQuickActionsCard(
-    uiState: AppUiState,
-    onRestartAudio: () -> Unit,
-    onRunIntegrityCheck: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenCustomize: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    ExpressiveCard(
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = stringResource(R.string.overview_card_actions_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = cs.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OverviewActionPillButton(
-                    icon = AppIcons.Refresh,
-                    label = stringResource(R.string.diag_restart_audio),
-                    onClick = onRestartAudio,
-                    modifier = Modifier.weight(1f),
-                )
-                OverviewActionPillButton(
-                    icon = AppIcons.Shield,
-                    label = stringResource(R.string.integrity_action_check_now),
-                    enabled = !uiState.isCheckingIntegrity,
-                    onClick = onRunIntegrityCheck,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OverviewActionPillButton(
-                    icon = AppIcons.Diagnostics,
-                    label = stringResource(R.string.nav_diagnostics),
-                    onClick = onOpenDiagnostics,
-                    modifier = Modifier.weight(1f),
-                )
-                OverviewActionPillButton(
-                    icon = AppIcons.Settings,
-                    label = stringResource(R.string.nav_settings),
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                OverviewActionPillButton(
-                    icon = AppIcons.Layers,
-                    label = stringResource(R.string.overview_customize_action),
-                    onClick = onOpenCustomize,
-                    containerColor = cs.surfaceContainerHigh,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun OverviewActionPillButton(
     icon: ImageVector,
     label: String,
@@ -1150,7 +1022,7 @@ private fun DockedIntegrityBanner(
             ) {
                 Text(
                     text = stringResource(
-                        if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
+                        if (isOta) R.string.integrity_action_rebase_short else R.string.dax_health_open_system_tweaks,
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,

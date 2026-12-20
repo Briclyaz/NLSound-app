@@ -5,8 +5,8 @@ package com.nlsound.core.audio
  */
 object AudioPathCategorizer {
 
-    private val OPLUS_FEATURE_REGEX = Regex(
-        ".*/(oplus\\.product\\.features?.*|realme_product_rom_(oplus_)?feature.*|oplus_feature_config|com\\.(oplus|oppo|realme)\\.features.*|com\\.oplus\\.(app-features|oplus-feature))\\.xml$"
+    private val OEM_AUDIO_FEATURE_REGEX = Regex(
+        ".*/(oplus\\.product\\.features?.*|realme_product_rom_(oplus_)?feature.*|oplus_feature_config|com\\.(oplus|oppo|realme)\\.features.*|com\\.oplus\\.(app-features|oplus-feature)|[a-z0-9._-]+[-_]features?|[a-z0-9._-]*feature_config)\\.xml$"
     )
     // Strictly never touch /etc/permissions/* (platform.xml, handheld_core_hardware.xml, privapp-permissions-*.xml):
     // overlaying /system/etc/permissions on Pixel / Android 14-17 breaks system_server privileged permission allowlists.
@@ -93,7 +93,7 @@ object AudioPathCategorizer {
             val name = file.substringAfterLast('/')
             when {
                 name.startsWith("audio_configs") && name.endsWith(".xml") -> audioConfigs += file
-                name == "$deviceCodename.xml" || OPLUS_FEATURE_REGEX.matches(file) -> deviceFeatures += file
+                name == "$deviceCodename.xml" || OEM_AUDIO_FEATURE_REGEX.matches(file) -> deviceFeatures += file
                 GENERIC_FEATURES_REGEX.matches(file) -> deviceFeaturesNew += file
                 VOLUME_TABLE_REGEX.matches(file) -> volumeTables += file
                 AUDIO_POLICY_REGEX.matches(file) -> audioPolicies += file

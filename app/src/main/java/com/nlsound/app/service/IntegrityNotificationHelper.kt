@@ -11,15 +11,16 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.nlsound.app.BuildConfig
 import com.nlsound.app.MainActivity
 import com.nlsound.app.R
 
 object IntegrityNotificationHelper {
     const val CHANNEL_ID = "nlsound_integrity_alerts"
     const val NOTIFICATION_ID = 7401
-    const val ACTION_INTEGRITY_BOOT_ALERT = "com.nlsound.app.ACTION_INTEGRITY_BOOT_ALERT"
+    const val ACTION_INTEGRITY_BOOT_ALERT = "${BuildConfig.APPLICATION_ID}.ACTION_INTEGRITY_BOOT_ALERT"
     const val EXTRA_OPEN_INTEGRITY_SHEET = "nlsound_open_integrity_sheet"
-    const val PREFS_NAME = "nlsound_v2_prefs"
+    const val PREFS_NAME = com.nlsound.app.AppPreferences.MAIN_PREFS
     const val PREF_NOTIFICATIONS_ENABLED = "integrity_notifications_enabled"
 
     fun isEnabled(context: Context): Boolean =

@@ -95,21 +95,23 @@ object TweakComplianceAuditor {
         out[TweakCheckId.HARDWARE_TINYMIX] = auditTinymix(inputs)
         out[TweakCheckId.BUILDPROP_RESAMPLER] = auditPropsGroup(
             id = TweakCheckId.BUILDPROP_RESAMPLER,
-            expected = AudioPatchFunctions.synthesizeSystemProps(
+            resolution = AudioPatchFunctions.resolveSystemProps(
                 TweakConfig(
                     buildPropEngineTweaks = true,
                     bitDepth = inputs.activeConfig.bitDepth,
                     sampleRate = inputs.activeConfig.sampleRate,
                 ),
                 inputs.hw,
+                inputs.liveProps,
             ),
             liveProps = inputs.liveProps,
         )
         out[TweakCheckId.BLUETOOTH_OPTIMIZATION] = auditPropsGroup(
             id = TweakCheckId.BLUETOOTH_OPTIMIZATION,
-            expected = AudioPatchFunctions.synthesizeSystemProps(
+            resolution = AudioPatchFunctions.resolveSystemProps(
                 TweakConfig(bluetoothOptimization = true),
                 inputs.hw,
+                inputs.liveProps,
             ),
             liveProps = inputs.liveProps,
         )
@@ -209,6 +211,16 @@ object TweakComplianceAuditor {
      * 2. Android Safe Media Volume (CSD) & AAC Decoder DRC Bypass Props.
      */
     private fun auditSafeVolumeAndAacDrc(inputs: AuditInputs): TweakComplianceItem {
+        val truth = inputs.hw.propTruth
+        if (truth != null && truth.isComplete) {
+            val resolution = AudioPatchFunctions.resolveSystemProps(
+                TweakConfig(bypassSafeVolumeAndAacDrc = true),
+                inputs.hw,
+                inputs.liveProps,
+            )
+            return auditPropsGroup(TweakCheckId.SAFE_VOLUME_AAC_DRC, resolution, inputs.liveProps)
+        }
+
         var safeSat = 0
         var safeTot = 1
         if (inputs.liveProps["audio.safemedia.bypass"]?.trim().equals("true", ignoreCase = true)) {
@@ -758,12 +770,18 @@ object TweakComplianceAuditor {
      * 14. AAudio MMAP & Low Latency (numeric threshold semantics — better ROM defaults count as satisfied).
      */
     private fun auditAaudioMmap(inputs: AuditInputs): TweakComplianceItem {
+        val truth = inputs.hw.propTruth
+        val useTruth = truth != null && truth.isComplete
         var sat = 0
         var tot = 0
 
         fun checkInt(key: String, predicate: (Int) -> Boolean) {
+            val entry = if (useTruth) truth.lookup(key) else null
+            if (useTruth && (entry == null || !entry.isAlive)) return
             tot++
-            val v = inputs.liveProps[key]?.trim()?.toIntOrNull()
+            val raw = inputs.liveProps[key]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (useTruth) entry?.compiledDefault?.trim() else null
+            val v = raw?.toIntOrNull()
             if (v != null && predicate(v)) sat++
         }
 
@@ -772,25 +790,32 @@ object TweakComplianceAuditor {
         checkInt("aaudio.hw_burst_min_usec") { it in 1..4000 }
         checkInt("aaudio.mixer_bursts") { it in 1..2 }
         checkInt("audio.sys.routing.latency") { it == 0 }
-        if (inputs.hw.isQualcomm) {
+        if (useTruth || inputs.hw.isQualcomm) {
             checkInt("vendor.audio.adm.buffering.ms") { it in 1..2 }
+        }
+        if (tot == 0) {
+            return TweakComplianceItem(TweakCheckId.AAUDIO_MMAP, TweakComplianceState.UNAVAILABLE)
         }
         return buildItem(TweakCheckId.AAUDIO_MMAP, sat, tot, "AAudio $sat/$tot")
     }
 
     /**
-     * 15. Hi-Fi Direct Codec Path Props (Qualcomm / QTI audio stack only; UNAVAILABLE on non-Qualcomm ROMs without those props).
+     * 15. Hi-Fi Direct Codec Path Props (verified via Overridify propTruth when available; legacy fallback otherwise).
      */
     private fun auditHifiDirectPath(inputs: AuditInputs): TweakComplianceItem {
-        val expected = AudioPatchFunctions.synthesizeSystemProps(
+        val truth = inputs.hw.propTruth
+        val resolution = AudioPatchFunctions.resolveSystemProps(
             TweakConfig(hifiDirectPathProps = true),
             inputs.hw,
+            inputs.liveProps,
         )
-        val anyPresent = expected.keys.any { inputs.liveProps[it]?.isNotBlank() == true }
-        if (!inputs.hw.isQualcomm && !anyPresent && !inputs.activeConfig.hifiDirectPathProps) {
-            return TweakComplianceItem(TweakCheckId.HIFI_DIRECT_PATH, TweakComplianceState.UNAVAILABLE)
+        if (truth == null || !truth.isComplete) {
+            val anyPresent = resolution.decisions.any { inputs.liveProps[it.key]?.isNotBlank() == true }
+            if (!inputs.hw.isQualcomm && !anyPresent && !inputs.activeConfig.hifiDirectPathProps) {
+                return TweakComplianceItem(TweakCheckId.HIFI_DIRECT_PATH, TweakComplianceState.UNAVAILABLE)
+            }
         }
-        return auditPropsGroup(TweakCheckId.HIFI_DIRECT_PATH, expected, inputs.liveProps)
+        return auditPropsGroup(TweakCheckId.HIFI_DIRECT_PATH, resolution, inputs.liveProps)
     }
 
     /**
@@ -874,20 +899,18 @@ object TweakComplianceAuditor {
 
     private fun auditPropsGroup(
         id: TweakCheckId,
-        expected: Map<String, String>,
+        resolution: PropResolutionResult,
         liveProps: Map<String, String>,
     ): TweakComplianceItem {
-        if (expected.isEmpty()) {
+        val active = resolution.decisions.filter { it.status != PropResolutionStatus.SKIP_DEAD_PLACEBO }
+        if (active.isEmpty()) {
             return TweakComplianceItem(id, TweakComplianceState.UNAVAILABLE)
         }
-        var sat = 0
-        for ((k, want) in expected) {
-            val cur = liveProps[k].orEmpty().trim()
-            if (cur.equals(want, ignoreCase = true)) {
-                sat++
-            }
+        val sat = active.count { dec ->
+            dec.status == PropResolutionStatus.SKIP_ALREADY_DEFAULT ||
+                liveProps[dec.key]?.let { SystemPropCatalog.isPropValueEquivalent(it, dec.desiredValue) } == true
         }
-        return buildItem(id, sat, expected.size, "props $sat/${expected.size}")
+        return buildItem(id, sat, active.size, "props $sat/${active.size}")
     }
 
     private fun buildItem(

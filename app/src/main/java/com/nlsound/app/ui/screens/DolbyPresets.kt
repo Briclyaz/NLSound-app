@@ -31,11 +31,9 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,16 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.daxtune.core.model.SemanticPatch
 import com.nlsound.app.ui.state.DaxTuneStateHolder
-import androidx.compose.material3.ModalBottomSheet
+import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
+import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import com.nlsound.app.ui.components.DaxSectionCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -481,10 +478,7 @@ private fun PresetImportSheet(
 ) {
     val haptics = rememberAppHaptics()
     val jsonInput = textState.text.toString()
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
+    val sheetState = rememberDaxModalSheetState()
     DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -545,10 +539,7 @@ private fun PresetExportSheet(
     onCopyJson: () -> Unit,
     onSaveFile: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
+    val sheetState = rememberDaxModalSheetState()
     DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -614,10 +605,7 @@ private fun PresetImportCompatSheet(
     onConfirmImport: () -> Unit
 ) {
     val compatible = patch.isSchemaCompatible()
-    val sheetState = rememberBottomSheetState(
-        SheetValue.Hidden,
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
+    val sheetState = rememberDaxModalSheetState()
     DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -685,22 +673,25 @@ private fun PresetCompatibilitySummaryCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompatInfoRow(
+                AdaptiveKeyValueRow(
                     label = stringResource(R.string.dsp_preset_meta_params),
                     value = patch.entries.size.toString(),
-                    highlightMismatch = false
+                    monoValue = true,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                CompatInfoRow(
-                    label = stringResource(R.string.dsp_preset_meta_device),
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_device_name),
                     value = patch.deviceModel.ifBlank { "—" },
-                    highlightMismatch = !deviceMatch
+                    valueColor = if (!deviceMatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    monoValue = true,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                CompatInfoStackedRow(
-                    label = stringResource(R.string.dsp_preset_meta_dax),
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_dolby_version),
                     value = patch.daxVersion.ifBlank { "—" },
-                    highlightMismatch = !daxMatch
+                    valueColor = if (!daxMatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    monoValue = true,
+                    forceStack = true,
                 )
             }
         }
@@ -752,60 +743,5 @@ private fun PresetCompatibilitySummaryCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun CompatInfoRow(
-    label: String,
-    value: String,
-    highlightMismatch: Boolean
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (highlightMismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-private fun CompatInfoStackedRow(
-    label: String,
-    value: String,
-    highlightMismatch: Boolean
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = if (highlightMismatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-        )
     }
 }

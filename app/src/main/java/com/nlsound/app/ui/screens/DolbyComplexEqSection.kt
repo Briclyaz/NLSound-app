@@ -43,16 +43,18 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
+import com.nlsound.app.ui.components.DaxSliderScaffold
+import com.nlsound.app.ui.components.rememberDaxModalSheetState
+import com.nlsound.app.ui.infographics.formatFixedDbValue
+import com.nlsound.app.ui.infographics.formatFrequencyValue
+import com.nlsound.app.ui.infographics.formatSignedDbValue
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -197,7 +199,7 @@ fun DolbyComplexEqSection(
     DaxSectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             EqualizerCardHeader(
-                title = stringResource(R.string.dolby_peq_title),
+                title = stringResource(R.string.dsp_cat_peq),
                 checked = ceqEnabled,
                 onCheckedChange = { checked ->
                     dax.updateTuningParam(tuningName, "complex-equalizer-enable", checked.toString())
@@ -242,7 +244,7 @@ fun DolbyComplexEqSection(
                 enabled = ceqEnabled,
                 isLocked = isLocked,
                 rightChannelColor = rightChannelColor,
-                legendRangeText = "${"%.1f".format(Locale.US, cleanZero(minDb))}..${signedDb(maxDb)}",
+                legendRangeText = "${formatFixedDbValue(minDb)}..${signedDb(maxDb)}",
                 isClipping = showClippingWarning,
                 showPhase = showPhaseCurve,
                 onSelectFilter = { selectedFilterId = it },
@@ -395,11 +397,7 @@ private fun PeqFilterStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             filters.forEachIndexed { idx, filter ->
-                val freq = if (filter.freqHz >= 1000f) {
-                    "${"%.1f".format(Locale.US, filter.freqHz / 1000f)} kHz"
-                } else {
-                    "${filter.freqHz.roundToInt()} Hz"
-                }
+                val freq = formatFrequencyValue(filter.freqHz, decimals = 1)
                 val textColor = if (filter.enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                 FilterChip(
                     selected = filter.id == selectedFilterId,
@@ -583,12 +581,8 @@ private fun PeqFilterSliders(
 ) {
     val frequencyRange = ComplexEqEngine.MIN_FREQ_HZ..ComplexEqEngine.MAX_FREQ_HZ
     PeqSliderRow(
-        label = stringResource(R.string.dax_ceq_frequency),
-        valueText = if (filter.freqHz >= 1000f) {
-            "${"%.2f".format(Locale.US, filter.freqHz / 1000f)} kHz"
-        } else {
-            "${filter.freqHz.roundToInt()} Hz"
-        },
+        label = stringResource(R.string.dsp_bass_enhancer_frequency),
+        valueText = formatFrequencyValue(filter.freqHz, decimals = 2),
         value = ln(filter.freqHz.coerceIn(frequencyRange)),
         valueRange = ln(frequencyRange.start)..ln(frequencyRange.endInclusive),
         bipolar = false,
@@ -756,30 +750,20 @@ private fun PeqSliderRow(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium.tabularMono(),
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (onAuto != null) {
-                TextButton(enabled = enabled, onClick = onAuto) { Text(stringResource(R.string.dax_ceq_auto)) }
+    val trailingAction: (@Composable () -> Unit)? = if (onAuto != null) {
+        {
+            TextButton(enabled = enabled, onClick = onAuto) {
+                Text(stringResource(R.string.dax_ceq_auto))
             }
         }
+    } else {
+        null
+    }
+    DaxSliderScaffold(
+        label = label,
+        valueText = valueText,
+        trailing = trailingAction,
+    ) {
         ExpressiveSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             enabled = enabled,
@@ -843,11 +827,10 @@ private fun PeqSheet(
     onDismiss: () -> Unit,
     content: @Composable (SheetState) -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val sheetState = rememberDaxModalSheetState()
     DaxPredictiveModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
@@ -1036,10 +1019,7 @@ private fun snapFrequency(hz: Float): Float =
     (if (hz < 200f) hz.roundToInt().toFloat() else (hz / 5f).roundToInt() * 5f)
         .coerceIn(ComplexEqEngine.MIN_FREQ_HZ, ComplexEqEngine.MAX_FREQ_HZ)
 
-// Avoid showing negative zero for a flat, quantized QMF response.
-private fun cleanZero(v: Float): Float = if (abs(v) < 0.05f) 0f else v
-
-private fun signedDb(value: Float): String = "%+.1f dB".format(Locale.US, cleanZero(value))
+private fun signedDb(value: Float): String = "${formatSignedDbValue(value)} dB"
 
 @Composable
 private fun PeqDivider() {

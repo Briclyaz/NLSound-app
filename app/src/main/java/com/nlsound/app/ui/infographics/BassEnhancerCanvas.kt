@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.daxtune.core.model.DaxScale
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.rememberAppHaptics
 import java.util.Locale
@@ -91,16 +91,17 @@ fun BassEnhancerCanvas(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
 
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val onTertiary = MaterialTheme.colorScheme.onTertiary
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-    val chartBackground = MaterialTheme.colorScheme.surfaceContainerLowest
-    val zeroAxisColor = onSurfaceVariant.copy(alpha = 0.5f)
+    val chartColors = rememberDaxChartColors()
+    val primary = chartColors.primary
+    val tertiary = chartColors.tertiary
+    val onTertiary = chartColors.onTertiary
+    val onSurfaceVariant = chartColors.onSurfaceVariant
+    val outlineVariant = chartColors.outlineVariant
+    val chartBackground = chartColors.chartBackground
+    val zeroAxisColor = chartColors.zeroAxisColor
 
-    val boostDb = boostRaw.coerceIn(0, maxBoostRaw.coerceAtLeast(0)) / 16f
-    val widthOct = (widthRaw.coerceIn(BE_WIDTH_MIN_RAW, BE_WIDTH_MAX_RAW) / 16f).coerceAtLeast(0.125f)
+    val boostDb = DaxScale.rawToDb(boostRaw.coerceIn(0, maxBoostRaw.coerceAtLeast(0)))
+    val widthOct = DaxScale.rawToOctaves(widthRaw.coerceIn(BE_WIDTH_MIN_RAW, BE_WIDTH_MAX_RAW)).coerceAtLeast(0.125f)
 
     var isGestureActive by remember { mutableStateOf(false) }
     var dragKind by remember { mutableStateOf<BassDragKind?>(null) }
@@ -146,7 +147,7 @@ fun BassEnhancerCanvas(
     val gridDash = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
     val bellPath = remember { Path() }
     val bellFillPath = remember { Path() }
-    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val onPrimary = chartColors.onPrimary
     // Cached draw styles/geometry: no per-frame Stroke/dp-toPx allocation in Canvas.
     val bellStroke = remember(density) {
         Stroke(width = with(density) { 2.5.dp.toPx() }, cap = StrokeCap.Round)
@@ -177,12 +178,13 @@ fun BassEnhancerCanvas(
     // the on-screen (animating) scale instead of snapping to the target bound.
     val latestAnimatedBound by rememberUpdatedState(animatedBoundState)
 
-    val plotLeftPx = with(density) { DaxChartTokens.PlotLeftWithYAxis.toPx() }
-    val plotRightPadPx = with(density) { DaxChartTokens.PlotRightPad.toPx() }
-    val padTopPx = with(density) { DaxChartTokens.PlotTopWithHud.toPx() }
+    val plotInsets = density.daxPlotInsetsPx()
+    val plotLeftPx = plotInsets.left
+    val plotRightPadPx = plotInsets.right
+    val padTopPx = plotInsets.top
     // Inner plot inset used by both Y mappings; clipping still starts at padTopPx.
     val plotTopPx = padTopPx + with(density) { 10.dp.toPx() }
-    val bottomPadPx = with(density) { DaxChartTokens.PlotBottomWithXAxis.toPx() }
+    val bottomPadPx = plotInsets.bottom
     val hitRadiusPx = with(density) { 28.dp.toPx() }
     val lnMin = ln(BE_FREQ_MIN_HZ)
     val lnMax = ln(BE_FREQ_MAX_HZ)

@@ -427,8 +427,42 @@ class NLSoundRootClient(private val context: Context) {
             )
         }
 
-    suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> =
-        sendRequest(NLSoundRootService.MSG_DOLBY_SCAN_PROPS).mapCatching { b ->
+    suspend fun scanAudioPropTruth(
+        scannerBinPath: String,
+        forceRescan: Boolean = false,
+        cacheOnly: Boolean = false,
+    ): Result<com.nlsound.core.audio.PropTruthReport> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val outFile = File(ipcDir, "prop_truth_${nextId.getAndIncrement()}.json")
+        try {
+            sendRequest(
+                NLSoundRootService.MSG_SCAN_AUDIO_PROP_TRUTH,
+                Bundle().apply {
+                    putString(NLSoundRootService.KEY_IPC_FILE, outFile.absolutePath)
+                    putString(NLSoundRootService.KEY_SCANNER_BIN, scannerBinPath)
+                    putBoolean(NLSoundRootService.KEY_FORCE_RESCAN, forceRescan)
+                    putBoolean(NLSoundRootService.KEY_CACHE_ONLY, cacheOnly)
+                },
+            ).mapCatching { b ->
+                if (outFile.isFile && outFile.length() > 0L) {
+                    json.decodeFromString(com.nlsound.core.audio.PropTruthReport.serializer(), outFile.readText())
+                } else {
+                    com.nlsound.core.audio.PropTruthReport(
+                        isComplete = false,
+                        errorMessage = b.getString(NLSoundRootService.KEY_MESSAGE, "Prop truth scan failed"),
+                    )
+                }
+            }
+        } finally {
+            outFile.delete()
+        }
+    }
+
+    suspend fun scanDolbyProperties(scannerBinPath: String): Result<List<DolbySystemProperty>> =
+        sendRequest(
+            NLSoundRootService.MSG_DOLBY_SCAN_PROPS,
+            Bundle().apply { putString(NLSoundRootService.KEY_SCANNER_BIN, scannerBinPath) },
+        ).mapCatching { b ->
             if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
                 error(b.getString(NLSoundRootService.KEY_MESSAGE, "Property scan failed"))
             }

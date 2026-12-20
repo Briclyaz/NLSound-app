@@ -1,29 +1,21 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,14 +38,12 @@ import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.ThemeStudioCard
 import com.nlsound.app.ui.components.expressive.BadgeTone
-import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
 import com.nlsound.app.ui.components.expressive.SettingsActionRow
 import com.nlsound.app.ui.components.expressive.SettingsGroupCard
 import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
 import com.nlsound.app.ui.components.expressive.SettingsSwitchRow
 import com.nlsound.app.ui.components.expressive.StatusBadge
-import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -78,8 +68,6 @@ fun SettingsScreen(
     onSetExpertMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
     onSetLanguageTag: (String) -> Unit,
-    onExportSystemProfile: () -> Unit,
-    onImportSystemProfile: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
 ) {
@@ -275,15 +263,6 @@ fun SettingsScreen(
                         SettingsGroupDivider()
 
                         SettingsSwitchRow(
-                            title = stringResource(R.string.settings_predictive_back_scrim),
-                            subtitle = stringResource(R.string.settings_predictive_back_scrim_desc),
-                            checked = dax.predictiveBackScrim,
-                            onCheckedChange = dax::updatePredictiveBackScrim,
-                        )
-
-                        SettingsGroupDivider()
-
-                        SettingsSwitchRow(
                             title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
                             subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
                             checked = dax.predictiveBackFullScreenSwipe,
@@ -375,83 +354,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. System Profile Portability (JSON Export / Import)
-            item(key = "profile_io") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsSectionTitle(title = stringResource(R.string.settings_profiles_title))
-                    ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.settings_profiles_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.secondaryText,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val exportInteraction = remember { MutableInteractionSource() }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.click()
-                                    onExportSystemProfile()
-                                },
-                                interactionSource = exportInteraction,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, ext.cardBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = cs.surfaceContainer,
-                                    contentColor = cs.onSurface,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .expressivePressScale(exportInteraction),
-                            ) {
-                                Icon(AppIcons.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.action_export),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            val importInteraction = remember { MutableInteractionSource() }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.click()
-                                    onImportSystemProfile()
-                                },
-                                interactionSource = importInteraction,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, ext.cardBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = cs.surfaceContainer,
-                                    contentColor = cs.onSurface,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .expressivePressScale(importInteraction),
-                            ) {
-                                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.action_import),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. Setup Wizard & About
+            // 5. Setup Wizard & About
             item(key = "more") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_more_title))
@@ -466,7 +369,6 @@ fun SettingsScreen(
                         SettingsGroupDivider()
                         SettingsActionRow(
                             title = stringResource(R.string.about_title),
-                            subtitle = stringResource(R.string.settings_about_subtitle),
                             trailing = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

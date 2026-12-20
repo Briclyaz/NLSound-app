@@ -275,7 +275,7 @@ fun StageSection(
             StageModeRow(
                 label = stringResource(R.string.dsp_stage_height_filter_mode),
                 options = listOf(
-                    stringResource(R.string.dsp_stage_height_filter_off),
+                    stringResource(R.string.plan_val_off),
                     "1",
                     "2"
                 ),
@@ -340,7 +340,7 @@ fun StageSection(
         Spacer(Modifier.height(4.dp))
 
         DaxFineValuesSection(
-            title = stringResource(R.string.dsp_stage_fine_values),
+            title = stringResource(R.string.dsp_mbdrc_fine_values),
             showLabel = stringResource(R.string.dsp_stage_show),
             hideLabel = stringResource(R.string.dsp_stage_hide),
             expanded = fineExpanded,

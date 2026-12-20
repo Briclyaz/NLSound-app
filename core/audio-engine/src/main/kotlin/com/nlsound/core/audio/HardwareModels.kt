@@ -10,6 +10,8 @@ enum class AmpVendor {
     TAS,
     AWINIC,
     MAXIM,
+    FOURSEMI,
+    SILLUMIN,
     NONE,
 }
 
@@ -20,6 +22,9 @@ enum class CodecVendor {
     AKM,
     CIRRUS_CODEC,
     REALTEK,
+    MEDIATEK,
+    MAXIM,
+    SAMSUNG,
     INTEGRATED_SOC,
 }
 
@@ -80,11 +85,13 @@ data class VolumeCurvePoint(
 @Serializable
 data class AudioCapabilities(
     val hasRxVolumeControl: Boolean = false,
+    val rxVolumeControlNames: List<String> = emptyList(),
     val stockRxVolume: Int = 84,
     val rxVolumeMin: Int = 60,
     val rxVolumeMax: Int = 112,
     val rxSafeCap: Int = 96,
     val hasMicVolumeControl: Boolean = false,
+    val micVolumeControlNames: List<String> = emptyList(),
     val stockMicVolume: Int = 84,
     val micVolumeMin: Int = 60,
     val micVolumeMax: Int = 112,
@@ -117,6 +124,7 @@ data class AudioCapabilities(
     val supportsPrePatchedAcdb: Boolean = false,
     val remoteAcdbArchiveName: String? = null,
     val compliance: Map<TweakCheckId, TweakComplianceItem> = emptyMap(),
+    val propGroupSupport: Map<PropTweakGroup, PropGroupSupportSummary> = emptyMap(),
 )
 
 @Serializable
@@ -198,6 +206,7 @@ data class DeviceHardwareProfile(
     val alsaControls: List<AlsaControlInfo> = emptyList(),
     val inventory: AudioFileInventory = AudioFileInventory(),
     val capabilities: AudioCapabilities = AudioCapabilities(),
+    val propTruth: PropTruthReport? = null,
 ) {
     val allCodenameCandidates: List<String>
         get() = (listOf(deviceCodename) + codenameAliases)

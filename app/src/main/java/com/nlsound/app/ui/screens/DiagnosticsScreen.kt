@@ -329,6 +329,24 @@ private fun DiagnosticsOverviewTab(
                 )
                 Spacer(Modifier.height(10.dp))
 
+                if (pipelineSnapshot.isDirectAlsaBypass) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.statusSuccessContainer,
+                        border = BorderStroke(1.dp, ext.statusSuccess.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diag_af_bypassed_direct_alsa),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
                 if (!af.isAvailable || primary == null) {
                     Text(
                         text = stringResource(R.string.diag_af_unavailable),
@@ -593,7 +611,7 @@ private fun DiagnosticsOverviewTab(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = stringResource(R.string.diag_bt_title),
+                                text = stringResource(R.string.pipeline_out_bt_a2dp),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = cs.onSurface,
                                 maxLines = 1,
@@ -641,7 +659,7 @@ private fun DiagnosticsOverviewTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(R.string.diag_tinymix_subtitle, tm.cardId),
+                            text = "card ${tm.cardId}",
                             style = AppMonoTypography.caption,
                             color = ext.secondaryText,
                             maxLines = 1,
@@ -835,11 +853,11 @@ private fun DiagnosticsOverviewTab(
                             Spacer(Modifier.height(8.dp))
                             if (env != null) {
                                 val sourceLabel = when (env.externalMod.sourceType) {
-                                    ConfigSourceType.NLSOUND_OVERLAY -> "NLSound Unified Module"
-                                    ConfigSourceType.OEM_STOCK -> "OEM Stock"
-                                    ConfigSourceType.BIND_MOUNT -> "Bind Mount (${env.externalMod.moduleId.ifBlank { "ext" }})"
-                                    ConfigSourceType.OVERLAYFS -> "OverlayFS (${env.externalMod.moduleId.ifBlank { "ext" }})"
-                                    ConfigSourceType.NOMOUNT_OR_HIDDEN -> "Hidden Mount"
+                                    ConfigSourceType.NLSOUND_OVERLAY -> stringResource(R.string.diag_source_nlsound_overlay)
+                                    ConfigSourceType.OEM_STOCK -> stringResource(R.string.diag_source_oem_stock)
+                                    ConfigSourceType.BIND_MOUNT -> stringResource(R.string.diag_source_bind_mount, env.externalMod.moduleId.ifBlank { "ext" })
+                                    ConfigSourceType.OVERLAYFS -> stringResource(R.string.diag_source_overlayfs, env.externalMod.moduleId.ifBlank { "ext" })
+                                    ConfigSourceType.NOMOUNT_OR_HIDDEN -> stringResource(R.string.diag_source_hidden_mount)
                                 }
                                 KeyValueMonoRow(stringResource(R.string.diag_dolby_version), env.daxVersion.ifBlank { "DAX3" })
                                 KeyValueMonoRow(stringResource(R.string.diag_dolby_hal), env.halInfo.ifBlank { "—" })
@@ -961,12 +979,6 @@ private fun DiagnosticsOverviewTab(
                         style = MaterialTheme.typography.titleMedium,
                         color = cs.onSurface,
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.diag_other_audio_mods_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.secondaryText,
-                    )
                     Spacer(Modifier.height(8.dp))
                     uiState.integrityReport.passiveAudioModules.forEach { mod ->
                         KeyValueMonoRow(label = mod.name, value = mod.moduleId)
@@ -1072,7 +1084,7 @@ private fun DiagnosticsRawDumpTab(
     var wrapLines by remember { mutableStateOf(false) }
 
     val sources = buildList {
-        add(stringResource(R.string.diag_source_af))
+        add(stringResource(R.string.pipeline_stage_af))
         add(stringResource(R.string.diag_source_tinymix))
         if (uiState.expertMode && dax.activeXmlRaw != null) {
             add(stringResource(R.string.diag_source_dolby_xml))

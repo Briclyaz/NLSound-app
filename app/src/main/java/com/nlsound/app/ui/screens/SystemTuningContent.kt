@@ -65,6 +65,7 @@ import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -371,6 +372,27 @@ fun SystemTuningContent(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // Live prop truth scan indicator from origin/main
+                        item(key = "prop_truth_progress") {
+                            AnimatedVisibility(visible = uiState.isScanningPropTruth) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.prop_truth_scanning),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.extendedColors.secondaryText,
+                                    )
+                                    com.nlsound.app.ui.components.ExpressiveWavyLinearProgress(
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+
                         // Top clean summary header + Reset to stock action
                         item(key = "hub_summary") {
                             val totalActive = draft.activeCount
@@ -673,7 +695,7 @@ fun SystemTuningContent(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                     Text(
-                                                        text = if (expert) "$displayRx ($signStr)" else "$signStr dB",
+                                                        text = if (expert) "$displayRx ($signStr)" else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (displayRx > caps.rxSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
@@ -721,7 +743,7 @@ fun SystemTuningContent(
                                                     )
                                                     Text(
                                                         text = if (expert) {
-                                                            stringResource(R.string.tweak_mic_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
+                                                            stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
                                                         } else {
                                                             stringResource(R.string.tweak_friendly_mic_gain_desc)
                                                         },
@@ -744,7 +766,7 @@ fun SystemTuningContent(
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text(stringResource(R.string.label_target_value), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     Text(
-                                                        text = if (expert) displayMic.toString() else "$signStr dB",
+                                                        text = if (expert) displayMic.toString() else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (displayMic > caps.micSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
@@ -767,7 +789,7 @@ fun SystemTuningContent(
                                 if (showVolSteps) {
                                     item(key = "vol_steps") {
                                         val volEnabled = draft.volumeSteps != null
-                                        val stepsVal = (draft.volumeSteps ?: 30).coerceIn(15, 100)
+                                        val stepsVal = (draft.volumeSteps ?: 30).coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX)
                                         var localSteps by remember(stepsVal) { mutableFloatStateOf(stepsVal.toFloat()) }
                                         val patchedCurve = remember(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex) {
                                             InfographicMath.computePatchedVolumeCurve(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex, isSpeaker = false)
@@ -822,7 +844,7 @@ fun SystemTuningContent(
                                                     onValueChangeFinished = {
                                                         onUpdateDraft { it.copy(volumeSteps = localSteps.roundToInt()) }
                                                     },
-                                                    valueRange = 15f..100f,
+                                                    valueRange = TweakConfig.VOLUME_STEPS_MIN.toFloat()..TweakConfig.VOLUME_STEPS_MAX.toFloat(),
                                                 )
                                                 Text(
                                                     text = stringResource(R.string.tweak_volume_steps_selected, displaySteps),
@@ -1404,6 +1426,15 @@ fun SystemTuningContent(
 }
 
 @Composable
+private fun soundCategoryColors(art: SoundCategoryArt): Pair<Color, Color> = when (art) {
+    SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
+    SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
+    SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
+    SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
+    SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
+}
+
+@Composable
 private fun SoundCategoryHubCard(
     meta: SoundCategoryMeta,
     onClick: () -> Unit,
@@ -1496,13 +1527,7 @@ private fun CategoryDetailHeaderCard(
     val ext = MaterialTheme.extendedColors
     val haptics = rememberAppHaptics()
     val backInteraction = remember { MutableInteractionSource() }
-    val (accent, container) = when (meta.art) {
-        SoundCategoryArt.VOLUME_BALANCE -> cs.primary to cs.primaryContainer
-        SoundCategoryArt.CLARITY_DYNAMICS -> cs.tertiary to cs.tertiaryContainer
-        SoundCategoryArt.HEADPHONES_IO -> cs.secondary to cs.secondaryContainer
-        SoundCategoryArt.PURE_DIRECT -> cs.primary to cs.secondaryContainer
-        SoundCategoryArt.ENGINEERING -> cs.secondary to cs.surfaceContainerHigh
-    }
+    val (accent, container) = soundCategoryColors(meta.art)
 
     ExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1635,35 +1660,13 @@ private fun InlineSwitchRow(
     val effectiveChecked = if (isLockedByStock) true else checked
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (effectiveEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = if (isLockedByStock) stringResource(R.string.compliance_desc_done_rom) else subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            ExpressiveSwitch(
-                checked = effectiveChecked,
-                enabled = effectiveEnabled,
-                onCheckedChange = onChecked,
-            )
-        }
+        DaxSwitchRow(
+            title = title,
+            subtitle = if (isLockedByStock) stringResource(R.string.compliance_desc_done_rom) else subtitle,
+            checked = effectiveChecked,
+            onCheckedChange = onChecked,
+            enabled = effectiveEnabled,
+        )
 
         if (compliance != null && compliance.state != TweakComplianceState.UNAVAILABLE) {
             if (isLockedByStock) {

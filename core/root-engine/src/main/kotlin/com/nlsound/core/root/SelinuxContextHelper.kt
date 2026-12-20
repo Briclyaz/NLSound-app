@@ -10,23 +10,51 @@ package com.nlsound.core.root
  */
 object SelinuxContextHelper {
 
+    private val VENDOR_PARTITION_PREFIXES = listOf(
+        "/vendor", "/system/vendor", "/vendor_dlkm",
+        "/odm", "/system/odm", "/odm_dlkm",
+        "/my_product", "/my_stock", "/mi_ext",
+    )
+
+    val AUDIO_SEPOLICY_RULES: List<String> = listOf(
+        "allow hal_audio_default vendor_file file { read open getattr }",
+        "allow hal_audio_default vendor_configs_file file { read open getattr }",
+        "allow hal_audio_default odm_file file { read open getattr }",
+        "allow audioserver vendor_file file { read open getattr }",
+        "allow audioserver vendor_configs_file file { read open getattr }",
+        "allow audioserver odm_file file { read open getattr }",
+    )
+
+    fun sepolicyRuleFileContent(): String =
+        AUDIO_SEPOLICY_RULES.joinToString("\n") + "\n"
+
+    fun liveSepolicyShellBlock(): String {
+        val rules = listOf(
+            "allow hal_audio_default { vendor_file vendor_configs_file odm_file } file { read open getattr }",
+            "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }",
+        )
+        val magisk = rules.joinToString("\n") { """  magiskpolicy --live "$it" 2>/dev/null""" }
+        val su = rules.joinToString("\n") { """  supolicy --live "$it" 2>/dev/null""" }
+        return """
+            if command -v magiskpolicy >/dev/null 2>&1; then
+            $magisk
+            elif command -v supolicy >/dev/null 2>&1; then
+            $su
+            fi
+        """.trimIndent()
+    }
+
     /**
      * Returns a partition-appropriate SELinux fallback context for an absolute system path.
-     * Never returns `system_file` for `/vendor` or `/odm` paths.
+     * Never returns `system_file` for `/vendor`, `/odm`, or vendor-owned OEM partition paths.
      */
     fun fallbackContextForPath(systemPath: String): String {
         val clean = systemPath.replace(Regex("/+"), "/")
         return when {
-            clean == "/vendor/etc" || clean.startsWith("/vendor/etc/") ||
-                clean == "/system/vendor/etc" || clean.startsWith("/system/vendor/etc/") ||
-                clean == "/odm/etc" || clean.startsWith("/odm/etc/") ||
-                clean == "/system/odm/etc" || clean.startsWith("/system/odm/etc/") ->
+            VENDOR_PARTITION_PREFIXES.any { clean == "$it/etc" || clean.startsWith("$it/etc/") } ->
                 "u:object_r:vendor_configs_file:s0"
 
-            clean == "/vendor" || clean.startsWith("/vendor/") ||
-                clean == "/system/vendor" || clean.startsWith("/system/vendor/") ||
-                clean == "/odm" || clean.startsWith("/odm/") ||
-                clean == "/system/odm" || clean.startsWith("/system/odm/") ->
+            VENDOR_PARTITION_PREFIXES.any { clean == it || clean.startsWith("$it/") } ->
                 "u:object_r:vendor_file:s0"
 
             else -> "u:object_r:system_file:s0"
@@ -36,62 +64,66 @@ object SelinuxContextHelper {
     /**
      * Pure POSIX `/system/bin/sh` helper functions (`nl_fallback_ctx` and `nl_apply_ctx`) that:
      * 1. Read the reference SELinux context via `stat -c %C` with an `ls -dZ` fallback (no `--reference`).
-     * 2. Reject poisoned contexts (`adb_data_file`, `unlabeled`, `magisk_file`, or `system_file` on `/vendor`/`/odm`)
+     * 2. Reject poisoned contexts (`adb_data_file`, `unlabeled`, `magisk_file`, or `system_file` on `/vendor`/`/odm`/OEM vendor partitions)
      *    so re-applying over an already-mislabeled overlay self-heals automatically.
      * 3. Fall back to a partition-correct context (`vendor_configs_file` / `vendor_file` / `system_file`).
      */
-    fun shellFunctions(): String = """
-        nl_fallback_ctx() {
-          case "${'$'}1" in
-            /vendor/etc|/vendor/etc/*|/system/vendor/etc|/system/vendor/etc/*|/odm/etc|/odm/etc/*|/system/odm/etc|/system/odm/etc/*)
-              printf '%s' "u:object_r:vendor_configs_file:s0" ;;
-            /vendor|/vendor/*|/system/vendor|/system/vendor/*|/odm|/odm/*|/system/odm|/system/odm/*)
-              printf '%s' "u:object_r:vendor_file:s0" ;;
-            *)
-              printf '%s' "u:object_r:system_file:s0" ;;
-          esac
-        }
-        nl_apply_ctx() {
-          _ref="${'$'}1"
-          _dst="${'$'}2"
-          _fb="${'$'}3"
-          if [ -z "${'$'}_fb" ]; then
-            _fb=${'$'}(nl_fallback_ctx "${'$'}_ref")
-          fi
-          _ctx=""
-          if [ -n "${'$'}_ref" ] && [ -e "${'$'}_ref" ]; then
-            _ctx=${'$'}(stat -c %C "${'$'}_ref" 2>/dev/null)
-            case "${'$'}_ctx" in
-              u:object_r:*:*) ;;
-              *)
-                _ctx=""
-                for _tok in ${'$'}(ls -dZ "${'$'}_ref" 2>/dev/null); do
-                  case "${'$'}_tok" in
-                    u:object_r:*:*) _ctx="${'$'}_tok"; break ;;
-                  esac
-                done
-                ;;
-            esac
-          fi
-          case "${'$'}_ctx" in
-            u:object_r:adb_data_file:*|u:object_r:system_data_file:*|u:object_r:unlabeled:*|u:object_r:magisk_file:*|u:object_r:ksu_file:*|u:object_r:apatch_file:*|u:object_r:tmpfs:*)
-              _ctx="" ;;
-            u:object_r:system_file:*)
-              case "${'$'}_ref" in
-                /vendor|/vendor/*|/system/vendor|/system/vendor/*|/odm|/odm/*|/system/odm|/system/odm/*)
-                  _ctx="" ;;
+    fun shellFunctions(): String {
+        val etcCase = VENDOR_PARTITION_PREFIXES.joinToString("|") { "$it/etc|$it/etc/*" }
+        val rootCase = VENDOR_PARTITION_PREFIXES.joinToString("|") { "$it|$it/*" }
+        return """
+            nl_fallback_ctx() {
+              case "${'$'}1" in
+                $etcCase)
+                  printf '%s' "u:object_r:vendor_configs_file:s0" ;;
+                $rootCase)
+                  printf '%s' "u:object_r:vendor_file:s0" ;;
+                *)
+                  printf '%s' "u:object_r:system_file:s0" ;;
               esac
-              ;;
-            u:object_r:*:*) ;;
-            *) _ctx="" ;;
-          esac
-          if [ -n "${'$'}_ctx" ]; then
-            chcon "${'$'}_ctx" "${'$'}_dst" 2>/dev/null || chcon "${'$'}_fb" "${'$'}_dst" 2>/dev/null || true
-          else
-            chcon "${'$'}_fb" "${'$'}_dst" 2>/dev/null || true
-          fi
-        }
-    """.trimIndent()
+            }
+            nl_apply_ctx() {
+              _ref="${'$'}1"
+              _dst="${'$'}2"
+              _fb="${'$'}3"
+              if [ -z "${'$'}_fb" ]; then
+                _fb=${'$'}(nl_fallback_ctx "${'$'}_ref")
+              fi
+              _ctx=""
+              if [ -n "${'$'}_ref" ] && [ -e "${'$'}_ref" ]; then
+                _ctx=${'$'}(stat -c %C "${'$'}_ref" 2>/dev/null)
+                case "${'$'}_ctx" in
+                  u:object_r:*:*) ;;
+                  *)
+                    _ctx=""
+                    for _tok in ${'$'}(ls -dZ "${'$'}_ref" 2>/dev/null); do
+                      case "${'$'}_tok" in
+                        u:object_r:*:*) _ctx="${'$'}_tok"; break ;;
+                      esac
+                    done
+                    ;;
+                esac
+              fi
+              case "${'$'}_ctx" in
+                u:object_r:adb_data_file:*|u:object_r:system_data_file:*|u:object_r:unlabeled:*|u:object_r:magisk_file:*|u:object_r:ksu_file:*|u:object_r:apatch_file:*|u:object_r:tmpfs:*)
+                  _ctx="" ;;
+                u:object_r:system_file:*)
+                  case "${'$'}_ref" in
+                    $rootCase)
+                      _ctx="" ;;
+                  esac
+                  ;;
+                u:object_r:*:*) ;;
+                *) _ctx="" ;;
+              esac
+              if [ -n "${'$'}_ctx" ]; then
+                chcon "${'$'}_ctx" "${'$'}_dst" 2>/dev/null || chcon "${'$'}_fb" "${'$'}_dst" 2>/dev/null || true
+              else
+                chcon "${'$'}_fb" "${'$'}_dst" 2>/dev/null || true
+              fi
+            }
+        """.trimIndent()
+    }
 
     /**
      * Builds a shell command that clones [referencePath]'s SELinux context onto every target path

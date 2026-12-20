@@ -19,6 +19,7 @@ data class SynthesizedState(
     val config: TweakConfig,
     val files: Map<String, SynthesizedFile>,
     val systemProps: LinkedHashMap<String, String>,
+    val propDecisions: List<PropDecisionRecord> = emptyList(),
     val tinymixRules: List<TinymixRule>,
     val sysfsWrites: LinkedHashMap<String, String>,
     val packagesToDisable: Set<String>,
@@ -206,7 +207,7 @@ class OverlaySynthesizer {
                 originalBytes = origText.toByteArray(Charsets.UTF_8),
                 patchedBytes = patchedText.toByteArray(Charsets.UTF_8),
                 isBinary = false,
-                action = "PATCHED",
+                action = FilePatchAction.PATCHED,
                 xmlValidated = validation?.isValid ?: true,
             )
         }
@@ -251,7 +252,7 @@ class OverlaySynthesizer {
                         originalBytes = origBytes,
                         patchedBytes = ByteArray(0),
                         isBinary = true,
-                        action = "ZEROED_ACDB",
+                        action = FilePatchAction.ZEROED_ACDB,
                     )
                 }
             }
@@ -269,7 +270,7 @@ class OverlaySynthesizer {
                             originalBytes = origBytes,
                             patchedBytes = bytes,
                             isBinary = true,
-                            action = "PREPATCHED_ACDB",
+                            action = FilePatchAction.PREPATCHED_ACDB,
                         )
                     }
                 }
@@ -278,12 +279,13 @@ class OverlaySynthesizer {
             AcdbModeOption.STOCK -> Unit
         }
 
-        val systemProps = AudioPatchFunctions.synthesizeSystemProps(config, hw)
+        val propResolution = AudioPatchFunctions.resolveSystemProps(config, hw)
 
         return SynthesizedState(
             config = config,
             files = synthesizedFiles,
-            systemProps = systemProps,
+            systemProps = propResolution.propsToApply,
+            propDecisions = propResolution.decisions,
             tinymixRules = tinymixRules,
             sysfsWrites = sysfsWrites,
             packagesToDisable = packagesToDisable,
@@ -292,13 +294,19 @@ class OverlaySynthesizer {
     }
 
     companion object {
-        private val PARTITION_PREFIXES = listOf(
-            "vendor/", "odm/", "product/", "system/", "system_ext/", "my_product/", "mi_ext/",
+        private val DEFAULT_PARTITION_PREFIXES = setOf(
+            "vendor/", "odm/", "product/", "system/", "system_ext/",
         )
-        private val SYSTEM_UNWRAP_PREFIXES = listOf(
-            "system/vendor/", "system/odm/", "system/product/", "system/system_ext/",
-            "system/my_product/", "system/mi_ext/",
-        )
+
+        private fun derivePartitionPrefixes(stockAcdbFiles: List<String>): Set<String> {
+            val out = LinkedHashSet<String>()
+            out.addAll(DEFAULT_PARTITION_PREFIXES)
+            for (path in stockAcdbFiles) {
+                val seg = path.trimStart('/').substringBefore('/', "")
+                if (seg.isNotEmpty()) out += "$seg/"
+            }
+            return out
+        }
 
         /**
          * Maps an `.acdb` entry from a GitHub ZIP (whether flat like `IDP_UPD_acdb_cal.acdb` or
@@ -308,8 +316,17 @@ class OverlaySynthesizer {
         fun resolvePrePatchedAcdbTargets(entryName: String, stockAcdbFiles: List<String>): List<String> {
             val rawClean = entryName.replace('\\', '/').trimStart('/')
             if (rawClean.isEmpty()) return emptyList()
-            val normalized = if (SYSTEM_UNWRAP_PREFIXES.any { rawClean.startsWith(it, ignoreCase = true) }) {
-                rawClean.removePrefix("system/").removePrefix("SYSTEM/")
+            val partitionPrefixes = derivePartitionPrefixes(stockAcdbFiles)
+            val normalized = if (rawClean.startsWith("system/", ignoreCase = true)) {
+                val afterSystem = rawClean.substring("system/".length)
+                val secondSeg = afterSystem.substringBefore('/', "")
+                if (secondSeg.isNotEmpty() && secondSeg != "system" &&
+                    partitionPrefixes.any { it.equals("$secondSeg/", ignoreCase = true) }
+                ) {
+                    afterSystem
+                } else {
+                    rawClean
+                }
             } else {
                 rawClean
             }
@@ -329,7 +346,7 @@ class OverlaySynthesizer {
             if (basenameMatches.isNotEmpty()) return basenameMatches
 
             // 3. Fallback when stock inventory didn't list a matching filename
-            if (PARTITION_PREFIXES.any { normalized.startsWith(it, ignoreCase = true) }) {
+            if (partitionPrefixes.any { normalized.startsWith(it, ignoreCase = true) }) {
                 return listOf("/$normalized")
             }
             val stockDir = stockAcdbFiles.firstOrNull()?.substringBeforeLast('/')?.takeIf { it.startsWith("/") }

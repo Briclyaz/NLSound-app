@@ -53,18 +53,20 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private val MbdrcFrequencyLabels = listOf("47", "141", "234", "328", "469", "656", "844", "1k")
-internal const val MBDRC_STEP_RAW = 8
-internal const val MBDRC_MIN_THRESHOLD_RAW = -1600
-internal const val MBDRC_MAX_THRESHOLD_RAW = 0
-internal const val MBDRC_MIN_GAIN_RAW = -480
-internal const val MBDRC_MAX_GAIN_RAW = 480
+private val MbdrcFrequencyLabels: List<String> = BassMbdrcBand.BAND_FREQUENCIES_HZ.map { hz ->
+    formatFrequencyValue(hz.toFloat(), decimals = 0, compact = true, trimWholeKhz = true, hzSuffix = false)
+}
+internal const val MBDRC_STEP_RAW = DaxScale.HALF_DB_STEP_RAW
+internal const val MBDRC_MIN_THRESHOLD_RAW = BassMbdrcBand.UI_MIN_THRESHOLD_RAW
+internal const val MBDRC_MAX_THRESHOLD_RAW = BassMbdrcBand.MAX_THRESHOLD_RAW
+internal const val MBDRC_MIN_GAIN_RAW = BassMbdrcBand.UI_MIN_GAIN_RAW
+internal const val MBDRC_MAX_GAIN_RAW = BassMbdrcBand.MAX_GAIN_RAW
 
 /** Symmetric main-graph Y-axis steps (dB) for [rememberAdaptiveAxisBound]. */
 private val MBDRC_AXIS_STEPS = listOf(12f, 18f, 30f)
 
 /** Raw units per dB (DaxScale raw = dB*16): maps an adaptive dB bound to raw extremes. */
-private const val MBDRC_RAW_PER_DB = 16f
+private const val MBDRC_RAW_PER_DB = DaxScale.TICKS_PER_DB_FLOAT
 
 private data class MbdrcGraphBounds(
     val left: Float,

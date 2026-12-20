@@ -12,6 +12,7 @@ object DapEffectPacketEncoder {
     // Standard Android audio_devices_t bitmasks (verified in EndpointParamCache::commit @ 0x138fc4)
     const val AUDIO_DEVICE_OUT_DEFAULT = 0x40000000
     const val AUDIO_DEVICE_OUT_EARPIECE = 0x1
+    const val DEFAULT_CHANNEL_COUNT = 2
     const val AUDIO_DEVICE_OUT_SPEAKER = 0x2
     const val AUDIO_DEVICE_OUT_WIRED_HEADSET = 0x4
     const val AUDIO_DEVICE_OUT_WIRED_HEADPHONE = 0x8
@@ -96,16 +97,24 @@ object DapEffectPacketEncoder {
         return ParamCommand(audioDevice, ParameterRegistry.FOURCC_IEBS, arr)
     }
 
-    /** `aobs`: [N, nCh=2, freq[0..N-1], left[0..N-1], right[0..N-1]] (verified libswdap_sp.so @ 0x13c928). */
-    fun encodeAudioOptimizerBands(audioDevice: Int, bands: List<OptimizerBand>): ParamCommand {
+    /** `aobs`: [N, nCh, freq[0..N-1], left[0..N-1], right[0..N-1]...] (verified libswdap_sp.so @ 0x13c928). */
+    fun encodeAudioOptimizerBands(
+        audioDevice: Int,
+        bands: List<OptimizerBand>,
+        channelCount: Int = DEFAULT_CHANNEL_COUNT,
+    ): ParamCommand {
+        val ch = channelCount.coerceAtLeast(1)
         val n = bands.size
-        val arr = IntArray(2 + 3 * n)
+        val arr = IntArray(2 + (1 + ch) * n)
         arr[0] = n
-        arr[1] = 2
+        arr[1] = ch
         for (i in 0 until n) {
             arr[2 + i] = bands[i].frequencyHz
-            arr[2 + n + i] = bands[i].gainLeftRaw
-            arr[2 + 2 * n + i] = bands[i].gainRightRaw
+            if (ch >= 1) arr[2 + n + i] = bands[i].gainLeftRaw
+            if (ch >= 2) arr[2 + 2 * n + i] = bands[i].gainRightRaw
+            for (c in 2 until ch) {
+                arr[2 + (1 + c) * n + i] = 0
+            }
         }
         return ParamCommand(audioDevice, ParameterRegistry.FOURCC_AOBS, arr)
     }
@@ -134,23 +143,36 @@ object DapEffectPacketEncoder {
     fun encodeBassMbdrcTuning(audioDevice: Int, bands: List<BassMbdrcBand>): ParamCommand =
         ParamCommand(audioDevice, ParameterRegistry.FOURCC_BMDT, BassMbdrcBand.toWireIntArray(bands))
 
-    /** `rssa`: [nCh=2, nBands=6, left[0..5], right[0..5]] verified at libswdap_sp.so @ 0x13cb94. */
-    fun encodeSibilanceAmounts(audioDevice: Int, left: List<Int>, right: List<Int>): ParamCommand {
-        val n = 6
-        val arr = IntArray(2 + 2 * n)
-        arr[0] = 2
+    /** `rssa`: [nCh, nBands, left[0..nBands-1], right[0..nBands-1]...] verified at libswdap_sp.so @ 0x13cb94. */
+    fun encodeSibilanceAmounts(
+        audioDevice: Int,
+        left: List<Int>,
+        right: List<Int>,
+        channelCount: Int = DEFAULT_CHANNEL_COUNT,
+    ): ParamCommand {
+        val ch = channelCount.coerceAtLeast(1)
+        val n = maxOf(left.size, right.size).takeIf { it > 0 } ?: 6
+        val arr = IntArray(2 + ch * n)
+        arr[0] = ch
         arr[1] = n
         for (i in 0 until n) {
-            arr[2 + i] = left.getOrElse(i) { 0 }
-            arr[2 + n + i] = right.getOrElse(i) { 0 }
+            if (ch >= 1) arr[2 + i] = left.getOrElse(i) { 0 }
+            if (ch >= 2) arr[2 + n + i] = right.getOrElse(i) { 0 }
+            for (c in 2 until ch) {
+                arr[2 + c * n + i] = 0
+            }
         }
         return ParamCommand(audioDevice, ParameterRegistry.FOURCC_RSSA, arr)
     }
 
-    /** `arsa`: [nCh=2, v0, v1, v2, v3] verified live in DlbDap2Process: setParam(arsa = #5[2, 96, 108, 0, 0]). */
-    fun encodeRegulatorStressAmount(audioDevice: Int, values: List<Int>): ParamCommand {
+    /** `arsa`: [nCh, v0, v1, ...] verified live in DlbDap2Process: setParam(arsa = #5[2, 96, 108, 0, 0]). */
+    fun encodeRegulatorStressAmount(
+        audioDevice: Int,
+        values: List<Int>,
+        channelCount: Int = DEFAULT_CHANNEL_COUNT,
+    ): ParamCommand {
         val arr = IntArray(1 + values.size)
-        arr[0] = 2
+        arr[0] = channelCount.coerceAtLeast(1)
         for (i in values.indices) arr[1 + i] = values[i]
         return ParamCommand(audioDevice, ParameterRegistry.FOURCC_ARSA, arr)
     }
@@ -161,7 +183,12 @@ object DapEffectPacketEncoder {
      *   [nCh=2, lenPerChannel=155, left[0..154], right[0..154]] (312 ints total).
      * Each channel array is [shift, Re0, Im0, Re1, Im1, ..., Re76, Im76] in Q15.
      */
-    fun encodeComplexEqTuning(audioDevice: Int, left: List<Int>, right: List<Int>): ParamCommand {
+    fun encodeComplexEqTuning(
+        audioDevice: Int,
+        left: List<Int>,
+        right: List<Int>,
+        channelCount: Int = DEFAULT_CHANNEL_COUNT,
+    ): ParamCommand {
         val len = ComplexEqEngine.RAW_CHANNEL_LEN
         val arr = IntArray(2 + 2 * len)
         arr[0] = 2

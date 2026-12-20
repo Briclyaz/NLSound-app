@@ -82,7 +82,7 @@ class PatchPlanner(
                     originalPath = origPath,
                     overlayPath = prevFile.overlayRelPath,
                     isExtraPartition = prevFile.isExtraPartition,
-                    action = "REMOVED_OVERLAY",
+                    action = FilePatchAction.REMOVED_OVERLAY,
                     stockSha256 = prevFile.stockSha256,
                     newSha256 = prevFile.originalBytes.sha256Hex(),
                     unifiedDiff = diff,
@@ -92,11 +92,27 @@ class PatchPlanner(
         }
 
         val allPropKeys = (prevState.systemProps.keys + nextState.systemProps.keys).toCollection(LinkedHashSet())
+        val decisionsByKey = nextState.propDecisions.associateBy { it.key }
         val propRecords = mutableListOf<PropChangeRecord>()
         for (key in allPropKeys) {
-            val before = prevState.systemProps[key] ?: baselineMeta.originalProps[key]
+            val dec = decisionsByKey[key]
+            val truthEntry = hw.propTruth?.lookup(key)
+            val explicitBefore = prevState.systemProps[key]
+                ?: truthEntry?.liveValue?.takeIf { it.isNotBlank() }
+                ?: baselineMeta.originalProps[key]?.takeIf { it.isNotBlank() }
             val after = nextState.systemProps[key]
-            if (before == after) continue
+            val inferredDefault = if (explicitBefore == null) {
+                truthEntry?.effectiveCurrentValue()
+            } else {
+                null
+            }
+            val before = explicitBefore ?: inferredDefault
+            val equivalentAlreadyInSystem = prevState.systemProps[key] == null &&
+                explicitBefore != null && after != null &&
+                SystemPropCatalog.isPropValueEquivalent(explicitBefore, after)
+            if (prevState.systemProps[key] == after && explicitBefore == after) continue
+            if (explicitBefore != null && explicitBefore == after) continue
+            if (equivalentAlreadyInSystem) continue
             val isPersist = key.startsWith("persist.")
             val requiresReboot = key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.")
             propRecords += PropChangeRecord(
@@ -105,6 +121,12 @@ class PatchPlanner(
                 afterValue = after,
                 isPersist = isPersist,
                 requiresReboot = requiresReboot,
+                group = dec?.group ?: SystemPropCatalog.groupForKey(key),
+                beforeIsDefault = explicitBefore == null && inferredDefault != null,
+                verifiedBinaries = (dec?.hits ?: truthEntry?.hits.orEmpty()).map { it.binaryName }.distinct(),
+                compiledDefault = dec?.compiledDefault ?: truthEntry?.compiledDefault,
+                valueOrigin = dec?.valueOrigin ?: truthEntry?.valueOrigin ?: PropValueOrigin.UNKNOWN,
+                originDetail = dec?.originDetail ?: truthEntry?.originDetail.orEmpty(),
             )
         }
 

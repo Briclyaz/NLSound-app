@@ -10,7 +10,6 @@
     <string name="nav_overview">Overview</string>
     <string name="nav_sound">Sound</string>
     <string name="nav_dolby">Dolby</string>
-    <string name="nav_tuning">Tuning</string>
     <string name="nav_diagnostics">Diagnostics</string>
     <string name="nav_recovery">Backup</string>
     <string name="nav_settings">Settings</string>
@@ -24,14 +23,10 @@
     <string name="action_copy_json">Copy JSON</string>
     <string name="action_customize">Customize</string>
     <string name="action_delete">Delete</string>
-    <string name="action_disable_module">Disable</string>
     <string name="action_discard">Discard</string>
     <string name="action_expand">Expand</string>
     <string name="action_export">Export</string>
-    <string name="action_hide_diff">Hide diff</string>
-    <string name="action_hide_graph">Hide graph</string>
     <string name="action_import">Import</string>
-    <string name="action_live_diff">Live diff</string>
     <string name="action_paste">Paste</string>
     <string name="action_rescan">Rescan</string>
     <string name="action_reset">Reset</string>
@@ -39,9 +34,6 @@
     <string name="action_review_apply">Review &amp; Apply</string>
     <string name="action_save">Save</string>
     <string name="action_save_file">Save file</string>
-    <string name="action_show_dr_graph">Dynamic range</string>
-    <string name="action_show_hpf_graph">HPF curve</string>
-    <string name="action_show_volume_curve">Volume curve</string>
 
     <!-- Splash Screen -->
     <string name="splash_step_root">Checking Root access…</string>
@@ -60,22 +52,9 @@
     <!-- Overview Screen -->
     <string name="overview_scanning_device">Scanning audio hardware…</string>
     <string name="overview_watchdog_title">Bootloop Guard triggered</string>
-    <string name="overview_conflicts_title">Conflicting audio modules (%1$d)</string>
-    <string name="overview_conflicts_desc">Legacy NLSound, standalone DaxTune, or other audio mods can clash with the unified nlsound_engine overlay. Disable them for clean operation.</string>
-    <string name="overview_active_tweaks_label">Active tweaks</string>
-    <string name="overview_discovered_configs_label">Audio configs</string>
-    <string name="overview_alsa_controls_label">ALSA controls</string>
     <string name="overview_btn_tune_system">Tune Audio</string>
-    <string name="overview_open_dolby_studio">Open Studio</string>
-    <string name="overview_hw_codec_title">Codec / DAC</string>
-    <string name="overview_hw_amp_title">SmartPA Amp</string>
     <string name="overview_hw_integrated">SoC Integrated</string>
-    <string name="overview_hw_not_detected">Not detected</string>
-    <string name="overview_config_distribution">Discovered audio config inventory</string>
-    <string name="overview_backup_summary">%1$d stock files · %2$d history</string>
     <string name="overview_usb_mic_hint">Force phone microphone when a USB DAC is attached</string>
-    <string name="overview_presets_title">Quick system presets</string>
-    <string name="overview_presets_subtitle">Stage curated hardware-aware profiles and inspect diffs before applying</string>
     <string name="action_close">Close</string>
     <string name="overview_customize_title">Overview cards</string>
     <string name="overview_customize_subtitle">Choose live informational and interactive blocks for the home dashboard</string>
@@ -84,7 +63,6 @@
     <string name="overview_customize_active_header">Shown on Overview (%1$d)</string>
     <string name="overview_customize_empty_active">No cards pinned — add blocks from the list below.</string>
     <string name="overview_customize_available_header">Available to add</string>
-    <string name="overview_card_dolby_title">Dolby Atmos</string>
     <string name="overview_card_dolby_desc">Live processing switch, active profile, and quick jump to DAX3 Studio</string>
     <string name="overview_card_safety_mic_title">Safety &amp; USB Mic</string>
     <string name="overview_card_safety_mic_desc">SHA-256 backup vault status and one-tap USB DAC microphone toggle</string>
@@ -104,8 +82,6 @@
     <string name="overview_hw_configs_label">Audio configs</string>
     <string name="overview_card_tinymix_title">ALSA Tinymix Check</string>
     <string name="overview_card_tinymix_desc">Radial arc gauge showing live mixer register verification (OK / Mismatch)</string>
-    <string name="overview_card_actions_title">Quick Actions</string>
-    <string name="overview_card_actions_desc">Hot-restart Audio HAL, run integrity check, and jump to tools</string>
     <string name="integrity_bar_compact_ota">Rebase backups for new ROM</string>
     <string name="integrity_bar_compact_culprit">%1$s · %2$d issue(s)</string>
     <string name="integrity_bar_compact_counts">%1$d issue(s) · tap to review</string>
@@ -130,10 +106,6 @@
     <string name="pipeline_out_hdmi">HDMI</string>
     <string name="pipeline_out_earpiece">Earpiece</string>
     <string name="pipeline_out_other">Audio Output</string>
-    <string name="chart_cfg_mixer">Mixer XML</string>
-    <string name="chart_cfg_policy">Policy XML</string>
-    <string name="chart_cfg_effects">Effects</string>
-    <string name="chart_cfg_firmware">ACDB / FW</string>
     <string name="chart_volume_curve_title">Volume step linearity</string>
     <string name="chart_legend_stock_only">Stock curve</string>
     <string name="chart_legend_stock_vs_patched">Stock (dashed) vs NLSound</string>
@@ -143,46 +115,17 @@
     <string name="chart_drc_stock_hint">Stock DRC active — peaks compressed at high gain</string>
 
     <!-- Tuning Screen & System Tweaks -->
-    <string name="tuning_tab_system">System Audio</string>
-    <string name="tuning_tab_dolby">Dolby Atmos</string>
     <string name="tuning_pending_title">%1$d unsaved changes</string>
     <string name="tuning_plan_calculating">Calculating patch plan…</string>
     <string name="tuning_pending_plan_meta">%1$d files · %2$d props · %3$d ALSA</string>
-    <string name="tuning_diff_props_alsa_only">Only system properties / ALSA controls modified (no XML file diffs).</string>
-    <string name="tuning_quick_presets">Curated profiles</string>
-    <string name="tuning_section_gain">Gain &amp; Volume</string>
-    <string name="tuning_section_gain_sub">Digital RX/TX gain and volume step curves</string>
-    <string name="tuning_section_format">PCM Signal Format</string>
-    <string name="tuning_section_format_sub">Bit depth, sample rate &amp; dynamic range ceiling</string>
-    <string name="tuning_section_drc_power">DRC, Limiters &amp; HAL Power</string>
-    <string name="tuning_section_drc_power_sub">Hardware DRC, safe volume, PAL battery throttling &amp; Hi-Fi offload</string>
-    <string name="tuning_section_hardware">Codec, DAC &amp; ALSA Hardware</string>
-    <string name="tuning_section_hardware_sub">4 Hz HPF, Hi-Fi analog modes, live tinymix &amp; firmware flags</string>
-    <string name="tuning_section_resampler_io">Resampler, Bluetooth &amp; USB</string>
-    <string name="tuning_section_resampler_io_sub">AudioFlinger PSD precision, Bluetooth A2DP &amp; USB DAC mic</string>
-    <string name="tuning_section_dsp_acdb">Effects &amp; Direct Path (DSP)</string>
-    <string name="tuning_section_dsp_acdb_sub">Spatializer, OEM effects, AAudio MMAP, Direct PCM &amp; full bypass</string>
-    <string name="tuning_section_acdb">ACDB Calibration</string>
-    <string name="tuning_section_acdb_sub">Qualcomm acoustic database modes &amp; GitHub pre-patched archives</string>
-    <string name="tuning_expand_all">Expand all</string>
-    <string name="tuning_collapse_all">Collapse all</string>
     <string name="tuning_cat_active_count">%1$d active</string>
-    <string name="tuning_cat_done_rom">ROM OK</string>
-    <string name="tuning_cat_items_count">%1$d items</string>
     <string name="tuning_unavailable_count">Unsupported on this hardware (%1$d)</string>
     <string name="tuning_unavailable_reason">Required files or hardware nodes were not found during dynamic scan.</string>
 
-    <string name="preset_stock">Stock</string>
-    <string name="preset_basic">Balanced</string>
-    <string name="preset_no_dsp">Pure (No DSP)</string>
-    <string name="preset_higher_vol">High Gain</string>
-    <string name="preset_bt_direct">BT + Direct</string>
 
     <string name="tweak_rx_gain_title">Playback digital gain (RX)</string>
     <string name="tweak_rx_gain_dynamic_meta">Stock: %1$d · Hardware range: %2$d–%3$d</string>
-    <string name="tweak_safe_cap_hint">Safe cap %1$d (enable Expert Mode to unlock full range)</string>
     <string name="tweak_mic_gain_title">Microphone gain (TX)</string>
-    <string name="tweak_mic_gain_dynamic_meta">Stock: %1$d · Hardware range: %2$d–%3$d</string>
     <string name="tweak_volume_steps_title">Media volume steps</string>
     <string name="tweak_volume_steps_stock_meta">Stock steps: %1$d</string>
     <string name="tweak_volume_steps_selected">%1$d steps</string>
@@ -227,7 +170,6 @@
     <string name="tweak_dolby_bypass_badge">Bypasses Dolby on AAudio streams</string>
     <string name="tweak_dolby_risk_badge">Warning: may interfere with Dolby Atmos</string>
     <string name="tweak_effects_policy_title">System Effects Policy</string>
-    <string name="tweak_effects_policy_desc">Control whether OEM/Android post-processing libraries run in audio_effects.xml.</string>
     <string name="effects_partial">Trim OEM DSP</string>
     <string name="effects_disable_all">Bypass All</string>
     <string name="effects_disable_dolby_note">Warning: bypassing all effects will disable system Dolby Atmos until turned off.</string>
@@ -242,15 +184,12 @@
     <!-- Dolby Atmos (DaxTune Integrated Studio) -->
     <string name="dolby_title">Dolby Atmos</string>
     <string name="dax_status_probing">Probing Dolby DAX3 stack…</string>
-    <string name="dax_status_synced">Synced</string>
     <string name="dax_pending_edits">%1$d unsaved</string>
     <string name="dax_autosaving">Saving…</string>
     <string name="dax_unavailable_title">Dolby Atmos DAX3 not detected</string>
     <string name="dax_unavailable_body">No active dax-default.xml, libswdap library, or Dolby AudioEffect service was found on this ROM. System Audio tuning remains fully available.</string>
-    <string name="dax_warn_effects_disabled">System Audio effects are currently set to Bypass All, which disables Dolby Atmos processing.</string>
     <string name="dax_overview_broken_hint">Dolby stack issue detected — tap for diagnostics</string>
     <string name="dax_overview_absent_hint">Not loaded in system — tap for detailed report</string>
-    <string name="dax_open_diagnostics">Diagnostics</string>
     <string name="dax_health_ok">Healthy</string>
     <string name="dax_health_bypassed">Bypassed</string>
     <string name="dax_health_degraded">Warning</string>
@@ -262,7 +201,8 @@
     <string name="dax_health_title_broken">Dolby Atmos is not working or blocked</string>
     <string name="dax_health_issues_count">%1$d warning(s) or issue(s) found</string>
     <string name="dax_health_checklist_title">Dolby system component checks</string>
-    <string name="dax_health_open_system_tweaks">Fix in System Audio</string>
+    <string name="dax_health_open_system_tweaks">Fix</string>
+    <string name="dax_xml_load_error_title">Failed to load Dolby config</string>
     <string name="dax_check_xml">dax-default.xml config</string>
     <string name="dax_check_libs">libswdap / DMS libraries</string>
     <string name="dax_check_hal">Dolby DMS HAL service</string>
@@ -292,14 +232,9 @@
     <string name="dax_issue_ext_mod_body">Another Magisk/KSU module is overriding dax-default.xml on top of nlsound_engine. Disable the conflicting module from the Overview screen.</string>
     <string name="dax_issue_bypassed_title">Dolby processing is currently switched off</string>
     <string name="dax_issue_bypassed_body">The Dolby stack is healthy and loaded, just toggled to Bypass mode. Turn on the Dolby Atmos switch to resume processing.</string>
-    <string name="dax_source_label">Config source</string>
-    <string name="dax_xml_path_label">Active XML</string>
-    <string name="dax_subtab_remote">Control</string>
     <string name="dax_subtab_dsp">DSP Tuner</string>
     <string name="dax_subtab_presets">Presets</string>
-    <string name="dax_endpoint_speaker">Speaker</string>
     <string name="dax_endpoint_headphone">Headphones</string>
-    <string name="dax_route_speaker">Speaker</string>
     <string name="dax_route_wired">Wired</string>
     <string name="dax_route_usb">USB Audio</string>
     <string name="dax_route_bt_a2dp">BT A2DP</string>
@@ -321,12 +256,10 @@
     <string name="dax_qt_surround">Surround</string>
     <string name="dax_qt_dialogue">Dialogue</string>
     <string name="dax_qt_leveler">Leveler</string>
-    <string name="dax_base_layer_title">Base XML layer</string>
     <string name="dax_base_active">Active</string>
     <string name="dax_base_oem">OEM Stock</string>
     <string name="dax_commit_manual_btn">Save Dolby (%1$d)</string>
     <string name="dax_committed_banner">Dolby Atmos config saved to nlsound_engine</string>
-    <string name="dax_manual_commit_done">Dolby Atmos changes committed</string>
     <string name="dax_action_panic_restore">Revert live</string>
     <string name="dax_panic_done">Reverted live Dolby parameters to base XML</string>
     <string name="dax_first_persist_title">Persist Dolby Atmos overlay?</string>
@@ -334,47 +267,23 @@
     <string name="dax_first_persist_done">Dolby Atmos overlay activated inside nlsound_engine</string>
 
     <!-- Dolby DSP Categories -->
-    <string name="dax_cat_eq">20-Band GEQ</string>
-    <string name="dax_cat_peq">Parametric EQ</string>
     <string name="dax_cat_optimizer">Optimizer</string>
     <string name="dax_cat_ieq">IEQ</string>
-    <string name="dax_cat_bass">Bass &amp; Virtualizer</string>
-    <string name="dax_cat_dynamics">Dynamics &amp; MI</string>
     <string name="dax_cat_regulator">Regulator</string>
-    <string name="dax_cat_props">ELF Props</string>
     <string name="dax_chart_selected_band">Selected band</string>
-    <string name="dax_link_lr_channels">Link L / R channels</string>
-    <string name="dax_section_vb_advanced">Virtual Bass harmonics</string>
-    <string name="dax_section_mbdrc">Bass MBDRC (multi-band)</string>
-    <string name="dax_section_virtualizer">Surround Virtualizer</string>
-    <string name="dax_section_mi">Media Intelligence (MI)</string>
-    <string name="dax_section_sibilance">Sibilance Suppressor</string>
-    <string name="dax_regulator_warning">Hardware Risk (Expert Mode): Speaker Regulator protects physical micro-speakers from thermal and excursion damage. Raise limits cautiously.</string>
 
     <!-- Dolby Complex EQ (77-bin QMF) -->
     <string name="dax_ceq_unavailable">Complex EQ (77-bin QMF) is not supported by this tuning block.</string>
-    <string name="dax_ceq_mode_parametric">10-Band PEQ</string>
-    <string name="dax_ceq_mode_draw">Freehand Draw</string>
-    <string name="dax_ceq_phase_chip">Phase &amp; Delay</string>
-    <string name="dax_ceq_dsp_phase_title">QMF Phase &amp; Alignment</string>
-    <string name="dax_ceq_phase_minimum">Minimum Phase</string>
-    <string name="dax_ceq_phase_linear">Linear Phase</string>
-    <string name="dax_ceq_base_oem">Overlay OEM</string>
-    <string name="dax_ceq_base_flat">Flat 0 dB</string>
     <string name="dax_ceq_preamp">Preamp</string>
     <string name="dax_ceq_auto">Auto</string>
     <string name="dax_ceq_delay_lr">L/R Delay</string>
-    <string name="dax_ceq_frequency">Frequency</string>
     <string name="dax_ceq_gain">Gain</string>
     <string name="dax_ceq_q_factor">Q-Factor</string>
     <string name="dax_ceq_draw_smooth">Smooth</string>
-    <string name="dax_ceq_draw_clear">Flatten</string>
-    <string name="dax_ceq_autoeq_title">Import AutoEQ / EqualizerAPO</string>
-    <string name="dax_ceq_autoeq_apply">Apply %1$d filters</string>
 
     <!-- Dolby ELF Props -->
     <string name="dax_props_title">ELF-Verified Dolby Properties</string>
-    <string name="dax_props_subtitle">Scanned directly from vendor Dolby binaries so placebo keys are separated from active hooks.</string>
+    <string name="dax_props_subtitle">Checks system Dolby libraries to separate active properties from inactive ones.</string>
     <string name="dax_props_scanning">Scanning Dolby ELF libraries…</string>
     <string name="dax_props_verified_count">Active (%1$d)</string>
     <string name="dax_props_inactive_count">Inactive (%1$d)</string>
@@ -413,14 +322,12 @@
     <string name="dax_preset_invalid_json">Invalid Dolby preset JSON</string>
     <string name="dax_preset_incompatible">Preset schema version is incompatible with this app.</string>
     <string name="dax_preset_params_count">%1$d parameters</string>
-    <string name="dax_preset_compat_warn">Created on %1$s (%2$s). Parameters will be losslessly mapped to matching nodes on your device.</string>
 
     <!-- Diagnostics Screen -->
     <string name="diag_tab_overview">Pipeline</string>
     <string name="diag_tab_raw_dump">Raw Dump</string>
     <string name="diag_live_telemetry">Real-time audio telemetry</string>
     <string name="diag_device_identity_title">Device &amp; Hardware</string>
-    <string name="diag_device_identity_subtitle">Marketing name, hardware SKU, platform, and audio chips</string>
     <string name="diag_device_name">Device</string>
     <string name="diag_device_sku">Model SKU</string>
     <string name="diag_device_platform">Platform</string>
@@ -429,7 +336,6 @@
     <string name="diag_export_pack">Support Pack</string>
     <string name="diag_restart_audio">Restart Audio</string>
     <string name="diag_af_title">AudioFlinger &amp; Alignment</string>
-    <string name="diag_af_subtitle">Live HAL output thread vs active NLSound configuration</string>
     <string name="diag_af_unavailable">AudioFlinger dump is unavailable or no output threads are active.</string>
     <string name="diag_af_hal_rate">HAL sample rate</string>
     <string name="diag_af_hal_format">HAL format</string>
@@ -444,20 +350,17 @@
     <string name="diag_active_effects_title">Active AudioEffects (%1$d/%2$d)</string>
     <string name="diag_streams_title">ALSA / USB Streams</string>
     <string name="diag_streams_empty">No active ALSA PCM playback streams detected.</string>
-    <string name="diag_bt_title">Bluetooth A2DP</string>
     <string name="diag_bt_disconnected">No Bluetooth audio device connected.</string>
     <string name="diag_bt_codec">Codec</string>
     <string name="diag_bt_rate">Rate</string>
     <string name="diag_bt_bits">Bit depth</string>
     <string name="diag_tinymix_title">ALSA tinymix Verification</string>
-    <string name="diag_tinymix_subtitle">Sound card #%1$s live hardware state</string>
     <string name="diag_tinymix_ok">OK</string>
     <string name="diag_tinymix_mismatch">Mismatch</string>
     <string name="diag_tinymix_absent">Absent</string>
     <string name="diag_tinymix_empty">No active tinymix rules synthesized for current config.</string>
     <string name="diag_filter_all">All (%1$d)</string>
     <string name="diag_dolby_title">Dolby Atmos Stack &amp; param.tee</string>
-    <string name="diag_dolby_subtitle">Live DAX3 service telemetry and DSP parameter capture</string>
     <string name="diag_dolby_version">DAX Version</string>
     <string name="diag_dolby_hal">HAL Service</string>
     <string name="diag_dolby_source">XML Layer</string>
@@ -468,7 +371,6 @@
     <string name="diag_tee_running">Capturing param.tee…</string>
     <string name="diag_tee_params_found">%1$d DSP parameters captured</string>
     <string name="diag_tee_show_raw">Raw lines</string>
-    <string name="diag_source_af">AudioFlinger</string>
     <string name="diag_source_tinymix">tinymix</string>
     <string name="diag_source_dolby_xml">Dolby XML</string>
     <string name="diag_search_hint">Search dump lines…</string>
@@ -477,7 +379,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_theme_studio_title">Theme Studio</string>
-    <string name="settings_theme_studio_subtitle">Choose a visual personality and color palette</string>
     <string name="theme_preset_midnight_coral">Midnight Coral</string>
     <string name="theme_preset_midnight_coral_sub">Signature coral</string>
     <string name="theme_preset_monet">Monet</string>
@@ -491,21 +392,14 @@
     <string name="theme_preset_velvet_rose">Velvet Rose</string>
     <string name="theme_preset_velvet_rose_sub">Expressive berry</string>
     <string name="settings_appearance_title">Display &amp; Feedback</string>
-    <string name="settings_appearance_subtitle">Material 3 Expressive themes, palettes, and refresh rate</string>
-    <string name="settings_theme_label">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_oled">OLED</string>
-    <string name="settings_monet_title">Dynamic Color (Monet)</string>
-    <string name="settings_monet_desc">Adapt palette from wallpaper colors; disable for Midnight Coral brand theme.</string>
     <string name="settings_language_label">App language</string>
-    <string name="settings_about_subtitle">Native rebirth of the NLSound root module with backups &amp; Dolby Atmos studio</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>
     <string name="settings_safety_title">Safety &amp; Advanced</string>
-    <string name="settings_safety_subtitle">Shared across System Audio and Dolby Atmos</string>
-    <string name="settings_safety_subtitle_no_dolby">Advanced controls and safety limits for System Audio</string>
     <string name="settings_expert_title">Expert Mode</string>
     <string name="settings_expert_desc">Unlock hardware-limit gain sliders, Dolby Speaker Regulator, raw XML dump, and ELF prop editing.</string>
     <string name="settings_expert_desc_no_dolby">Unlock hardware-limit RX/TX gain sliders and raw diagnostic inspection.</string>
@@ -513,7 +407,6 @@
     <string name="settings_expert_dialog_body">Expert Mode removes software safety caps on RX/TX digital gain and unlocks Dolby Speaker Regulator limits. Extreme values can cause clipping or physical speaker damage.</string>
     <string name="settings_expert_enable">Unlock Expert</string>
     <string name="settings_dolby_title">Dolby Atmos Engine</string>
-    <string name="settings_dolby_subtitle">Live preview, autosave, and automatic route switching</string>
     <string name="settings_dax_live_preview">Real-time live preview</string>
     <string name="settings_dax_live_preview_desc">Stream changes immediately to Dolby AudioEffect while adjusting sliders.</string>
     <string name="settings_dax_auto_persist">Auto-save to nlsound_engine</string>
@@ -529,13 +422,8 @@
     <string name="settings_more_title">Recovery &amp; Information</string>
 
     <!-- Recovery Center & History -->
-    <string name="recovery_center_title">Recovery Center</string>
-    <string name="recovery_center_subtitle">SHA-256 backups, audit history, and unified stock restore</string>
-    <string name="recovery_backups_title">Protected Backups</string>
     <string name="recovery_backup_path">Public directory</string>
-    <string name="recovery_stock_files">Stock originals saved</string>
     <string name="recovery_snapshots_count">Pre-apply snapshots</string>
-    <string name="recovery_dolby_golden">Dolby OEM Golden Stock</string>
     <string name="recovery_reset_section_title">Maintenance, Reset &amp; Reboot</string>
     <string name="recovery_reset_section_desc">Rebuild active tweaks from scratch after an app update (1 reboot), revert Dolby Atmos only, or wipe everything back to factory ROM state.</string>
     <string name="recovery_reapply_all_title">Rebuild &amp; reapply tweaks from scratch?</string>
@@ -550,10 +438,7 @@
     <string name="recovery_reboot_title">Reboot device?</string>
     <string name="recovery_reboot_confirm">Triggers an immediate system reboot so Magisk/KernelSU remounts the audio overlay.</string>
     <string name="recovery_reboot_action">Reboot</string>
-    <string name="recovery_history_title">Audit History</string>
-    <string name="recovery_history_subtitle">%1$d recorded transactions (tap any entry to inspect unified diff)</string>
     <string name="recovery_history_empty">No transactions recorded yet.</string>
-    <string name="recovery_tx_counts">%1$d files · %2$d props · %3$d runtime</string>
     <string name="recovery_undo_tx_title">Undo transaction?</string>
     <string name="recovery_undo_tx_confirm">Reverts the configuration to its state before «%1$s».</string>
     <string name="recovery_undo_tx_action">Undo</string>
@@ -562,30 +447,42 @@
     <string name="recovery_restore_tx_action">Restore State</string>
     <string name="tx_trigger_manual">Manual</string>
     <string name="tx_trigger_preset">Preset</string>
-    <string name="tx_trigger_import">Import</string>
     <string name="tx_trigger_rollback">Rollback</string>
     <string name="tx_trigger_stock">Stock Restore</string>
     <string name="tx_trigger_usb_tile">USB Mic Tile</string>
-    <string name="tx_trigger_dolby">Dolby Atmos</string>
 
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">Review changes</string>
-    <string name="plan_review_summary">%1$d files · %2$d props · %3$d runtime</string>
+    <string name="plan_summary_files">Files: %1$d</string>
+    <string name="plan_summary_props">Props: %1$d</string>
+    <string name="plan_summary_alsa">ALSA/sysfs: %1$d</string>
+    <string name="plan_file_batch_more">+%1$d identical files</string>
+    <string name="plan_file_batch_count">×%1$d</string>
     <string name="plan_reboot_needed">Reboot needed</string>
     <string name="plan_section_props">System properties (%1$d)</string>
+    <string name="prop_truth_scanning">Checking parameters…</string>
+    <string name="plan_prop_module_override">Module: %1$s</string>
+    <string name="plan_props_skipped_inactive">Hidden inactive: %1$d</string>
+    <string name="plan_prop_origin_default">default</string>
+    <string name="prop_group_volume_steps">Volume steps</string>
+    <string name="prop_group_limiters_drc">Limiters &amp; DRC</string>
+    <string name="prop_group_safe_vol_aac">Safe volume &amp; AAC</string>
+    <string name="prop_group_resampler">Audio engine</string>
+    <string name="prop_group_aaudio">AAudio</string>
+    <string name="prop_group_hifi_path">Direct path</string>
+    <string name="prop_group_bluetooth">Bluetooth</string>
+    <string name="prop_group_spatializer">Spatial audio</string>
+    <string name="prop_group_oem_dsp">System effects</string>
+    <string name="prop_group_disable_all">Effects bypass</string>
     <string name="plan_section_runtime">ALSA &amp; sysfs (%1$d)</string>
     <string name="plan_section_packages">Packages (%1$d)</string>
     <string name="plan_hot_restart_title">Hot-restart Audio HAL</string>
     <string name="plan_hot_restart_desc">Restart audioserver immediately after applying for instant effect without rebooting.</string>
-    <string name="backup_confirm_title">Verify SHA-256 backup</string>
-    <string name="backup_confirm_body">Before patching, NLSound will snapshot %1$d pristine stock file(s) with SHA-256 verification to internal storage.</string>
-    <string name="backup_confirm_action">Backup &amp; Apply</string>
 
     <!-- About Screen -->
     <string name="about_title">About NLSound</string>
     <string name="about_tagline">The logical rebirth of the open-source NLSound root module as a native Android app: live hardware-aware audio tuning, DSP limiter removal, Dolby Atmos DAX3 studio, and safe rollback without flashing ZIPs.</string>
     <string name="about_lineage_section">From Module to App</string>
-    <string name="about_lineage_subtitle">Built on the open-source NLSound heritage</string>
     <string name="about_lineage_desc">Created as the modern evolution of Briclyaz\'s NLSound system audio module for Magisk, KernelSU, and APatch. Instead of static ZIP installers and recovery menus, the app probes your exact DAC, codec, and SmartPA hardware to patch cleanly with live diff preview and pristine backups.</string>
     <string name="about_lineage_point_1">Strip factory software and DSP limiters, unlock sub-bass down to 4 Hz, and tune low-level codec &amp; amplifier registers.</string>
     <string name="about_lineage_point_2">Expand media volume up to 100 steps, adjust independent speaker &amp; wired preamp gain, and calibrate microphone DEC sensitivity.</string>
@@ -593,7 +490,6 @@
     <string name="about_open_module_github">Original NLSound Module</string>
     <string name="about_open_app_github">App GitHub</string>
     <string name="about_daxtune_section">Dolby Atmos Engine Credit</string>
-    <string name="about_daxtune_license">Integrated with permission under GNU GPL-3.0</string>
     <string name="about_daxtune_desc">NLSound 2.0 integrates the full Dolby Atmos DAX3 DSP engine, 77-bin Hybrid QMF parametric EQ, lossless XML patcher, ELF property verifier, and live AudioEffect transport from DaxTune by co-developer pohorg43.</string>
     <string name="about_open_daxtune_github">Open DaxTune on GitHub</string>
     <string name="about_links_title">Source &amp; Community</string>
@@ -602,12 +498,9 @@
     <string name="tile_usb_mic_label">USB DAC Mic</string>
     <string name="tile_usb_mic_phone">Phone mic</string>
     <string name="tile_usb_mic_headset">USB mic</string>
-    <string name="tile_dolby_label">Dolby Atmos</string>
-    <string name="tile_dolby_bypassed">Bypassed</string>
     <string name="tile_dolby_unavailable">Unavailable</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_preset_staged">Preset staged — review diff to apply</string>
     <string name="msg_applied_success">Changes applied successfully</string>
     <string name="msg_applied_reboot_recommended">Changes applied — reboot recommended for full effect</string>
     <string name="msg_reapply_done_reboot">All tweaks rebuilt cleanly from stock — reboot once to activate</string>
@@ -625,8 +518,6 @@
     <string name="msg_profile_invalid">Could not parse system profile JSON</string>
 
     <!-- Live Per-Tweak Compliance Audit -->
-    <string name="compliance_summary_title">Live System Audit</string>
-    <string name="compliance_summary_counts">Done: %1$d · Partial: %2$d · Recommended: %3$d</string>
     <string name="compliance_action_reset_stock">Reset to stock</string>
     <string name="compliance_badge_done_rom">Already done in ROM</string>
     <string name="compliance_badge_done_nlsound">Active (NLSound)</string>
@@ -634,7 +525,6 @@
     <string name="compliance_progress_label">Satisfied %1$d of %2$d (%3$d%%)</string>
     <string name="compliance_recommended_single">Not applied · Recommended to install</string>
     <string name="compliance_recommended_multi">Not applied · 0 of %1$d parameters</string>
-    <string name="compliance_stock_format_summary">Stock ROM supports: %1$s · up to %2$s</string>
 
     <!-- Integrity Guard & Self-Healing -->
     <string name="tx_trigger_integrity_repair">Integrity repair</string>
@@ -651,13 +541,6 @@
     <string name="integrity_banner_title_aml">AML (Audio Modification Library) active</string>
     <string name="integrity_banner_title_ota">ROM update (OTA) detected</string>
     <string name="integrity_banner_title_legacy">Legacy audio module conflict</string>
-    <string name="integrity_banner_desc_tampered">External changes were detected in NLSound files or system properties.</string>
-    <string name="integrity_banner_desc_culprit">Module %1$s affected %2$d managed item(s). Tap to inspect or restore NLSound.</string>
-    <string name="integrity_banner_desc_generic">Affected: %1$d file(s), %2$d property(ies). Tap to inspect or repair in one tap.</string>
-    <string name="integrity_banner_desc_aml">AML disabled nlsound_engine mount (skip_mount) and merged overlays. Review or reclaim NLSound.</string>
-    <string name="integrity_banner_desc_ota">Your system ROM changed. Rebase stock backups and rebuild NLSound tweaks for the new firmware.</string>
-    <string name="integrity_action_details">Details</string>
-    <string name="integrity_action_repair_short">Fix</string>
     <string name="integrity_action_rebase_short">Rebase</string>
     <string name="integrity_action_repair_now">Restore NLSound</string>
     <string name="integrity_action_rebase_ota">Update stock &amp; rebuild</string>
@@ -690,13 +573,8 @@
     <string name="integrity_badge_ota">OTA</string>
     <string name="integrity_badge_legacy">LEGACY</string>
     <string name="integrity_badge_tampered">ALERT</string>
-    <string name="integrity_card_title">Integrity Guard</string>
-    <string name="integrity_status_ok">Healthy</string>
-    <string name="integrity_status_idle">Idle (stock)</string>
-    <string name="integrity_status_pending_reboot">Reboot pending</string>
     <string name="integrity_active_issues_label">Active issues</string>
     <string name="integrity_ignored_count_label">Ignored snapshots</string>
-    <string name="integrity_force_priority_label">Boot priority override</string>
     <string name="integrity_msg_healthy">All NLSound files and properties match expected state</string>
     <string name="integrity_msg_issues_found">Configuration interference detected — open Details to fix</string>
     <string name="integrity_msg_repaired_ok">NLSound configuration restored successfully</string>
@@ -705,7 +583,6 @@
     <string name="integrity_msg_ignored">Current state ignored (alert will return if files change again)</string>
     <string name="integrity_msg_ignores_cleared">Ignored integrity entries cleared</string>
     <string name="diag_other_audio_mods_title">Other audio modules</string>
-    <string name="diag_other_audio_mods_subtitle">Active modules that do not conflict with your current NLSound tweaks</string>
 
     <!-- M3 Expressive User-Friendly Redesign -->
     <string name="action_back">Back</string>
@@ -789,7 +666,6 @@
     <string name="recovery_stat_none">None</string>
     <string name="recovery_expert_details_title">Technical backup details</string>
     <string name="recovery_timeline_title">Restore points</string>
-    <string name="recovery_timeline_subtitle">Tap any point to undo or jump back to that state</string>
     <string name="recovery_timeline_show_all">Show all (%1$d)</string>
     <string name="recovery_timeline_show_less">Show fewer</string>
     <string name="recovery_show_tech_details">Technical details</string>
@@ -820,17 +696,10 @@
     <string name="plan_action_retry">Retry</string>
     <string name="plan_val_on">On</string>
     <string name="plan_val_off">Off</string>
-    <string name="plan_reboot_friendly_hint">A quick reboot will be needed for all changes to take full effect</string>
-    <string name="backup_confirm_friendly_title">Saving your original sound</string>
-    <string name="backup_confirm_friendly_body">Before applying changes, we will save %1$d factory audio files so you can always restore stock sound in one tap.</string>
-    <string name="backup_confirm_files_toggle">View files to back up (%1$d)</string>
-    <string name="backup_confirm_progress_friendly">Backing up %1$d of %2$d…</string>
   <string name="settings_predictive_back">Predictive Back</string>
   <string name="settings_predictive_back_style">Animation style</string>
   <string name="predictive_back_style_coloros">ColorOS</string>
   <string name="predictive_back_style_material3">Material 3</string>
-  <string name="settings_predictive_back_scrim">Dim background</string>
-  <string name="settings_predictive_back_scrim_desc">Show the scrim behind the outgoing screen.</string>
   <string name="settings_predictive_back_full_screen_swipe">Swipe between tabs</string>
   <string name="settings_predictive_back_full_screen_swipe_desc">Switch adjacent sections by swiping across the screen.</string>
     <string name="tweak_inspect_status_active">Active in system</string>
@@ -865,4 +734,21 @@
     <string name="onboarding_ready_subtitle">Your device is scanned and ready for safe audio tuning.</string>
     <string name="settings_onboarding_title">Setup wizard</string>
     <string name="settings_onboarding_subtitle">Re-run first-time language, hardware, and theme setup</string>
+    <string name="lang_subtitle_ru">Russian</string>
+    <string name="lang_subtitle_en">English</string>
+    <string name="lang_subtitle_zh">Simplified Chinese</string>
+    <string name="plan_pkg_disable">Disable</string>
+    <string name="plan_pkg_enable">Enable</string>
+    <string name="diag_status_err">ERR</string>
+    <string name="diag_raw_dump_clip_label">NLSound Raw Dump</string>
+    <string name="diag_source_nlsound_overlay">NLSound Unified Module</string>
+    <string name="diag_source_oem_stock">OEM Stock</string>
+    <string name="diag_source_bind_mount">Bind Mount (%1$s)</string>
+    <string name="diag_source_overlayfs">OverlayFS (%1$s)</string>
+    <string name="diag_source_hidden_mount">Hidden Mount</string>
+    <string name="about_lineage_title">NLSound Module → App</string>
+    <string name="backup_error_generic">Backup failed</string>
+    <string name="pipeline_verdict_direct_alsa">Direct ALSA</string>
+    <string name="pipeline_stage_direct_alsa">ALSA Direct (AudioFlinger bypassed)</string>
+    <string name="diag_af_bypassed_direct_alsa">AudioFlinger bypassed — direct ALSA output active</string>
 </resources>

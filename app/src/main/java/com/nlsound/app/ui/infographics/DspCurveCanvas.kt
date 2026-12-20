@@ -38,6 +38,7 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveSlider
+import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberTapScaleState
 import androidx.compose.runtime.Composable
@@ -199,12 +200,13 @@ fun DspCurveCanvas(
             }
         }
     }
-    fun formatFreq(hz: Int): String = if (hz >= 1000) {
-        val khz = hz / 1000f
-        if (khz == khz.toInt().toFloat()) "${khz.toInt()}k" else "${"%.1f".format(java.util.Locale.US, khz)}k"
-    } else {
-        "$hz"
-    }
+    fun formatFreq(hz: Int): String = formatFrequencyValue(
+        hz = hz.toFloat(),
+        decimals = 1,
+        compact = true,
+        trimWholeKhz = true,
+        hzSuffix = false,
+    )
 
     val frequencies = workingPoints.map { it.frequencyHz }
     val freqLabelLayouts = remember(textMeasurer, axisLabelStyle, frequencies) {
@@ -226,7 +228,7 @@ fun DspCurveCanvas(
     }
     val axisLabelLayouts = remember(textMeasurer, axisLabelStyle, axisLevels) {
         axisLevels.map { raw ->
-            val db = raw / 16f
+            val db = raw / com.daxtune.core.model.DaxScale.TICKS_PER_DB_FLOAT
             val label = when {
                 abs(db) < 0.01f -> "0"
                 db > 0f -> "+${db.roundToInt()}"
@@ -732,7 +734,6 @@ fun EqualizerCardHeader(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -753,12 +754,9 @@ fun EqualizerCardHeader(
             if (onReset != null) DaxResetIconButton(canReset, onReset)
             DaxLockIconButton(isLocked, onLockToggle)
             if (checked != null && onCheckedChange != null) {
-                Switch(
+                ExpressiveSwitch(
                     checked = checked,
-                    onCheckedChange = { next ->
-                        haptics.toggle(next)
-                        onCheckedChange(next)
-                    }
+                    onCheckedChange = onCheckedChange,
                 )
             }
         }

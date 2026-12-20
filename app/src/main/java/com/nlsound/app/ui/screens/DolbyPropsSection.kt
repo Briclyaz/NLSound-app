@@ -1,10 +1,10 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +40,7 @@ import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.DolbySystemProperty
@@ -194,14 +195,14 @@ private fun DolbyPropCardContainer(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (isInactive) {
-        Surface(
+        BentoCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), content = content)
-        }
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            cornerRadius = 24.dp,
+            contentPadding = PaddingValues(14.dp),
+            content = content,
+        )
     } else {
         BentoCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, content = content)
     }
@@ -241,24 +242,18 @@ private fun DolbyPropCard(
                         onDirectValueChange(v)
                     },
                 )
-                intRange != null -> Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Text(
-                        text = sliderInt.toString(),
-                        style = MaterialTheme.typography.labelLarge.tabularMono(),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                }
-                else -> Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(
-                        text = prop.currentValue.ifBlank { prop.defaultValue.ifBlank { stringResource(R.string.dax_props_unset) } },
-                        style = MaterialTheme.typography.labelMedium.tabularMono(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = if (isInactive) 5.dp else 4.dp),
-                    )
-                }
+                intRange != null -> StatusPill(
+                    text = sliderInt.toString(),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    mono = true,
+                )
+                else -> StatusPill(
+                    text = prop.currentValue.ifBlank { prop.defaultValue.ifBlank { stringResource(R.string.dax_props_unset) } },
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    mono = true,
+                )
             }
         }
 
@@ -276,48 +271,32 @@ private fun DolbyPropCard(
 
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (isInactive) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                Text(
-                    text = if (isInactive) stringResource(R.string.dax_props_badge_inactive) else stringResource(R.string.dax_props_badge_verified),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isInactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            StatusPill(
+                text = if (isInactive) stringResource(R.string.dax_props_badge_inactive) else stringResource(R.string.dax_props_badge_verified),
+                color = if (isInactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                containerColor = if (isInactive) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+            )
+            if (prop.isReadOnly) {
+                StatusPill(
+                    text = stringResource(R.string.dsp_props_badge_ro),
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 )
             }
-            if (prop.isReadOnly) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.dsp_props_badge_ro),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
-                }
-            }
             if (prop.rangeHint.isNotBlank() && !isBoolFlag) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.tertiaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.dsp_props_range_label, prop.rangeHint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                    )
-                }
+                StatusPill(
+                    text = stringResource(R.string.dsp_props_range_label, prop.rangeHint),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                )
             }
             prop.verifiedBinaries.take(2).forEach { bin ->
-                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    Text(bin, style = MaterialTheme.typography.labelSmall.tabularMono(), modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
-                }
+                StatusPill(
+                    text = bin,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    mono = true,
+                )
             }
         }
 

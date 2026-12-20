@@ -111,7 +111,7 @@ jobs:
           OUT_APK="${RUNNER_TEMP}/${{ steps.meta.outputs.apk_name }}"
           cp "$SRC_APK" "$OUT_APK"
 
-          "${ANDROID_HOME}/build-tools/37.0.0/apksigner" verify --print-certs "$OUT_APK"
+          "${ANDROID_HOME}/build-tools/38.0.0-rc1/apksigner" verify --print-certs "$OUT_APK"
 
           SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
           SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$OUT_APK") / 1048576}")

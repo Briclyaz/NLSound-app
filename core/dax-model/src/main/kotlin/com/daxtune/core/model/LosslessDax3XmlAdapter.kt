@@ -319,7 +319,7 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         val name = el.getAttribute("name")
         val endpointType = el.getAttribute("endpoint_type")
         val monoDevice = el.getAttribute("mono_device").equals("true", ignoreCase = true)
-        val tunedRate = el.getAttribute("tuned_rate").toIntOrNull() ?: 48000
+        val tunedRate = el.getAttribute("tuned_rate").toIntOrNull() ?: DEFAULT_TUNED_RATE_HZ
         val orientation = el.getAttribute("orientation").toIntOrNull() ?: 1
         val outputChannels = el.getAttribute("output_channels").toIntOrNull() ?: 2
 
@@ -446,12 +446,13 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
         childElements(root).firstOrNull { it.tagName == "tuning" && it.getAttribute("name") == name }
 
     private fun parseDom(rawXml: String): Document {
+        val clean = rawXml.trimStart('\uFEFF', '\u0000', ' ', '\t', '\r', '\n')
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             isIgnoringComments = false
             isCoalescing = false
         }
-        return factory.newDocumentBuilder().parse(InputSource(StringReader(rawXml)))
+        return factory.newDocumentBuilder().parse(InputSource(StringReader(clean)))
     }
 
     private fun serializeDom(doc: Document): String {
@@ -485,5 +486,9 @@ class LosslessDax3XmlAdapter : DaxConfigAdapter {
             }
         }
         return null
+    }
+
+    companion object {
+        const val DEFAULT_TUNED_RATE_HZ = 48000
     }
 }

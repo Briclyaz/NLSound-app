@@ -11,16 +11,11 @@
     <string name="dax_chart_bass_enhancer_hud">%1$s dB · %2$d Hz</string>
     <string name="dax_chart_bass_extraction_hud">截止 %1$d Hz</string>
 
-    <string name="dax_chart_vb_src_low">源频率下限</string>
-    <string name="dax_chart_vb_src_high">源频率上限</string>
-    <string name="dax_chart_vb_mix_low">混合频率下限</string>
-    <string name="dax_chart_vb_mix_high">混合频率上限</string>
     <string name="dax_chart_vb_src_short">源</string>
     <string name="dax_chart_vb_mix_short">混合</string>
     <string name="dax_chart_vb_frequency_range">%1$d–%2$d Hz</string>
     <string name="dax_chart_vb_spectrum_summary">%1$d–%2$d Hz · %3$d–%4$d Hz</string>
     <string name="dax_chart_vb_frequency_hud">%1$s · %2$d Hz</string>
-    <string name="dax_chart_vb_gain_hud">%1$s · %2$s</string>
     <string name="dax_chart_vb_compressor_hud">%1$s dBFS · %2$s</string>
     <string name="dax_chart_vb_compressor_summary">%1$s dBFS · %2$s:1</string>
 

@@ -10,7 +10,6 @@
     <string name="nav_overview">Обзор</string>
     <string name="nav_sound">Звук</string>
     <string name="nav_dolby">Dolby</string>
-    <string name="nav_tuning">Тюнинг</string>
     <string name="nav_diagnostics">Диагностика</string>
     <string name="nav_recovery">Бэкап</string>
     <string name="nav_settings">Настройки</string>
@@ -24,14 +23,10 @@
     <string name="action_copy_json">Копировать JSON</string>
     <string name="action_customize">Настроить</string>
     <string name="action_delete">Удалить</string>
-    <string name="action_disable_module">Отключить</string>
     <string name="action_discard">Сбросить</string>
     <string name="action_expand">Развернуть</string>
     <string name="action_export">Экспорт</string>
-    <string name="action_hide_diff">Скрыть diff</string>
-    <string name="action_hide_graph">Скрыть график</string>
     <string name="action_import">Импорт</string>
-    <string name="action_live_diff">Предпросмотр diff</string>
     <string name="action_paste">Вставить</string>
     <string name="action_rescan">Обновить</string>
     <string name="action_reset">Сброс</string>
@@ -39,9 +34,6 @@
     <string name="action_review_apply">Проверить и применить</string>
     <string name="action_save">Сохранить</string>
     <string name="action_save_file">Сохранить файл</string>
-    <string name="action_show_dr_graph">Динамический диапазон</string>
-    <string name="action_show_hpf_graph">АЧХ ФВЧ</string>
-    <string name="action_show_volume_curve">Кривая громкости</string>
 
     <!-- Splash Screen -->
     <string name="splash_step_root">Проверка Root-доступа…</string>
@@ -60,22 +52,9 @@
     <!-- Overview Screen -->
     <string name="overview_scanning_device">Сканирование аудиотракта…</string>
     <string name="overview_watchdog_title">Сработала защита от bootloop</string>
-    <string name="overview_conflicts_title">Конфликтующие аудио-модули (%1$d)</string>
-    <string name="overview_conflicts_desc">Старые модули NLSound, отдельный DaxTune или сторонние аудио-моды могут конфликтовать с единым модулем nlsound_engine. Отключите их для стабильной работы.</string>
-    <string name="overview_active_tweaks_label">Активные твики</string>
-    <string name="overview_discovered_configs_label">Конфиги аудио</string>
-    <string name="overview_alsa_controls_label">ALSA-контролы</string>
     <string name="overview_btn_tune_system">Настроить звук</string>
-    <string name="overview_open_dolby_studio">Открыть студию</string>
-    <string name="overview_hw_codec_title">Кодек / ЦАП</string>
-    <string name="overview_hw_amp_title">Усилитель SmartPA</string>
     <string name="overview_hw_integrated">Встроен в SoC</string>
-    <string name="overview_hw_not_detected">Не обнаружен</string>
-    <string name="overview_config_distribution">Карта найденных аудио-конфигов</string>
-    <string name="overview_backup_summary">Бэкапов: %1$d · История: %2$d</string>
     <string name="overview_usb_mic_hint">Микрофон телефона при подключённом USB-ЦАП</string>
-    <string name="overview_presets_title">Быстрые системные пресеты</string>
-    <string name="overview_presets_subtitle">Подбираются под реальное железо устройства с предпросмотром изменений</string>
     <string name="action_close">Закрыть</string>
     <string name="overview_customize_title">Карточки обзора</string>
     <string name="overview_customize_subtitle">Выберите информационные и интерактивные блоки для главного экрана</string>
@@ -84,7 +63,6 @@
     <string name="overview_customize_active_header">На экране (%1$d)</string>
     <string name="overview_customize_empty_active">Все карточки скрыты — добавьте нужные из списка ниже.</string>
     <string name="overview_customize_available_header">Доступно для добавления</string>
-    <string name="overview_card_dolby_title">Dolby Atmos</string>
     <string name="overview_card_dolby_desc">Тумблер обработки, активный профиль и быстрый вход в студию DAX3</string>
     <string name="overview_card_safety_mic_title">Защита и USB-микрофон</string>
     <string name="overview_card_safety_mic_desc">Статус SHA-256 бэкапов и быстрое переключение микрофона USB-ЦАП</string>
@@ -104,8 +82,6 @@
     <string name="overview_hw_configs_label">Аудио-конфиги</string>
     <string name="overview_card_tinymix_title">Проверка ALSA (tinymix)</string>
     <string name="overview_card_tinymix_desc">Круговая диаграмма совпадения регистров микшера OK / Несовпадение</string>
-    <string name="overview_card_actions_title">Быстрые действия</string>
-    <string name="overview_card_actions_desc">Перезапуск Audio HAL, проверка целостности и переходы к разделам</string>
     <string name="integrity_bar_compact_ota">Обновите базу под новый ROM</string>
     <string name="integrity_bar_compact_culprit">%1$s · затронуто: %2$d</string>
     <string name="integrity_bar_compact_counts">Проблем: %1$d · нажмите для проверки</string>
@@ -130,10 +106,6 @@
     <string name="pipeline_out_hdmi">HDMI</string>
     <string name="pipeline_out_earpiece">Разговорный динамик</string>
     <string name="pipeline_out_other">Аудиовыход</string>
-    <string name="chart_cfg_mixer">Mixer XML</string>
-    <string name="chart_cfg_policy">Policy XML</string>
-    <string name="chart_cfg_effects">Эффекты</string>
-    <string name="chart_cfg_firmware">ACDB / FW</string>
     <string name="chart_volume_curve_title">Линейность шагов громкости</string>
     <string name="chart_legend_stock_only">Стоковая кривая</string>
     <string name="chart_legend_stock_vs_patched">Сток (пунктир) и NLSound</string>
@@ -143,46 +115,17 @@
     <string name="chart_drc_stock_hint">Стоковый DRC активен — пики сжимаются на высокой громкости</string>
 
     <!-- Tuning Screen & System Tweaks -->
-    <string name="tuning_tab_system">Системный звук</string>
-    <string name="tuning_tab_dolby">Dolby Atmos</string>
     <string name="tuning_pending_title">Несохранённых изменений: %1$d</string>
     <string name="tuning_plan_calculating">Расчёт плана изменений…</string>
-    <string name="tuning_pending_plan_meta">Файлов: %1$d · Пропсов: %2$d · ALSA: %3$d</string>
-    <string name="tuning_diff_props_alsa_only">Изменены только системные свойства и ALSA-контролы (XML-файлы не затронуты).</string>
-    <string name="tuning_quick_presets">Готовые профили</string>
-    <string name="tuning_section_gain">Усиление и громкость</string>
-    <string name="tuning_section_gain_sub">Цифровое усиление RX/TX и шаги громкости</string>
-    <string name="tuning_section_format">Формат сигнала (PCM)</string>
-    <string name="tuning_section_format_sub">Битовая глубина, частота дискретизации и запас динамики</string>
-    <string name="tuning_section_drc_power">DRC, лимитеры и питание HAL</string>
-    <string name="tuning_section_drc_power_sub">Аппаратный DRC, безопасная громкость, PAL-троттлинг и Offload</string>
-    <string name="tuning_section_hardware">Кодек, ЦАП и железо (ALSA)</string>
-    <string name="tuning_section_hardware_sub">ФВЧ 4 Гц, Hi-Fi питание, живой tinymix и флаги прошивки</string>
-    <string name="tuning_section_resampler_io">Ресемплер, Bluetooth и USB</string>
-    <string name="tuning_section_resampler_io_sub">Точный PSD-ресемплер, Bluetooth A2DP и микрофон USB-ЦАП</string>
-    <string name="tuning_section_dsp_acdb">Эффекты и прямой тракт (DSP)</string>
-    <string name="tuning_section_dsp_acdb_sub">Spatializer, OEM-эффекты, AAudio MMAP, Direct PCM и полный обход</string>
-    <string name="tuning_section_acdb">Калибровка ACDB</string>
-    <string name="tuning_section_acdb_sub">Режимы базы калибровки Qualcomm и патчи с GitHub</string>
-    <string name="tuning_expand_all">Развернуть все</string>
-    <string name="tuning_collapse_all">Свернуть все</string>
+    <string name="tuning_pending_plan_meta">Файлов: %1$d · Свойств: %2$d · ALSA: %3$d</string>
     <string name="tuning_cat_active_count">%1$d вкл.</string>
-    <string name="tuning_cat_done_rom">В прошивке</string>
-    <string name="tuning_cat_items_count">Пунктов: %1$d</string>
     <string name="tuning_unavailable_count">Не поддерживается на этом устройстве (%1$d)</string>
     <string name="tuning_unavailable_reason">Необходимые конфиги или узлы ядра не найдены при сканировании.</string>
 
-    <string name="preset_stock">Сток</string>
-    <string name="preset_basic">Баланс</string>
-    <string name="preset_no_dsp">Чистый (без DSP)</string>
-    <string name="preset_higher_vol">Высокий гейн</string>
-    <string name="preset_bt_direct">BT + Direct</string>
 
     <string name="tweak_rx_gain_title">Цифровое усиление выхода (RX)</string>
     <string name="tweak_rx_gain_dynamic_meta">Сток: %1$d · Пределы железа: %2$d–%3$d</string>
-    <string name="tweak_safe_cap_hint">Безопасный порог %1$d (полный диапазон — в режиме эксперта)</string>
     <string name="tweak_mic_gain_title">Усиление микрофона (TX)</string>
-    <string name="tweak_mic_gain_dynamic_meta">Сток: %1$d · Пределы железа: %2$d–%3$d</string>
     <string name="tweak_volume_steps_title">Шаги громкости медиа</string>
     <string name="tweak_volume_steps_stock_meta">В стоке: %1$d шагов</string>
     <string name="tweak_volume_steps_selected">%1$d шагов</string>
@@ -215,7 +158,7 @@
     <string name="tweak_disable_spatializer_title">Отключить Android Spatializer</string>
     <string name="tweak_disable_spatializer_desc">Выключает встроенный системный пространственный звук Android. Dolby Atmos продолжает работать штатно.</string>
     <string name="tweak_disable_oem_fx_title">Отключить сторонние OEM-эффекты</string>
-    <string name="tweak_disable_oem_fx_desc">Убирает Dirac, MiSound, DTS, Waves, OReality, реверберацию и DynamicsProcessing в audio_effects.xml и пропсах. Сохраняет Dolby Atmos.</string>
+    <string name="tweak_disable_oem_fx_desc">Убирает Dirac, MiSound, DTS, Waves, OReality, реверберацию и DynamicsProcessing в audio_effects.xml и свойствах. Сохраняет Dolby Atmos.</string>
     <string name="tweak_aaudio_mmap_title">AAudio MMAP и сверхнизкая задержка</string>
     <string name="tweak_aaudio_mmap_desc">Форсирует эксклюзивный AAudio MMAP (policy=2) и буфер 2 мс. Внимание: приложения через AAudio будут обходить эффекты и Dolby.</string>
     <string name="tweak_hifi_direct_path_title">Hi-Fi тракт кодека (обход DSP)</string>
@@ -227,7 +170,6 @@
     <string name="tweak_dolby_bypass_badge">Обходит Dolby для AAudio-потоков</string>
     <string name="tweak_dolby_risk_badge">Риск: может нарушать работу Dolby Atmos</string>
     <string name="tweak_effects_policy_title">Политика системных эффектов</string>
-    <string name="tweak_effects_policy_desc">Управляет работой библиотек постобработки Android и OEM в audio_effects.xml.</string>
     <string name="effects_partial">Убрать OEM DSP</string>
     <string name="effects_disable_all">Отключить все</string>
     <string name="effects_disable_dolby_note">Внимание: полное отключение всех эффектов заблокирует системный Dolby Atmos.</string>
@@ -242,15 +184,12 @@
     <!-- Dolby Atmos (DaxTune Integrated Studio) -->
     <string name="dolby_title">Dolby Atmos</string>
     <string name="dax_status_probing">Сканирование стека Dolby DAX3…</string>
-    <string name="dax_status_synced">Синхронизировано</string>
     <string name="dax_pending_edits">Правок: %1$d</string>
     <string name="dax_autosaving">Сохранение…</string>
     <string name="dax_unavailable_title">Dolby Atmos DAX3 не обнаружен</string>
     <string name="dax_unavailable_body">На этой прошивке не найден активный файл dax-default.xml, библиотеки libswdap или сервис Dolby AudioEffect. Системный тюнинг NLSound работает в полном объёме.</string>
-    <string name="dax_warn_effects_disabled">В системных настройках выбрано «Отключить все эффекты» — это заглушает обработку Dolby Atmos.</string>
     <string name="dax_overview_broken_hint">Обнаружена проблема в стеке Dolby — нажмите для диагностики</string>
     <string name="dax_overview_absent_hint">Не подгружен в системе — нажмите для подробного отчёта</string>
-    <string name="dax_open_diagnostics">Диагностика</string>
     <string name="dax_health_ok">Активен</string>
     <string name="dax_health_bypassed">Обход (выкл)</string>
     <string name="dax_health_degraded">Внимание</string>
@@ -262,13 +201,14 @@
     <string name="dax_health_title_broken">Dolby Atmos не работает или заблокирован</string>
     <string name="dax_health_issues_count">Найдено проблем или предупреждений: %1$d</string>
     <string name="dax_health_checklist_title">Проверка компонентов Dolby в системе</string>
-    <string name="dax_health_open_system_tweaks">Исправить в «Системном звуке»</string>
+    <string name="dax_health_open_system_tweaks">Исправить</string>
+    <string name="dax_xml_load_error_title">Не удалось загрузить конфигурацию Dolby</string>
     <string name="dax_check_xml">Конфиг dax-default.xml</string>
     <string name="dax_check_libs">Библиотеки libswdap / DMS</string>
     <string name="dax_check_hal">HAL-сервис Dolby DMS</string>
     <string name="dax_check_audio_effect">Подключение AudioEffect DAP</string>
     <string name="dax_check_effects_xml">Запись DAP в audio_effects.xml</string>
-    <string name="dax_check_props_clean">Отсутствие блокирующих пропсов</string>
+    <string name="dax_check_props_clean">Отсутствие блокирующих свойств</string>
     <string name="dax_check_fail">НЕТ</string>
     <string name="dax_issue_absent_title">Dolby Atmos отсутствует в прошивке</string>
     <string name="dax_issue_absent_body">Не найдены ни конфиг dax-default.xml, ни библиотеки libswdap/libdlbdsservice, ни сервис DMS HAL. Устройство либо не поставляется с Dolby Atmos DAX3, либо модуль Dolby не установлен.</string>
@@ -283,7 +223,7 @@
     <string name="dax_issue_pkg_disabled_title">Системный пакет Dolby отключён (disabled)</string>
     <string name="dax_issue_pkg_disabled_body">Пакет службы/интерфейса Dolby заморожен в PackageManager. Включите его обратно (или снимите «Полный обход всех эффектов» и перезагрузите смартфон).</string>
     <string name="dax_issue_nl_disable_all_title">В NLSound включён «Полный обход всех эффектов»</string>
-    <string name="dax_issue_nl_disable_all_body">Этот режим намеренно удаляет Dolby из audio_effects.xml, замораживает системные пакеты эффектов и выставляет блокирующие пропсы. Выключите его во вкладке «Системный звук», чтобы вернуть Dolby.</string>
+    <string name="dax_issue_nl_disable_all_body">Этот режим намеренно удаляет Dolby из audio_effects.xml, замораживает системные пакеты эффектов и выставляет блокирующие свойства. Выключите его во вкладке «Системный звук», чтобы вернуть Dolby.</string>
     <string name="dax_issue_nl_bypass_props_title">Активны свойства обхода DSP (AAudio MMAP / Hi-Fi Direct)</string>
     <string name="dax_issue_nl_bypass_props_body">Свойства эксклюзивного AAudio MMAP или прямого Hi-Fi тракта кодека могут направлять звук в обход AudioFlinger и нарушать работу Dolby Atmos. Рекомендуется отключить их в «Системном звуке», если вы пользуетесь Dolby.</string>
     <string name="dax_issue_direct_pcm_title">Включён Direct PCM (возможен обход Dolby в Hi-Res)</string>
@@ -292,14 +232,9 @@
     <string name="dax_issue_ext_mod_body">Сторонний Magisk/KSU-модуль перекрывает dax-default.xml поверх nlsound_engine. Отключите конфликтующий модуль на экране «Обзор».</string>
     <string name="dax_issue_bypassed_title">Обработка Dolby сейчас выключена переключателем</string>
     <string name="dax_issue_bypassed_body">Стек Dolby полностью исправен и загружен, но находится в режиме обхода (Bypass). Включите главный тумблер Dolby Atmos, чтобы активировать обработку.</string>
-    <string name="dax_source_label">Источник конфига</string>
-    <string name="dax_xml_path_label">Активный XML</string>
-    <string name="dax_subtab_remote">Пульт</string>
     <string name="dax_subtab_dsp">DSP Тюнер</string>
     <string name="dax_subtab_presets">Пресеты</string>
-    <string name="dax_endpoint_speaker">Динамик</string>
     <string name="dax_endpoint_headphone">Наушники</string>
-    <string name="dax_route_speaker">Динамик</string>
     <string name="dax_route_wired">Проводные</string>
     <string name="dax_route_usb">USB-аудио</string>
     <string name="dax_route_bt_a2dp">BT A2DP</string>
@@ -321,12 +256,10 @@
     <string name="dax_qt_surround">Объём</string>
     <string name="dax_qt_dialogue">Речь</string>
     <string name="dax_qt_leveler">Выравнивание</string>
-    <string name="dax_base_layer_title">Базовый слой XML</string>
     <string name="dax_base_active">Активный</string>
     <string name="dax_base_oem">OEM Сток</string>
     <string name="dax_commit_manual_btn">Сохранить Dolby (%1$d)</string>
     <string name="dax_committed_banner">Конфиг Dolby Atmos сохранён в nlsound_engine</string>
-    <string name="dax_manual_commit_done">Изменения Dolby Atmos сохранены</string>
     <string name="dax_action_panic_restore">Откатить Live</string>
     <string name="dax_panic_done">Живые параметры Dolby возвращены к базовому XML</string>
     <string name="dax_first_persist_title">Сохранить оверлей Dolby Atmos?</string>
@@ -334,47 +267,23 @@
     <string name="dax_first_persist_done">Оверлей Dolby Atmos активирован в nlsound_engine</string>
 
     <!-- Dolby DSP Categories -->
-    <string name="dax_cat_eq">20-пол. GEQ</string>
-    <string name="dax_cat_peq">Параметрик</string>
     <string name="dax_cat_optimizer">Оптимайзер</string>
     <string name="dax_cat_ieq">IEQ</string>
-    <string name="dax_cat_bass">Бас и объём</string>
-    <string name="dax_cat_dynamics">Динамика и MI</string>
     <string name="dax_cat_regulator">Регулятор</string>
-    <string name="dax_cat_props">ELF Пропсы</string>
     <string name="dax_chart_selected_band">Выбранная полоса</string>
-    <string name="dax_link_lr_channels">Связать каналы L / R</string>
-    <string name="dax_section_vb_advanced">Гармоники Virtual Bass</string>
-    <string name="dax_section_mbdrc">Bass MBDRC (многополосный)</string>
-    <string name="dax_section_virtualizer">Виртуализатор объёма</string>
-    <string name="dax_section_mi">Media Intelligence (MI)</string>
-    <string name="dax_section_sibilance">Подавление сибилянтов</string>
-    <string name="dax_regulator_warning">Риск для железа (Режим эксперта): Регулятор защищает динамики от перегрева и перегрузки хода диффузора. Изменяйте пороги осторожно.</string>
 
     <!-- Dolby Complex EQ (77-bin QMF) -->
     <string name="dax_ceq_unavailable">Complex EQ (77 полос QMF) не поддерживается текущим блоком тюнинга.</string>
-    <string name="dax_ceq_mode_parametric">10-пол. PEQ</string>
-    <string name="dax_ceq_mode_draw">Рисование</string>
-    <string name="dax_ceq_phase_chip">Фаза и задержка</string>
-    <string name="dax_ceq_dsp_phase_title">Фаза QMF и выравнивание</string>
-    <string name="dax_ceq_phase_minimum">Минимальная фаза</string>
-    <string name="dax_ceq_phase_linear">Линейная фаза</string>
-    <string name="dax_ceq_base_oem">Поверх OEM</string>
-    <string name="dax_ceq_base_flat">Ровная 0 дБ</string>
     <string name="dax_ceq_preamp">Предусиление</string>
     <string name="dax_ceq_auto">Авто</string>
     <string name="dax_ceq_delay_lr">Задержка L/R</string>
-    <string name="dax_ceq_frequency">Частота</string>
     <string name="dax_ceq_gain">Усиление</string>
     <string name="dax_ceq_q_factor">Добротность Q</string>
     <string name="dax_ceq_draw_smooth">Сгладить</string>
-    <string name="dax_ceq_draw_clear">Выровнять</string>
-    <string name="dax_ceq_autoeq_title">Импорт AutoEQ / EqualizerAPO</string>
-    <string name="dax_ceq_autoeq_apply">Применить фильтров: %1$d</string>
 
     <!-- Dolby ELF Props -->
-    <string name="dax_props_title">ELF-верификация пропсов Dolby</string>
-    <string name="dax_props_subtitle">Бинарное сканирование vendor-библиотек Dolby отделяет реально работающие ключи от плацебо.</string>
+    <string name="dax_props_title">ELF-верификация свойств Dolby</string>
+    <string name="dax_props_subtitle">Проверка библиотек Dolby отделяет активные свойства от неактивных.</string>
     <string name="dax_props_scanning">Сканирование ELF-библиотек Dolby…</string>
     <string name="dax_props_verified_count">Активные (%1$d)</string>
     <string name="dax_props_inactive_count">Неактивные (%1$d)</string>
@@ -413,14 +322,12 @@
     <string name="dax_preset_invalid_json">Некорректный JSON пресета Dolby</string>
     <string name="dax_preset_incompatible">Версия схемы пресета несовместима с приложением.</string>
     <string name="dax_preset_params_count">Параметров: %1$d</string>
-    <string name="dax_preset_compat_warn">Создан на %1$s (%2$s). Параметры будут бережно сопоставлены с узлами вашего устройства.</string>
 
     <!-- Diagnostics Screen -->
     <string name="diag_tab_overview">Обзор тракта</string>
     <string name="diag_tab_raw_dump">Сырой дамп</string>
     <string name="diag_live_telemetry">Телеметрия аудиотракта</string>
     <string name="diag_device_identity_title">Устройство и железо</string>
-    <string name="diag_device_identity_subtitle">Маркетинговое имя, код модели (SKU), платформа и аудиочипы</string>
     <string name="diag_device_name">Устройство</string>
     <string name="diag_device_sku">Код модели (SKU)</string>
     <string name="diag_device_platform">Платформа</string>
@@ -429,7 +336,6 @@
     <string name="diag_export_pack">Архив логов</string>
     <string name="diag_restart_audio">Перезапуск аудио</string>
     <string name="diag_af_title">AudioFlinger и сверка</string>
-    <string name="diag_af_subtitle">Реальный поток вывода HAL в сравнении с конфигом NLSound</string>
     <string name="diag_af_unavailable">Дамп AudioFlinger недоступен или нет активных потоков вывода.</string>
     <string name="diag_af_hal_rate">Частота HAL</string>
     <string name="diag_af_hal_format">Формат HAL</string>
@@ -444,20 +350,17 @@
     <string name="diag_active_effects_title">Активные AudioEffects (%1$d/%2$d)</string>
     <string name="diag_streams_title">Потоки ALSA / USB</string>
     <string name="diag_streams_empty">Активные потоки воспроизведения ALSA PCM не найдены.</string>
-    <string name="diag_bt_title">Bluetooth A2DP</string>
     <string name="diag_bt_disconnected">Bluetooth-аудиоустройство не подключено.</string>
     <string name="diag_bt_codec">Кодек</string>
     <string name="diag_bt_rate">Частота</string>
     <string name="diag_bt_bits">Разрядность</string>
     <string name="diag_tinymix_title">Проверка ALSA tinymix</string>
-    <string name="diag_tinymix_subtitle">Звуковая карта #%1$s — состояние регистров</string>
     <string name="diag_tinymix_ok">ОК</string>
     <string name="diag_tinymix_mismatch">Расхождение</string>
     <string name="diag_tinymix_absent">Нет</string>
     <string name="diag_tinymix_empty">Для текущей конфигурации нет активных правил tinymix.</string>
     <string name="diag_filter_all">Все (%1$d)</string>
     <string name="diag_dolby_title">Стек Dolby Atmos и param.tee</string>
-    <string name="diag_dolby_subtitle">Состояние сервиса DAX3 и живой захват параметров DSP</string>
     <string name="diag_dolby_version">Версия DAX</string>
     <string name="diag_dolby_hal">HAL-сервис</string>
     <string name="diag_dolby_source">Слой XML</string>
@@ -468,7 +371,6 @@
     <string name="diag_tee_running">Захват param.tee…</string>
     <string name="diag_tee_params_found">Считано параметров DSP: %1$d</string>
     <string name="diag_tee_show_raw">Сырые строки</string>
-    <string name="diag_source_af">AudioFlinger</string>
     <string name="diag_source_tinymix">tinymix</string>
     <string name="diag_source_dolby_xml">Dolby XML</string>
     <string name="diag_search_hint">Поиск по дампу…</string>
@@ -477,43 +379,34 @@
 
     <!-- Settings Screen -->
     <string name="settings_theme_studio_title">Студия тем</string>
-    <string name="settings_theme_studio_subtitle">Выберите визуальный стиль и цветовую палитру приложения</string>
-    <string name="theme_preset_midnight_coral">Midnight Coral</string>
+    <string name="theme_preset_midnight_coral">Ночной коралл</string>
     <string name="theme_preset_midnight_coral_sub">Фирменный коралл</string>
-    <string name="theme_preset_monet">Monet</string>
+    <string name="theme_preset_monet">Системная палитра</string>
     <string name="theme_preset_monet_sub">Цвета обоев</string>
-    <string name="theme_preset_warm_tube">Warm Tube</string>
+    <string name="theme_preset_warm_tube">Тёплая лампа</string>
     <string name="theme_preset_warm_tube_sub">Ламповый Hi-Fi</string>
-    <string name="theme_preset_studio_mono">Studio Mono</string>
+    <string name="theme_preset_studio_mono">Студийный моно</string>
     <string name="theme_preset_studio_mono_sub">Строгий графит</string>
-    <string name="theme_preset_emerald_matcha">Matcha</string>
+    <string name="theme_preset_emerald_matcha">Матча</string>
     <string name="theme_preset_emerald_matcha_sub">Мягкий изумруд</string>
-    <string name="theme_preset_velvet_rose">Velvet Rose</string>
+    <string name="theme_preset_velvet_rose">Бархатная роза</string>
     <string name="theme_preset_velvet_rose_sub">Ягодный экспрессив</string>
     <string name="settings_appearance_title">Экран и отклик</string>
-    <string name="settings_appearance_subtitle">Темы Material 3 Expressive, палитры и частота обновления</string>
-    <string name="settings_theme_label">Тема оформления</string>
     <string name="settings_theme_system">Система</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>
     <string name="settings_theme_oled">OLED</string>
-    <string name="settings_monet_title">Динамические цвета (Monet)</string>
-    <string name="settings_monet_desc">Подстраивать палитру под обои; при отключении используется фирменная тема Midnight Coral.</string>
     <string name="settings_language_label">Язык интерфейса</string>
-    <string name="settings_about_subtitle">Нативное перерождение root-модуля NLSound с бэкапами и студией Dolby Atmos</string>
     <string name="settings_haptics_title">Тактильный отклик</string>
     <string name="settings_haptics_desc">Мягкие отсечки при движении ползунков и нажатии кнопок.</string>
     <string name="settings_safety_title">Безопасность и расширенные функции</string>
-    <string name="settings_safety_subtitle">Единый режим для системного звука и Dolby Atmos</string>
-    <string name="settings_safety_subtitle_no_dolby">Расширенные параметры и пределы безопасности системного звука</string>
     <string name="settings_expert_title">Режим эксперта</string>
-    <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор ELF-пропсов.</string>
+    <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор системных свойств.</string>
     <string name="settings_expert_desc_no_dolby">Снимает программные лимиты усиления RX/TX и открывает расширенные параметры диагностики.</string>
     <string name="settings_expert_dialog_title">Включить режим эксперта?</string>
     <string name="settings_expert_dialog_body">Режим эксперта убирает программные ограничения цифрового усиления и открывает пороги Регулятора динамиков Dolby. Чрезмерные значения могут вызвать клиппинг или повреждение динамиков.</string>
     <string name="settings_expert_enable">Разблокировать</string>
     <string name="settings_dolby_title">Движок Dolby Atmos</string>
-    <string name="settings_dolby_subtitle">Предпросмотр, автосохранение и автовыбор маршрута</string>
     <string name="settings_dax_live_preview">Предпросмотр в реальном времени</string>
     <string name="settings_dax_live_preview_desc">Отправлять изменения в Dolby AudioEffect мгновенно при движении ползунков.</string>
     <string name="settings_dax_auto_persist">Автосохранение в nlsound_engine</string>
@@ -529,20 +422,15 @@
     <string name="settings_more_title">Восстановление и информация</string>
 
     <!-- Recovery Center & History -->
-    <string name="recovery_center_title">Центр восстановления</string>
-    <string name="recovery_center_subtitle">SHA-256 бэкапы, журнал транзакций и полный откат в сток</string>
-    <string name="recovery_backups_title">Защищённые бэкапы</string>
     <string name="recovery_backup_path">Каталог хранения</string>
-    <string name="recovery_stock_files">Сохранено оригиналов</string>
     <string name="recovery_snapshots_count">Снимков перед патчем</string>
-    <string name="recovery_dolby_golden">Золотой OEM-сток Dolby</string>
     <string name="recovery_reset_section_title">Обслуживание, сброс и перезагрузка</string>
     <string name="recovery_reset_section_desc">Пересоберите активные твики с нуля после обновления приложения (1 перезагрузка), сбросьте только Dolby Atmos или полностью верните прошивку к заводскому состоянию.</string>
     <string name="recovery_reapply_all_title">Переприменить все твики с нуля?</string>
     <string name="recovery_reapply_all_confirm">Все активные системные твики (%1$d) будут собраны заново из чистых стоковых бэкапов, устаревшие оверлеи и лишние параметры будут удалены, а скрипты модуля пересозданы. Настройки Dolby Atmos сохранятся. После этого потребуется всего одна перезагрузка.</string>
     <string name="recovery_reapply_all_action">Переприменить твики с нуля</string>
     <string name="recovery_clear_dolby_title">Сбросить только Dolby Atmos?</string>
-    <string name="recovery_clear_dolby_confirm">Удалит модифицированный dax-default.xml и пропсы Dolby из nlsound_engine, не затрагивая системные аудио-твики.</string>
+    <string name="recovery_clear_dolby_confirm">Удалит модифицированный dax-default.xml и свойства Dolby из nlsound_engine, не затрагивая системные аудио-твики.</string>
     <string name="recovery_clear_dolby_action">Сбросить только Dolby</string>
     <string name="recovery_full_stock_title">Полный откат в сток?</string>
     <string name="recovery_full_stock_confirm">Удалит все оверлеи системного звука и Dolby Atmos, пользовательские свойства, ALSA-правила и вернёт отключённые пакеты. После отката рекомендуется перезагрузка.</string>
@@ -550,10 +438,7 @@
     <string name="recovery_reboot_title">Перезагрузить устройство?</string>
     <string name="recovery_reboot_confirm">Немедленно перезагрузит систему для перемонтирования модулей Magisk/KernelSU.</string>
     <string name="recovery_reboot_action">Перезагрузка</string>
-    <string name="recovery_history_title">Журнал транзакций</string>
-    <string name="recovery_history_subtitle">Записей: %1$d (нажмите на запись для просмотра diff)</string>
     <string name="recovery_history_empty">История транзакций пока пуста.</string>
-    <string name="recovery_tx_counts">Файлов: %1$d · Пропсов: %2$d · Runtime: %3$d</string>
     <string name="recovery_undo_tx_title">Отменить транзакцию?</string>
     <string name="recovery_undo_tx_confirm">Вернёт конфигурацию к состоянию до «%1$s».</string>
     <string name="recovery_undo_tx_action">Отменить</string>
@@ -562,30 +447,42 @@
     <string name="recovery_restore_tx_action">Восстановить</string>
     <string name="tx_trigger_manual">Вручную</string>
     <string name="tx_trigger_preset">Пресет</string>
-    <string name="tx_trigger_import">Импорт</string>
     <string name="tx_trigger_rollback">Откат</string>
     <string name="tx_trigger_stock">Сброс в сток</string>
     <string name="tx_trigger_usb_tile">Плитка USB-мик.</string>
-    <string name="tx_trigger_dolby">Dolby Atmos</string>
 
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">Проверка изменений</string>
-    <string name="plan_review_summary">Файлов: %1$d · Пропсов: %2$d · Runtime: %3$d</string>
+    <string name="plan_summary_files">Файлов: %1$d</string>
+    <string name="plan_summary_props">Свойств: %1$d</string>
+    <string name="plan_summary_alsa">ALSA/sysfs: %1$d</string>
+    <string name="plan_file_batch_more">и ещё %1$d идентичных</string>
+    <string name="plan_file_batch_count">×%1$d</string>
     <string name="plan_reboot_needed">Нужна перезагрузка</string>
     <string name="plan_section_props">Системные свойства (%1$d)</string>
+    <string name="prop_truth_scanning">Проверка параметров…</string>
+    <string name="plan_prop_module_override">Модуль: %1$s</string>
+    <string name="plan_props_skipped_inactive">Скрыто неактивных: %1$d</string>
+    <string name="plan_prop_origin_default">по умолчанию</string>
+    <string name="prop_group_volume_steps">Шаги громкости</string>
+    <string name="prop_group_limiters_drc">Лимитеры и DRC</string>
+    <string name="prop_group_safe_vol_aac">Безопасная громкость и AAC</string>
+    <string name="prop_group_resampler">Звуковой движок</string>
+    <string name="prop_group_aaudio">AAudio</string>
+    <string name="prop_group_hifi_path">Прямой тракт</string>
+    <string name="prop_group_bluetooth">Bluetooth</string>
+    <string name="prop_group_spatializer">Пространственный звук</string>
+    <string name="prop_group_oem_dsp">Системные эффекты</string>
+    <string name="prop_group_disable_all">Обход эффектов</string>
     <string name="plan_section_runtime">ALSA и sysfs (%1$d)</string>
     <string name="plan_section_packages">Пакеты (%1$d)</string>
     <string name="plan_hot_restart_title">Горячий перезапуск Audio HAL</string>
     <string name="plan_hot_restart_desc">Сразу перезапустить audioserver после применения, чтобы изменения вступили в силу без перезагрузки.</string>
-    <string name="backup_confirm_title">Бэкап с проверкой SHA-256</string>
-    <string name="backup_confirm_body">Перед изменением NLSound сохранит %1$d оригинальных системных файлов с проверкой контрольных сумм SHA-256 во внутреннюю память.</string>
-    <string name="backup_confirm_action">Сохранить и применить</string>
 
     <!-- About Screen -->
     <string name="about_title">О приложении</string>
     <string name="about_tagline">Логичное перерождение open-source модуля NLSound в полноценное Android-приложение: живой аппаратный тюнинг звука, снятие DSP-лимитеров, студия Dolby Atmos DAX3 и безопасный откат без прошивки ZIP.</string>
     <string name="about_lineage_section">От модуля к приложению</string>
-    <string name="about_lineage_subtitle">Наследие open-source проекта NLSound</string>
     <string name="about_lineage_desc">Создано как современная эволюция системного аудиомодуля NLSound от Briclyaz для Magisk, KernelSU и APatch. Вместо статичных ZIP-архивов и меню в рекавери приложение анализирует конкретное железо устройства и применяет патчи прозрачно, с diff-предпросмотром и защитой оригиналов.</string>
     <string name="about_lineage_point_1">Снятие программных и DSP-лимитеров, разблокировка суббаса до 4 Гц и точная настройка регистров кодека и SmartPA.</string>
     <string name="about_lineage_point_2">Расширение шагов громкости до 100, независимое усиление динамиков и наушников и точная регулировка чувствительности микрофона (DEC).</string>
@@ -593,8 +490,7 @@
     <string name="about_open_module_github">Исходный модуль NLSound</string>
     <string name="about_open_app_github">GitHub приложения</string>
     <string name="about_daxtune_section">Движок Dolby Atmos (DaxTune)</string>
-    <string name="about_daxtune_license">Интегрировано с разрешения автора · GNU GPL-3.0</string>
-    <string name="about_daxtune_desc">В NLSound 2.0 целиком встроен движок Dolby Atmos DAX3, 77-полосный гибридный QMF параметрический эквалайзер, lossless XML-патчер, ELF-верификатор пропсов и живой транспорт AudioEffect из проекта DaxTune от соразработчика pohorg43.</string>
+    <string name="about_daxtune_desc">В NLSound 2.0 целиком встроен движок Dolby Atmos DAX3, 77-полосный гибридный QMF параметрический эквалайзер, lossless XML-патчер, ELF-верификатор свойств и живой транспорт AudioEffect из проекта DaxTune от соразработчика pohorg43.</string>
     <string name="about_open_daxtune_github">Открыть DaxTune на GitHub</string>
     <string name="about_links_title">Исходный код и сообщество</string>
 
@@ -602,12 +498,9 @@
     <string name="tile_usb_mic_label">Микрофон USB-ЦАП</string>
     <string name="tile_usb_mic_phone">Мик. телефона</string>
     <string name="tile_usb_mic_headset">USB-микрофон</string>
-    <string name="tile_dolby_label">Dolby Atmos</string>
-    <string name="tile_dolby_bypassed">Обход (выкл)</string>
     <string name="tile_dolby_unavailable">Недоступен</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_preset_staged">Пресет подготовлен — проверьте diff и примените</string>
     <string name="msg_applied_success">Изменения успешно применены</string>
     <string name="msg_applied_reboot_recommended">Изменения применены — рекомендуется перезагрузка</string>
     <string name="msg_reapply_done_reboot">Все твики пересобраны с нуля из стока — перезагрузите устройство один раз</string>
@@ -625,8 +518,6 @@
     <string name="msg_profile_invalid">Не удалось прочитать JSON системного профиля</string>
 
     <!-- Live Per-Tweak Compliance Audit -->
-    <string name="compliance_summary_title">Аудит системы</string>
-    <string name="compliance_summary_counts">Выполнено: %1$d · Частично: %2$d · Рекомендуется: %3$d</string>
     <string name="compliance_action_reset_stock">Сбросить в сток</string>
     <string name="compliance_badge_done_rom">Выполнено в прошивке</string>
     <string name="compliance_badge_done_nlsound">Активно (NLSound)</string>
@@ -634,30 +525,22 @@
     <string name="compliance_progress_label">Выполнено %1$d из %2$d (%3$d%%)</string>
     <string name="compliance_recommended_single">Не применено · Рекомендуется к установке</string>
     <string name="compliance_recommended_multi">Не применено · 0 из %1$d параметров</string>
-    <string name="compliance_stock_format_summary">В прошивке доступны: %1$s · до %2$s</string>
 
     <!-- Integrity Guard & Self-Healing -->
     <string name="tx_trigger_integrity_repair">Восстановление</string>
     <string name="tx_trigger_ota_rebase">Перебазирование OTA</string>
     <string name="tx_trigger_clean_reapply">Переприменение с нуля</string>
     <string name="settings_integrity_notif_title">Уведомления о целостности</string>
-    <string name="settings_integrity_notif_desc">Сообщать после перезагрузки, если сторонний аудио-модуль изменил конфиги или пропсы NLSound.</string>
+    <string name="settings_integrity_notif_desc">Сообщать после перезагрузки, если сторонний аудио-модуль изменил конфиги или свойства NLSound.</string>
     <string name="integrity_notif_channel_name">Контроль целостности конфигов</string>
     <string name="integrity_notif_channel_desc">Уведомления при вмешательстве сторонних аудио-модулей в файлы и свойства NLSound.</string>
     <string name="integrity_notif_title">Обнаружено вмешательство в NLSound</string>
-    <string name="integrity_notif_body_count">Найдено расхождений в файлах или пропсах NLSound: %1$d. Нажмите, чтобы проверить и исправить.</string>
+    <string name="integrity_notif_body_count">Найдено расхождений в файлах или свойствах NLSound: %1$d. Нажмите, чтобы проверить и исправить.</string>
     <string name="integrity_notif_body_generic">Сторонний аудио-модуль изменил конфигурацию NLSound. Нажмите для проверки и восстановления.</string>
     <string name="integrity_banner_title_tampered">Обнаружено вмешательство в конфиги</string>
     <string name="integrity_banner_title_aml">Активен AML (Audio Modification Library)</string>
     <string name="integrity_banner_title_ota">Обнаружено обновление прошивки (OTA)</string>
     <string name="integrity_banner_title_legacy">Конфликт со старым модулем</string>
-    <string name="integrity_banner_desc_tampered">Зафиксированы сторонние изменения в файлах или системных свойствах NLSound.</string>
-    <string name="integrity_banner_desc_culprit">Модуль %1$s затронул %2$d элемент(ов). Нажмите, чтобы посмотреть детали или исправить.</string>
-    <string name="integrity_banner_desc_generic">Затронуто файлов: %1$d, пропсов: %2$d. Нажмите для проверки или исправления в 1 клик.</string>
-    <string name="integrity_banner_desc_aml">AML добавил skip_mount в nlsound_engine и слил оверлеи в свой модуль. Можно вернуть контроль NLSound или игнорировать.</string>
-    <string name="integrity_banner_desc_ota">Прошивка обновилась. Обновите стоковую базу и пересоберите твики NLSound под новый ROM.</string>
-    <string name="integrity_action_details">Подробнее</string>
-    <string name="integrity_action_repair_short">Исправить</string>
     <string name="integrity_action_rebase_short">Пересобрать</string>
     <string name="integrity_action_repair_now">Восстановить NLSound</string>
     <string name="integrity_action_rebase_ota">Обновить сток и пересобрать</string>
@@ -668,7 +551,7 @@
     <string name="integrity_sheet_title">Целостность и исправление</string>
     <string name="integrity_sheet_title_aml">Объединение через AML</string>
     <string name="integrity_sheet_title_ota">Перебазирование после OTA</string>
-    <string name="integrity_sheet_counts">Файлов: %1$d · Пропсов: %2$d · Всего: %3$d</string>
+    <string name="integrity_sheet_counts">Файлов: %1$d · Свойств: %2$d · Всего: %3$d</string>
     <string name="integrity_aml_explain">Audio Modification Library (AML) поставил skip_mount на nlsound_engine и перенёс конфиги в свой модуль. Вы можете вернуть прямое управление NLSound или игнорировать текущее состояние.</string>
     <string name="integrity_ota_explain">После снятия стоковых бэкапов изменилась подпись прошивки. Перебазирование обновит чистые OEM-оригиналы и заново соберёт ваши активные твики под новую версию ОС.</string>
     <string name="integrity_culprits_header">Затронувшие модули</string>
@@ -676,7 +559,7 @@
     <string name="integrity_strategy_disable">Отключить модуль</string>
     <string name="integrity_strategy_force">Оставить + приоритет</string>
     <string name="integrity_strategy_disable_desc">Аккуратно отключает конфликтующий модуль и восстанавливает nlsound_engine. Рекомендуется для стабильности.</string>
-    <string name="integrity_strategy_force_desc">Оставляет сторонний модуль включённым, но при загрузке форсирует файлы и пропсы NLSound (под защитой Watchdog).</string>
+    <string name="integrity_strategy_force_desc">Оставляет сторонний модуль включённым, но при загрузке форсирует файлы и свойства NLSound (под защитой Watchdog).</string>
     <string name="integrity_kind_disabled">Отключён</string>
     <string name="integrity_kind_removed">Удалён</string>
     <string name="integrity_kind_mod_edited">Изменён</string>
@@ -690,14 +573,9 @@
     <string name="integrity_badge_ota">OTA</string>
     <string name="integrity_badge_legacy">LEGACY</string>
     <string name="integrity_badge_tampered">ТРЕВОГА</string>
-    <string name="integrity_card_title">Контроль целостности</string>
-    <string name="integrity_status_ok">В норме</string>
-    <string name="integrity_status_idle">Сток (ожидание)</string>
-    <string name="integrity_status_pending_reboot">Ждёт ребут</string>
     <string name="integrity_active_issues_label">Активных проблем</string>
     <string name="integrity_ignored_count_label">Игнорируемых записей</string>
-    <string name="integrity_force_priority_label">Приоритет при загрузке</string>
-    <string name="integrity_msg_healthy">Все файлы и пропсы NLSound соответствуют эталону</string>
+    <string name="integrity_msg_healthy">Все файлы и свойства NLSound соответствуют эталону</string>
     <string name="integrity_msg_issues_found">Обнаружено вмешательство в конфиги — откройте «Подробнее» для исправления</string>
     <string name="integrity_msg_repaired_ok">Конфигурация NLSound успешно восстановлена</string>
     <string name="integrity_msg_repaired_reboot">NLSound восстановлен — рекомендуется перезагрузка</string>
@@ -705,7 +583,6 @@
     <string name="integrity_msg_ignored">Текущее состояние добавлено в исключения (тревога вернётся при новом изменении)</string>
     <string name="integrity_msg_ignores_cleared">Список игнорируемых исключений очищен</string>
     <string name="diag_other_audio_mods_title">Другие аудио-модули</string>
-    <string name="diag_other_audio_mods_subtitle">Активные модули, не конфликтующие с текущими твиками NLSound</string>
 
     <!-- M3 Expressive User-Friendly Redesign -->
     <string name="action_back">Назад</string>
@@ -789,7 +666,6 @@
     <string name="recovery_stat_none">Нет</string>
     <string name="recovery_expert_details_title">Технические детали бэкапа</string>
     <string name="recovery_timeline_title">Точки восстановления</string>
-    <string name="recovery_timeline_subtitle">Нажмите на любую точку, чтобы отменить изменения или вернуться к ней</string>
     <string name="recovery_timeline_show_all">Показать все (%1$d)</string>
     <string name="recovery_timeline_show_less">Свернуть</string>
     <string name="recovery_show_tech_details">Технические детали</string>
@@ -820,17 +696,10 @@
     <string name="plan_action_retry">Повторить</string>
     <string name="plan_val_on">Вкл</string>
     <string name="plan_val_off">Выкл</string>
-    <string name="plan_reboot_friendly_hint">Для полного эффекта потребуется быстрая перезагрузка телефона</string>
-    <string name="backup_confirm_friendly_title">Сохраняем оригинал звука</string>
-    <string name="backup_confirm_friendly_body">Перед изменениями мы сохраним %1$d заводских файлов, чтобы вы всегда могли вернуть исходный звук в одно нажатие.</string>
-    <string name="backup_confirm_files_toggle">Посмотреть сохраняемые файлы (%1$d)</string>
-    <string name="backup_confirm_progress_friendly">Сохраняем %1$d из %2$d…</string>
   <string name="settings_predictive_back">Жест назад</string>
   <string name="settings_predictive_back_style">Стиль анимации</string>
   <string name="predictive_back_style_coloros">ColorOS</string>
   <string name="predictive_back_style_material3">Material 3</string>
-  <string name="settings_predictive_back_scrim">Затемнение фона</string>
-  <string name="settings_predictive_back_scrim_desc">Показывать затемнение за уходящим экраном.</string>
   <string name="settings_predictive_back_full_screen_swipe">Свайп между разделами</string>
   <string name="settings_predictive_back_full_screen_swipe_desc">Переключать соседние разделы свайпом по экрану.</string>
     <string name="tweak_inspect_status_active">Применён в системе</string>
@@ -865,4 +734,21 @@
     <string name="onboarding_ready_subtitle">Железо проверено, можно безопасно приступать к настройке звука.</string>
     <string name="settings_onboarding_title">Мастер настройки</string>
     <string name="settings_onboarding_subtitle">Повторно открыть выбор языка, проверку железа и темы</string>
+    <string name="lang_subtitle_ru">Русский</string>
+    <string name="lang_subtitle_en">Английский</string>
+    <string name="lang_subtitle_zh">Китайский (упр.)</string>
+    <string name="plan_pkg_disable">Отключить</string>
+    <string name="plan_pkg_enable">Включить</string>
+    <string name="diag_status_err">ERR</string>
+    <string name="diag_raw_dump_clip_label">Сырой дамп NLSound</string>
+    <string name="diag_source_nlsound_overlay">Единый модуль NLSound</string>
+    <string name="diag_source_oem_stock">Заводской конфиг (OEM)</string>
+    <string name="diag_source_bind_mount">Bind Mount (%1$s)</string>
+    <string name="diag_source_overlayfs">OverlayFS (%1$s)</string>
+    <string name="diag_source_hidden_mount">Скрытая подмена</string>
+    <string name="about_lineage_title">От модуля NLSound к приложению</string>
+    <string name="backup_error_generic">Не удалось создать резервную копию</string>
+    <string name="pipeline_verdict_direct_alsa">Прямой ALSA</string>
+    <string name="pipeline_stage_direct_alsa">ALSA (в обход AudioFlinger)</string>
+    <string name="diag_af_bypassed_direct_alsa">AudioFlinger не задействован — активен прямой вывод ALSA</string>
 </resources>

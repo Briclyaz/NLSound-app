@@ -1,5 +1,6 @@
 package com.nlsound.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -92,6 +93,12 @@ fun DolbyTuningContent(
     var subTab by rememberSaveable { mutableStateOf(DolbySubTab.REMOTE) }
     val subTabStates = rememberSaveableStateHolder()
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val haptics = rememberAppHaptics()
+
+    BackHandler(enabled = subTab != DolbySubTab.REMOTE) {
+        haptics.click()
+        subTab = DolbySubTab.REMOTE
+    }
 
     val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
@@ -149,10 +156,10 @@ fun DolbyTuningContent(
                 )
             }
 
-            // 3 DaxTune subtabs: Пульт | DSP Тюнер | Пресеты
+            // 3 DaxTune subtabs: Dolby | DSP Тюнер | Пресеты
             SegmentedPillBar(
                 options = listOf(
-                    stringResource(R.string.dax_subtab_remote),
+                    stringResource(R.string.nav_dolby),
                     stringResource(R.string.dax_subtab_dsp),
                     stringResource(R.string.dax_subtab_presets),
                 ),
@@ -421,7 +428,7 @@ private fun DolbyIssueRow(issue: DolbyHealthIssue) {
 
 @Composable
 internal fun localizedRouteLabel(kind: AudioRouteKind): String = when (kind) {
-    AudioRouteKind.SPEAKER -> stringResource(R.string.dax_route_speaker)
+    AudioRouteKind.SPEAKER -> stringResource(R.string.pipeline_out_speaker)
     AudioRouteKind.WIRED_HEADPHONES -> stringResource(R.string.dax_route_wired)
     AudioRouteKind.USB_AUDIO -> stringResource(R.string.dax_route_usb)
     AudioRouteKind.BLUETOOTH_A2DP -> stringResource(R.string.dax_route_bt_a2dp)
@@ -437,8 +444,8 @@ internal fun localizedQuickToggleLabel(id: QuickToggleId): String = when (id) {
     QuickToggleId.GEQ -> "GEQ"
     QuickToggleId.PEQ -> "PEQ"
     QuickToggleId.IEQ -> "IEQ"
-    QuickToggleId.OPTIMIZER -> stringResource(R.string.dax_qt_optimizer)
-    QuickToggleId.VIRTUAL_BASS -> stringResource(R.string.dax_qt_virtual_bass)
+    QuickToggleId.OPTIMIZER -> stringResource(R.string.dsp_tuner_audio_optimizer)
+    QuickToggleId.VIRTUAL_BASS -> stringResource(R.string.dsp_vb_title)
     QuickToggleId.SURROUND_DECODER -> stringResource(R.string.dax_qt_surround_decoder)
     QuickToggleId.BASS_MBDRC -> stringResource(R.string.dax_qt_bass_mbdrc)
     QuickToggleId.VOLUME_MODELER -> stringResource(R.string.dax_qt_volume_modeler)
@@ -660,7 +667,7 @@ private fun DolbyRemoteSubScreen(
         // 4. Base XML Layer Card
         ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = stringResource(R.string.dax_base_layer_title),
+                text = stringResource(R.string.diag_dolby_source),
                 style = MaterialTheme.typography.titleMedium,
                 color = cs.onSurface,
             )
@@ -679,11 +686,11 @@ private fun DolbyRemoteSubScreen(
             }
             if (env != null) {
                 KeyValueMonoRow(
-                    label = stringResource(R.string.dax_source_label),
+                    label = stringResource(R.string.diag_dolby_source),
                     value = env.externalMod.moduleId.ifBlank { env.externalMod.sourceType.name },
                 )
                 KeyValueMonoRow(
-                    label = stringResource(R.string.dax_xml_path_label),
+                    label = stringResource(R.string.diag_dolby_xml),
                     value = env.activeXmlPath.substringAfterLast('/'),
                 )
             }

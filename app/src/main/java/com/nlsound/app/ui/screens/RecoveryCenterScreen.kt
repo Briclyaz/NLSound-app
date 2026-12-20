@@ -94,8 +94,8 @@ fun RecoveryCenterScreen(
     onOpenIntegritySheet: () -> Unit,
     onClearIgnoredIntegrity: () -> Unit,
     onSetForcePriorityOnBoot: (Boolean) -> Unit,
-    onExportSystemProfile: (() -> Unit)? = null,
-    onImportSystemProfile: (() -> Unit)? = null,
+    onExportSystemProfile: () -> Unit,
+    onImportSystemProfile: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
@@ -403,7 +403,7 @@ fun RecoveryCenterScreen(
                                     .expressivePressScale(fixInteraction, enabled = !uiState.isRepairingIntegrity),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.integrity_action_repair_short),
+                                    text = stringResource(R.string.dax_health_open_system_tweaks),
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -415,92 +415,90 @@ fun RecoveryCenterScreen(
             }
 
             // 2. JSON System Profile Backup Card (Экспорт / Импорт)
-            if (onExportSystemProfile != null && onImportSystemProfile != null) {
-                item(key = "profile_json_backup") {
-                    ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.settings_profiles_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = stringResource(R.string.settings_profiles_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.secondaryText,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            item(key = "profile_json_backup") {
+                ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.settings_profiles_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(R.string.settings_profiles_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val exportInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onExportSystemProfile()
+                            },
+                            interactionSource = exportInteraction,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = cs.surfaceContainer,
+                                contentColor = cs.onSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .expressivePressScale(exportInteraction),
                         ) {
-                            val exportInteraction = remember { MutableInteractionSource() }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.click()
-                                    onExportSystemProfile()
-                                },
-                                interactionSource = exportInteraction,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, ext.cardBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = cs.surfaceContainer,
-                                    contentColor = cs.onSurface,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .expressivePressScale(exportInteraction),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Upload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.action_export),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Icon(
+                                imageVector = AppIcons.Upload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_export),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
 
-                            val importInteraction = remember { MutableInteractionSource() }
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.click()
-                                    onImportSystemProfile()
-                                },
-                                interactionSource = importInteraction,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, ext.cardBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = cs.surfaceContainer,
-                                    contentColor = cs.onSurface,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .expressivePressScale(importInteraction),
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.action_import),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                        val importInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onImportSystemProfile()
+                            },
+                            interactionSource = importInteraction,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = cs.surfaceContainer,
+                                contentColor = cs.onSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .expressivePressScale(importInteraction),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_import),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -617,11 +615,11 @@ fun RecoveryCenterScreen(
                                 val triggerLabel = when (tx.trigger) {
                                     TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
                                     TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
-                                    TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
+                                    TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.action_import)
                                     TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
                                     TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
                                     TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
-                                    TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
+                                    TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.dolby_title)
                                     TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
                                     TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
                                     TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)

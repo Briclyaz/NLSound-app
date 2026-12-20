@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -36,12 +35,10 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.tabularMono
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -162,12 +159,7 @@ fun TweakInspectorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusPill(
-                        text = stringResource(
-                            R.string.plan_review_summary,
-                            plan.fileChanges.size,
-                            plan.propChanges.size,
-                            plan.alsaChanges.size + plan.sysfsChanges.size,
-                        ),
+                        text = formatPlanSummary(plan),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         mono = true,
@@ -187,7 +179,10 @@ fun TweakInspectorSheet(
                         .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (totalChanges == 0) {
+                    val hasInactiveProps = plan.targetState.propDecisions.any {
+                        it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
+                    }
+                    if (totalChanges == 0 && !hasInactiveProps) {
                         item(key = "empty") {
                             Surface(
                                 shape = MaterialTheme.shapes.large,
@@ -205,144 +200,46 @@ fun TweakInspectorSheet(
                     }
 
                     if (plan.fileChanges.isNotEmpty()) {
-                        items(plan.fileChanges, key = { "insp_fc_${it.originalPath}" }) { fc ->
-                            val expanded = expandedFilePath == fc.originalPath || plan.fileChanges.size == 1
-                            Surface(
+                        val fileGroups = groupIdenticalFileChanges(plan.fileChanges)
+                        items(fileGroups, key = { "insp_fc_${it.groupKey}" }) { group ->
+                            val expanded = expandedFilePath == group.groupKey || fileGroups.size == 1
+                            PlanFileChangeGroupCard(
+                                group = group,
+                                expanded = expanded,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                showTapHint = true,
                                 onClick = {
                                     haptics.tick()
-                                    expandedFilePath = if (expandedFilePath == fc.originalPath) null else fc.originalPath
+                                    expandedFilePath = if (expandedFilePath == group.groupKey) null else group.groupKey
                                 },
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = fc.originalPath,
-                                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = if (expanded) 3 else 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        StatusPill(
-                                            text = fc.action,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            mono = true,
-                                        )
-                                    }
-                                    if (expanded && fc.unifiedDiff.isNotBlank()) {
-                                        ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 45)
-                                    } else if (fc.unifiedDiff.isNotBlank()) {
-                                        Text(
-                                            text = stringResource(R.string.tweak_inspect_tap_diff_hint),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
+                            )
                         }
                     }
 
-                    if (plan.propChanges.isNotEmpty()) {
+                    if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
                         item(key = "insp_props") {
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.plan_section_props, plan.propChanges.size),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    plan.propChanges.forEach { p ->
-                                        Text(
-                                            text = "${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            PlanPropChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
                         }
                     }
 
                     if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
                         item(key = "insp_runtime") {
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.plan_section_runtime, plan.alsaChanges.size + plan.sysfsChanges.size),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    plan.alsaChanges.forEach { a ->
-                                        Text(
-                                            text = "ALSA ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    plan.sysfsChanges.forEach { s ->
-                                        Text(
-                                            text = "sysfs ${s.path.substringAfterLast('/')}: ${s.beforeValue ?: "∅"} → ${s.afterValue ?: "∅"}",
-                                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            PlanRuntimeChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
                         }
                     }
 
                     if (plan.packageChanges.isNotEmpty()) {
                         item(key = "insp_pkgs") {
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.plan_section_packages, plan.packageChanges.size),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    plan.packageChanges.forEach { pkg ->
-                                        Text(
-                                            text = "${pkg.packageName}: ${if (pkg.disabledAfter) "DISABLE" else "ENABLE"}",
-                                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                            PlanPackageChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            )
                         }
                     }
                 }

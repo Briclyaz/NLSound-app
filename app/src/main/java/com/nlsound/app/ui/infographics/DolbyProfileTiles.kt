@@ -33,10 +33,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +58,7 @@ import com.daxtune.core.model.DaxProfile
 import com.daxtune.core.model.DaxTuning
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
+import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
 import com.nlsound.app.ui.components.expressive.expressivePressScale
@@ -178,7 +177,7 @@ fun DolbyRouteAndProfileSelector(
                         Text(detectedRouteLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SegmentedPillBar(
-                        options = listOf(stringResource(R.string.dax_endpoint_speaker), stringResource(R.string.dax_endpoint_headphone)),
+                        options = listOf(stringResource(R.string.pipeline_out_speaker), stringResource(R.string.dax_endpoint_headphone)),
                         selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
                         onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
                         height = 38.dp,
@@ -295,7 +294,7 @@ fun DolbyRouteAndProfileSelector(
     }
 
     if (showTuningSheet) {
-        val sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+        val sheetState = rememberDaxModalSheetState()
         DaxPredictiveModalSheet(
             onDismissRequest = { showTuningSheet = false },
             sheetState = sheetState,

@@ -35,15 +35,16 @@ val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() 
 android {
     namespace = "com.nlsound.app"
     compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
+        version = release(libs.versions.compileSdkMajor.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
         }
     }
+    buildToolsVersion = libs.versions.buildTools.get()
 
     defaultConfig {
         applicationId = "com.nlsound.app"
-        minSdk = 31
-        targetSdk = 36
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = ciVersionCode ?: 200
         versionName = ciVersionName ?: "2.0.0"
 
@@ -179,6 +180,24 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    constraints {
+        implementation(libs.androidx.annotation)
+        implementation(libs.androidx.annotation.experimental)
+        implementation(libs.androidx.autofill)
+        implementation(libs.androidx.concurrent.futures)
+        implementation(libs.androidx.customview.poolingcontainer)
+        implementation(libs.androidx.profileinstaller)
+        implementation(libs.androidx.sqlite)
+        implementation(libs.androidx.sqlite.framework)
+        implementation(libs.androidx.startup.runtime)
+        implementation(libs.androidx.tracing)
+        implementation(libs.androidx.versionedparcelable)
+        implementation(libs.androidx.window)
+        implementation(libs.androidx.window.core)
+        implementation(libs.jetbrains.annotations)
+        implementation(libs.jspecify)
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

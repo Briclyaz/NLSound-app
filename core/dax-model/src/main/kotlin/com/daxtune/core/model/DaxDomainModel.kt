@@ -1,5 +1,14 @@
 package com.daxtune.core.model
 
+/** Canonical Dolby DAX profile IDs shared across UI and Quick Settings tiles. */
+object DaxProfileIds {
+    const val DYNAMIC = 0
+    const val MOVIE = 1
+    const val MUSIC = 2
+    const val GAME = 3
+    const val VOICE = 4
+}
+
 /**
  * Canonical DSP Domain Model — independent of DAX3 / DAX2 / DS1 XML syntax.
  * UI, Compose Canvas charts, Diff/Presets, and Safety Validator operate exclusively on these models.
@@ -70,16 +79,25 @@ data class BassMbdrcBand(
             t2,
             t3,
             t4,
-            gainHighRaw.coerceIn(-2080, 480),
-            attackMs.coerceIn(1, 1000),
-            releaseMs.coerceIn(1, 1000),
-            postGainRaw.coerceIn(-2080, 480)
+            gainHighRaw.coerceIn(MIN_GAIN_RAW, MAX_GAIN_RAW),
+            attackMs.coerceIn(MIN_TIME_MS, MAX_TIME_MS),
+            releaseMs.coerceIn(MIN_TIME_MS, MAX_TIME_MS),
+            postGainRaw.coerceIn(MIN_GAIN_RAW, MAX_GAIN_RAW)
         )
     }
 
     companion object {
         const val BAND_COUNT = 8
         const val FIELDS_PER_BAND = 10
+        val BAND_FREQUENCIES_HZ: IntArray = intArrayOf(47, 141, 234, 328, 469, 656, 844, 1031)
+        const val MIN_THRESHOLD_RAW = -2080
+        const val UI_MIN_THRESHOLD_RAW = -1600
+        const val MAX_THRESHOLD_RAW = 0
+        const val MIN_GAIN_RAW = -2080
+        const val UI_MIN_GAIN_RAW = -480
+        const val MAX_GAIN_RAW = 480
+        const val MIN_TIME_MS = 1
+        const val MAX_TIME_MS = 1000
 
         fun parseAll(csv: String): List<BassMbdrcBand> {
             val vals = csv.split(",").mapNotNull { it.trim().toIntOrNull() }
@@ -129,16 +147,20 @@ data class RawParamEntry(
     val attributes: Map<String, String> = emptyMap()
 )
 
+private fun Map<String, RawParamEntry>.booleanParam(tag: String, default: Boolean): Boolean =
+    this[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+
+private fun Map<String, RawParamEntry>.intParam(tag: String, default: Int): Int =
+    this[tag]?.value?.toIntOrNull() ?: default
+
 data class ProfileEndpoint(
     val endpointId: String, // e.g. "speaker", "headphone", "other"
     val selectedIeqPresetId: Int?,
     val params: Map<String, RawParamEntry>
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 }
 
 data class DaxProfile(
@@ -149,11 +171,9 @@ data class DaxProfile(
     val endpoints: Map<String, ProfileEndpoint>,
     val selectedIeqPresetId: Int? = null
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 }
 
 data class DeviceTuningRef(
@@ -175,11 +195,9 @@ data class DaxTuning(
     /** Flattened mix_matrix ints from `<output-mode><mix_matrix><element value="..."/>` for live `dom`. */
     val outputMixMatrix: List<Int> = emptyList()
 ) {
-    fun getBool(tag: String, default: Boolean = false): Boolean =
-        params[tag]?.value?.let { it.equals("true", ignoreCase = true) || it == "1" } ?: default
+    fun getBool(tag: String, default: Boolean = false): Boolean = params.booleanParam(tag, default)
 
-    fun getInt(tag: String, default: Int = 0): Int =
-        params[tag]?.value?.toIntOrNull() ?: default
+    fun getInt(tag: String, default: Int = 0): Int = params.intParam(tag, default)
 
     fun getIntList(tag: String): List<Int> =
         params[tag]?.value?.split(",")?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
