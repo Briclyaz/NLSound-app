@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,8 +52,9 @@ import com.nlsound.app.R
 import com.daxtune.core.model.SemanticPatch
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.components.AdaptiveKeyValueRow
-import com.nlsound.app.ui.components.DaxPredictiveModalSheet
-import com.nlsound.app.ui.components.rememberDaxModalSheetState
+import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
+import com.nlsound.app.ui.components.AppAdaptiveDialog
+import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.DaxSectionCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -130,37 +132,29 @@ internal fun DolbyPresetsSubScreen(controller: DaxTuneStateHolder) {
     }
 
     if (showSaveDialog) {
-        AlertDialog(
-            onDismissRequest = { showSaveDialog = false },
-            shape = MaterialTheme.shapes.extraLarge,
-            title = { Text(stringResource(R.string.dax_preset_save_title), fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    state = presetNameState,
-                    label = { Text(stringResource(R.string.dax_preset_name_hint)) },
-                    shape = RoundedCornerShape(16.dp),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        AppAdaptiveDialog(
+            title = stringResource(R.string.dax_preset_save_title),
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = {
+                haptics.click()
+                controller.saveCurrentAsPreset(presetNameState.text.toString(), savedMsg)
+                presetNameState.setTextAndPlaceCursorAtEnd("")
+                showSaveDialog = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.click()
-                        controller.saveCurrentAsPreset(presetNameState.text.toString(), savedMsg)
-                        presetNameState.setTextAndPlaceCursorAtEnd("")
-                        showSaveDialog = false
-                    },
-                    shape = CircleShape
-                ) { Text(stringResource(R.string.action_save)) }
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = {
+                haptics.click()
+                showSaveDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    haptics.click()
-                    showSaveDialog = false
-                }) { Text(stringResource(R.string.action_cancel)) }
-            }
-        )
+        ) {
+            OutlinedTextField(
+                state = presetNameState,
+                label = { Text(stringResource(R.string.dax_preset_name_hint)) },
+                shape = RoundedCornerShape(16.dp),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     val toDelete = pendingDeleteName?.let { name -> controller.savedPresets.firstOrNull { it.name == name } }
@@ -169,22 +163,18 @@ internal fun DolbyPresetsSubScreen(controller: DaxTuneStateHolder) {
             haptics.click()
             pendingDeleteName = null
         }
-        AlertDialog(
-            onDismissRequest = cancelDelete,
-            shape = MaterialTheme.shapes.extraLarge,
-            title = {
-                Text(stringResource(R.string.dsp_preset_delete_title, toDelete.name), fontWeight = FontWeight.Bold)
+        AppAdaptiveDialog(
+            title = stringResource(R.string.dsp_preset_delete_title, toDelete.name),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                haptics.reset()
+                pendingDeleteName = null
+                controller.deletePreset(toDelete)
             },
-            confirmButton = {
-                Button(onClick = {
-                    haptics.reset()
-                    pendingDeleteName = null
-                    controller.deletePreset(toDelete)
-                }) { Text(stringResource(R.string.action_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = cancelDelete) { Text(stringResource(R.string.action_cancel)) }
-            }
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = cancelDelete,
+            icon = AppIcons.Delete,
+            isDestructive = true,
         )
     }
 
@@ -403,8 +393,7 @@ private fun SavedPresetsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                controller.savedPresets.forEachIndexed { i, p ->
-                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                controller.savedPresets.forEachIndexed { _, p ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -478,10 +467,8 @@ private fun PresetImportSheet(
 ) {
     val haptics = rememberAppHaptics()
     val jsonInput = textState.text.toString()
-    val sheetState = rememberDaxModalSheetState()
-    DaxPredictiveModalSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    AppAdaptiveBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         Column(
             modifier = Modifier
@@ -539,10 +526,8 @@ private fun PresetExportSheet(
     onCopyJson: () -> Unit,
     onSaveFile: () -> Unit
 ) {
-    val sheetState = rememberDaxModalSheetState()
-    DaxPredictiveModalSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    AppAdaptiveBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         Column(
             modifier = Modifier
@@ -605,10 +590,8 @@ private fun PresetImportCompatSheet(
     onConfirmImport: () -> Unit
 ) {
     val compatible = patch.isSchemaCompatible()
-    val sheetState = rememberDaxModalSheetState()
-    DaxPredictiveModalSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    AppAdaptiveBottomSheet(
+        onDismissRequest = onDismiss
     ) {
         Column(
             modifier = Modifier
@@ -668,24 +651,23 @@ private fun PresetCompatibilitySummaryCard(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdaptiveKeyValueRow(
                     label = stringResource(R.string.dsp_preset_meta_params),
                     value = patch.entries.size.toString(),
                     monoValue = true,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AdaptiveKeyValueRow(
                     label = stringResource(R.string.diag_device_name),
                     value = patch.deviceModel.ifBlank { "—" },
                     valueColor = if (!deviceMatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     monoValue = true,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AdaptiveKeyValueRow(
                     label = stringResource(R.string.diag_dolby_version),
                     value = patch.daxVersion.ifBlank { "—" },
@@ -698,8 +680,9 @@ private fun PresetCompatibilitySummaryCard(
 
         if (!schemaOk) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -717,8 +700,9 @@ private fun PresetCompatibilitySummaryCard(
                 else -> R.string.dsp_preset_compat_warn_dax
             }
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -730,8 +714,9 @@ private fun PresetCompatibilitySummaryCard(
             }
         } else if (showPositiveMatchBanner && deviceKnown && daxKnown) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(

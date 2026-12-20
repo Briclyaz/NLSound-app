@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -57,6 +56,7 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.StatusBadge
@@ -89,11 +89,6 @@ fun DolbyTuningContent(
     val subTabStates = rememberSaveableStateHolder()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val haptics = rememberAppHaptics()
-
-    BackHandler(enabled = subTab != DolbySubTab.REMOTE) {
-        haptics.click()
-        subTab = DolbySubTab.REMOTE
-    }
 
     val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
@@ -181,18 +176,13 @@ fun DolbyTuningContent(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            val motion = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = subTab,
-                transitionSpec = {
-                    expressiveSubTabTransition(
-                        targetState.ordinal - initialState.ordinal,
-                        motion,
-                        animationsEnabled,
-                    )
-                },
+            PredictiveBackDrillHost(
+                current = subTab,
+                canGoBack = subTab != DolbySubTab.REMOTE,
+                backTarget = DolbySubTab.REMOTE,
+                onBackCommit = { subTab = DolbySubTab.REMOTE },
+                isForward = { from, to -> to.ordinal >= from.ordinal },
                 modifier = Modifier.weight(1f),
-                label = "dolbySubTabTransition",
             ) { activeSub ->
                 subTabStates.SaveableStateProvider(activeSub.name) {
                     when (activeSub) {

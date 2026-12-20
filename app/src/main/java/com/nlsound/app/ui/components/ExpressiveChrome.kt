@@ -108,7 +108,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.theme.LocalStatusPalette
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 
@@ -618,64 +621,6 @@ fun segmentedItemShape(position: SegmentedPosition): RoundedCornerShape {
         SegmentedPosition.FIRST -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
         SegmentedPosition.MIDDLE -> RoundedCornerShape(inner)
         SegmentedPosition.LAST -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
-    }
-}
-
-@Composable
-fun ExpressiveSegmentedColumn(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val style = LocalSurfaceStyle.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(style.groupItemSpacing),
-        content = content,
-    )
-}
-
-@Composable
-fun ExpressiveSegmentedItem(
-    position: SegmentedPosition,
-    modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val style = LocalSurfaceStyle.current
-    val shape = segmentedItemShape(position)
-    val border = if (style.subtleOutlineAlpha > 0f) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.subtleOutlineAlpha))
-    } else {
-        null
-    }
-
-    if (onClick != null) {
-        val haptics = rememberAppHaptics()
-        Card(
-            onClick = {
-                haptics.click()
-                onClick()
-            },
-            modifier = modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = border,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
-    } else {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = border,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
     }
 }
 
@@ -1197,39 +1142,15 @@ fun BentoCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val style = LocalSurfaceStyle.current
-    val resolvedRadius = cornerRadius ?: style.cardCornerRadius
-    val shape = RoundedCornerShape(resolvedRadius)
-    val effectiveBorder: BorderStroke? = when {
-        borderColor != null -> BorderStroke(1.dp, borderColor)
-        style.subtleOutlineAlpha > 0f -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.subtleOutlineAlpha))
-        else -> null
-    }
-
-    if (onClick != null) {
-        val haptics = rememberAppHaptics()
-        Card(
-            onClick = {
-                haptics.click()
-                onClick()
-            },
-            modifier = modifier,
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = effectiveBorder,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
-    } else {
-        Card(
-            modifier = modifier,
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = effectiveBorder,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(contentPadding), content = content)
-        }
-    }
+    ExpressiveCard(
+        modifier = modifier,
+        containerColor = containerColor,
+        borderColor = borderColor ?: MaterialTheme.extendedColors.cardBorder,
+        cornerRadius = cornerRadius,
+        contentPadding = contentPadding,
+        onClick = onClick,
+        content = content,
+    )
 }
 
 @Composable
@@ -1241,35 +1162,14 @@ fun StatusPill(
     mono: Boolean = false,
     leadingIcon: ImageVector? = null,
 ) {
-    Surface(
+    StatusBadge(
+        text = text,
         modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = color,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-            Text(
-                text = text,
-                style = if (mono) MaterialTheme.typography.labelSmall.tabularMono() else MaterialTheme.typography.labelSmall,
-                color = color,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+        leadingIcon = leadingIcon,
+        mono = mono,
+        customContentColor = color,
+        customContainerColor = containerColor,
+    )
 }
 
 @Composable
@@ -1352,7 +1252,7 @@ fun ReadableDiffView(
 @Composable
 fun AppAdaptiveDialog(
     title: String,
-    text: String,
+    text: String = "",
     confirmLabel: String,
     onConfirm: () -> Unit,
     dismissLabel: String,
@@ -1362,6 +1262,7 @@ fun AppAdaptiveDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
         icon = icon?.let { vec ->
             {
                 Icon(
@@ -1371,8 +1272,8 @@ fun AppAdaptiveDialog(
                 )
             }
         },
-        title = { Text(title) },
-        text = { Text(text) },
+        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        text = text.takeIf { it.isNotBlank() }?.let { { Text(it) } },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
@@ -1385,6 +1286,53 @@ fun AppAdaptiveDialog(
             TextButton(onClick = onDismiss) {
                 Text(dismissLabel)
             }
+        },
+    )
+}
+
+@Composable
+fun AppAdaptiveDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    dismissLabel: String,
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    isDestructive: Boolean = false,
+    icon: ImageVector? = null,
+    content: @Composable () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        icon = icon?.let { vec ->
+            {
+                Icon(
+                    imageVector = vec,
+                    contentDescription = null,
+                    tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        text = content,
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = confirmEnabled,
+                shape = CircleShape,
+                colors = if (isDestructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(dismissLabel) }
         },
     )
 }

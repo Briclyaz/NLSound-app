@@ -54,9 +54,7 @@ fun rememberDaxModalSheetState(): SheetState =
  * zero without dismissing the sheet and without overshoot.
  *
  * Everything else stays native M3: scrim tap and drag settle through the sheet
- * state and call [onDismissRequest] directly, and button-driven closes should use
- * [rememberDaxSheetDismiss] so the sheet stays composed until its slide-down
- * finishes.
+ * state and call [onDismissRequest] directly.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

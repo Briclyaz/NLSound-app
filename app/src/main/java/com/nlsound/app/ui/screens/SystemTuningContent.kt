@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -77,6 +76,7 @@ import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveRollingLabel
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressive.BadgeTone
@@ -156,11 +156,6 @@ fun SystemTuningContent(
 
     var selectedCategory by rememberSaveable { mutableStateOf<SoundCategoryId?>(null) }
     var showUnavailable by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = selectedCategory != null) {
-        haptics.click()
-        selectedCategory = null
-    }
 
     fun isCheckAvailable(id: TweakCheckId): Boolean =
         complianceMap[id]?.state != TweakComplianceState.UNAVAILABLE
@@ -352,19 +347,15 @@ fun SystemTuningContent(
 
     AdaptiveContentContainer {
         Column(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = selectedCategory,
-                transitionSpec = {
-                    expressiveDrillTransition(
-                        forward = targetState != null,
-                        motionScheme = motion,
-                        animationsEnabled = animationsEnabled,
-                    )
-                },
+            PredictiveBackDrillHost(
+                current = selectedCategory,
+                canGoBack = selectedCategory != null,
+                backTarget = null,
+                onBackCommit = { selectedCategory = null },
+                isForward = { _, to -> to != null },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                label = "soundHubNav",
             ) { currentCat ->
                 if (currentCat == null) {
                     // === VISUAL CATEGORY HUB ===

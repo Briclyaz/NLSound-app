@@ -59,9 +59,9 @@ import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.BentoInfoTile
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
-import com.nlsound.app.ui.components.expressive.KeyValueMonoRow
 import com.nlsound.app.ui.components.expressive.SettingsActionRow
 import com.nlsound.app.ui.components.expressive.SettingsGroupCard
 import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
@@ -515,30 +515,82 @@ fun RecoveryCenterScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.recovery_expert_details_title),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = cs.onSurface,
                             )
                             StatusBadge(text = "SHA-256", tone = BadgeTone.SUCCESS, mono = true)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        KeyValueMonoRow(
-                            label = stringResource(R.string.recovery_backup_path),
-                            value = backup.displayRootPath,
-                            maxValueLines = 2,
-                        )
-                        KeyValueMonoRow(
-                            label = stringResource(R.string.recovery_snapshots_count),
-                            value = backup.snapshotCount.toString(),
-                        )
-                        KeyValueMonoRow(
-                            label = stringResource(R.string.integrity_active_issues_label),
-                            value = integrity.totalActiveIssueCount.toString(),
-                            valueColor = if (integrity.hasAlert) ext.statusError else ext.statusSuccess,
-                        )
-                        KeyValueMonoRow(
-                            label = stringResource(R.string.integrity_ignored_count_label),
-                            value = integrity.ignoredEntries.size.toString(),
-                        )
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.recovery_backup_path),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = backup.displayRootPath,
+                                        style = AppMonoTypography.small.copy(fontWeight = FontWeight.Medium),
+                                        color = cs.onSurface,
+                                        softWrap = true,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                BentoInfoTile(
+                                    label = stringResource(R.string.integrity_active_issues_label),
+                                    primary = integrity.totalActiveIssueCount.toString(),
+                                    primaryMono = true,
+                                    primaryColor = if (integrity.hasAlert) ext.statusError else ext.statusSuccess,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                BentoInfoTile(
+                                    label = stringResource(R.string.integrity_ignored_count_label),
+                                    primary = integrity.ignoredEntries.size.toString(),
+                                    primaryMono = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.recovery_snapshots_count),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = backup.snapshotCount.toString(),
+                                        style = AppMonoTypography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        color = cs.onSurface,
+                                    )
+                                }
+                            }
+                        }
                         if (integrity.ignoredEntries.isNotEmpty() || integrity.forcePriorityOnBoot) {
                             Spacer(Modifier.height(10.dp))
                             Row(
@@ -726,9 +778,6 @@ fun RecoveryCenterScreen(
                                             },
                                         ) {
                                             Column(modifier = Modifier.padding(top = 8.dp)) {
-                                                HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
-                                                Spacer(Modifier.height(8.dp))
-
                                                 if (secondaryTag != null) {
                                                     StatusBadge(text = secondaryTag, tone = BadgeTone.NEUTRAL)
                                                     Spacer(Modifier.height(6.dp))
@@ -940,8 +989,8 @@ private fun SafetyStatTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),

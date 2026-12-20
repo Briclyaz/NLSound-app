@@ -40,6 +40,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.theme.extendedColors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -324,7 +325,11 @@ fun StageRadarCanvas(
     val heightNodeLayout = remember(textMeasurer, heightShort, onTertiary) {
         textMeasurer.measure(heightShort, DaxTextStyles.monoLabelSmall.copy(color = onTertiary))
     }
-    val surroundNodeText = if (surroundColor.luminance() > 0.5f) Color(0xFF201304) else onPrimary
+    val surroundNodeText = if (surroundColor.luminance() > 0.5f) {
+        MaterialTheme.extendedColors.onChartRightChannel
+    } else {
+        onPrimary
+    }
     val surroundNodeLayout = remember(textMeasurer, surroundShort, surroundNodeText) {
         textMeasurer.measure(surroundShort, DaxTextStyles.monoLabelSmall.copy(color = surroundNodeText))
     }

@@ -368,58 +368,13 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_more_title))
                     SettingsGroupCard {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clickable {
-                                    haptics.click()
-                                    onOpenOnboarding()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(cs.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Sparkle,
-                                    contentDescription = null,
-                                    tint = cs.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_onboarding_title),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = cs.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(R.string.settings_onboarding_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.secondaryText,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Icon(
-                                imageVector = AppIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = ext.secondaryText,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_onboarding_title),
+                            subtitle = stringResource(R.string.settings_onboarding_subtitle),
+                            leadingIcon = AppIcons.Sparkle,
+                            showChevron = true,
+                            onClick = onOpenOnboarding,
+                        )
                         SettingsGroupDivider()
                         Row(
                             modifier = Modifier

@@ -326,6 +326,7 @@
     <string name="diag_tab_overview">Обзор тракта</string>
     <string name="diag_tab_raw_dump">Сырой дамп</string>
     <string name="diag_live_telemetry">Телеметрия аудиотракта</string>
+    <string name="diag_pipeline_title">Аудиотракт</string>
     <string name="diag_device_identity_title">Устройство и железо</string>
     <string name="diag_device_name">Устройство</string>
     <string name="diag_device_sku">Код модели (SKU)</string>
@@ -333,12 +334,16 @@
     <string name="diag_device_audio_hw">Аудиожелезо</string>
     <string name="diag_live_poll">Авто 3с</string>
     <string name="diag_export_pack">Архив логов</string>
-    <string name="diag_restart_audio">Перезапуск аудио</string>
+    <string name="diag_restart_audio">Перезапуск</string>
     <string name="diag_af_title">AudioFlinger и сверка</string>
     <string name="diag_af_unavailable">Дамп AudioFlinger недоступен или нет активных потоков вывода.</string>
     <string name="diag_af_hal_rate">Частота HAL</string>
     <string name="diag_af_hal_format">Формат HAL</string>
     <string name="diag_af_device">Маршрут вывода</string>
+    <string name="diag_af_output_stream">Поток вывода</string>
+    <string name="diag_af_route_short">Маршрут</string>
+    <string name="diag_af_effects_header">AudioEffects</string>
+    <string name="diag_af_effects_empty">Эффекты в тракте не обнаружены</string>
     <string name="diag_af_latency">Задержка / Микшер</string>
     <string name="diag_af_resampling_alert">Обнаружен ресемплинг: %1$d Гц → %2$d Гц</string>
     <string name="diag_alignment_title">Сверка с настройками</string>
@@ -349,7 +354,8 @@
     <string name="diag_active_effects_title">Активные AudioEffects (%1$d/%2$d)</string>
     <string name="diag_streams_title">Потоки ALSA / USB</string>
     <string name="diag_streams_empty">Активные потоки воспроизведения ALSA PCM не найдены.</string>
-    <string name="diag_bt_disconnected">Bluetooth-аудиоустройство не подключено.</string>
+    <string name="diag_bt_title">Bluetooth аудио</string>
+    <string name="diag_bt_disconnected">Устройства не подключены</string>
     <string name="diag_bt_codec">Кодек</string>
     <string name="diag_bt_rate">Частота</string>
     <string name="diag_bt_bits">Разрядность</string>
@@ -366,6 +372,7 @@
     <string name="diag_dolby_xml">Активный XML</string>
     <string name="diag_dolby_selinux">SELinux</string>
     <string name="diag_dolby_sqlite">База SQLite</string>
+    <string name="diag_dolby_tee_header">param.tee</string>
     <string name="diag_tee_run">Проверить param.tee</string>
     <string name="diag_tee_running">Захват param.tee…</string>
     <string name="diag_tee_params_found">Считано параметров DSP: %1$d</string>

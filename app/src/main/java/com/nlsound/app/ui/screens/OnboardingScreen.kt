@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -58,6 +57,7 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.ThemeStudioCard
@@ -89,11 +89,6 @@ fun OnboardingScreen(
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     var step by rememberSaveable { mutableIntStateOf(0) }
-
-    BackHandler(enabled = step > 0) {
-        haptics.click()
-        step -= 1
-    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -160,19 +155,15 @@ fun OnboardingScreen(
                 Spacer(Modifier.height(8.dp))
 
                 // Main step content
-                AnimatedContent(
-                    targetState = step,
-                    transitionSpec = {
-                        expressiveDrillTransition(
-                            forward = targetState >= initialState,
-                            motionScheme = motion,
-                            animationsEnabled = animationsEnabled,
-                        )
-                    },
+                PredictiveBackDrillHost(
+                    current = step,
+                    canGoBack = step > 0,
+                    backTarget = (step - 1).coerceAtLeast(0),
+                    onBackCommit = { step = (step - 1).coerceAtLeast(0) },
+                    isForward = { from, to -> to >= from },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    label = "onboardingStepContent",
                 ) { activeStep ->
                     when (activeStep) {
                         0 -> OnboardingWelcomeLanguageStep(
@@ -495,7 +486,7 @@ private fun OnboardingHardwareCheckStep(
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(6.dp))
 
                 OnboardingSpecRow(
                     icon = AppIcons.GraphicEq,

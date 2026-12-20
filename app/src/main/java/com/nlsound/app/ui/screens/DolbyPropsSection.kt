@@ -35,12 +35,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.StatusBadge
+import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.root.DolbySystemProperty
@@ -65,8 +68,9 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
     val inactiveProps = allProps.filter { it.status == PropVerificationStatus.UNVERIFIED_PLACEBO }
     val displayed = if (showInactive) inactiveProps else activeProps
 
+    val haptics = rememberAppHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BentoCard(modifier = Modifier.fillMaxWidth()) {
+        ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -79,7 +83,7 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
                 if (dax.isScanningProps) {
                     ExpressiveLoadingIndicator(size = 38.dp)
                 } else {
-                    OutlinedButton(onClick = { dax.scanDolbyProperties() }, shape = RoundedCornerShape(50)) {
+                    OutlinedButton(onClick = { haptics.click(); dax.scanDolbyProperties() }, shape = RoundedCornerShape(50)) {
                         Text(stringResource(R.string.action_rescan))
                     }
                 }
@@ -145,39 +149,35 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
         var valueText by rememberSaveable(target.name) {
             mutableStateOf(target.persistedValue.ifBlank { target.currentValue.ifBlank { target.defaultValue } })
         }
-        AlertDialog(
-            onDismissRequest = { editingPropName = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text(stringResource(R.string.dax_props_edit_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(target.name, style = MaterialTheme.typography.labelLarge.tabularMono())
-                    val note = resolveLocalizedPropNote(target.note)
-                    if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    @Suppress("DEPRECATION")
-                    OutlinedTextField(
-                        value = valueText,
-                        onValueChange = { valueText = it },
-                        label = { Text(stringResource(R.string.dax_props_value_label)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        AppAdaptiveDialog(
+            title = stringResource(R.string.dax_props_edit_title),
+            confirmLabel = stringResource(R.string.action_apply),
+            onConfirm = {
+                haptics.click()
+                editingPropName = null
+                dax.setDolbyProperty(target.name, valueText, persistToModule = true)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        editingPropName = null
-                        dax.setDolbyProperty(target.name, valueText, persistToModule = true)
-                    },
-                    shape = RoundedCornerShape(50),
-                ) { Text(stringResource(R.string.action_apply)) }
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = {
+                haptics.click()
+                editingPropName = null
             },
-            dismissButton = {
-                TextButton(onClick = { editingPropName = null }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(target.name, style = MaterialTheme.typography.labelLarge.tabularMono())
+                val note = resolveLocalizedPropNote(target.note)
+                if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                @Suppress("DEPRECATION")
+                OutlinedTextField(
+                    value = valueText,
+                    onValueChange = { valueText = it },
+                    label = { Text(stringResource(R.string.dax_props_value_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 
@@ -194,18 +194,16 @@ private fun DolbyPropCardContainer(
     onClick: (() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (isInactive) {
-        BentoCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-            cornerRadius = 24.dp,
-            contentPadding = PaddingValues(14.dp),
-            content = content,
-        )
-    } else {
-        BentoCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, content = content)
-    }
+    ExpressiveCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (isInactive) {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        onClick = onClick,
+        content = content,
+    )
 }
 
 @Composable
@@ -242,16 +240,14 @@ private fun DolbyPropCard(
                         onDirectValueChange(v)
                     },
                 )
-                intRange != null -> StatusPill(
+                intRange != null -> StatusBadge(
                     text = sliderInt.toString(),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    tone = BadgeTone.PRIMARY,
                     mono = true,
                 )
-                else -> StatusPill(
+                else -> StatusBadge(
                     text = prop.currentValue.ifBlank { prop.defaultValue.ifBlank { stringResource(R.string.dax_props_unset) } },
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    tone = BadgeTone.INFO,
                     mono = true,
                 )
             }
@@ -271,30 +267,27 @@ private fun DolbyPropCard(
 
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatusPill(
+            StatusBadge(
                 text = if (isInactive) stringResource(R.string.dax_props_badge_inactive) else stringResource(R.string.dax_props_badge_verified),
-                color = if (isInactive) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-                containerColor = if (isInactive) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+                tone = if (isInactive) BadgeTone.NEUTRAL else BadgeTone.SUCCESS,
+                showDot = !isInactive,
             )
             if (prop.isReadOnly) {
-                StatusPill(
+                StatusBadge(
                     text = stringResource(R.string.dsp_props_badge_ro),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    tone = BadgeTone.NEUTRAL,
                 )
             }
             if (prop.rangeHint.isNotBlank() && !isBoolFlag) {
-                StatusPill(
+                StatusBadge(
                     text = stringResource(R.string.dsp_props_range_label, prop.rangeHint),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    tone = BadgeTone.INFO,
                 )
             }
             prop.verifiedBinaries.take(2).forEach { bin ->
-                StatusPill(
+                StatusBadge(
                     text = bin,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    tone = BadgeTone.NEUTRAL,
                     mono = true,
                 )
             }

@@ -326,6 +326,7 @@
     <string name="diag_tab_overview">Pipeline</string>
     <string name="diag_tab_raw_dump">Raw Dump</string>
     <string name="diag_live_telemetry">Real-time audio telemetry</string>
+    <string name="diag_pipeline_title">Audio pipeline</string>
     <string name="diag_device_identity_title">Device &amp; Hardware</string>
     <string name="diag_device_name">Device</string>
     <string name="diag_device_sku">Model SKU</string>
@@ -333,12 +334,16 @@
     <string name="diag_device_audio_hw">Audio hardware</string>
     <string name="diag_live_poll">Live 3s</string>
     <string name="diag_export_pack">Support Pack</string>
-    <string name="diag_restart_audio">Restart Audio</string>
+    <string name="diag_restart_audio">Restart</string>
     <string name="diag_af_title">AudioFlinger &amp; Alignment</string>
     <string name="diag_af_unavailable">AudioFlinger dump is unavailable or no output threads are active.</string>
     <string name="diag_af_hal_rate">HAL sample rate</string>
     <string name="diag_af_hal_format">HAL format</string>
     <string name="diag_af_device">Output route</string>
+    <string name="diag_af_output_stream">Output stream</string>
+    <string name="diag_af_route_short">Route</string>
+    <string name="diag_af_effects_header">AudioEffects</string>
+    <string name="diag_af_effects_empty">No active effects in chain</string>
     <string name="diag_af_latency">Latency / Mixer</string>
     <string name="diag_af_resampling_alert">Resampling active: %1$d Hz → %2$d Hz</string>
     <string name="diag_alignment_title">Config alignment checks</string>
@@ -347,9 +352,10 @@
     <string name="diag_align_effects">Effects chain</string>
     <string name="diag_align_direct">Direct PCM</string>
     <string name="diag_active_effects_title">Active AudioEffects (%1$d/%2$d)</string>
-    <string name="diag_streams_title">ALSA / USB Streams</string>
+    <string name="diag_streams_title">ALSA / USB streams</string>
     <string name="diag_streams_empty">No active ALSA PCM playback streams detected.</string>
-    <string name="diag_bt_disconnected">No Bluetooth audio device connected.</string>
+    <string name="diag_bt_title">Bluetooth audio</string>
+    <string name="diag_bt_disconnected">No devices connected</string>
     <string name="diag_bt_codec">Codec</string>
     <string name="diag_bt_rate">Rate</string>
     <string name="diag_bt_bits">Bit depth</string>
@@ -366,6 +372,7 @@
     <string name="diag_dolby_xml">Active XML</string>
     <string name="diag_dolby_selinux">SELinux</string>
     <string name="diag_dolby_sqlite">SQLite DB</string>
+    <string name="diag_dolby_tee_header">param.tee</string>
     <string name="diag_tee_run">Verify param.tee</string>
     <string name="diag_tee_running">Capturing param.tee…</string>
     <string name="diag_tee_params_found">%1$d DSP parameters captured</string>

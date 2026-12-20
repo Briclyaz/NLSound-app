@@ -17,11 +17,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -62,9 +65,11 @@ import androidx.compose.ui.unit.dp
 import com.daxtune.core.model.DaxProfile
 import com.daxtune.core.model.DaxTuning
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.DaxPredictiveModalSheet
-import com.nlsound.app.ui.components.rememberDaxModalSheetState
+import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.theme.extendedColors
@@ -223,12 +228,11 @@ fun DolbyRouteAndProfileSelector(
     val liveTuningName = systemActiveTuningName ?: selectedTuningName
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(
+        ExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -247,7 +251,7 @@ fun DolbyRouteAndProfileSelector(
                 }
 
                 if (matchingTunings.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.extendedColors.dividerSubtle)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -301,17 +305,13 @@ fun DolbyRouteAndProfileSelector(
             }
         }
 
-        Surface(
-            onClick = {
-                haptics.click()
-                showProfileTiles = !showProfileTiles
-            },
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ExpressiveCard(
+            onClick = { showProfileTiles = !showProfileTiles },
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -356,13 +356,16 @@ fun DolbyRouteAndProfileSelector(
     }
 
     if (showTuningSheet) {
-        val sheetState = rememberDaxModalSheetState()
-        DaxPredictiveModalSheet(
+        AppAdaptiveBottomSheet(
             onDismissRequest = { showTuningSheet = false },
-            sheetState = sheetState,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.dax_tuner_pick_tuning_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
@@ -376,7 +379,7 @@ fun DolbyRouteAndProfileSelector(
                         },
                         shape = MaterialTheme.shapes.large,
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -399,15 +402,11 @@ fun DolbyRouteAndProfileSelector(
                                 )
                             }
                             if (tuning.name == liveTuningName) {
-                                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
-                                    Text(
-                                        text = stringResource(R.string.dax_tuning_badge_active),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
+                                StatusBadge(
+                                    text = stringResource(R.string.dax_tuning_badge_active),
+                                    tone = BadgeTone.PRIMARY,
+                                    showDot = true,
+                                )
                             }
                         }
                     }
@@ -440,16 +439,19 @@ private fun DolbyProfileTileCard(
         else -> listOf(scheme.primary, scheme.secondary)
     }
 
+    val useDarkGlyph = scheme.primary.luminance() > 0.55f
+    val glyphColor = if (useDarkGlyph) scheme.onPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.85f)
+
     Card(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier = modifier
             .height(92.dp)
             .expressivePressScale(interactionSource, pressedScale = 0.96f),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = if (selected) {
-            BorderStroke(2.5.dp, scheme.primary)
+            BorderStroke(2.dp, scheme.primary)
         } else {
             BorderStroke(1.dp, ext.cardBorder)
         },
@@ -470,6 +472,7 @@ private fun DolbyProfileTileCard(
                 ) {
                     FallbackProfileGlyph(
                         profileKey = key,
+                        glyphColor = glyphColor,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(12.dp)
@@ -483,7 +486,7 @@ private fun DolbyProfileTileCard(
                     .fillMaxWidth()
                     .height(44.dp)
                     .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.58f)))),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.68f)))),
             )
 
             Row(
@@ -516,10 +519,11 @@ private fun DolbyProfileTileCard(
 @Composable
 private fun FallbackProfileGlyph(
     profileKey: String,
+    glyphColor: Color = Color.White.copy(alpha = 0.85f),
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
-        val c = Color.White.copy(alpha = 0.85f)
+        val c = glyphColor
         val w = size.width
         val h = size.height
         val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round)

@@ -140,7 +140,7 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
             onChanged = { onEdit(index, band.copy(releaseMs = it)) }
         )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         DaxFineValuesSection(
             title = stringResource(R.string.dsp_mbdrc_fine_values),
             showLabel = stringResource(R.string.dsp_stage_show),

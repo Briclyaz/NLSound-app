@@ -525,4 +525,79 @@ class UnifiedRootEngineTest {
         assertEquals(1041, PureKotlinRootOps.parseUidFromProcStatus(procStatus))
         assertNull(PureKotlinRootOps.parseUidFromProcStatus("Name:\tfoo\n"))
     }
+
+    @Test
+    fun parseUsbPlaybackStreamSelectsActiveAltsetAndIgnoresCaptureOnly() {
+        val multiAltsetDump = """
+            MOONDROP Dawn Pro at usb-xhci-hcd.1.auto-1, high speed : USB Audio
+
+            Playback:
+              Status: Running
+                Interface = 1
+                Altset = 2
+                Packet Size = 54
+                Momentary freq = 48000 Hz (0x6.0000)
+              Interface 1
+                Altset 1
+                Format: S16_LE
+                Channels: 2
+                Rates: 44100, 48000, 96000
+              Interface 1
+                Altset 2
+                Format: S24_3LE
+                Channels: 2
+                Rates: 44100, 48000, 96000, 192000
+              Interface 1
+                Altset 3
+                Format: S32_LE
+                Channels: 2
+                Rates: 44100, 48000, 96000, 192000, 384000
+        """.trimIndent()
+        val parsed = PureKotlinRootOps.parseUsbPlaybackStream(multiAltsetDump)
+        assertNotNull(parsed)
+        assertEquals("S24_3LE", parsed!!.format)
+        assertEquals("48000", parsed.rateHz)
+        assertEquals("2", parsed.channels)
+
+        val captureOnlyDump = """
+            Playback:
+              Status: Stop
+              Interface 1
+                Altset 1
+                Format: S16_LE
+                Channels: 2
+
+            Capture:
+              Status: Running
+                Interface = 2
+                Altset = 1
+              Interface 2
+                Altset 1
+                Format: S16_LE
+                Channels: 1
+                Rates: 48000
+        """.trimIndent()
+        assertNull(PureKotlinRootOps.parseUsbPlaybackStream(captureOnlyDump))
+
+        val nestedAltsetsDump = """
+            Playback:
+              Status: Running
+                Interface = 1
+                Altset = 3
+              Interface 1
+                Altset 1
+                Format: S16_LE
+                Channels: 2
+                Rates: 44100, 48000
+                Altset 3
+                Format: S32_LE
+                Channels: 2
+                Rates: 96000, 192000
+        """.trimIndent()
+        val nested = PureKotlinRootOps.parseUsbPlaybackStream(nestedAltsetsDump)
+        assertNotNull(nested)
+        assertEquals("S32_LE", nested!!.format)
+        assertEquals("96000", nested.rateHz)
+        assertEquals("2", nested.channels)
+    }
 }

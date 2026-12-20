@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -90,20 +91,23 @@ internal fun DolbyQuickTogglesSection(
         ) {
             Text(
                 text = stringResource(R.string.dax_quick_toggles_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
+            val customizeInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = {
                     haptics.click()
                     onCustomize()
                 },
+                interactionSource = customizeInteraction,
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.expressivePressScale(customizeInteraction, pressedScale = 0.96f),
             ) {
                 Text(
                     text = stringResource(R.string.action_customize),

@@ -97,6 +97,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlsound.app.service.IntegrityNotificationHelper
@@ -110,6 +111,10 @@ import com.nlsound.app.ui.components.ExpressiveNavigationRail
 import com.nlsound.app.ui.components.LocalHapticEnabled
 import com.nlsound.app.ui.components.LocalTabActive
 import com.nlsound.app.ui.components.NavDestinationItem
+import com.nlsound.app.ui.components.PredictiveBackConfig
+import com.nlsound.app.ui.components.PredictiveBackDrillHost
+import com.nlsound.app.ui.components.LocalPredictiveBackConfig
+import com.nlsound.app.ui.components.materialBackReveal
 import com.nlsound.app.ui.components.expressive.ExpressiveBottomBar
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
@@ -158,24 +163,6 @@ private enum class RootGateState {
 private fun swipeProgressForFinger(dx: Float, contentWidthPx: Int): Float =
     (abs(dx) / contentWidthPx.coerceAtLeast(1)).coerceIn(0f, 1f)
 
-private data class MaterialBackReveal(
-    val eased: Float,
-    val commit: Float,
-    val reveal: Float,
-)
-
-/** Material 3 predictive-back reveal curve shared by tab source/target and scrim layers. */
-private fun materialBackReveal(progress: Float, commitProgress: Float): MaterialBackReveal {
-    val normalizedProgress = progress.coerceIn(0f, 1f)
-    val eased = 1f - (1f - normalizedProgress) * (1f - normalizedProgress)
-    val commit = commitProgress.coerceIn(0f, 1f)
-    return MaterialBackReveal(
-        eased = eased,
-        commit = commit,
-        reveal = (eased + (1f - eased) * commit).coerceIn(0f, 1f),
-    )
-}
-
 /** Which kind of gesture currently owns the layer preview. */
 private enum class TabGestureMode { NONE, SYSTEM_BACK, PAGER }
 
@@ -206,7 +193,12 @@ private data class AppChromeThemeSlice(
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by lazy {
+        ViewModelProvider(
+            owner = application as NLSoundApplication,
+            factory = ViewModelProvider.AndroidViewModelFactory.getInstance(application),
+        )[MainViewModel::class.java]
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences(AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
@@ -333,7 +325,6 @@ private fun NLSoundAppRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
-    var splashAnimationDone by rememberSaveable { mutableStateOf(false) }
     var isForeground by remember { mutableStateOf(true) }
 
     val showDolbyTab = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
@@ -381,12 +372,19 @@ private fun NLSoundAppRoot(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> isForeground = true
-                Lifecycle.Event.ON_STOP -> isForeground = false
+                Lifecycle.Event.ON_STOP -> {
+                    isForeground = false
+                    viewModel.updateLivePipelineVisibility(foreground = false, pipelineScreenVisible = false)
+                    dax.flushPendingAutoPersist()
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.updateLivePipelineVisibility(foreground = false, pipelineScreenVisible = false)
+        }
     }
 
     LaunchedEffect(isForeground, selectedTab, subRoute, uiState.isInitializing, uiState.isRootBlocked) {
@@ -681,19 +679,17 @@ private fun NLSoundAppRoot(
         }
     }
 
-    // Bottom-sheet / sub-route back: dismiss the overlay on commit.
-    PredictiveBackHandler(enabled = subRoute != null) { progressFlow ->
-        try {
-            progressFlow.collect { }
-            subRoute = null
-        } catch (_: CancellationException) {
-        }
+    val gateState = when {
+        uiState.isInitializing || !viewModel.splashAnimationDone -> RootGateState.SPLASH
+        uiState.isRootBlocked -> RootGateState.ROOT_BLOCKED
+        uiState.showOnboarding -> RootGateState.ONBOARDING
+        else -> RootGateState.MAIN
     }
 
     // System-edge predictive back always targets Overview; disabled on Overview so the
     // platform's back-to-home keeps working.
     PredictiveBackHandler(
-        enabled = subRoute == null && selectedTab != MainTab.OVERVIEW && dax.env != null
+        enabled = gateState == RootGateState.MAIN && subRoute == null && selectedTab != MainTab.OVERVIEW
     ) { progressFlow ->
         var started = false
         try {
@@ -748,14 +744,14 @@ private fun NLSoundAppRoot(
         )
     }
 
-    val gateState = when {
-        uiState.isInitializing || !splashAnimationDone -> RootGateState.SPLASH
-        uiState.isRootBlocked -> RootGateState.ROOT_BLOCKED
-        uiState.showOnboarding -> RootGateState.ONBOARDING
-        else -> RootGateState.MAIN
-    }
     val motion = MaterialTheme.motionScheme
 
+    CompositionLocalProvider(
+        LocalPredictiveBackConfig provides PredictiveBackConfig(
+            style = dax.predictiveBackStyle,
+            scrimEnabled = dax.predictiveBackScrim,
+        ),
+    ) {
     AnimatedContent(
         targetState = gateState,
         transitionSpec = {
@@ -771,7 +767,7 @@ private fun NLSoundAppRoot(
             when (gate) {
                 RootGateState.SPLASH -> SplashScreen(
                     stage = uiState.splashStage,
-                    onAnimationFinished = { splashAnimationDone = true },
+                    onAnimationFinished = { viewModel.markSplashAnimationDone() },
                 )
 
                 RootGateState.ROOT_BLOCKED -> RootGateScreen(
@@ -959,8 +955,8 @@ private fun NLSoundAppRoot(
                         Box(
                             modifier = contentModifier
                                 .fillMaxSize()
-                                .pointerInput(dax.env, dax.predictiveBackFullScreenSwipe, tabContentWidthPx, density) {
-                                    if (dax.env != null && dax.predictiveBackFullScreenSwipe) {
+                                .pointerInput(subRoute, dax.predictiveBackFullScreenSwipe, tabContentWidthPx, density) {
+                                    if (subRoute == null && dax.predictiveBackFullScreenSwipe) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(
                                                 requireUnconsumed = false,
@@ -1057,17 +1053,13 @@ private fun NLSoundAppRoot(
                                     }
                                 },
                         ) {
-                            val subRouteAnimationsEnabled = rememberSystemAnimationsEnabled()
-                            AnimatedContent(
-                                targetState = subRoute,
-                                transitionSpec = {
-                                    expressiveDrillTransition(
-                                        forward = targetState != null,
-                                        motionScheme = motion,
-                                        animationsEnabled = subRouteAnimationsEnabled,
-                                    )
-                                },
-                                label = "subRouteTransition",
+                            PredictiveBackDrillHost(
+                                current = subRoute,
+                                canGoBack = subRoute != null,
+                                backTarget = null,
+                                onBackCommit = { subRoute = null },
+                                isForward = { _, to -> to != null },
+                                modifier = Modifier.fillMaxSize(),
                             ) { activeSubRoute ->
                                 when (activeSubRoute) {
                                     SubRoute.ABOUT -> AboutScreen(
@@ -1328,4 +1320,5 @@ private fun NLSoundAppRoot(
                 }
             }
         }
+    }
 }

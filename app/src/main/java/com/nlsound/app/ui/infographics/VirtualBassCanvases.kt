@@ -114,11 +114,8 @@ private fun VbHud(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    // State read isolated here so parent Box/Canvas composition does not
-    // recompose each fade frame; only this HUD subtree updates.
-    val dotColor = lerp(baseColor, accentColor, activeMixState.value)
     DaxChartHud(modifier = modifier) {
-        DaxChartHudDot(color = dotColor)
+        DaxChartHudDot(inactive = baseColor, active = accentColor, mix = activeMixState)
         DaxChartHudText(text = text)
     }
 }
