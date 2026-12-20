@@ -221,4 +221,73 @@ class Wave1ZeroHardcodeTest {
         assertEquals("384 kHz", halNode.primaryMetric)
         assertEquals("S32_LE", halNode.secondaryMetric)
     }
+
+    @Test
+    fun `buildAudioPipeline keeps AudioFlinger and resampling for Nekogram on USB DAC`() {
+        val activeAf = AudioFlingerReport(
+            isAvailable = true,
+            isPlaybackActive = true,
+            isResampling = true,
+            resampledFromHz = 44100,
+            resampledToHz = 48000,
+            activeSourceApp = "Nekogram",
+            activeSourcePackage = "tw.nekomimi.nekogram",
+            activeSourceSampleRateHz = 44100,
+            activeSourceFormat = "16-bit",
+            primaryThread = AudioFlingerThreadInfo(
+                name = "AudioOut_25",
+                threadType = OutputThreadType.MIXER,
+                rawType = "MIXER",
+                isActive = true,
+                isStandby = false,
+                outputDevice = AudioOutputDeviceType.USB_DAC,
+                rawDeviceLabel = "AUDIO_DEVICE_OUT_USB_HEADSET",
+                halSampleRateHz = 48000,
+                halFormatRaw = "AUDIO_FORMAT_PCM_8_24_BIT",
+                halFormatLabel = "24-bit",
+                halBitDepthBits = 24,
+                channelCount = 2,
+                latencyMs = 148,
+                fastMixerActive = false,
+            ),
+        )
+        val nonBypassInternal = ActiveAudioStream(
+            source = "ALSA pcm0p",
+            cardName = "parrotqrdsndcar",
+            path = "/proc/asound",
+            format = "S24_LE",
+            sampleRate = "48000 Hz",
+            channels = "2ch",
+            rawDetails = "",
+            isDirectBypass = false,
+        )
+        val nonBypassUsb = ActiveAudioStream(
+            source = "USB DAC",
+            cardName = "Pro",
+            path = "/proc/asound",
+            format = "S32_LE",
+            sampleRate = "48000 Hz",
+            channels = "2ch",
+            rawDetails = "",
+            isDirectBypass = false,
+        )
+        val snap = InfographicMath.buildAudioPipeline(
+            diag = DiagnosticsSnapshot(
+                audioFlinger = activeAf,
+                streams = listOf(nonBypassInternal, nonBypassUsb),
+            ),
+            dolbyDetected = false,
+            dolbyEnabled = false,
+            dolbyProfileLabel = "",
+        )
+        assertFalse(snap.isDirectAlsaBypass)
+        assertTrue(snap.isResampling)
+        assertEquals(AudioOutputDeviceType.USB_DAC, snap.outputDevice)
+        assertTrue(snap.nodes.any { it.stage == PipelineNodeStage.AUDIO_FLINGER })
+        assertEquals("Nekogram", snap.nodes.first { it.stage == PipelineNodeStage.SOURCE }.primaryMetric)
+        val halNode = snap.nodes.first { it.stage == PipelineNodeStage.HAL_ALSA }
+        assertEquals("48 kHz", halNode.primaryMetric)
+        assertEquals("S32_LE", halNode.secondaryMetric)
+        assertTrue(halNode.branchTags.contains("USB DAC"))
+    }
 }

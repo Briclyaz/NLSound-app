@@ -266,19 +266,60 @@ object PureKotlinRootOps {
 
     // --- Pure-Kotlin Active ALSA & USB Stream Inspection ---
 
-    private val SYSTEM_AUDIO_OWNER_TOKENS = listOf(
-        "audioserver", "hardware.audio", "audio.service", "vendor.audio",
-        "vendor.qti.hardware.audio", "mediacodec", "android.hardware.audio",
+    private val SYSTEM_BINARY_PREFIXES = listOf(
+        "/system/", "/vendor/", "/odm/", "/system_ext/", "/product/",
+        "/apex/", "/sbin/", "/my_product/", "/my_stock/", "/mi_ext/", "/vgc/",
     )
 
-    private fun readSubstreamOwner(subDir: File): Triple<Int?, String, Boolean> {
-        val statusText = runCatching { File(subDir, "status").readText() }.getOrDefault("")
+    private val SYSTEM_AUDIO_OWNER_TOKENS = listOf(
+        "audioserver", "hardware.audio", "audio.service", "vendor.audio",
+        "vendor.qti.hardware.audio", "vendor.qti.hardware.agm", "vendor.qti.hardware.pal",
+        "agmservice", "palservice", "audioadsprpcd", "audio-hal", "audiohal",
+        "mediacodec", "mediaserver", "android.hardware.audio", "android.uid.system",
+        "com.android.bluetooth",
+    )
+
+    internal fun parseUidFromProcStatus(statusText: String): Int? =
+        Regex("""(?m)^Uid:\s*(\d+)""").find(statusText)?.groupValues?.get(1)?.toIntOrNull()
+
+    internal fun isSubstreamStatusActive(statusText: String): Boolean {
+        if (statusText.trim().equals("closed", ignoreCase = true)) return false
+        val state = Regex("""(?m)^\s*state\s*:\s*([A-Z_]+)""", RegexOption.IGNORE_CASE)
+            .find(statusText)?.groupValues?.get(1)?.uppercase()
+            ?: return true
+        return state == "RUNNING" || state == "DRAINING"
+    }
+
+    internal fun isDirectBypassOwner(cmdline: String, uid: Int?, exePath: String? = null): Boolean {
+        val cleanCmd = cmdline.trim()
+        if (cleanCmd.isEmpty()) return false
+        // Zero-hardcode UID rule: system/root/vendor HAL daemons always have appId < 10000
+        if (uid != null && (uid % 100_000) < 10_000) return false
+        // System binary path rule (never reject Zygote-forked /system/bin/app_process* user apps)
+        if (SYSTEM_BINARY_PREFIXES.any { cleanCmd.startsWith(it) }) return false
+        if (!exePath.isNullOrBlank() &&
+            !exePath.contains("/app_process") &&
+            SYSTEM_BINARY_PREFIXES.any { exePath.startsWith(it) }
+        ) {
+            return false
+        }
+        // Fallback token list when UID is unavailable
+        if (SYSTEM_AUDIO_OWNER_TOKENS.any { cleanCmd.contains(it, ignoreCase = true) }) return false
+        return true
+    }
+
+    private fun readSubstreamOwner(subDir: File, preReadStatusText: String? = null): Triple<Int?, String, Boolean> {
+        val statusText = preReadStatusText ?: runCatching { File(subDir, "status").readText() }.getOrDefault("")
         val pid = Regex("""owner_pid\s*:\s*(\d+)""").find(statusText)?.groupValues?.get(1)?.toIntOrNull()
             ?: return Triple(null, "", false)
         val cmdline = runCatching {
             File("/proc/$pid/cmdline").readText().substringBefore('\u0000').trim()
         }.getOrDefault("")
-        val isBypass = cmdline.isNotEmpty() && SYSTEM_AUDIO_OWNER_TOKENS.none { cmdline.contains(it, ignoreCase = true) }
+        val uid = runCatching {
+            parseUidFromProcStatus(File("/proc/$pid/status").readText())
+        }.getOrNull()
+        val exePath = runCatching { Os.readlink("/proc/$pid/exe") }.getOrNull()
+        val isBypass = isDirectBypassOwner(cmdline, uid, exePath)
         return Triple(pid, cmdline, isBypass)
     }
 
@@ -303,10 +344,17 @@ object PureKotlinRootOps {
                         it.groupValues[1].ifBlank { it.groupValues[2] }
                     }.orEmpty()
                     val ch = Regex("""Channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val owner = cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }
+                    val subDirsWithStatus = cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }
                         ?.flatMap { pcm -> pcm.listFiles { s -> s.isDirectory && s.name.startsWith("sub") }?.toList().orEmpty() }
-                        ?.map { readSubstreamOwner(it) }
-                        ?.firstOrNull { it.first != null }
+                        ?.map { sub -> sub to runCatching { File(sub, "status").readText() }.getOrDefault("") }
+                        .orEmpty()
+                    val owner = subDirsWithStatus
+                        .filter { (_, statusText) -> isSubstreamStatusActive(statusText) }
+                        .map { (sub, statusText) -> readSubstreamOwner(sub, statusText) }
+                        .firstOrNull { it.first != null }
+                        ?: subDirsWithStatus
+                            .map { (sub, statusText) -> readSubstreamOwner(sub, statusText) }
+                            .firstOrNull { it.first != null }
                         ?: Triple(null, "", false)
                     streams += PureRootAlsaStreamEntry(
                         source = "USB DAC",
@@ -331,7 +379,9 @@ object PureKotlinRootOps {
                     val fmt = Regex("""format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
                     val rate = Regex("""rate:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
                     val ch = Regex("""channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val (ownerPid, ownerProc, isBypass) = readSubstreamOwner(subDir)
+                    val statusText = runCatching { File(subDir, "status").readText() }.getOrDefault("")
+                    if (statusText.isNotBlank() && !isSubstreamStatusActive(statusText)) return@forEach
+                    val (ownerPid, ownerProc, isBypass) = readSubstreamOwner(subDir, statusText)
                     streams += PureRootAlsaStreamEntry(
                         source = "ALSA ${pcmDir.name}",
                         cardName = cardId,

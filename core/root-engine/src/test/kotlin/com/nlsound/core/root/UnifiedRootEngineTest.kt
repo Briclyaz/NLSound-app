@@ -482,4 +482,47 @@ class UnifiedRootEngineTest {
             fuzzyFetcher.discoverRemoteArchive(listOf("marble")),
         )
     }
+
+    @Test
+    fun directBypassOwnerExcludesSystemHalDaemonsAndKeepsUserApps() {
+        // System / vendor HAL daemons must never be flagged as Direct ALSA Bypass
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("vendor.qti.hardware.agm@1.0-service", uid = 1041))
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("vendor.qti.hardware.agm@1.0-service", uid = null))
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("/system/bin/audioserver", uid = 1041))
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("media.hwcodec", uid = 1046))
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("oplus.audio.daemon", uid = 2900))
+        assertFalse(PureKotlinRootOps.isDirectBypassOwner("", uid = 10285))
+
+        // User apps forked from Zygote (/system/bin/app_process64) with appId >= 10000 ARE bypass owners
+        assertTrue(
+            PureKotlinRootOps.isDirectBypassOwner(
+                cmdline = "com.extreamsd.usbaudioplayerpro",
+                uid = 10285,
+                exePath = "/system/bin/app_process64",
+            ),
+        )
+        assertTrue(
+            PureKotlinRootOps.isDirectBypassOwner(
+                cmdline = "com.hiby.music",
+                uid = 1010190,
+                exePath = "/system/bin/app_process64",
+            ),
+        )
+    }
+
+    @Test
+    fun substreamStatusActiveAndProcUidParsing() {
+        assertTrue(PureKotlinRootOps.isSubstreamStatusActive("state: RUNNING\nowner_pid: 1965"))
+        assertTrue(PureKotlinRootOps.isSubstreamStatusActive("state: DRAINING\nowner_pid: 1965"))
+        assertTrue(PureKotlinRootOps.isSubstreamStatusActive("owner_pid: 1965"))
+        assertFalse(PureKotlinRootOps.isSubstreamStatusActive("closed"))
+        assertFalse(PureKotlinRootOps.isSubstreamStatusActive("state: PREPARED\nowner_pid: 1965"))
+        assertFalse(PureKotlinRootOps.isSubstreamStatusActive("state: SUSPENDED\nowner_pid: 1965"))
+        assertFalse(PureKotlinRootOps.isSubstreamStatusActive("state: PAUSED\nowner_pid: 1965"))
+        assertFalse(PureKotlinRootOps.isSubstreamStatusActive("state: SETUP\nowner_pid: 1965"))
+
+        val procStatus = "Name:\tandroid.hardwar\nUid:\t1041\t1041\t1041\t1041\nGid:\t1005\t1005\t1005\t1005\n"
+        assertEquals(1041, PureKotlinRootOps.parseUidFromProcStatus(procStatus))
+        assertNull(PureKotlinRootOps.parseUidFromProcStatus("Name:\tfoo\n"))
+    }
 }
