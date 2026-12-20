@@ -7,7 +7,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +26,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,23 +55,24 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
-import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.BentoCard
-import com.nlsound.app.ui.components.DaxStatTile
-import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
-import com.nlsound.app.ui.components.ExpressiveActionItem
-import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ReadableDiffView
-import com.nlsound.app.ui.components.SectionHeader
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import com.nlsound.app.ui.components.expressive.KeyValueMonoRow
+import com.nlsound.app.ui.components.expressive.SettingsActionRow
+import com.nlsound.app.ui.components.expressive.SettingsGroupCard
+import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
+import com.nlsound.app.ui.components.expressive.StatusBadge
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
-import com.nlsound.app.ui.infographics.SafetyShieldIllustration
 import com.nlsound.app.ui.state.DaxTuneStateHolder
-import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.app.ui.theme.AppMonoTypography
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.root.IntegrityStatus
@@ -74,7 +80,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RecoveryCenterScreen(
     uiState: AppUiState,
@@ -92,7 +97,9 @@ fun RecoveryCenterScreen(
     onExportSystemProfile: () -> Unit,
     onImportSystemProfile: () -> Unit,
 ) {
-    val palette = LocalStatusPalette.current
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val surfaceStyle = LocalSurfaceStyle.current
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val expert = uiState.expertMode
@@ -215,42 +222,74 @@ fun RecoveryCenterScreen(
     val isErrorState = integrity.hasAlert && !isWarningState
 
     val heroContainerColor = when {
-        isErrorState -> palette.errorContainer
-        isWarningState -> palette.warnContainer
-        isProtected -> palette.okContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
+        isErrorState -> ext.statusErrorContainer
+        isWarningState -> ext.statusWarningContainer
+        else -> cs.surfaceContainerLow
+    }
+    val heroBorderColor = when {
+        isErrorState -> ext.statusError.copy(alpha = 0.34f)
+        isWarningState -> ext.statusWarning.copy(alpha = 0.32f)
+        isProtected -> ext.statusSuccess.copy(alpha = 0.28f)
+        else -> ext.cardBorder
+    }
+    val heroAccentColor = when {
+        isErrorState -> ext.statusError
+        isWarningState -> ext.statusWarning
+        isProtected -> ext.statusSuccess
+        else -> cs.primary
     }
 
     val visibleHistory = remember(uiState.history, showAllHistory) {
-        if (showAllHistory) uiState.history else uiState.history.take(5)
+        if (showAllHistory) uiState.history else uiState.history.take(4)
     }
 
     AdaptiveContentContainer {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. Visual Safety Center Hero Card
+            // Header
+            item(key = "recovery_header") {
+                Text(
+                    text = stringResource(R.string.overview_safety_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
+
+            // 1. Integrity Status Hero Card
             item(key = "safety_hero") {
-                BentoCard(
+                ExpressiveCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = heroContainerColor,
+                    borderColor = heroBorderColor,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        SafetyShieldIllustration(
-                            isProtected = isProtected,
-                            hasAlert = isErrorState,
-                            isWarning = isWarningState,
-                            modifier = Modifier.size(80.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(surfaceStyle.iconContainerRadius))
+                                .background(heroAccentColor.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (integrity.hasAlert) AppIcons.Warning else AppIcons.Shield,
+                                contentDescription = null,
+                                tint = heroAccentColor,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
                                 text = when {
@@ -259,8 +298,11 @@ fun RecoveryCenterScreen(
                                     isProtected -> stringResource(R.string.recovery_hero_title_protected)
                                     else -> stringResource(R.string.recovery_hero_title_ready)
                                 },
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isErrorState) ext.statusError else cs.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = when {
@@ -269,14 +311,16 @@ fun RecoveryCenterScreen(
                                     else -> stringResource(R.string.recovery_hero_desc_ready)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = ext.secondaryText,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
 
-                    // Visual state tiles: Stock Originals, Dolby Backup (only when present), Restore Points
+                    // 3 compact stat tiles in a row: Оригиналы, Dolby, Точки
                     val showDolbyRecovery = dax.isDolbyPresentOnDevice ||
                         uiState.diagnostics.audioFlinger.hasDolbyEffect ||
                         goldenReady ||
@@ -285,75 +329,185 @@ fun RecoveryCenterScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        DaxStatTile(
+                        SafetyStatTile(
                             value = if (backup.stockFileCount > 0) backup.stockFileCount.toString() else "—",
                             label = stringResource(R.string.recovery_stat_originals),
-                            valueColor = if (backup.stockFileCount > 0) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                            valueStyle = MaterialTheme.typography.titleMedium,
-                            valueWeight = FontWeight.ExtraBold,
-                            shape = MaterialTheme.shapes.large,
-                            verticalPadding = 10.dp,
+                            accentColor = if (backup.stockFileCount > 0) cs.onSurface else ext.secondaryText,
                             modifier = Modifier.weight(1f),
                         )
                         if (showDolbyRecovery) {
-                            DaxStatTile(
+                            SafetyStatTile(
                                 value = stringResource(if (goldenReady) R.string.recovery_stat_saved else R.string.recovery_stat_none),
                                 label = "Dolby",
-                                valueColor = if (goldenReady) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                                valueStyle = MaterialTheme.typography.titleMedium,
-                                valueWeight = FontWeight.ExtraBold,
-                                shape = MaterialTheme.shapes.large,
-                                verticalPadding = 10.dp,
+                                accentColor = if (goldenReady) ext.statusSuccess else ext.secondaryText,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        DaxStatTile(
+                        SafetyStatTile(
                             value = uiState.history.size.toString(),
                             label = stringResource(R.string.recovery_stat_points),
-                            valueColor = MaterialTheme.colorScheme.primary,
-                            valueStyle = MaterialTheme.typography.titleMedium,
-                            valueWeight = FontWeight.ExtraBold,
-                            shape = MaterialTheme.shapes.large,
-                            verticalPadding = 10.dp,
+                            accentColor = cs.onSurface,
                             modifier = Modifier.weight(1f),
                         )
                     }
 
                     Spacer(Modifier.height(14.dp))
 
-                    ExpressiveActionButtonGroup(
-                        items = buildList {
-                            add(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.integrity_action_check_now),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    enabled = !uiState.isCheckingIntegrity,
-                                    onClick = onRunIntegrityCheck,
-                                ),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val checkInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onRunIntegrityCheck()
+                            },
+                            enabled = !uiState.isCheckingIntegrity,
+                            interactionSource = checkInteraction,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = cs.surfaceContainer.copy(alpha = 0.6f),
+                                contentColor = cs.onSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .expressivePressScale(checkInteraction, enabled = !uiState.isCheckingIntegrity),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.integrity_action_check_now),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (integrity.hasAlert) {
-                                add(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.dax_health_open_system_tweaks),
-                                        style = ExpressiveButtonStyle.FILLED,
-                                        enabled = !uiState.isRepairingIntegrity,
-                                        onClick = onOpenIntegritySheet,
-                                    ),
+                        }
+                        if (integrity.hasAlert) {
+                            val fixInteraction = remember { MutableInteractionSource() }
+                            Button(
+                                onClick = {
+                                    haptics.click()
+                                    onOpenIntegritySheet()
+                                },
+                                enabled = !uiState.isRepairingIntegrity,
+                                interactionSource = fixInteraction,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = cs.primary,
+                                    contentColor = cs.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .expressivePressScale(fixInteraction, enabled = !uiState.isRepairingIntegrity),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.dax_health_open_system_tweaks),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        },
-                        height = 44.dp,
-                    )
+                        }
+                    }
                 }
             }
 
-            // Expert Mode only: technical backup path & integrity guard details
+            // 2. JSON System Profile Backup Card (Экспорт / Импорт)
+            item(key = "profile_json_backup") {
+                ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.settings_profiles_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(R.string.settings_profiles_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.secondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val exportInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onExportSystemProfile()
+                            },
+                            interactionSource = exportInteraction,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = cs.surfaceContainer,
+                                contentColor = cs.onSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .expressivePressScale(exportInteraction),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Upload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_export),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        val importInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onImportSystemProfile()
+                            },
+                            interactionSource = importInteraction,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = cs.surfaceContainer,
+                                contentColor = cs.onSurface,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .expressivePressScale(importInteraction),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_import),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Expert Mode only: technical backup path & integrity guard metadata
             if (expert) {
                 item(key = "expert_backup_meta") {
-                    BentoCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
+                    ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -362,433 +516,452 @@ fun RecoveryCenterScreen(
                             Text(
                                 text = stringResource(R.string.recovery_expert_details_title),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface,
                             )
-                            StatusPill(
-                                text = "SHA-256",
-                                color = palette.ok,
-                                containerColor = palette.okContainer,
-                                mono = true,
-                            )
+                            StatusBadge(text = "SHA-256", tone = BadgeTone.SUCCESS, mono = true)
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.recovery_backup_path),
-                                value = backup.displayRootPath,
-                                monoValue = true,
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.recovery_snapshots_count),
-                                value = backup.snapshotCount.toString(),
-                                monoValue = true,
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.integrity_active_issues_label),
-                                value = integrity.totalActiveIssueCount.toString(),
-                                monoValue = true,
-                                valueColor = if (integrity.hasAlert) palette.error else palette.ok,
-                            )
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.integrity_ignored_count_label),
-                                value = integrity.ignoredEntries.size.toString(),
-                                monoValue = true,
-                            )
-                        }
+                        Spacer(Modifier.height(8.dp))
+                        KeyValueMonoRow(
+                            label = stringResource(R.string.recovery_backup_path),
+                            value = backup.displayRootPath,
+                            maxValueLines = 2,
+                        )
+                        KeyValueMonoRow(
+                            label = stringResource(R.string.recovery_snapshots_count),
+                            value = backup.snapshotCount.toString(),
+                        )
+                        KeyValueMonoRow(
+                            label = stringResource(R.string.integrity_active_issues_label),
+                            value = integrity.totalActiveIssueCount.toString(),
+                            valueColor = if (integrity.hasAlert) ext.statusError else ext.statusSuccess,
+                        )
+                        KeyValueMonoRow(
+                            label = stringResource(R.string.integrity_ignored_count_label),
+                            value = integrity.ignoredEntries.size.toString(),
+                        )
                         if (integrity.ignoredEntries.isNotEmpty() || integrity.forcePriorityOnBoot) {
                             Spacer(Modifier.height(10.dp))
-                            ExpressiveActionButtonGroup(
-                                items = buildList {
-                                    if (integrity.ignoredEntries.isNotEmpty()) {
-                                        add(
-                                            ExpressiveActionItem(
-                                                label = stringResource(R.string.integrity_action_clear_ignores),
-                                                style = ExpressiveButtonStyle.OUTLINED,
-                                                onClick = onClearIgnoredIntegrity,
-                                            ),
-                                        )
-                                    }
-                                    if (integrity.forcePriorityOnBoot) {
-                                        add(
-                                            ExpressiveActionItem(
-                                                label = stringResource(R.string.integrity_action_disable_force_priority),
-                                                style = ExpressiveButtonStyle.OUTLINED,
-                                                onClick = { onSetForcePriorityOnBoot(false) },
-                                            ),
-                                        )
-                                    }
-                                },
-                                height = 40.dp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // System Profile JSON Backup / Portability
-            item(key = "profile_io") {
-                BentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = stringResource(R.string.settings_profiles_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.settings_profiles_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    ExpressiveActionButtonGroup(
-                        items = listOf(
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.action_export),
-                                style = ExpressiveButtonStyle.TONAL,
-                                onClick = onExportSystemProfile,
-                            ),
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.action_import),
-                                style = ExpressiveButtonStyle.OUTLINED,
-                                onClick = onImportSystemProfile,
-                            ),
-                        ),
-                        height = 42.dp,
-                    )
-                }
-            }
-
-            // 2. Visual Restore Points Timeline
-            item(key = "timeline_header") {
-                SectionHeader(title = stringResource(R.string.recovery_timeline_title))
-            }
-
-            if (uiState.history.isEmpty()) {
-                item(key = "timeline_empty") {
-                    BentoCard(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.recovery_history_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                itemsIndexed(
-                    items = visibleHistory,
-                    key = { _, tx -> "tx_${tx.id}" },
-                ) { idx, tx ->
-                    val isFirst = idx == 0
-                    val isLast = idx == visibleHistory.lastIndex
-                    val expanded = expandedTxId == tx.id
-                    val showTech = expert || showTxTechDetailsId == tx.id
-                    val triggerLabel = when (tx.trigger) {
-                        TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
-                        TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
-                        TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.action_import)
-                        TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
-                        TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
-                        TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
-                        TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.dolby_title)
-                        TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
-                        TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
-                        TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                            .animateItem(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Visual timeline rail (dot + vertical connector)
-                        Column(
-                            modifier = Modifier
-                                .width(20.dp)
-                                .fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .height(16.dp)
-                                    .background(
-                                        if (isFirst) Color.Transparent
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(if (isFirst) 14.dp else 10.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isFirst) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.secondary,
-                                    ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .weight(1f)
-                                    .background(
-                                        if (isLast) Color.Transparent
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                            )
-                        }
-
-                        // Timeline milestone card
-                        BentoCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(bottom = 2.dp),
-                            containerColor = if (isFirst) {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
-                            },
-                            onClick = {
-                                haptics.click()
-                                expandedTxId = if (expanded) null else tx.id
-                            },
-                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                StatusPill(
-                                    text = triggerLabel,
-                                    color = if (isFirst) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                    containerColor = if (isFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                                )
-                                Text(
-                                    text = dateFormatter.format(Date(tx.timestampMillis)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
-                            val txChevronRotation by animateFloatAsState(
-                                targetValue = if (expanded) 180f else 0f,
-                                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
-                                label = "txChevron",
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = tx.summary.ifBlank { "#${tx.id}" },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    imageVector = AppIcons.ChevronDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .rotate(txChevronRotation),
-                                )
-                            }
-
-                            AnimatedVisibility(
-                                visible = expanded,
-                                enter = if (animationsEnabled) {
-                                    expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
-                                } else {
-                                    fadeIn(snap())
-                                },
-                                exit = if (animationsEnabled) {
-                                    shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
-                                } else {
-                                    fadeOut(snap())
-                                },
-                            ) {
-                                Column {
-                                    Spacer(Modifier.height(10.dp))
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    Spacer(Modifier.height(10.dp))
-
-                                    if (!expert) {
-                                        TextButton(
-                                            onClick = {
-                                                haptics.click()
-                                                showTxTechDetailsId = if (showTxTechDetailsId == tx.id) null else tx.id
-                                            },
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                        ) {
-                                            Text(
-                                                text = stringResource(
-                                                    if (showTech) R.string.recovery_hide_tech_details else R.string.recovery_show_tech_details,
-                                                ),
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                        }
+                                if (integrity.ignoredEntries.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.click()
+                                            onClearIgnoredIntegrity()
+                                        },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, ext.cardBorder),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.integrity_action_clear_ignores),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-
-                                    if (showTech) {
-                                        Spacer(Modifier.height(4.dp))
-                                        tx.fileChanges.forEach { fc ->
-                                            Text(
-                                                text = "${fc.action}: ${fc.originalPath}",
-                                                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (fc.unifiedDiff.isNotBlank()) {
-                                                Spacer(Modifier.height(4.dp))
-                                                ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 32)
-                                            }
-                                            Spacer(Modifier.height(6.dp))
-                                        }
-                                        if (tx.propChanges.isNotEmpty()) {
-                                            tx.propChanges.forEach { p ->
-                                                Text(
-                                                    text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
-                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Spacer(Modifier.height(6.dp))
-                                        }
-                                        if (tx.alsaChanges.isNotEmpty()) {
-                                            tx.alsaChanges.forEach { a ->
-                                                Text(
-                                                    text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
-                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Spacer(Modifier.height(6.dp))
-                                        }
+                                }
+                                if (integrity.forcePriorityOnBoot) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.click()
+                                            onSetForcePriorityOnBoot(false)
+                                        },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, ext.cardBorder),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.integrity_action_disable_force_priority),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-
-                                    Spacer(Modifier.height(6.dp))
-                                    ExpressiveActionButtonGroup(
-                                        items = listOf(
-                                            ExpressiveActionItem(
-                                                label = stringResource(R.string.recovery_undo_tx_action),
-                                                style = ExpressiveButtonStyle.OUTLINED,
-                                                enabled = !uiState.isApplying,
-                                                onClick = { confirmUndoTx = tx },
-                                            ),
-                                            ExpressiveActionItem(
-                                                label = stringResource(R.string.recovery_restore_tx_action),
-                                                style = ExpressiveButtonStyle.TONAL,
-                                                enabled = !uiState.isApplying,
-                                                onClick = { confirmRestoreTx = tx },
-                                            ),
-                                        ),
-                                        height = 40.dp,
-                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                if (uiState.history.size > 5) {
-                    item(key = "timeline_show_all") {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            TextButton(
+            // 3. Deduplicated Restore Points Timeline Card
+            item(key = "timeline_card") {
+                ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.recovery_timeline_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    if (uiState.history.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.recovery_history_empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.secondaryText,
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            visibleHistory.forEachIndexed { idx, tx ->
+                                val isFirst = idx == 0
+                                val isLast = idx == visibleHistory.lastIndex
+                                val expanded = expandedTxId == tx.id
+                                val showTech = expert || showTxTechDetailsId == tx.id
+                                val triggerLabel = when (tx.trigger) {
+                                    TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
+                                    TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
+                                    TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.action_import)
+                                    TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
+                                    TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
+                                    TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
+                                    TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.dolby_title)
+                                    TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
+                                    TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
+                                    TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)
+                                }
+                                // Deduplicated single clear title (never repeats trigger + identical summary)
+                                val displayTitle = tx.summary.trim().ifBlank { triggerLabel }
+                                val secondaryTag = triggerLabel.takeUnless {
+                                    it.equals(displayTitle, ignoreCase = true)
+                                }
+
+                                val chevronRotation by animateFloatAsState(
+                                    targetValue = if (expanded) 180f else 0f,
+                                    animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Float>() else snap<Float>(),
+                                    label = "txChevron",
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min)
+                                        .clickable {
+                                            haptics.tick()
+                                            expandedTxId = if (expanded) null else tx.id
+                                        },
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    // Vertical timeline rail with dot
+                                    Column(
+                                        modifier = Modifier
+                                            .width(16.dp)
+                                            .fillMaxHeight(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .height(14.dp)
+                                                .background(if (isFirst) Color.Transparent else ext.dividerSubtle),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (isFirst) 9.dp else 7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isFirst) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.45f)),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.5.dp)
+                                                .weight(1f)
+                                                .background(if (isLast) Color.Transparent else ext.dividerSubtle),
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(top = 6.dp, bottom = if (isLast) 4.dp else 12.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = displayTitle,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = cs.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = dateFormatter.format(Date(tx.timestampMillis)),
+                                                    style = AppMonoTypography.caption,
+                                                    color = ext.secondaryText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = AppIcons.ChevronDown,
+                                                contentDescription = null,
+                                                tint = ext.secondaryText,
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .rotate(chevronRotation),
+                                            )
+                                        }
+
+                                        AnimatedVisibility(
+                                            visible = expanded,
+                                            enter = if (animationsEnabled) {
+                                                expandVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeIn()
+                                            } else {
+                                                fadeIn(snap<Float>())
+                                            },
+                                            exit = if (animationsEnabled) {
+                                                shrinkVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeOut()
+                                            } else {
+                                                fadeOut(snap<Float>())
+                                            },
+                                        ) {
+                                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                                HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
+                                                Spacer(Modifier.height(8.dp))
+
+                                                if (secondaryTag != null) {
+                                                    StatusBadge(text = secondaryTag, tone = BadgeTone.NEUTRAL)
+                                                    Spacer(Modifier.height(6.dp))
+                                                }
+
+                                                if (!expert) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            haptics.click()
+                                                            showTxTechDetailsId = if (showTxTechDetailsId == tx.id) null else tx.id
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                if (showTech) R.string.recovery_hide_tech_details else R.string.recovery_show_tech_details,
+                                                            ),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                        )
+                                                    }
+                                                }
+
+                                                if (showTech) {
+                                                    Spacer(Modifier.height(4.dp))
+                                                    tx.fileChanges.forEach { fc ->
+                                                        Text(
+                                                            text = "${fc.action}: ${fc.originalPath}",
+                                                            style = AppMonoTypography.caption,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = cs.onSurface,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        if (fc.unifiedDiff.isNotBlank()) {
+                                                            Spacer(Modifier.height(4.dp))
+                                                            ReadableDiffView(unifiedDiff = fc.unifiedDiff, maxLines = 32)
+                                                        }
+                                                        Spacer(Modifier.height(6.dp))
+                                                    }
+                                                    tx.propChanges.forEach { p ->
+                                                        Text(
+                                                            text = "prop ${p.key}: ${p.beforeValue ?: "∅"} → ${p.afterValue ?: "∅"}",
+                                                            style = AppMonoTypography.caption,
+                                                            color = ext.secondaryText,
+                                                        )
+                                                    }
+                                                    tx.alsaChanges.forEach { a ->
+                                                        Text(
+                                                            text = "alsa ${a.control}: ${a.beforeValue ?: "∅"} → ${a.afterValue ?: "∅"}",
+                                                            style = AppMonoTypography.caption,
+                                                            color = ext.secondaryText,
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(6.dp))
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            haptics.click()
+                                                            confirmUndoTx = tx
+                                                        },
+                                                        enabled = !uiState.isApplying,
+                                                        shape = CircleShape,
+                                                        border = BorderStroke(1.dp, ext.cardBorder),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(38.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.recovery_undo_tx_action),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            haptics.click()
+                                                            confirmRestoreTx = tx
+                                                        },
+                                                        enabled = !uiState.isApplying,
+                                                        shape = CircleShape,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = cs.surfaceContainerHigh,
+                                                            contentColor = cs.onSurface,
+                                                        ),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .height(38.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.recovery_restore_tx_action),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.history.size > 4) {
+                            Spacer(Modifier.height(10.dp))
+                            val showAllInteraction = remember { MutableInteractionSource() }
+                            Surface(
                                 onClick = {
                                     haptics.click()
                                     showAllHistory = !showAllHistory
                                 },
+                                interactionSource = showAllInteraction,
+                                shape = CircleShape,
+                                color = cs.surfaceContainer,
+                                border = BorderStroke(1.dp, ext.cardBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(38.dp)
+                                    .expressivePressScale(showAllInteraction, pressedScale = 0.97f),
                             ) {
-                                Text(
-                                    text = if (showAllHistory) {
-                                        stringResource(R.string.recovery_timeline_show_less)
-                                    } else {
-                                        stringResource(R.string.recovery_timeline_show_all, uiState.history.size)
-                                    },
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (showAllHistory) {
+                                            stringResource(R.string.recovery_timeline_show_less)
+                                        } else {
+                                            stringResource(R.string.recovery_timeline_show_all, uiState.history.size)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3. Calm Reset & Maintenance Controls
+            // 4. Maintenance, Reset & Reboot Grouped Card
             item(key = "reset_controls") {
-                BentoCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                val showClearDolbyBtn = dax.isDolbyPresentOnDevice ||
+                    uiState.diagnostics.audioFlinger.hasDolbyEffect ||
+                    dax.env?.dolbyOverlayInstalled == true
+
+                SettingsGroupCard(
+                    header = {
+                        Text(
+                            text = stringResource(R.string.recovery_reset_section_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                 ) {
-                    Text(
-                        text = stringResource(R.string.recovery_reset_section_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                    SettingsActionRow(
+                        title = stringResource(R.string.recovery_reapply_all_action),
+                        leadingIcon = AppIcons.Refresh,
+                        enabled = !uiState.isApplying && !uiState.activeConfig.isAllStock,
+                        showChevron = true,
+                        onClick = { showReapplyAllDialog = true },
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.recovery_reset_section_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.recovery_reapply_all_action),
-                                    style = ExpressiveButtonStyle.TONAL,
-                                    enabled = !uiState.isApplying && !uiState.activeConfig.isAllStock,
-                                    onClick = { showReapplyAllDialog = true },
-                                ),
-                            ),
-                            height = 44.dp,
-                        )
-                        val showClearDolbyBtn = dax.isDolbyPresentOnDevice ||
-                            uiState.diagnostics.audioFlinger.hasDolbyEffect ||
-                            dax.env?.dolbyOverlayInstalled == true
-                        ExpressiveActionButtonGroup(
-                            items = buildList {
-                                if (showClearDolbyBtn) {
-                                    add(
-                                        ExpressiveActionItem(
-                                            label = stringResource(R.string.recovery_clear_dolby_action),
-                                            style = ExpressiveButtonStyle.OUTLINED,
-                                            enabled = !uiState.isApplying && dax.isDolbyDetected,
-                                            onClick = { showClearDolbyDialog = true },
-                                        ),
-                                    )
-                                }
-                                add(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.recovery_reboot_action),
-                                        style = ExpressiveButtonStyle.OUTLINED,
-                                        onClick = { showRebootDialog = true },
-                                    ),
-                                )
-                            },
-                            height = 42.dp,
-                        )
-                        ExpressiveActionButtonGroup(
-                            items = listOf(
-                                ExpressiveActionItem(
-                                    label = stringResource(R.string.recovery_full_stock_action),
-                                    style = ExpressiveButtonStyle.OUTLINED_ERROR,
-                                    isDestructive = true,
-                                    enabled = !uiState.isApplying,
-                                    onClick = { showFullStockDialog = true },
-                                ),
-                            ),
-                            height = 44.dp,
+                    if (showClearDolbyBtn) {
+                        SettingsGroupDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.recovery_clear_dolby_action),
+                            leadingIcon = AppIcons.Restore,
+                            enabled = !uiState.isApplying && dax.isDolbyDetected,
+                            showChevron = true,
+                            onClick = { showClearDolbyDialog = true },
                         )
                     }
+                    SettingsGroupDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.recovery_reboot_action),
+                        leadingIcon = AppIcons.Refresh,
+                        showChevron = true,
+                        onClick = { showRebootDialog = true },
+                    )
+                    SettingsGroupDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.recovery_full_stock_action),
+                        leadingIcon = AppIcons.Delete,
+                        enabled = !uiState.isApplying,
+                        isDestructive = true,
+                        showChevron = true,
+                        onClick = { showFullStockDialog = true },
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SafetyStatTile(
+    value: String,
+    label: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = value,
+                style = AppMonoTypography.body,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.extendedColors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

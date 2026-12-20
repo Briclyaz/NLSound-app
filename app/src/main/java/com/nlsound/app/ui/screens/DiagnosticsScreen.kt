@@ -4,12 +4,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,13 +24,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +48,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,29 +58,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
-import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
-import com.nlsound.app.ui.components.AdaptiveKeyValueRow
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.BentoCard
-import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
-import com.nlsound.app.ui.components.ExpressiveActionItem
-import com.nlsound.app.ui.components.ExpressiveButtonStyle
-import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
-import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.SectionHeader
-import com.nlsound.app.ui.components.SegmentedPosition
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.AudioPathStepper
+import com.nlsound.app.ui.components.expressive.AudioPathVerdictBadge
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.KeyValueMonoRow
+import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.StatusBadge
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveSubTabTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
-import com.nlsound.app.ui.infographics.AudioPipelineDiagramCard
-import com.nlsound.app.ui.infographics.TinymixVerificationGauge
 import com.nlsound.app.ui.state.DaxTuneStateHolder
-import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.app.ui.theme.AppMonoTypography
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.core.audio.AlignmentCheckKind
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.TinymixCheckStatus
@@ -89,27 +94,88 @@ fun DiagnosticsScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val haptics = rememberAppHaptics()
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
 
     AdaptiveContentContainer {
         Column(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ExpressiveConnectedToggleGroup(
+            // Top title row + Auto 3s live polling toggle pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 16.dp, top = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.nav_diagnostics),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                val pollInteraction = remember { MutableInteractionSource() }
+                Surface(
+                    onClick = {
+                        haptics.toggle(!uiState.liveDiagnosticsPolling)
+                        onToggleLivePoll(!uiState.liveDiagnosticsPolling)
+                    },
+                    interactionSource = pollInteraction,
+                    shape = CircleShape,
+                    color = if (uiState.liveDiagnosticsPolling) ext.statusSuccessContainer else cs.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.liveDiagnosticsPolling) ext.statusSuccess.copy(alpha = 0.35f) else ext.cardBorder,
+                    ),
+                    modifier = Modifier.expressivePressScale(pollInteraction, pressedScale = 0.95f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.liveDiagnosticsPolling) AppIcons.Pause else AppIcons.Play,
+                            contentDescription = null,
+                            tint = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.diag_live_poll),
+                            style = AppMonoTypography.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            // Segmented control: Обзор тракта | Сырой дамп
+            SegmentedPillBar(
                 options = listOf(
                     stringResource(R.string.diag_tab_overview),
                     stringResource(R.string.diag_tab_raw_dump),
                 ),
                 selectedIndex = selectedTab,
                 onSelected = { selectedTab = it },
-                height = 42.dp,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
 
             val motion = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = selectedTab,
-                transitionSpec = { expressiveSubTabTransition(targetState - initialState, motion, animationsEnabled) },
+                transitionSpec = {
+                    expressiveSubTabTransition(targetState - initialState, motion, animationsEnabled)
+                },
+                modifier = Modifier.weight(1f),
                 label = "diagSubTabTransition",
             ) { tab ->
                 if (tab == 0) {
@@ -118,7 +184,6 @@ fun DiagnosticsScreen(
                         dax = dax,
                         pipelineSnapshot = pipelineSnapshot,
                         onRefresh = onRefresh,
-                        onToggleLivePoll = onToggleLivePoll,
                         onRestartAudio = onRestartAudio,
                         onExportSupportPack = onExportSupportPack,
                     )
@@ -133,18 +198,18 @@ fun DiagnosticsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DiagnosticsOverviewTab(
     uiState: AppUiState,
     dax: DaxTuneStateHolder,
     pipelineSnapshot: AudioPipelineSnapshot,
     onRefresh: () -> Unit,
-    onToggleLivePoll: (Boolean) -> Unit,
     onRestartAudio: () -> Unit,
     onExportSupportPack: () -> Unit,
 ) {
-    val palette = LocalStatusPalette.current
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val surfaceStyle = LocalSurfaceStyle.current
     val haptics = rememberAppHaptics()
     val hw = uiState.hardware
     val diag = uiState.diagnostics
@@ -154,319 +219,336 @@ private fun DiagnosticsOverviewTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Quick Controls Bar
-        item(key = "quick_controls") {
-        BentoCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(14.dp),
-        ) {
+        // 1. Row of 3 compact pill actions: Обновить, Архив логов, Перезапуск
+        item(key = "quick_actions_row") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                DiagActionPill(
+                    label = stringResource(R.string.action_rescan),
+                    icon = AppIcons.Refresh,
+                    loading = uiState.isRefreshingDiagnostics,
+                    enabled = !uiState.isRefreshingDiagnostics,
+                    onClick = onRefresh,
                     modifier = Modifier.weight(1f),
-                ) {
-                    if (uiState.isRefreshingDiagnostics) {
-                        ExpressiveLoadingIndicator(size = 26.dp, contained = false)
-                    } else {
-                        Icon(AppIcons.Diagnostics, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    }
-                    Text(
-                        text = stringResource(R.string.diag_live_telemetry),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FilterChip(
-                    selected = uiState.liveDiagnosticsPolling,
-                    onClick = {
-                        haptics.toggle(!uiState.liveDiagnosticsPolling)
-                        onToggleLivePoll(!uiState.liveDiagnosticsPolling)
-                    },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.diag_live_poll),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (uiState.liveDiagnosticsPolling) AppIcons.Pause else AppIcons.Play,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
+                )
+                DiagActionPill(
+                    label = stringResource(R.string.diag_export_pack),
+                    icon = AppIcons.Archive,
+                    onClick = onExportSupportPack,
+                    modifier = Modifier.weight(1f),
+                )
+                DiagActionPill(
+                    label = stringResource(R.string.diag_restart_audio),
+                    icon = AppIcons.Restore,
+                    onClick = onRestartAudio,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            ExpressiveActionButtonGroup(
-                items = listOf(
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.action_rescan),
-                        style = ExpressiveButtonStyle.TONAL,
-                        enabled = !uiState.isRefreshingDiagnostics,
-                        onClick = onRefresh,
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.diag_export_pack),
-                        style = ExpressiveButtonStyle.OUTLINED,
-                        onClick = onExportSupportPack,
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.diag_restart_audio),
-                        style = ExpressiveButtonStyle.OUTLINED,
-                        onClick = onRestartAudio,
-                    ),
-                ),
-                height = 40.dp,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            )
         }
 
-        }
-
-        // Infographic Suite #1: Full 5-Stage Live Audio Signal Pipeline
+        // 2. Live Audiotract Stepper Card (tap node to expand tags)
         item(key = "pipeline") {
-        AudioPipelineDiagramCard(
-            snapshot = pipelineSnapshot,
-            compact = false,
-        )
-        }
-
-        // Device & Hardware Identity (Marketing Name, Technical SKU, SoC, Codec & SmartPA)
-        item(key = "device_hw") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = stringResource(R.string.diag_device_identity_title))
-        ExpressiveSegmentedColumn {
-            ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.diag_device_name),
-                    value = hw.displayName,
-                )
-            }
-            if (hw.model.isNotBlank() && !hw.model.equals(hw.displayName, ignoreCase = true)) {
-                ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.diag_device_sku),
-                        value = hw.model,
-                        monoValue = true,
-                    )
-                }
-            }
-            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.diag_device_platform),
-                    value = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
-                        .filter { it.isNotBlank() && it != "Android " }
-                        .joinToString(" · "),
-                    monoValue = true,
-                )
-            }
-            ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.diag_device_audio_hw),
-                    value = listOfNotNull(
-                        hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
-                        hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
-                    ).joinToString(" · ").ifBlank { stringResource(R.string.overview_hw_integrated) },
-                    monoValue = true,
-                )
-            }
-        }
-
-        }
-        }
-
-        // AudioFlinger Alignment & Active Output Thread
-        item(key = "audioflinger") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = stringResource(R.string.diag_af_title))
-        BentoCard(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (pipelineSnapshot.isDirectAlsaBypass) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = palette.okContainer,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.diag_af_bypassed_direct_alsa),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-            val primary = af.primaryThread
-            if (!af.isAvailable || primary == null) {
-                Text(
-                    text = stringResource(R.string.diag_af_unavailable),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+            ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = primary.name.ifBlank { primary.rawType },
-                        style = MaterialTheme.typography.titleSmall.tabularMono(),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
+                        text = stringResource(R.string.pipeline_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
+                    AudioPathVerdictBadge(snapshot = pipelineSnapshot)
+                }
+                Spacer(Modifier.height(12.dp))
+                AudioPathStepper(
+                    snapshot = pipelineSnapshot,
+                    expandable = true,
+                )
+            }
+        }
+
+        // 3. Device & Hardware Identity Card
+        item(key = "device_hw") {
+            ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.diag_device_identity_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                KeyValueMonoRow(
+                    label = stringResource(R.string.diag_device_name),
+                    value = hw.displayName,
+                )
+                if (hw.model.isNotBlank() && !hw.model.equals(hw.displayName, ignoreCase = true)) {
+                    KeyValueMonoRow(
+                        label = stringResource(R.string.diag_device_sku),
+                        value = hw.model,
+                    )
+                }
+                KeyValueMonoRow(
+                    label = stringResource(R.string.diag_device_platform),
+                    value = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
+                        .filter { it.isNotBlank() && it != "Android " }
+                        .joinToString(" · "),
+                )
+                KeyValueMonoRow(
+                    label = stringResource(R.string.diag_device_audio_hw),
+                    value = listOfNotNull(
+                        hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
+                        hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() },
+                    ).joinToString(" · ").ifBlank { stringResource(R.string.overview_hw_integrated) },
+                    maxValueLines = 2,
+                )
+            }
+        }
+
+        // 4. AudioFlinger & Alignment Card
+        item(key = "audioflinger") {
+            ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                val primary = af.primaryThread
+                Text(
+                    text = stringResource(R.string.diag_af_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+
+                if (pipelineSnapshot.isDirectAlsaBypass) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ext.statusSuccessContainer,
+                        border = BorderStroke(1.dp, ext.statusSuccess.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diag_af_bypassed_direct_alsa),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+
+                if (!af.isAvailable || primary == null) {
+                    Text(
+                        text = stringResource(R.string.diag_af_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.secondaryText,
+                    )
+                } else {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (primary.fastMixerActive) {
-                            StatusPill(
-                                text = "FastMixer",
-                                color = palette.ok,
-                                containerColor = palette.okContainer,
-                                mono = true,
-                            )
-                        }
-                        StatusPill(
+                        Text(
+                            text = primary.name.ifBlank { primary.rawType },
+                            style = AppMonoTypography.body,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        StatusBadge(
                             text = primary.rawType.ifBlank { primary.threadType.name },
-                            color = if (primary.isActive) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = if (primary.isActive) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            tone = if (primary.isActive) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
+                            showDot = primary.isActive,
                             mono = true,
                         )
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.diag_af_device),
-                    value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
-                    monoValue = true,
-                )
 
-                if (af.isResampling) {
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = palette.warnContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.diag_af_resampling_alert,
-                                af.resampledFromHz ?: 0,
-                                af.resampledToHz ?: 0,
-                            ),
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = palette.warn,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
+                    Spacer(Modifier.height(8.dp))
 
-                if (diag.alignmentChecks.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.diag_alignment_title),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                    KeyValueMonoRow(
+                        label = stringResource(R.string.diag_af_hal_rate),
+                        value = primary.halSampleRateHz?.let { "${it / 1000f} kHz ($it Hz)" } ?: "—",
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        diag.alignmentChecks.forEach { check ->
-                            val checkLabel = when (check.kind) {
-                                AlignmentCheckKind.SAMPLE_RATE -> stringResource(R.string.diag_align_rate)
-                                AlignmentCheckKind.BIT_DEPTH -> stringResource(R.string.diag_align_bits)
-                                AlignmentCheckKind.EFFECTS -> stringResource(R.string.diag_align_effects)
-                                AlignmentCheckKind.DIRECT_PCM -> stringResource(R.string.diag_align_direct)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(checkLabel, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        text = "${check.expected} → ${check.actual}",
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    KeyValueMonoRow(
+                        label = stringResource(R.string.diag_af_hal_format),
+                        value = primary.halFormatLabel.ifBlank { primary.halFormatRaw.ifBlank { "—" } },
+                    )
+                    KeyValueMonoRow(
+                        label = stringResource(R.string.diag_af_device),
+                        value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
+                    )
+                    KeyValueMonoRow(
+                        label = stringResource(R.string.diag_af_latency),
+                        value = buildString {
+                            append(primary.latencyMs?.let { "$it ms" } ?: "—")
+                            if (primary.fastMixerActive) append(" · FastMixer")
+                        },
+                    )
+
+                    if (af.isResampling) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.statusWarningContainer,
+                            border = BorderStroke(1.dp, ext.statusWarning.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.diag_af_resampling_alert,
+                                    af.resampledFromHz ?: 0,
+                                    af.resampledToHz ?: 0,
+                                ),
+                                style = AppMonoTypography.caption,
+                                color = ext.statusWarning,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+
+                    if (diag.alignmentChecks.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(R.string.diag_alignment_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            diag.alignmentChecks.forEach { check ->
+                                val checkLabel = when (check.kind) {
+                                    AlignmentCheckKind.SAMPLE_RATE -> stringResource(R.string.diag_align_rate)
+                                    AlignmentCheckKind.BIT_DEPTH -> stringResource(R.string.diag_align_bits)
+                                    AlignmentCheckKind.EFFECTS -> stringResource(R.string.diag_align_effects)
+                                    AlignmentCheckKind.DIRECT_PCM -> stringResource(R.string.diag_align_direct)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = checkLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${check.expected} → ${check.actual}",
+                                            style = AppMonoTypography.caption,
+                                            color = ext.secondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusBadge(
+                                        text = if (check.matched) {
+                                            stringResource(R.string.diag_tinymix_ok)
+                                        } else {
+                                            stringResource(R.string.diag_tinymix_mismatch)
+                                        },
+                                        tone = if (check.matched) BadgeTone.SUCCESS else BadgeTone.WARNING,
+                                        showDot = true,
                                     )
                                 }
-                                StatusPill(
-                                    text = if (check.matched) stringResource(R.string.diag_tinymix_ok) else stringResource(R.string.diag_tinymix_mismatch),
-                                    color = if (check.matched) palette.ok else palette.warn,
-                                    containerColor = if (check.matched) palette.okContainer else palette.warnContainer,
-                                )
                             }
                         }
                     }
-                }
 
-                if (af.effects.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.diag_active_effects_title, af.effects.count { it.isEnabled }, af.effects.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    af.effects.take(8).forEach { eff ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = eff.brandLabel.ifBlank { eff.rawName },
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            StatusPill(
-                                text = if (eff.isEnabled) stringResource(R.string.state_on) else stringResource(R.string.state_off),
-                                color = if (eff.isEnabled) palette.info else MaterialTheme.colorScheme.onSurfaceVariant,
-                                containerColor = if (eff.isEnabled) palette.infoContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            )
+                    if (af.effects.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.diag_active_effects_title,
+                                af.effects.count { it.isEnabled },
+                                af.effects.size,
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            af.effects.take(8).forEach { eff ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = eff.brandLabel.ifBlank { eff.rawName },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusBadge(
+                                        text = if (eff.isEnabled) stringResource(R.string.state_on) else stringResource(R.string.state_off),
+                                        tone = if (eff.isEnabled) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
+                                        showDot = eff.isEnabled,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        }
-        }
-
-        // Active PCM Streams & Bluetooth A2DP Bento Pair
+        // 5. Compact ALSA / USB Streams & Bluetooth A2DP Bento Pair
         item(key = "streams_bt") {
-        AdaptiveBentoPair(
-            first = { mod ->
-                BentoCard(modifier = mod) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(AppIcons.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(surfaceStyle.bentoSpacing),
+            ) {
+                ExpressiveCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.GraphicEq,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Text(
                             text = stringResource(R.string.diag_streams_title),
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -474,50 +556,71 @@ private fun DiagnosticsOverviewTab(
                         Text(
                             text = stringResource(R.string.diag_streams_empty),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = ext.secondaryText,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            diag.streams.take(4).forEach { s ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            diag.streams.take(3).forEach { s ->
                                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Text(
                                         text = "${s.source} · ${s.cardName}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = listOf(s.format, s.sampleRate, s.channels).filter { it.isNotBlank() }.joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.primary,
+                                        text = listOf(s.format, s.sampleRate, s.channels)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" · "),
+                                        style = AppMonoTypography.caption,
+                                        color = cs.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                         }
                     }
                 }
-            },
-            second = { mod ->
+
                 val bt = diag.bluetooth
-                BentoCard(modifier = mod) {
+                ExpressiveCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(14.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(AppIcons.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Bluetooth,
+                                contentDescription = null,
+                                tint = cs.tertiary,
+                                modifier = Modifier.size(16.dp),
+                            )
                             Text(
                                 text = stringResource(R.string.pipeline_out_bt_a2dp),
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        StatusPill(
+                        StatusBadge(
                             text = if (bt.isConnected) stringResource(R.string.state_on) else stringResource(R.string.state_off),
-                            color = if (bt.isConnected) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                            containerColor = if (bt.isConnected) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            tone = if (bt.isConnected) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -525,239 +628,444 @@ private fun DiagnosticsOverviewTab(
                         Text(
                             text = stringResource(R.string.diag_bt_disconnected),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = ext.secondaryText,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_codec), bt.codecName.ifBlank { "A2DP" }, monoValue = true)
-                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_rate), bt.sampleRate.ifBlank { "—" }, monoValue = true)
-                            AdaptiveKeyValueRow(stringResource(R.string.diag_bt_bits), bt.bitsPerSample.ifBlank { "—" }, monoValue = true)
-                        }
+                        KeyValueMonoRow(stringResource(R.string.diag_bt_codec), bt.codecName.ifBlank { "A2DP" })
+                        KeyValueMonoRow(stringResource(R.string.diag_bt_rate), bt.sampleRate.ifBlank { "—" })
+                        KeyValueMonoRow(stringResource(R.string.diag_bt_bits), bt.bitsPerSample.ifBlank { "—" })
                     }
                 }
-            },
-        )
-
-        }
-
-        // Infographic Suite #5: ALSA tinymix Verification Gauge + Filterable Table
-        item(key = "tinymix") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(title = stringResource(R.string.diag_tinymix_title))
-        BentoCard(modifier = Modifier.fillMaxWidth()) {
-            TinymixVerificationGauge(report = diag.tinymix)
-            if (diag.tinymix.rows.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val filterLabels = listOf(
-                        stringResource(R.string.diag_filter_all, diag.tinymix.total),
-                        stringResource(R.string.diag_tinymix_mismatch) + " (${diag.tinymix.mismatchCount})",
-                        stringResource(R.string.diag_tinymix_ok) + " (${diag.tinymix.okCount})",
-                        stringResource(R.string.diag_tinymix_absent) + " (${diag.tinymix.absentCount})",
-                    )
-                    filterLabels.forEachIndexed { idx, lbl ->
-                        FilterChip(
-                            selected = tinymixFilter == idx,
-                            onClick = { tinymixFilter = idx },
-                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                val filteredRows = remember(diag.tinymix.rows, tinymixFilter) {
-                    when (tinymixFilter) {
-                        1 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.MISMATCH }
-                        2 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.OK }
-                        3 -> diag.tinymix.rows.filter { it.status == TinymixCheckStatus.ABSENT }
-                        else -> diag.tinymix.rows
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    filteredRows.take(30).forEach { row ->
-                        val (fg, bg, lbl) = when (row.status) {
-                            TinymixCheckStatus.OK -> Triple(palette.ok, palette.okContainer, stringResource(R.string.diag_tinymix_ok))
-                            TinymixCheckStatus.MISMATCH -> Triple(palette.warn, palette.warnContainer, stringResource(R.string.diag_tinymix_mismatch))
-                            TinymixCheckStatus.ABSENT -> Triple(palette.error, palette.errorContainer, stringResource(R.string.diag_tinymix_absent))
-                            TinymixCheckStatus.INVALID -> Triple(palette.error, palette.errorContainer, stringResource(R.string.diag_status_err))
-                        }
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = row.control,
-                                        style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${row.expected} → ${row.actual.ifBlank { "—" }}",
-                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                StatusPill(text = lbl, color = fg, containerColor = bg)
-                            }
-                        }
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.diag_tinymix_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
 
-        }
-        }
+        // 6. Compact ALSA tinymix Card
+        item(key = "tinymix") {
+            val tm = diag.tinymix
+            ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.diag_tinymix_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "card ${tm.cardId}",
+                            style = AppMonoTypography.caption,
+                            color = ext.secondaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (tm.total > 0) {
+                        val pct = ((tm.okCount * 100f) / tm.total).toInt()
+                        StatusBadge(
+                            text = "$pct% · ${tm.okCount}/${tm.total}",
+                            tone = if (tm.mismatchCount == 0 && tm.absentCount == 0) BadgeTone.SUCCESS else BadgeTone.WARNING,
+                            mono = true,
+                        )
+                    }
+                }
 
-        // Dolby Atmos Stack Telemetry, Health Check & param.tee Live Verification (only when Dolby exists on device or in AudioFlinger)
-        if (dax.isDolbyPresentOnDevice || af.hasDolbyEffect) {
-        item(key = "dolby_stack") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
-            dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
-        }
-        SectionHeader(title = stringResource(R.string.diag_dolby_title))
-        DolbyHealthDiagnosticCard(
-            health = dolbyHealth,
-            extraError = dax.errorMessage,
-            alwaysShowChecklist = true,
-        )
+                Spacer(Modifier.height(10.dp))
 
-        if (dax.isDolbyDetected) {
-            val env = dax.env
-            BentoCard(modifier = Modifier.fillMaxWidth()) {
-                if (env != null) {
-                    val sourceLabel = when (env.externalMod.sourceType) {
-                        ConfigSourceType.NLSOUND_OVERLAY -> stringResource(R.string.diag_source_nlsound_overlay)
-                        ConfigSourceType.OEM_STOCK -> stringResource(R.string.diag_source_oem_stock)
-                        ConfigSourceType.BIND_MOUNT -> stringResource(R.string.diag_source_bind_mount, env.externalMod.moduleId.ifBlank { "ext" })
-                        ConfigSourceType.OVERLAYFS -> stringResource(R.string.diag_source_overlayfs, env.externalMod.moduleId.ifBlank { "ext" })
-                        ConfigSourceType.NOMOUNT_OR_HIDDEN -> stringResource(R.string.diag_source_hidden_mount)
+                // Compact single-row inline counters: ● OK, ● Расхождение, ● Нет
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_ok), tm.okCount, ext.statusSuccess)
+                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_mismatch), tm.mismatchCount, ext.statusWarning)
+                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_absent), tm.absentCount, ext.statusError)
+                }
+
+                if (tm.total > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    // Slim stacked verification bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(cs.surfaceContainerHigh),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (tm.okCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(tm.okCount.toFloat())
+                                    .fillMaxHeight()
+                                    .background(ext.statusSuccess),
+                            )
+                        }
+                        if (tm.mismatchCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(tm.mismatchCount.toFloat())
+                                    .fillMaxHeight()
+                                    .background(ext.statusWarning),
+                            )
+                        }
+                        if (tm.absentCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(tm.absentCount.toFloat())
+                                    .fillMaxHeight()
+                                    .background(ext.statusError),
+                            )
+                        }
+                    }
+                }
+
+                if (tm.rows.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val filterLabels = listOf(
+                            stringResource(R.string.diag_filter_all, tm.total),
+                            "${stringResource(R.string.diag_tinymix_mismatch)} (${tm.mismatchCount})",
+                            "${stringResource(R.string.diag_tinymix_ok)} (${tm.okCount})",
+                            "${stringResource(R.string.diag_tinymix_absent)} (${tm.absentCount})",
+                        )
+                        filterLabels.forEachIndexed { idx, lbl ->
+                            val active = tinymixFilter == idx
+                            Surface(
+                                onClick = {
+                                    haptics.tick()
+                                    tinymixFilter = idx
+                                },
+                                shape = CircleShape,
+                                color = if (active) cs.primaryContainer else cs.surfaceContainer,
+                                border = BorderStroke(1.dp, if (active) cs.primary.copy(alpha = 0.4f) else ext.cardBorder),
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) cs.onPrimaryContainer else ext.secondaryText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    val filteredRows = remember(tm.rows, tinymixFilter) {
+                        when (tinymixFilter) {
+                            1 -> tm.rows.filter { it.status == TinymixCheckStatus.MISMATCH }
+                            2 -> tm.rows.filter { it.status == TinymixCheckStatus.OK }
+                            3 -> tm.rows.filter { it.status == TinymixCheckStatus.ABSENT }
+                            else -> tm.rows
+                        }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_version), env.daxVersion.ifBlank { "DAX3" }, monoValue = true)
-                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_hal), env.halInfo.ifBlank { "—" }, monoValue = true)
-                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_source), sourceLabel, monoValue = true)
-                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_xml), env.activeXmlPath.ifBlank { "—" }, monoValue = true)
-                        AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_selinux), env.selinuxContext, monoValue = true)
-                        if (env.sqliteDbPath.isNotBlank()) {
-                            AdaptiveKeyValueRow(
-                                label = stringResource(R.string.diag_dolby_sqlite),
-                                value = "${env.sqliteDbSizeKb} KB · ${env.sqliteSignatureMd5.take(8)}",
-                                monoValue = true,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                ExpressiveActionButtonGroup(
-                    items = listOf(
-                        ExpressiveActionItem(
-                            label = if (dax.isTeeRunning) stringResource(R.string.diag_tee_running) else stringResource(R.string.diag_tee_run),
-                            style = ExpressiveButtonStyle.FILLED,
-                            enabled = !dax.isTeeRunning,
-                            onClick = { dax.runTeeVerification() },
-                        ),
-                    ),
-                    height = 42.dp,
-                )
-
-                val tee = dax.teeResult
-                if (tee != null) {
-                    Spacer(Modifier.height(10.dp))
-                    if (!tee.success) {
-                        Text(
-                            text = tee.error.ifBlank { stringResource(R.string.msg_action_failed) },
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            color = palette.error,
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusPill(
-                                text = stringResource(R.string.diag_tee_params_found, tee.parsedParams.size),
-                                color = palette.ok,
-                                containerColor = palette.okContainer,
-                                mono = true,
-                            )
-                            OutlinedButton(
-                                onClick = { showRawTee = !showRawTee },
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(if (showRawTee) R.string.action_collapse else R.string.diag_tee_show_raw),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
+                        filteredRows.take(30).forEach { row ->
+                            val (tone, lbl) = when (row.status) {
+                                TinymixCheckStatus.OK -> BadgeTone.SUCCESS to stringResource(R.string.diag_tinymix_ok)
+                                TinymixCheckStatus.MISMATCH -> BadgeTone.WARNING to stringResource(R.string.diag_tinymix_mismatch)
+                                TinymixCheckStatus.ABSENT -> BadgeTone.ERROR to stringResource(R.string.diag_tinymix_absent)
+                                TinymixCheckStatus.INVALID -> BadgeTone.ERROR to "ERR"
                             }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        if (showRawTee) {
                             Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                shape = RoundedCornerShape(12.dp),
+                                color = cs.surfaceContainer,
+                                border = BorderStroke(1.dp, ext.cardBorder),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = row.control,
+                                            style = AppMonoTypography.small,
+                                            fontWeight = FontWeight.Medium,
+                                            color = cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${row.expected} → ${row.actual.ifBlank { "—" }}",
+                                            style = AppMonoTypography.caption,
+                                            color = ext.secondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusBadge(text = lbl, tone = tone)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.diag_tinymix_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.secondaryText,
+                    )
+                }
+            }
+        }
+
+        // 7. Dolby Atmos Stack & param.tee Live Verification Card
+        if (dax.isDolbyPresentOnDevice || af.hasDolbyEffect) {
+            item(key = "dolby_stack") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
+                        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
+                    }
+                    DolbyHealthDiagnosticCard(
+                        health = dolbyHealth,
+                        extraError = dax.errorMessage,
+                        alwaysShowChecklist = true,
+                        onRescan = { dax.refreshAll() },
+                    )
+
+                    if (dax.isDolbyDetected) {
+                        val env = dax.env
+                        ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.diag_dolby_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            if (env != null) {
+                                val sourceLabel = when (env.externalMod.sourceType) {
+                                    ConfigSourceType.NLSOUND_OVERLAY -> stringResource(R.string.diag_source_nlsound_overlay)
+                                    ConfigSourceType.OEM_STOCK -> stringResource(R.string.diag_source_oem_stock)
+                                    ConfigSourceType.BIND_MOUNT -> stringResource(R.string.diag_source_bind_mount, env.externalMod.moduleId.ifBlank { "ext" })
+                                    ConfigSourceType.OVERLAYFS -> stringResource(R.string.diag_source_overlayfs, env.externalMod.moduleId.ifBlank { "ext" })
+                                    ConfigSourceType.NOMOUNT_OR_HIDDEN -> stringResource(R.string.diag_source_hidden_mount)
+                                }
+                                KeyValueMonoRow(stringResource(R.string.diag_dolby_version), env.daxVersion.ifBlank { "DAX3" })
+                                KeyValueMonoRow(stringResource(R.string.diag_dolby_hal), env.halInfo.ifBlank { "—" })
+                                KeyValueMonoRow(stringResource(R.string.diag_dolby_source), sourceLabel)
+                                KeyValueMonoRow(stringResource(R.string.diag_dolby_xml), env.activeXmlPath.ifBlank { "—" }, maxValueLines = 2)
+                                KeyValueMonoRow(stringResource(R.string.diag_dolby_selinux), env.selinuxContext)
+                                if (env.sqliteDbPath.isNotBlank()) {
+                                    KeyValueMonoRow(
+                                        label = stringResource(R.string.diag_dolby_sqlite),
+                                        value = "${env.sqliteDbSizeKb} KB · ${env.sqliteSignatureMd5.take(8)}",
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
+                            val teeInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.click()
+                                    dax.runTeeVerification()
+                                },
+                                enabled = !dax.isTeeRunning,
+                                interactionSource = teeInteraction,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp)
+                                    .expressivePressScale(teeInteraction, enabled = !dax.isTeeRunning),
+                            ) {
                                 Text(
-                                    text = tee.lines.take(80).joinToString("\n"),
-                                    style = MaterialTheme.typography.bodySmall.tabularMono(),
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp),
+                                    text = if (dax.isTeeRunning) {
+                                        stringResource(R.string.diag_tee_running)
+                                    } else {
+                                        stringResource(R.string.diag_tee_run)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                tee.parsedParams.entries.take(18).forEach { (k, v) ->
-                                    AdaptiveKeyValueRow(label = k, value = v, monoValue = true)
+
+                            val tee = dax.teeResult
+                            if (tee != null) {
+                                Spacer(Modifier.height(10.dp))
+                                if (!tee.success) {
+                                    Text(
+                                        text = tee.error.ifBlank { stringResource(R.string.msg_action_failed) },
+                                        style = AppMonoTypography.caption,
+                                        color = ext.statusError,
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        StatusBadge(
+                                            text = stringResource(R.string.diag_tee_params_found, tee.parsedParams.size),
+                                            tone = BadgeTone.SUCCESS,
+                                            showDot = true,
+                                            mono = true,
+                                        )
+                                        Surface(
+                                            onClick = {
+                                                haptics.tick()
+                                                showRawTee = !showRawTee
+                                            },
+                                            shape = CircleShape,
+                                            color = cs.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, ext.cardBorder),
+                                        ) {
+                                            Text(
+                                                text = stringResource(if (showRawTee) R.string.action_collapse else R.string.diag_tee_show_raw),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    if (showRawTee) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = cs.surfaceContainerLowest,
+                                            border = BorderStroke(1.dp, ext.cardBorder),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = tee.lines.take(80).joinToString("\n"),
+                                                style = AppMonoTypography.caption,
+                                                color = cs.onSurface,
+                                                modifier = Modifier
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(10.dp),
+                                            )
+                                        }
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            tee.parsedParams.entries.take(18).forEach { (k, v) ->
+                                                KeyValueMonoRow(label = k, value = v)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        }
-        }
         }
 
         if (uiState.integrityReport.passiveAudioModules.isNotEmpty()) {
             item(key = "passive_modules") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeader(title = stringResource(R.string.diag_other_audio_mods_title))
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            uiState.integrityReport.passiveAudioModules.forEach { mod ->
-                                AdaptiveKeyValueRow(
-                                    label = mod.name,
-                                    value = mod.moduleId,
-                                    monoValue = true,
-                                )
-                            }
-                        }
+                ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.diag_other_audio_mods_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = cs.onSurface,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    uiState.integrityReport.passiveAudioModules.forEach { mod ->
+                        KeyValueMonoRow(label = mod.name, value = mod.moduleId)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiagActionPill(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val haptics = rememberAppHaptics()
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = {
+            haptics.click()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+        modifier = modifier
+            .height(38.dp)
+            .expressivePressScale(interaction, enabled = enabled, pressedScale = 0.96f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (loading) {
+                ExpressiveLoadingIndicator(size = 15.dp, contained = false)
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TinymixInlineCounter(
+    label: String,
+    count: Int,
+    dotColor: Color,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        Text(
+            text = "$label: $count",
+            style = AppMonoTypography.caption,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -768,6 +1076,8 @@ private fun DiagnosticsRawDumpTab(
 ) {
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
     var sourceIdx by remember { mutableIntStateOf(0) }
     val searchState = rememberTextFieldState()
     val searchQuery = searchState.text.toString()
@@ -798,14 +1108,14 @@ private fun DiagnosticsRawDumpTab(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ExpressiveConnectedToggleGroup(
+        SegmentedPillBar(
             options = sources,
             selectedIndex = sourceIdx,
             onSelected = { sourceIdx = it },
-            height = 40.dp,
+            height = 38.dp,
         )
 
         Row(
@@ -826,47 +1136,75 @@ private fun DiagnosticsRawDumpTab(
                         }
                     }
                 },
-                shape = MaterialTheme.shapes.large,
+                shape = CircleShape,
             )
-            IconButton(
+            Surface(
                 onClick = {
                     haptics.click()
                     wrapLines = !wrapLines
                 },
+                shape = CircleShape,
+                color = if (wrapLines) cs.primaryContainer else cs.surfaceContainer,
+                border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(
-                    imageVector = AppIcons.WrapText,
-                    contentDescription = stringResource(R.string.diag_toggle_wrap),
-                    tint = if (wrapLines) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.WrapText,
+                        contentDescription = stringResource(R.string.diag_toggle_wrap),
+                        tint = if (wrapLines) cs.primary else cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-            IconButton(
+            Surface(
                 onClick = {
                     haptics.click()
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.diag_raw_dump_clip_label), filteredLines.joinToString("\n")))
+                    cm.setPrimaryClip(ClipData.newPlainText("NLSound Raw Dump", filteredLines.joinToString("\n")))
                 },
+                shape = CircleShape,
+                color = cs.surfaceContainer,
+                border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(AppIcons.Copy, contentDescription = stringResource(R.string.action_copy))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.Copy,
+                        contentDescription = stringResource(R.string.action_copy),
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
 
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            color = cs.surfaceContainerLowest,
+            border = BorderStroke(1.dp, ext.cardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
         ) {
             val vScroll = rememberScrollState()
             val hScroll = rememberScrollState()
             val contentModifier = if (wrapLines) {
-                Modifier.fillMaxSize().verticalScroll(vScroll).padding(12.dp)
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(vScroll)
+                    .padding(12.dp)
             } else {
-                Modifier.fillMaxSize().verticalScroll(vScroll).horizontalScroll(hScroll).padding(12.dp)
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(vScroll)
+                    .horizontalScroll(hScroll)
+                    .padding(12.dp)
             }
             Text(
                 text = if (filteredLines.isEmpty()) stringResource(R.string.diag_raw_empty) else filteredLines.joinToString("\n"),
-                style = MaterialTheme.typography.bodySmall.tabularMono(),
-                color = MaterialTheme.colorScheme.onSurface,
+                style = AppMonoTypography.caption,
+                color = cs.onSurface,
                 modifier = contentModifier,
             )
         }

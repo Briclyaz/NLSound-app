@@ -106,11 +106,11 @@ import com.nlsound.app.ui.resolveAppLanguageTag
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.AppWindowWidthClass
-import com.nlsound.app.ui.components.ExpressiveFloatingToolbar
 import com.nlsound.app.ui.components.ExpressiveNavigationRail
 import com.nlsound.app.ui.components.LocalHapticEnabled
 import com.nlsound.app.ui.components.LocalTabActive
 import com.nlsound.app.ui.components.NavDestinationItem
+import com.nlsound.app.ui.components.expressive.ExpressiveBottomBar
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
@@ -829,6 +829,11 @@ private fun NLSoundAppRoot(
                                 id = MainTab.RECOVERY.id,
                                 label = stringResource(R.string.nav_recovery),
                                 icon = AppIcons.Shield,
+                                badgeCount = if (uiState.integrityReport.hasAlert) {
+                                    uiState.integrityReport.totalActiveIssueCount.coerceAtLeast(1)
+                                } else {
+                                    0
+                                },
                             ),
                         )
                         add(
@@ -1127,14 +1132,16 @@ private fun NLSoundAppRoot(
                                                                     }
                                                                     TabLayerRole.IDLE -> Unit
                                                                     TabLayerRole.TAP_OUTGOING -> {
+                                                                        val slidePx = with(density) { 24.dp.toPx() }
+                                                                        val dir = if (outgoingTab != null && visibleTabs.indexOf(selectedTab) >= visibleTabs.indexOf(outgoingTab)) -1f else 1f
                                                                         alpha = 1f - tapAlpha.value
-                                                                        scaleX = 1f
-                                                                        scaleY = 1f
+                                                                        translationX = dir * slidePx * tapAlpha.value
                                                                     }
                                                                     TabLayerRole.TAP_INCOMING -> {
+                                                                        val slidePx = with(density) { 24.dp.toPx() }
+                                                                        val dir = if (outgoingTab != null && visibleTabs.indexOf(selectedTab) >= visibleTabs.indexOf(outgoingTab)) 1f else -1f
                                                                         alpha = tapAlpha.value
-                                                                        scaleX = 1f
-                                                                        scaleY = 1f
+                                                                        translationX = dir * slidePx * (1f - tapAlpha.value)
                                                                     }
                                                                     TabLayerRole.BACK_TARGET -> {
                                                                         val progress = gestureProgress.value.coerceIn(0f, 1f)
@@ -1270,7 +1277,7 @@ private fun NLSoundAppRoot(
                             contentWindowInsets = WindowInsets(0, 0, 0, 0),
                             bottomBar = {
                                 if (subRoute == null) {
-                                    ExpressiveFloatingToolbar(
+                                    ExpressiveBottomBar(
                                         items = navItems,
                                         selectedId = selectedTab.id,
                                         onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },

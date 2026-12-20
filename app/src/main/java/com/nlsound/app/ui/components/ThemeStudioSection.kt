@@ -9,10 +9,15 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,11 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,20 +45,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nlsound.app.R
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.ThemePreviewColors
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.previewColorsFor
 
 /**
- * Unified Material 3 Expressive Theme & Color Studio:
- * live miniature UI preview + 2x3 palette grid + Light/Dark/OLED/System mode bar.
+ * Unified Material Design 3 Expressive Theme & Color Studio:
+ * compact palette token preview + horizontal row of circular multi-color swatches + System/Light/Dark/OLED pill bar.
  * Shared between Settings and First-Run Onboarding.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ThemeStudioCard(
     themeMode: AppThemeMode,
@@ -78,55 +87,49 @@ fun ThemeStudioCard(
         previewColorsFor(preset = themePreset, isDark = previewDark, isOled = previewOled, context = context)
     }
 
-    BentoCard(
+    ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentPadding = PaddingValues(16.dp),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 1. Live miniature UI preview reflecting exact palette + surface depth
-            ThemeMiniPreview(
+            // 1. Compact live palette token strip preview
+            ThemeCompactPalettePreview(
                 preview = activePreview,
                 presetTitle = stringResource(themePresetTitleRes(themePreset)),
                 presetSubtitle = stringResource(themePresetSubtitleRes(themePreset)),
             )
 
-            // 2. 2x3 Grid of all 6 palettes (full untruncated names, zero horizontal scroll)
-            val rows = remember { AppThemePreset.entries.chunked(2) }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { rowPresets ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        rowPresets.forEach { preset ->
-                            PaletteGridTile(
-                                preset = preset,
-                                selected = preset == themePreset,
-                                isDark = previewDark,
-                                isOled = previewOled,
-                                onSelect = {
-                                    haptics.click()
-                                    onSetThemePreset(preset)
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (rowPresets.size == 1) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
+            // 2. Horizontal row of circular multi-color swatches with selection ring + check
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                AppThemePreset.entries.forEach { preset ->
+                    PaletteCircularSwatch(
+                        preset = preset,
+                        selected = preset == themePreset,
+                        isDark = previewDark,
+                        isOled = previewOled,
+                        onSelect = {
+                            haptics.tick()
+                            onSetThemePreset(preset)
+                        },
+                    )
                 }
             }
 
-            // 3. Integrated theme mode switcher (System / Light / Dark / OLED)
+            // 3. Sliding SegmentedPillBar for theme mode (Система | Светлая | Тёмная | OLED)
             if (showModeSelector) {
                 val themeModes = remember {
                     listOf(AppThemeMode.SYSTEM, AppThemeMode.LIGHT, AppThemeMode.DARK, AppThemeMode.OLED)
                 }
-                ExpressiveConnectedToggleGroup(
+                SegmentedPillBar(
                     options = listOf(
                         stringResource(R.string.settings_theme_system),
                         stringResource(R.string.settings_theme_light),
@@ -142,330 +145,195 @@ fun ThemeStudioCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThemeMiniPreview(
+private fun ThemeCompactPalettePreview(
     preview: ThemePreviewColors,
     presetTitle: String,
     presetSubtitle: String,
 ) {
     val animationsEnabled = rememberSystemAnimationsEnabled()
-    val motion = MaterialTheme.motionScheme
+    val spec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>()
 
-    val bg by animateColorAsState(
-        targetValue = preview.background,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniBg",
-    )
-    val surface by animateColorAsState(
-        targetValue = preview.surface,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniSurface",
-    )
-    val surfaceHigh by animateColorAsState(
-        targetValue = preview.surfaceHigh,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniSurfaceHigh",
-    )
-    val primary by animateColorAsState(
-        targetValue = preview.primary,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniPrimary",
-    )
-    val primaryContainer by animateColorAsState(
-        targetValue = preview.primaryContainer,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniPrimaryContainer",
-    )
-    val tertiary by animateColorAsState(
-        targetValue = preview.tertiary,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniTertiary",
-    )
-    val onSurface by animateColorAsState(
-        targetValue = preview.onSurface,
-        animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "miniOnSurface",
-    )
+    val bg by animateColorAsState(preview.background, spec, label = "prevBg")
+    val surface by animateColorAsState(preview.surface, spec, label = "prevSurface")
+    val surfaceHigh by animateColorAsState(preview.surfaceHigh, spec, label = "prevSurfaceHigh")
+    val primary by animateColorAsState(preview.primary, spec, label = "prevPrimary")
+    val primaryContainer by animateColorAsState(preview.primaryContainer, spec, label = "prevPrimaryCont")
+    val secondary by animateColorAsState(preview.secondary, spec, label = "prevSecondary")
+    val tertiary by animateColorAsState(preview.tertiary, spec, label = "prevTertiary")
+
+    val swatches = listOf(bg, surface, surfaceHigh, primaryContainer, primary, secondary, tertiary)
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = bg,
-        border = BorderStroke(1.dp, onSurface.copy(alpha = 0.08f)),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Left: active preset title + mini tonal surface mockup
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                    )
-                    Text(
-                        text = presetTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = presetTitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = presetSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = onSurface.copy(alpha = 0.68f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.extendedColors.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Accent pill mockup
-                    Box(
-                        modifier = Modifier
-                            .height(18.dp)
-                            .width(56.dp)
-                            .clip(CircleShape)
-                            .background(primary),
-                    )
-                    // Secondary tonal chip mockup
-                    Box(
-                        modifier = Modifier
-                            .height(18.dp)
-                            .width(42.dp)
-                            .clip(CircleShape)
-                            .background(primaryContainer),
-                    )
-                    // Tertiary dot accent
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(tertiary.copy(alpha = 0.85f)),
-                    )
-                }
             }
 
-            // Right: mini acoustic card mockup
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = surface,
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(66.dp),
+            // Palette token bar preview
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .height(6.dp)
-                                .width(34.dp)
-                                .clip(CircleShape)
-                                .background(onSurface.copy(alpha = 0.25f)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(primaryContainer),
-                        )
-                    }
-                    // Static clean mini equalizer bars
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        val barHeights = remember { listOf(12.dp, 22.dp, 16.dp, 26.dp, 18.dp, 10.dp) }
-                        barHeights.forEachIndexed { idx, h ->
-                            Box(
-                                modifier = Modifier
-                                    .width(7.dp)
-                                    .height(h)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            idx == 3 -> primary
-                                            idx % 2 == 1 -> primaryContainer
-                                            else -> surfaceHigh
-                                        },
-                                    ),
-                            )
-                        }
-                    }
+                swatches.forEach { color ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(color)
+                            .border(0.5.dp, MaterialTheme.extendedColors.cardBorder, RoundedCornerShape(4.dp)),
+                    )
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PaletteGridTile(
+private fun PaletteCircularSwatch(
     preset: AppThemePreset,
     selected: Boolean,
     isDark: Boolean,
     isOled: Boolean,
     onSelect: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val interaction = remember { MutableInteractionSource() }
     val preview = remember(preset, isDark, isOled) {
         previewColorsFor(preset = preset, isDark = isDark, isOled = isOled, context = context)
     }
 
-    val cardContainer by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "paletteTileBg",
-    )
-    val cardBorder by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            Color.Transparent
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
-        label = "paletteTileBorder",
+    val ringColor by animateColorAsState(
+        targetValue = if (selected) cs.primary else Color.Transparent,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
+        label = "swatchRing",
     )
 
-    Card(
-        onClick = onSelect,
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = cardContainer),
-        border = if (selected) BorderStroke(1.8.dp, cardBorder) else null,
+    Column(
+        modifier = Modifier
+            .width(58.dp)
+            .expressivePressScale(interaction, pressedScale = 0.94f)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onSelect,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .size(46.dp)
+                .clip(CircleShape)
+                .border(2.dp, ringColor, CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier.size(38.dp),
-                contentAlignment = Alignment.Center,
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape),
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    drawArc(
-                        color = preview.primaryContainer,
-                        startAngle = 180f,
-                        sweepAngle = 180f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                    drawArc(
-                        color = preview.primary,
-                        startAngle = 90f,
-                        sweepAngle = 90f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                    drawArc(
-                        color = preview.tertiary,
-                        startAngle = 0f,
-                        sweepAngle = 90f,
-                        useCenter = true,
-                        topLeft = Offset.Zero,
-                        size = Size(w, h),
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = selected,
-                    enter = if (animationsEnabled) {
-                        scaleIn(initialScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-                    } else {
-                        fadeIn(snap())
-                    },
-                    exit = if (animationsEnabled) {
-                        scaleOut(targetScale = 0.55f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-                    } else {
-                        fadeOut(snap())
-                    },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(19.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
-                }
+                val w = size.width
+                val h = size.height
+                drawArc(
+                    color = preview.primaryContainer,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(w, h),
+                )
+                drawArc(
+                    color = preview.primary,
+                    startAngle = 90f,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(w, h),
+                )
+                drawArc(
+                    color = preview.tertiary,
+                    startAngle = 0f,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(w, h),
+                )
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selected,
+                enter = if (animationsEnabled) {
+                    scaleIn(initialScale = 0.55f, animationSpec = ExpressiveMotionSpecs.fastSpring<Float>()) + fadeIn()
+                } else {
+                    fadeIn(snap<Float>())
+                },
+                exit = if (animationsEnabled) {
+                    scaleOut(targetScale = 0.55f, animationSpec = ExpressiveMotionSpecs.fastSpring<Float>()) + fadeOut()
+                } else {
+                    fadeOut(snap<Float>())
+                },
             ) {
-                Text(
-                    text = stringResource(themePresetTitleRes(preset)),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(themePresetSubtitleRes(preset)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(cs.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Check,
+                        contentDescription = null,
+                        tint = cs.onPrimary,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
+
+        Text(
+            text = stringResource(themePresetTitleRes(preset)),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) cs.onSurface else ext.secondaryText,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
