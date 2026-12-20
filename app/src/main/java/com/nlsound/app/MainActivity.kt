@@ -227,8 +227,9 @@ class MainActivity : ComponentActivity() {
         WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val prefs = getSharedPreferences(AppPreferences.MAIN_PREFS, MODE_PRIVATE)
+            val desiredTag = resolveAppLanguageTag(prefs.getString("language_tag", null))
             val lm = getSystemService(LocaleManager::class.java)
-            val desiredTag = viewModel.uiState.value.languageTag
             val currentLocales = lm?.applicationLocales
             if (currentLocales == null || currentLocales.isEmpty ||
                 !currentLocales.toLanguageTags().equals(desiredTag, ignoreCase = true)

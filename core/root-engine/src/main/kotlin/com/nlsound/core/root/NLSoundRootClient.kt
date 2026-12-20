@@ -11,12 +11,15 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import com.topjohnwu.superuser.ipc.RootService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
@@ -30,6 +33,8 @@ class NLSoundRootClient(private val context: Context) {
     private var remoteMessenger: Messenger? = null
     private var connection: ServiceConnection? = null
     private var bindingInProgress = false
+    private var bindAttempts = 0
+    private var bindWatchdog: Runnable? = null
     private val nextId = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, (Result<Bundle>) -> Unit>()
     private val queued = mutableListOf<Triple<Int, Int, Bundle>>()
@@ -45,58 +50,141 @@ class NLSoundRootClient(private val context: Context) {
         }
     })
 
-    private suspend fun sendRequest(what: Int, payload: Bundle = Bundle()): Result<Bundle> =
-        suspendCancellableCoroutine { cont ->
-            val reqId = nextId.getAndIncrement()
-            val callback: (Result<Bundle>) -> Unit = { result ->
-                if (cont.isActive) cont.resume(result)
+    private fun defaultTimeoutFor(what: Int): Long = when (what) {
+        NLSoundRootService.MSG_SCAN_HARDWARE_FILES,
+        NLSoundRootService.MSG_SCAN_AUDIO_PROP_TRUTH,
+        NLSoundRootService.MSG_DOLBY_SCAN_PROPS,
+        NLSoundRootService.MSG_COLLECT_INTEGRITY_PROBE,
+        NLSoundRootService.MSG_DOLBY_COMMIT_SYSTEMLESS,
+        -> LONG_IPC_TIMEOUT_MS
+        else -> DEFAULT_IPC_TIMEOUT_MS
+    }
+
+    private fun cancelBindWatchdogOnMain() {
+        bindWatchdog?.let { mainHandler.removeCallbacks(it) }
+        bindWatchdog = null
+    }
+
+    private fun failAllInFlightOnMain(cause: Throwable) {
+        cancelBindWatchdogOnMain()
+        remoteMessenger = null
+        bindingInProgress = false
+        val droppedQueued = queued.toList()
+        queued.clear()
+        droppedQueued.forEach { (_, id, _) ->
+            pending.remove(id)?.invoke(Result.failure(cause))
+        }
+        val remainingIds = pending.keys.toList()
+        remainingIds.forEach { id ->
+            pending.remove(id)?.invoke(Result.failure(cause))
+        }
+    }
+
+    private fun startBindOnMain() {
+        if (bindingInProgress || remoteMessenger != null) return
+        bindingInProgress = true
+        bindAttempts += 1
+        val attempt = bindAttempts
+
+        val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (connection !== this || service == null) return
+                cancelBindWatchdogOnMain()
+                bindAttempts = 0
+                val m = Messenger(service)
+                remoteMessenger = m
+                bindingInProgress = false
+                val toSend = queued.toList()
+                queued.clear()
+                for ((w, id, b) in toSend) {
+                    if (pending.containsKey(id)) dispatch(m, w, id, b)
+                }
             }
-            pending[reqId] = callback
-            cont.invokeOnCancellation { pending.remove(reqId) }
 
-            mainHandler.post {
-                val remote = remoteMessenger
-                if (remote != null) {
-                    dispatch(remote, what, reqId, payload)
-                    return@post
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (connection !== this) return
+                connection = null
+                failAllInFlightOnMain(IllegalStateException("NLSoundRootService disconnected"))
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                if (connection !== this) return
+                runCatching { RootService.unbind(this) }
+                connection = null
+                failAllInFlightOnMain(IllegalStateException("NLSoundRootService binding died"))
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                if (connection !== this) return
+                runCatching { RootService.unbind(this) }
+                connection = null
+                failAllInFlightOnMain(IllegalStateException("NLSoundRootService returned null binding"))
+            }
+        }
+        connection = conn
+
+        val watchdog = Runnable {
+            if (connection !== conn || remoteMessenger != null) return@Runnable
+            runCatching { RootService.unbind(conn) }
+            connection = null
+            bindingInProgress = false
+            bindWatchdog = null
+            if (attempt < MAX_BIND_ATTEMPTS && queued.isNotEmpty()) {
+                startBindOnMain()
+            } else {
+                failAllInFlightOnMain(TimeoutException("NLSoundRootService bind timed out after $attempt attempt(s)"))
+            }
+        }
+        bindWatchdog = watchdog
+        mainHandler.postDelayed(watchdog, BIND_TIMEOUT_MS)
+
+        try {
+            RootService.bind(Intent(context, NLSoundRootService::class.java), conn)
+        } catch (t: Throwable) {
+            if (connection === conn) connection = null
+            failAllInFlightOnMain(t)
+        }
+    }
+
+    private suspend fun sendRequest(
+        what: Int,
+        payload: Bundle = Bundle(),
+        timeoutMs: Long = defaultTimeoutFor(what),
+    ): Result<Bundle> {
+        val reqId = nextId.getAndIncrement()
+        val res = withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<Result<Bundle>> { cont ->
+                val callback: (Result<Bundle>) -> Unit = { result ->
+                    if (cont.isActive) cont.resume(result)
                 }
-                synchronized(queued) {
+                pending[reqId] = callback
+                cont.invokeOnCancellation {
+                    pending.remove(reqId)
+                    mainHandler.post { queued.removeAll { it.second == reqId } }
+                }
+
+                mainHandler.post {
+                    if (!pending.containsKey(reqId)) return@post
+                    val remote = remoteMessenger
+                    if (remote != null) {
+                        dispatch(remote, what, reqId, payload)
+                        return@post
+                    }
                     queued += Triple(what, reqId, payload)
-                    if (bindingInProgress) return@post
-                    bindingInProgress = true
-                }
-                val conn = object : ServiceConnection {
-                    override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                        val m = Messenger(service)
-                        remoteMessenger = m
-                        val toSend: List<Triple<Int, Int, Bundle>>
-                        synchronized(queued) {
-                            bindingInProgress = false
-                            toSend = queued.toList()
-                            queued.clear()
-                        }
-                        for ((w, id, b) in toSend) dispatch(m, w, id, b)
+                    if (!bindingInProgress) {
+                        bindAttempts = 0
+                        startBindOnMain()
                     }
-
-                    override fun onServiceDisconnected(name: ComponentName?) {
-                        remoteMessenger = null
-                        bindingInProgress = false
-                    }
-                }
-                connection = conn
-                try {
-                    RootService.bind(Intent(context, NLSoundRootService::class.java), conn)
-                } catch (t: Throwable) {
-                    val dropped: List<Triple<Int, Int, Bundle>>
-                    synchronized(queued) {
-                        bindingInProgress = false
-                        dropped = queued.toList()
-                        queued.clear()
-                    }
-                    dropped.forEach { (_, id, _) -> pending.remove(id)?.invoke(Result.failure(t)) }
                 }
             }
         }
+        if (res == null) {
+            pending.remove(reqId)
+            mainHandler.post { queued.removeAll { it.second == reqId } }
+            return Result.failure(TimeoutException("Root IPC request $what timed out after ${timeoutMs}ms"))
+        }
+        return res
+    }
 
     private fun dispatch(remote: Messenger, what: Int, reqId: Int, payload: Bundle) {
         val msg = Message.obtain(null, what, reqId, 0).apply {
@@ -109,6 +197,13 @@ class NLSoundRootClient(private val context: Context) {
             remoteMessenger = null
             pending.remove(reqId)?.invoke(Result.failure(t))
         }
+    }
+
+    private companion object {
+        const val BIND_TIMEOUT_MS = 6_000L
+        const val MAX_BIND_ATTEMPTS = 2
+        const val DEFAULT_IPC_TIMEOUT_MS = 15_000L
+        const val LONG_IPC_TIMEOUT_MS = 90_000L
     }
 
     // --- System & Pure-Kotlin File I/O ---
@@ -532,12 +627,13 @@ class NLSoundRootClient(private val context: Context) {
 
     fun release() {
         mainHandler.post {
-            connection?.let { runCatching { RootService.unbind(it) } }
+            val conn = connection
             connection = null
-            remoteMessenger = null
-            bindingInProgress = false
-            pending.clear()
-            synchronized(queued) { queued.clear() }
+            bindAttempts = 0
+            if (conn != null) {
+                runCatching { RootService.unbind(conn) }
+            }
+            failAllInFlightOnMain(CancellationException("NLSoundRootClient released"))
         }
     }
 }

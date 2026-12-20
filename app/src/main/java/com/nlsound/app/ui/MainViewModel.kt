@@ -221,6 +221,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = app.getSharedPreferences(com.nlsound.app.AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
 
     private var backend: RootBackend = container.createRealBackend()
+    private var hasBootstrappedOnce: Boolean = false
+    private var bootstrapJob: Job? = null
     private var pollingJob: Job? = null
     private var livePipelineJob: Job? = null
     private var playbackCallbackDebounceJob: Job? = null
@@ -336,67 +338,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun bootstrapEnvironment() {
-        viewModelScope.launch {
+        bootstrapJob?.cancel()
+        bootstrapJob = viewModelScope.launch {
             clearStockFileCache()
             _uiState.update { it.copy(isInitializing = true, splashStage = SplashStage.CHECKING_ROOT) }
-            backend.release()
-            backend = container.createRealBackend()
-            val status = backend.detectRootStatus()
-            if (!status.isRootGranted) {
+            try {
+                if (hasBootstrappedOnce) {
+                    backend.release()
+                    backend = container.createRealBackend()
+                }
+                hasBootstrappedOnce = true
+
+                val status = backend.detectRootStatus()
+                if (!status.isRootGranted) {
+                    _uiState.update {
+                        it.copy(
+                            rootStatus = status,
+                            splashStage = SplashStage.READY,
+                            isInitializing = false,
+                        )
+                    }
+                    return@launch
+                }
+
+                _uiState.update { it.copy(rootStatus = status, splashStage = SplashStage.CONNECTING_SERVICE) }
+                dax.attachBackend(backend)
+
+                _uiState.update { it.copy(splashStage = SplashStage.SCANNING_HARDWARE, isScanningHardware = true) }
+                val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName)
+
+                _uiState.update { it.copy(hardware = hw, splashStage = SplashStage.PROBING_DOLBY) }
+                val (activeCfg, backupStatus) = coroutineScope {
+                    val daxJob = async { dax.refreshAllAndAwait() }
+                    val activeJob = async(Dispatchers.IO) {
+                        container.transactionExecutor.loadActiveConfig(backend)
+                            .sanitizedForHardware(hw, _uiState.value.expertMode)
+                    }
+                    val backupJob = async(Dispatchers.IO) {
+                        container.publicBackupManager.inspectStatus(backend)
+                    }
+                    daxJob.await()
+                    _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
+                    activeJob.await() to backupJob.await()
+                }
+                val rules = withContext(Dispatchers.Default) {
+                    AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
+                }
+                val diag = backend.collectDiagnostics(rules, activeCfg)
+
                 _uiState.update {
                     it.copy(
+                        isScanningHardware = false,
+                        isRefreshingDiagnostics = false,
                         rootStatus = status,
+                        hardware = hw,
+                        activeConfig = activeCfg,
+                        draftConfig = activeCfg,
+                        publicBackupStatus = backupStatus,
+                        diagnostics = diag,
+                        pendingPlan = null,
                         splashStage = SplashStage.READY,
                         isInitializing = false,
                     )
                 }
-                return@launch
-            }
-
-            _uiState.update { it.copy(rootStatus = status, splashStage = SplashStage.CONNECTING_SERVICE) }
-            dax.attachBackend(backend)
-
-            _uiState.update { it.copy(splashStage = SplashStage.SCANNING_HARDWARE, isScanningHardware = true) }
-            val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName)
-
-            _uiState.update { it.copy(hardware = hw, splashStage = SplashStage.PROBING_DOLBY) }
-            val (activeCfg, backupStatus) = coroutineScope {
-                val daxJob = async { dax.refreshAllAndAwait() }
-                val activeJob = async(Dispatchers.IO) {
-                    container.transactionExecutor.loadActiveConfig(backend)
-                        .sanitizedForHardware(hw, _uiState.value.expertMode)
+                runIntegrityCheck(silent = true)
+                ensurePropTruthInBackground()
+                if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
+                    checkRemoteAcdb(silent = true)
                 }
-                val backupJob = async(Dispatchers.IO) {
-                    container.publicBackupManager.inspectStatus(backend)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isScanningHardware = false,
+                        isRefreshingDiagnostics = false,
+                        splashStage = SplashStage.READY,
+                        isInitializing = false,
+                    )
                 }
-                daxJob.await()
-                _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
-                activeJob.await() to backupJob.await()
-            }
-            val rules = withContext(Dispatchers.Default) {
-                AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
-            }
-            val diag = backend.collectDiagnostics(rules, activeCfg)
-
-            _uiState.update {
-                it.copy(
-                    isScanningHardware = false,
-                    isRefreshingDiagnostics = false,
-                    rootStatus = status,
-                    hardware = hw,
-                    activeConfig = activeCfg,
-                    draftConfig = activeCfg,
-                    publicBackupStatus = backupStatus,
-                    diagnostics = diag,
-                    pendingPlan = null,
-                    splashStage = SplashStage.READY,
-                    isInitializing = false,
-                )
-            }
-            runIntegrityCheck(silent = true)
-            ensurePropTruthInBackground()
-            if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
-                checkRemoteAcdb(silent = true)
             }
         }
     }

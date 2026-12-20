@@ -25,9 +25,12 @@ import com.nlsound.core.audio.TweakComplianceAuditor
 import com.nlsound.core.audio.TweakConfig
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * Production UID-0 [RootBackend] powered by:
@@ -56,16 +59,58 @@ class RealRootBackend(
     }
 
     override suspend fun detectRootStatus(): RootStatus = withContext(Dispatchers.IO) {
-        val hasRoot = runCatching { Shell.getShell().isRoot }.getOrDefault(false)
+        val cached = Shell.getCachedShell()
+        if (cached != null && (!cached.isRoot || !cached.isAlive)) {
+            runCatching { cached.close() }
+        }
+
+        val shell = withTimeoutOrNull(20_000L) {
+            suspendCancellableCoroutine<Shell?> { cont ->
+                try {
+                    Shell.getShell(Shell.EXECUTOR) { resolved ->
+                        if (cont.isActive) cont.resume(resolved)
+                    }
+                } catch (_: Throwable) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
+        val hasRoot = if (shell != null && shell.isRoot) {
+            true
+        } else {
+            // Close non-root or timed-out cached shell so a subsequent retry can request fresh root grant.
+            runCatching { shell?.close() }
+            runCatching { Shell.getCachedShell()?.let { if (!it.isRoot || !it.isAlive) it.close() } }
+            false
+        }
         if (!hasRoot) {
             return@withContext RootStatus(isRootGranted = false, managerType = RootManagerType.NONE)
         }
 
-        val (mgrType, mgrVer) = detectRootManager()
-        val (compExists, _) = client.stat("${RootPaths.COMPANION_DIR}/module.prop")
-        val (compDisabled, _) = client.stat("${RootPaths.COMPANION_DIR}/disable")
-        val watchdog = readText(RootPaths.WATCHDOG_REPORT_FILE)?.trim()?.takeIf { it.isNotEmpty() }
-        val conflicts = client.detectConflictingModules()
+        val (mgrType, mgrVer) = withTimeoutOrNull(6_000L) { detectRootManager() }
+            ?: (RootManagerType.SU_GENERIC to "")
+
+        // Fast shell probe for companion module & watchdog (never blocks CHECKING_ROOT on RootService.bind()).
+        val compDir = shellQuote(RootPaths.COMPANION_DIR)
+        val watchdogPath = shellQuote(RootPaths.WATCHDOG_REPORT_FILE)
+        val probeLines = withTimeoutOrNull(5_000L) {
+            exec(
+                "[ -f $compDir/module.prop ] && echo PROP=1 || echo PROP=0; " +
+                    "[ -f $compDir/disable ] && echo DIS=1 || echo DIS=0; " +
+                    "if [ -f $watchdogPath ]; then echo WD_START; cat $watchdogPath 2>/dev/null; echo WD_END; fi",
+            ).stdout
+        }.orEmpty()
+
+        val compExists = probeLines.any { it.trim() == "PROP=1" }
+        val compDisabled = probeLines.any { it.trim() == "DIS=1" }
+        val wdStart = probeLines.indexOfFirst { it.trim() == "WD_START" }
+        val wdEnd = probeLines.indexOfLast { it.trim() == "WD_END" }
+        val watchdog = if (wdStart >= 0 && wdEnd > wdStart) {
+            probeLines.subList(wdStart + 1, wdEnd).joinToString("\n").trim().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val conflicts = withTimeoutOrNull(14_000L) { client.detectConflictingModules() }.orEmpty()
 
         RootStatus(
             isRootGranted = true,
@@ -79,21 +124,24 @@ class RealRootBackend(
     }
 
     private suspend fun detectRootManager(): Pair<RootManagerType, String> {
-        val ksuVer = exec("ksud -V 2>/dev/null || /data/adb/ksud -V 2>/dev/null").stdout.firstOrNull()?.trim().orEmpty()
-        if (ksuVer.isNotEmpty()) return RootManagerType.KERNELSU to ksuVer
-
-        val apVer = exec("apd -V 2>/dev/null || /data/adb/apd -V 2>/dev/null").stdout.firstOrNull()?.trim().orEmpty()
-        if (apVer.isNotEmpty()) return RootManagerType.APATCH to apVer
-
-        val magiskVer = exec("magisk -v 2>/dev/null").stdout.firstOrNull()?.trim().orEmpty()
-        if (magiskVer.isNotEmpty()) return RootManagerType.MAGISK to magiskVer
-
-        val suVer = exec("su -v 2>/dev/null").stdout.firstOrNull()?.trim().orEmpty()
-        return when {
-            suVer.contains("KernelSU", ignoreCase = true) -> RootManagerType.KERNELSU to suVer
-            suVer.contains("APatch", ignoreCase = true) -> RootManagerType.APATCH to suVer
-            suVer.contains("MAGISK", ignoreCase = true) -> RootManagerType.MAGISK to suVer
-            else -> RootManagerType.SU_GENERIC to suVer
+        val probe = exec(
+            "if v=\$(ksud -V 2>/dev/null || /data/adb/ksud -V 2>/dev/null); [ -n \"\$v\" ]; then echo \"KSU|\$v\"; " +
+                "elif v=\$(apd -V 2>/dev/null || /data/adb/apd -V 2>/dev/null); [ -n \"\$v\" ]; then echo \"AP|\$v\"; " +
+                "elif v=\$(magisk -v 2>/dev/null); [ -n \"\$v\" ]; then echo \"MAGISK|\$v\"; " +
+                "else echo \"SU|\$(su -v 2>/dev/null)\"; fi",
+        ).stdout.firstOrNull()?.trim().orEmpty()
+        val kind = probe.substringBefore('|', "")
+        val ver = probe.substringAfter('|', "").trim()
+        return when (kind) {
+            "KSU" -> RootManagerType.KERNELSU to ver
+            "AP" -> RootManagerType.APATCH to ver
+            "MAGISK" -> RootManagerType.MAGISK to ver
+            else -> when {
+                ver.contains("KernelSU", ignoreCase = true) -> RootManagerType.KERNELSU to ver
+                ver.contains("APatch", ignoreCase = true) -> RootManagerType.APATCH to ver
+                ver.contains("MAGISK", ignoreCase = true) -> RootManagerType.MAGISK to ver
+                else -> RootManagerType.SU_GENERIC to ver
+            }
         }
     }
 
