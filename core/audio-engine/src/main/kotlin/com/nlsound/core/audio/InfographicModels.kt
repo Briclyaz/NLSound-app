@@ -111,6 +111,7 @@ object InfographicMath {
         val activeTrack = primary?.tracks?.firstOrNull { it.isActive }
             ?: af.threads.asSequence().flatMap { it.tracks.asSequence() }.firstOrNull { it.isActive }
         val hwStream = diag.streams.firstOrNull { it.isDirectBypass && it.source != "AudioFlinger" }
+            ?: diag.streams.firstOrNull { it.source == "USB DAC" }
             ?: diag.streams.firstOrNull { it.source != "AudioFlinger" }
 
         val afStreaming = af.isPlaybackActive || activeTrack != null

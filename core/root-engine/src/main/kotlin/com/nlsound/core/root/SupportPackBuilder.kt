@@ -80,6 +80,21 @@ class SupportPackBuilder(
             val usbActive = backend.exists(RootPaths.USB_MIC_STATE_FILE)
             files["usb_mic_status.txt"] = if (usbActive) "USB Mic Fix: ACTIVE\n" else "USB Mic Fix: INACTIVE\n"
 
+            val activeStreams = runCatching { backend.readActiveStreams() }.getOrDefault(emptyList())
+            files["alsa_streams.txt"] = if (activeStreams.isEmpty()) {
+                "No active ALSA/USB streams\n"
+            } else {
+                buildString {
+                    activeStreams.forEach { s ->
+                        appendLine(
+                            "${s.source} | card=${s.cardName} | fmt=${s.format} | rate=${s.sampleRate} | ch=${s.channels} | " +
+                                "pid=${s.ownerPid ?: "-"} | pkg=${s.ownerPackage.ifBlank { "-" }} | " +
+                                "app=${s.ownerApp.ifBlank { "-" }} | directBypass=${s.isDirectBypass}",
+                        )
+                    }
+                }
+            }
+
             ZipOutputStream(FileOutputStream(localArchive)).use { zos ->
                 for ((name, content) in files) {
                     zos.putNextEntry(ZipEntry(name))
