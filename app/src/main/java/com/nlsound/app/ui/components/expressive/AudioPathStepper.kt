@@ -88,7 +88,7 @@ fun AudioPathVerdictBadge(
 }
 
 /**
- * Unified 5-node vertical real-time audio signal stepper (`Источник -> AudioFlinger -> DSP / Dolby -> HAL / ALSA -> Выход`).
+ * Unified 5-node vertical real-time audio signal stepper (`Источник -> AudioFlinger -> DSP / Effects -> HAL / ALSA -> Выход`).
  *
  * Designed with zero heavy background fills, crisp deduplicated tabular monospace telemetry,
  * pulsing active status dots, and a downward light pulse along the connecting spine during playback.
@@ -140,7 +140,6 @@ fun AudioPathStepper(
                 isFirst = index == 0,
                 isLast = index == snapshot.nodes.lastIndex,
                 isPlaying = snapshot.isPlaying,
-                hasDolbyStack = snapshot.hasDolbyStack,
                 isDirectAlsaBypass = snapshot.isDirectAlsaBypass,
                 outputDevice = snapshot.outputDevice,
                 pulseProgressState = pulseProgressState,
@@ -158,7 +157,6 @@ private fun AudioPathStepRow(
     isFirst: Boolean,
     isLast: Boolean,
     isPlaying: Boolean,
-    hasDolbyStack: Boolean,
     isDirectAlsaBypass: Boolean = false,
     outputDevice: AudioOutputDeviceType,
     pulseProgressState: State<Float>?,
@@ -180,9 +178,7 @@ private fun AudioPathStepRow(
     val stageTitle = when (node.stage) {
         PipelineNodeStage.SOURCE -> stringResource(R.string.pipeline_stage_source)
         PipelineNodeStage.AUDIO_FLINGER -> stringResource(R.string.pipeline_stage_af)
-        PipelineNodeStage.DSP_EFFECTS -> stringResource(
-            if (hasDolbyStack) R.string.pipeline_stage_dsp else R.string.pipeline_stage_dsp_generic,
-        )
+        PipelineNodeStage.DSP_EFFECTS -> stringResource(R.string.pipeline_stage_dsp_generic)
         PipelineNodeStage.HAL_ALSA -> stringResource(
             if (isDirectAlsaBypass) R.string.pipeline_stage_direct_alsa else R.string.pipeline_stage_hal,
         )

@@ -731,8 +731,9 @@ class RealRootBackend(
     override suspend fun scanAudioPropTruth(
         forceRescan: Boolean,
         cacheOnly: Boolean,
+        onProgress: ((com.nlsound.core.audio.PropScanProgress) -> Unit)?,
     ): com.nlsound.core.audio.PropTruthReport =
-        client.scanAudioPropTruth(overridifyScannerPath, forceRescan, cacheOnly).getOrElse { err ->
+        client.scanAudioPropTruth(overridifyScannerPath, forceRescan, cacheOnly, onProgress).getOrElse { err ->
             com.nlsound.core.audio.PropTruthReport(
                 isComplete = false,
                 errorMessage = err.message ?: "IPC scanAudioPropTruth failed",

@@ -4,6 +4,8 @@ import com.nlsound.core.audio.AudioPropRadarEntry
 import com.nlsound.core.audio.AudioPropRadarReport
 import com.nlsound.core.audio.PropBinaryHit
 import com.nlsound.core.audio.PropHookSource
+import com.nlsound.core.audio.PropScanProgress
+import com.nlsound.core.audio.PropScanStage
 import com.nlsound.core.audio.PropTruthEntry
 import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.PropValueOrigin
@@ -108,6 +110,19 @@ object OverridifyPropEngine {
         PropVerdictKind.NOT_FOUND_IN_BINARY -> 5
     }
 
+    internal data class NativeProgress(val phase: String, val done: Int, val total: Int)
+
+    internal fun parseProgressLine(line: String): NativeProgress? {
+        if (!line.startsWith("PROG\t")) return null
+        val parts = line.split('\t')
+        if (parts.size < 4) return null
+        val phase = parts[1].trim()
+        val done = parts[2].trim().toIntOrNull() ?: return null
+        val total = parts[3].trim().toIntOrNull() ?: return null
+        if (phase.isEmpty() || total <= 0) return null
+        return NativeProgress(phase, done.coerceIn(0, total), total)
+    }
+
     fun scanOrLoadCached(
         scannerBinPath: String,
         buildFingerprint: String,
@@ -115,6 +130,7 @@ object OverridifyPropEngine {
         forceRescan: Boolean = false,
         cacheOnly: Boolean = false,
         cacheFile: File = File(RootPaths.PROP_TRUTH_CACHE_FILE),
+        onProgress: ((PropScanProgress) -> Unit)? = null,
     ): PropTruthReport {
         val binFile = File(scannerBinPath)
         if (!binFile.isFile || !binFile.canExecute()) {
@@ -159,7 +175,9 @@ object OverridifyPropEngine {
             )
         } else {
             val startMs = System.currentTimeMillis()
+            onProgress?.invoke(PropScanProgress(PropScanStage.COLLECT, 0.02f))
             val targets = OverridifyTargetCollector.collect(liveProps)
+            onProgress?.invoke(PropScanProgress(PropScanStage.COLLECT, 0.08f, targets.elfPaths.size + targets.dexPaths.size, targets.elfPaths.size + targets.dexPaths.size))
             val tmpDir = File(RootPaths.STATE_DIR, "tmp").apply { mkdirs() }
             val elfList = File(tmpDir, "elf_targets.txt")
             val dexList = File(tmpDir, "dex_targets.txt")
@@ -169,7 +187,17 @@ object OverridifyPropEngine {
                 dexList.writeText(targets.dexPaths.joinToString("\n"))
 
                 val elfRes = if (targets.elfPaths.isNotEmpty()) {
-                    runProcess(listOf(scannerBinPath, "--tsv", "--targets-file", elfList.absolutePath, "."), SCAN_TIMEOUT_SEC)
+                    runProcess(
+                        listOf(scannerBinPath, "--progress", "--tsv", "--targets-file", elfList.absolutePath, "."),
+                        SCAN_TIMEOUT_SEC,
+                    ) { line ->
+                        val p = parseProgressLine(line) ?: return@runProcess
+                        val ratio = (p.done.toFloat() / p.total.toFloat()).coerceIn(0f, 1f)
+                        when (p.phase) {
+                            "XSO" -> onProgress?.invoke(PropScanProgress(PropScanStage.INDEXING, 0.08f + 0.14f * ratio, p.done, p.total))
+                            "ELF" -> onProgress?.invoke(PropScanProgress(PropScanStage.SCANNING_ELF, 0.22f + 0.62f * ratio, p.done, p.total))
+                        }
+                    }
                 } else {
                     ProcessResult(0, "", "")
                 }
@@ -183,7 +211,16 @@ object OverridifyPropEngine {
                 }
 
                 val dexRes = if (targets.dexPaths.isNotEmpty()) {
-                    runProcess(listOf(scannerBinPath, "--tsv", "--targets-file", dexList.absolutePath, "--dex"), SCAN_TIMEOUT_SEC)
+                    runProcess(
+                        listOf(scannerBinPath, "--progress", "--tsv", "--targets-file", dexList.absolutePath, "--dex"),
+                        SCAN_TIMEOUT_SEC,
+                    ) { line ->
+                        val p = parseProgressLine(line) ?: return@runProcess
+                        if (p.phase == "DEX") {
+                            val ratio = (p.done.toFloat() / p.total.toFloat()).coerceIn(0f, 1f)
+                            onProgress?.invoke(PropScanProgress(PropScanStage.SCANNING_DEX, 0.84f + 0.12f * ratio, p.done, p.total))
+                        }
+                    }
                 } else {
                     ProcessResult(0, "", "")
                 }
@@ -195,6 +232,8 @@ object OverridifyPropEngine {
                         errorMessage = "DEX scan failed (exit=${dexRes.exitCode}): ${dexRes.stderr.take(300)}",
                     )
                 }
+
+                onProgress?.invoke(PropScanProgress(PropScanStage.FINALIZING, 0.96f))
 
                 val mergedHits = LinkedHashMap<String, MutableList<PropBinaryHit>>()
                 for ((k, list) in parseTsvOutput(elfRes.stdout.lineSequence())) {
@@ -240,6 +279,7 @@ object OverridifyPropEngine {
                     tmpCache.writeText(json.encodeToString(CachedRawScan.serializer(), fresh))
                     tmpCache.renameTo(cacheFile)
                 }
+                onProgress?.invoke(PropScanProgress(PropScanStage.FINALIZING, 1.0f))
                 fresh
             } finally {
                 runCatching { elfList.delete() }
@@ -488,7 +528,11 @@ object OverridifyPropEngine {
 
     private data class ProcessResult(val exitCode: Int, val stdout: String, val stderr: String)
 
-    private fun runProcess(cmd: List<String>, timeoutSec: Long): ProcessResult {
+    private fun runProcess(
+        cmd: List<String>,
+        timeoutSec: Long,
+        onStderrLine: ((String) -> Unit)? = null,
+    ): ProcessResult {
         return try {
             val proc = ProcessBuilder(cmd).start()
             val outBuf = StringBuilder()
@@ -497,7 +541,15 @@ object OverridifyPropEngine {
                 runCatching { proc.inputStream.bufferedReader().forEachLine { outBuf.appendLine(it) } }
             }.apply { isDaemon = true; start() }
             val errThread = Thread {
-                runCatching { proc.errorStream.bufferedReader().forEachLine { errBuf.appendLine(it) } }
+                runCatching {
+                    proc.errorStream.bufferedReader().forEachLine { line ->
+                        if (line.startsWith("PROG\t")) {
+                            onStderrLine?.invoke(line)
+                        } else {
+                            errBuf.appendLine(line)
+                        }
+                    }
+                }
             }.apply { isDaemon = true; start() }
 
             val finished = proc.waitFor(timeoutSec, TimeUnit.SECONDS)

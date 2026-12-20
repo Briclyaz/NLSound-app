@@ -642,9 +642,12 @@ private fun DolbyRemoteSubScreen(
                     showDot = health.severity == DolbyHealthSeverity.OK || health.severity == DolbyHealthSeverity.BROKEN,
                 )
                 val versionMeta = buildList {
-                    if (env != null && env.daxVersion.isNotBlank()) add(env.daxVersion)
+                    val daxVer = env?.daxVersion?.trim().orEmpty()
+                    if (daxVer.isNotBlank()) add(daxVer)
                     val xmlVer = doc.formatVersion.toString().takeIf { it.isNotBlank() }
-                    if (xmlVer != null) add("XML $xmlVer")
+                    if (xmlVer != null && !daxVer.contains("XML", ignoreCase = true)) {
+                        add("XML $xmlVer")
+                    }
                 }.joinToString(" · ")
                 if (versionMeta.isNotBlank()) {
                     Text(

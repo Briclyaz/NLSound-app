@@ -47,7 +47,7 @@ class NLSoundRootService : RootService() {
                 val targetExecutor = if (isTelemetryCommand(what)) telemetryExecutor else interactiveExecutor
                 targetExecutor.execute {
                     val replyBundle = try {
-                        handleCommand(what, reqData)
+                        handleCommand(what, reqData, replyTo, reqId)
                     } catch (t: Throwable) {
                         Bundle().apply {
                             putBoolean(KEY_OK, false)
@@ -75,7 +75,12 @@ class NLSoundRootService : RootService() {
         else -> false
     }
 
-    private fun handleCommand(what: Int, req: Bundle): Bundle {
+    private fun handleCommand(
+        what: Int,
+        req: Bundle,
+        replyTo: Messenger? = null,
+        reqId: Int = 0,
+    ): Bundle {
         return when (what) {
             // --- Pure-Kotlin Hardware & Diagnostics Commands ---
             MSG_SCAN_HARDWARE_FILES -> {
@@ -370,7 +375,29 @@ class NLSoundRootService : RootService() {
                 val scannerBin = req.getString(KEY_SCANNER_BIN, "")
                 val forceRescan = req.getBoolean(KEY_FORCE_RESCAN, false)
                 val cacheOnly = req.getBoolean(KEY_CACHE_ONLY, false)
-                val report = PureKotlinRootOps.scanAudioPropTruth(scannerBin, forceRescan, cacheOnly)
+                var lastSentNs = 0L
+                var lastStage: com.nlsound.core.audio.PropScanStage? = null
+                val report = PureKotlinRootOps.scanAudioPropTruth(
+                    scannerBinPath = scannerBin,
+                    forceRescan = forceRescan,
+                    cacheOnly = cacheOnly,
+                    onProgress = if (replyTo != null) { p ->
+                        val now = System.nanoTime()
+                        if (p.stage != lastStage || p.fraction >= 0.999f || (now - lastSentNs) >= 50_000_000L) {
+                            lastSentNs = now
+                            lastStage = p.stage
+                            val pMsg = Message.obtain(null, MSG_SCAN_AUDIO_PROP_TRUTH_PROGRESS, reqId, 0).apply {
+                                data = Bundle().apply {
+                                    putFloat(KEY_PROGRESS_FRACTION, p.fraction)
+                                    putString(KEY_PROGRESS_STAGE, p.stage.name)
+                                    putInt(KEY_PROGRESS_DONE, p.done)
+                                    putInt(KEY_PROGRESS_TOTAL, p.total)
+                                }
+                            }
+                            runCatching { replyTo.send(pMsg) }
+                        }
+                    } else null,
+                )
                 ipcFile.parentFile?.mkdirs()
                 ipcFile.writeText(json.encodeToString(com.nlsound.core.audio.PropTruthReport.serializer(), report))
                 PureKotlinRootOps.makeWorldReadableInAppDir(ipcFile)
@@ -472,6 +499,12 @@ class NLSoundRootService : RootService() {
         const val MSG_COLLECT_INTEGRITY_PROBE = 122
         const val MSG_READ_OEM_STOCK = 123
         const val MSG_SCAN_AUDIO_PROP_TRUTH = 124
+        const val MSG_SCAN_AUDIO_PROP_TRUTH_PROGRESS = 125
+
+        const val KEY_PROGRESS_FRACTION = "progress_fraction"
+        const val KEY_PROGRESS_STAGE = "progress_stage"
+        const val KEY_PROGRESS_DONE = "progress_done"
+        const val KEY_PROGRESS_TOTAL = "progress_total"
 
         // Dolby DAX3 commands
         const val MSG_PROBE_DOLBY = 200

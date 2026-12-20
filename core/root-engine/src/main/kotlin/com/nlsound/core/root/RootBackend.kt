@@ -50,6 +50,7 @@ interface RootBackend {
     suspend fun scanAudioPropTruth(
         forceRescan: Boolean = false,
         cacheOnly: Boolean = false,
+        onProgress: ((com.nlsound.core.audio.PropScanProgress) -> Unit)? = null,
     ): com.nlsound.core.audio.PropTruthReport =
         com.nlsound.core.audio.PropTruthReport(isComplete = false, errorMessage = "Not implemented")
     suspend fun collectAudioPropRadar(forceRescan: Boolean = false): com.nlsound.core.audio.AudioPropRadarReport =

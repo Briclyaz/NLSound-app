@@ -94,7 +94,6 @@
     <string name="pipeline_verdict_idle">Idle</string>
     <string name="pipeline_stage_source">Source</string>
     <string name="pipeline_stage_af">AudioFlinger</string>
-    <string name="pipeline_stage_dsp">DSP / Dolby</string>
     <string name="pipeline_stage_dsp_generic">DSP / Effects</string>
     <string name="pipeline_stage_hal">HAL / ALSA</string>
     <string name="pipeline_stage_output">Output</string>
@@ -461,6 +460,8 @@
     <string name="plan_reboot_needed">Reboot needed</string>
     <string name="plan_section_props">System properties (%1$d)</string>
     <string name="prop_truth_scanning">Checking parameters…</string>
+    <string name="prop_truth_stage_collect">Finding modules…</string>
+    <string name="prop_truth_stage_finalizing">Saving results…</string>
     <string name="plan_prop_module_override">Module: %1$s</string>
     <string name="plan_props_skipped_inactive">Hidden inactive: %1$d</string>
     <string name="plan_prop_origin_default">default</string>
