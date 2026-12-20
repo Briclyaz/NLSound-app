@@ -334,7 +334,7 @@ fun RecoveryCenterScreen(
                             if (integrity.hasAlert) {
                                 add(
                                     ExpressiveActionItem(
-                                        label = stringResource(R.string.integrity_action_repair_short),
+                                        label = stringResource(R.string.dax_health_open_system_tweaks),
                                         style = ExpressiveButtonStyle.FILLED,
                                         enabled = !uiState.isRepairingIntegrity,
                                         onClick = onOpenIntegritySheet,
@@ -460,10 +460,7 @@ fun RecoveryCenterScreen(
 
             // 2. Visual Restore Points Timeline
             item(key = "timeline_header") {
-                SectionHeader(
-                    title = stringResource(R.string.recovery_timeline_title),
-                    subtitle = stringResource(R.string.recovery_timeline_subtitle),
-                )
+                SectionHeader(title = stringResource(R.string.recovery_timeline_title))
             }
 
             if (uiState.history.isEmpty()) {
@@ -490,11 +487,11 @@ fun RecoveryCenterScreen(
                     val triggerLabel = when (tx.trigger) {
                         TransactionTrigger.MANUAL -> stringResource(R.string.tx_trigger_manual)
                         TransactionTrigger.PRESET -> stringResource(R.string.tx_trigger_preset)
-                        TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.tx_trigger_import)
+                        TransactionTrigger.PROFILE_IMPORT -> stringResource(R.string.action_import)
                         TransactionTrigger.ROLLBACK -> stringResource(R.string.tx_trigger_rollback)
                         TransactionTrigger.FULL_STOCK_RESTORE -> stringResource(R.string.tx_trigger_stock)
                         TransactionTrigger.USB_MIC_TILE -> stringResource(R.string.tx_trigger_usb_tile)
-                        TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.tx_trigger_dolby)
+                        TransactionTrigger.DOLBY_COMMIT -> stringResource(R.string.dolby_title)
                         TransactionTrigger.INTEGRITY_REPAIR -> stringResource(R.string.tx_trigger_integrity_repair)
                         TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
                         TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)

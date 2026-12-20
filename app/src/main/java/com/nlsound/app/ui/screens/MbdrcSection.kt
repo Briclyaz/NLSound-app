@@ -143,8 +143,8 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         DaxFineValuesSection(
             title = stringResource(R.string.dsp_mbdrc_fine_values),
-            showLabel = stringResource(R.string.dsp_mbdrc_show_fine),
-            hideLabel = stringResource(R.string.dsp_mbdrc_hide_fine),
+            showLabel = stringResource(R.string.dsp_stage_show),
+            hideLabel = stringResource(R.string.dsp_stage_hide),
             expanded = fineExpanded,
             onToggle = { fineExpanded = !fineExpanded }
         ) {

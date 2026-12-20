@@ -12,7 +12,7 @@ import com.nlsound.core.root.RootBackend
  */
 class DolbyAtmosQuickTileService : NlSoundQuickTileService() {
 
-    override val tileLabelRes = R.string.tile_dolby_label
+    override val tileLabelRes = R.string.dolby_title
 
     override suspend fun onTileClicked(backend: RootBackend, container: AppContainer) {
         val live = backend.readDolbyLiveState().getOrNull()
@@ -34,7 +34,7 @@ class DolbyAtmosQuickTileService : NlSoundQuickTileService() {
                 else -> getString(R.string.state_on)
             }
         } else {
-            getString(R.string.tile_dolby_bypassed)
+            getString(R.string.dax_health_bypassed)
         }
         return QuickTileState(state, subtitle)
     }

@@ -245,10 +245,7 @@ private fun DiagnosticsOverviewTab(
         // Device & Hardware Identity (Marketing Name, Technical SKU, SoC, Codec & SmartPA)
         item(key = "device_hw") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(
-            title = stringResource(R.string.diag_device_identity_title),
-            subtitle = stringResource(R.string.diag_device_identity_subtitle),
-        )
+        SectionHeader(title = stringResource(R.string.diag_device_identity_title))
         ExpressiveSegmentedColumn {
             ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
                 AdaptiveKeyValueRow(
@@ -292,10 +289,7 @@ private fun DiagnosticsOverviewTab(
         // AudioFlinger Alignment & Active Output Thread
         item(key = "audioflinger") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(
-            title = stringResource(R.string.diag_af_title),
-            subtitle = stringResource(R.string.diag_af_subtitle),
-        )
+        SectionHeader(title = stringResource(R.string.diag_af_title))
         BentoCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -335,39 +329,32 @@ private fun DiagnosticsOverviewTab(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(8.dp))
-                    StatusPill(
-                        text = primary.rawType.ifBlank { primary.threadType.name },
-                        color = if (primary.isActive) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
-                        containerColor = if (primary.isActive) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        mono = true,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (primary.fastMixerActive) {
+                            StatusPill(
+                                text = "FastMixer",
+                                color = palette.ok,
+                                containerColor = palette.okContainer,
+                                mono = true,
+                            )
+                        }
+                        StatusPill(
+                            text = primary.rawType.ifBlank { primary.threadType.name },
+                            color = if (primary.isActive) palette.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                            containerColor = if (primary.isActive) palette.okContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            mono = true,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.diag_af_hal_rate),
-                        value = primary.halSampleRateHz?.let { "${it / 1000f} kHz ($it Hz)" } ?: "—",
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.diag_af_hal_format),
-                        value = primary.halFormatLabel.ifBlank { primary.halFormatRaw.ifBlank { "—" } },
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.diag_af_device),
-                        value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
-                        monoValue = true,
-                    )
-                    AdaptiveKeyValueRow(
-                        label = stringResource(R.string.diag_af_latency),
-                        value = buildString {
-                            append(primary.latencyMs?.let { "$it ms" } ?: "—")
-                            if (primary.fastMixerActive) append(" · FastMixer")
-                        },
-                        monoValue = true,
-                    )
-                }
+                AdaptiveKeyValueRow(
+                    label = stringResource(R.string.diag_af_device),
+                    value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
+                    monoValue = true,
+                )
 
                 if (af.isResampling) {
                     Spacer(Modifier.height(10.dp))
@@ -522,7 +509,7 @@ private fun DiagnosticsOverviewTab(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(AppIcons.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
                             Text(
-                                text = stringResource(R.string.diag_bt_title),
+                                text = stringResource(R.string.pipeline_out_bt_a2dp),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -556,10 +543,7 @@ private fun DiagnosticsOverviewTab(
         // Infographic Suite #5: ALSA tinymix Verification Gauge + Filterable Table
         item(key = "tinymix") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader(
-            title = stringResource(R.string.diag_tinymix_title),
-            subtitle = stringResource(R.string.diag_tinymix_subtitle, diag.tinymix.cardId),
-        )
+        SectionHeader(title = stringResource(R.string.diag_tinymix_title))
         BentoCard(modifier = Modifier.fillMaxWidth()) {
             TinymixVerificationGauge(report = diag.tinymix)
             if (diag.tinymix.rows.isNotEmpty()) {
@@ -649,10 +633,7 @@ private fun DiagnosticsOverviewTab(
         val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
             dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
         }
-        SectionHeader(
-            title = stringResource(R.string.diag_dolby_title),
-            subtitle = stringResource(R.string.diag_dolby_subtitle),
-        )
+        SectionHeader(title = stringResource(R.string.diag_dolby_title))
         DolbyHealthDiagnosticCard(
             health = dolbyHealth,
             extraError = dax.errorMessage,
@@ -762,10 +743,7 @@ private fun DiagnosticsOverviewTab(
         if (uiState.integrityReport.passiveAudioModules.isNotEmpty()) {
             item(key = "passive_modules") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.diag_other_audio_mods_title),
-                        subtitle = stringResource(R.string.diag_other_audio_mods_subtitle),
-                    )
+                    SectionHeader(title = stringResource(R.string.diag_other_audio_mods_title))
                     BentoCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             uiState.integrityReport.passiveAudioModules.forEach { mod ->
@@ -796,7 +774,7 @@ private fun DiagnosticsRawDumpTab(
     var wrapLines by remember { mutableStateOf(false) }
 
     val sources = buildList {
-        add(stringResource(R.string.diag_source_af))
+        add(stringResource(R.string.pipeline_stage_af))
         add(stringResource(R.string.diag_source_tinymix))
         if (uiState.expertMode && dax.activeXmlRaw != null) {
             add(stringResource(R.string.diag_source_dolby_xml))

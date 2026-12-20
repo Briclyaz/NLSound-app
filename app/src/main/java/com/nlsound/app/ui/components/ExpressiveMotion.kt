@@ -36,23 +36,6 @@ fun rememberSystemAnimationsEnabled(): Boolean {
 }
 
 /**
- * Material 3 Fade Through transition for top-level navigation destinations,
- * respecting the system animator scale setting.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun expressiveTabTransition(
-    motionScheme: MotionScheme,
-    animationsEnabled: Boolean = true,
-): ContentTransform {
-    if (!animationsEnabled) {
-        return EnterTransition.None togetherWith ExitTransition.None
-    }
-    return (fadeIn(animationSpec = motionScheme.defaultEffectsSpec()) +
-        scaleIn(initialScale = 0.96f, animationSpec = motionScheme.fastSpatialSpec()))
-        .togetherWith(fadeOut(animationSpec = motionScheme.fastEffectsSpec()))
-}
-
-/**
  * Directional shared-axis transition for peer sub-tabs (Dolby Remote/DSP/Presets, Diagnostics),
  * respecting the system animator scale setting.
  */

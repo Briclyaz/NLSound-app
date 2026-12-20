@@ -174,23 +174,6 @@ internal fun PlanFileChangeGroupCard(
 }
 
 @Composable
-internal fun PlanFileChangeCard(
-    change: FileChangeRecord,
-    expanded: Boolean,
-    containerColor: Color,
-    showTapHint: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) = PlanFileChangeGroupCard(
-    group = FileChangeGroup(change, listOf(change)),
-    expanded = expanded,
-    containerColor = containerColor,
-    showTapHint = showTapHint,
-    onClick = onClick,
-    modifier = modifier,
-)
-
-@Composable
 internal fun PlanPropChangesCard(
     plan: PatchPlan,
     containerColor: Color,
@@ -481,7 +464,7 @@ private fun PlanPropRow(p: PropChangeRecord) {
 @Composable
 private fun propGroupTitle(group: PropTweakGroup?): String = when (group) {
     PropTweakGroup.VOLUME_STEPS -> stringResource(R.string.prop_group_volume_steps)
-    PropTweakGroup.BIT_DEPTH -> stringResource(R.string.prop_group_bit_depth)
+    PropTweakGroup.BIT_DEPTH -> stringResource(R.string.diag_bt_bits)
     PropTweakGroup.LIMITERS_DRC -> stringResource(R.string.prop_group_limiters_drc)
     PropTweakGroup.SAFE_VOLUME_AAC_DRC -> stringResource(R.string.prop_group_safe_vol_aac)
     PropTweakGroup.RESAMPLER_ENGINE -> stringResource(R.string.prop_group_resampler)

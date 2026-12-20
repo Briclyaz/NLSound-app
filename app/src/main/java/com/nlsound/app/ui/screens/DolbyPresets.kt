@@ -680,14 +680,14 @@ private fun PresetCompatibilitySummaryCard(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AdaptiveKeyValueRow(
-                    label = stringResource(R.string.dsp_preset_meta_device),
+                    label = stringResource(R.string.diag_device_name),
                     value = patch.deviceModel.ifBlank { "—" },
                     valueColor = if (!deviceMatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     monoValue = true,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 AdaptiveKeyValueRow(
-                    label = stringResource(R.string.dsp_preset_meta_dax),
+                    label = stringResource(R.string.diag_dolby_version),
                     value = patch.daxVersion.ifBlank { "—" },
                     valueColor = if (!daxMatch) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     monoValue = true,

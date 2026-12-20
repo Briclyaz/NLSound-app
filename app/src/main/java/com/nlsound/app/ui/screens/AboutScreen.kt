@@ -221,10 +221,7 @@ fun AboutScreen(
                 }
 
                 // Lineage card: evolution of github.com/briclyaz/nlsound
-                SectionHeader(
-                    title = stringResource(R.string.about_lineage_section),
-                    subtitle = stringResource(R.string.about_lineage_subtitle),
-                )
+                SectionHeader(title = stringResource(R.string.about_lineage_section))
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -289,10 +286,7 @@ fun AboutScreen(
                 }
 
                 // DaxTune attribution
-                SectionHeader(
-                    title = stringResource(R.string.about_daxtune_section),
-                    subtitle = stringResource(R.string.about_daxtune_license),
-                )
+                SectionHeader(title = stringResource(R.string.about_daxtune_section))
                 BentoCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

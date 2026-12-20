@@ -49,7 +49,7 @@ private data class OverviewCardMeta(
 
 private fun overviewCardMeta(id: OverviewCardId): OverviewCardMeta = when (id) {
     OverviewCardId.DOLBY_STUDIO -> OverviewCardMeta(
-        titleRes = R.string.overview_card_dolby_title,
+        titleRes = R.string.dolby_title,
         descRes = R.string.overview_card_dolby_desc,
         icon = AppIcons.SurroundSound,
     )
@@ -82,11 +82,6 @@ private fun overviewCardMeta(id: OverviewCardId): OverviewCardMeta = when (id) {
         titleRes = R.string.overview_card_tinymix_title,
         descRes = R.string.overview_card_tinymix_desc,
         icon = AppIcons.Layers,
-    )
-    OverviewCardId.QUICK_ACTIONS -> OverviewCardMeta(
-        titleRes = R.string.overview_card_actions_title,
-        descRes = R.string.overview_card_actions_desc,
-        icon = AppIcons.Refresh,
     )
 }
 
