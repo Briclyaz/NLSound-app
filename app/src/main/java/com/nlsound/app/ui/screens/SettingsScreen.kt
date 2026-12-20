@@ -128,19 +128,19 @@ fun SettingsScreen(
                                 ExpressiveDropdownOption(
                                     value = "ru",
                                     label = "Русский",
-                                    subtitle = "Russian",
+                                    subtitle = stringResource(R.string.lang_subtitle_ru),
                                     badge = "RU",
                                 ),
                                 ExpressiveDropdownOption(
                                     value = "en",
                                     label = "English",
-                                    subtitle = "English",
+                                    subtitle = stringResource(R.string.lang_subtitle_en),
                                     badge = "EN",
                                 ),
                                 ExpressiveDropdownOption(
                                     value = "zh-CN",
                                     label = "中文",
-                                    subtitle = "简体中文",
+                                    subtitle = stringResource(R.string.lang_subtitle_zh),
                                     badge = "ZH",
                                 ),
                             )

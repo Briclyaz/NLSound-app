@@ -16,6 +16,15 @@ enum class TransactionTrigger {
     CLEAN_REAPPLY,
 }
 
+object FilePatchAction {
+    const val PATCHED = "PATCHED"
+    const val REMOVED_OVERLAY = "REMOVED_OVERLAY"
+    const val ZEROED_ACDB = "ZEROED_ACDB"
+    const val PREPATCHED_ACDB = "PREPATCHED_ACDB"
+    const val BINARY_TFA = "BINARY_TFA"
+    const val DOLBY_XML = "DOLBY_XML"
+}
+
 @Serializable
 data class FileChangeRecord(
     val originalPath: String,

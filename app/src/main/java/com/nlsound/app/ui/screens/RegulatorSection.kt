@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.daxtune.core.model.DaxTuning
 import com.daxtune.core.model.ParamUnit
+import com.daxtune.core.model.ParameterRegistry
 import com.daxtune.core.model.RegulatorBand
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.infographics.CurvePoint
@@ -26,15 +27,19 @@ import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveTunerCard
 import com.nlsound.app.ui.components.TunerSliderParamRow
 
+private const val REGULATOR_HIGH_MIN_RAW = -640
+private const val REGULATOR_LOW_MIN_RAW = -960
+
 /** Keep an independently tuned Low until High actually crosses it. */
 internal fun RegulatorBand.withEditedThreshold(editHigh: Boolean, raw: Int): RegulatorBand {
+    val maxRaw = ParameterRegistry.maxFor("regulator-tuning", fallback = 0)
     if (editHigh) {
-        val high = raw.coerceIn(-640, 0)
+        val high = raw.coerceIn(REGULATOR_HIGH_MIN_RAW, maxRaw)
         return copy(thresholdHighRaw = high, thresholdLowRaw = thresholdLowRaw.coerceAtMost(high))
     }
     // An imported High below the editable scale leaves no legal Low until High is raised.
-    if (thresholdHighRaw < -960) return this
-    return copy(thresholdLowRaw = raw.coerceIn(-960, thresholdHighRaw))
+    if (thresholdHighRaw < REGULATOR_LOW_MIN_RAW) return this
+    return copy(thresholdLowRaw = raw.coerceIn(REGULATOR_LOW_MIN_RAW, thresholdHighRaw))
 }
 
 @Composable
@@ -91,21 +96,27 @@ internal fun RegulatorSection(controller: DaxTuneStateHolder, selectedTuning: Da
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_overdrive),
             rawValue = selectedTuning.getInt(regOverdriveTag),
-            minRaw = 0, maxRaw = 192, unit = ParamUnit.SIXTEENTH_DB,
+            minRaw = ParameterRegistry.minFor(regOverdriveTag, fallback = 0),
+            maxRaw = ParameterRegistry.maxFor(regOverdriveTag, fallback = 192),
+            unit = ParamUnit.SIXTEENTH_DB,
             onChanged = { controller.updateTuningParam(selectedTuning.name, regOverdriveTag, it.toString()) },
             enabled = !regulatorLocked
         )
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_distortion_slope),
             rawValue = selectedTuning.getInt(regSlopeTag, 16),
-            minRaw = 0, maxRaw = 16, unit = ParamUnit.INTEGER,
+            minRaw = ParameterRegistry.minFor(regSlopeTag, fallback = 0),
+            maxRaw = ParameterRegistry.maxFor(regSlopeTag, fallback = 16),
+            unit = ParamUnit.INTEGER,
             onChanged = { controller.updateTuningParam(selectedTuning.name, regSlopeTag, it.toString()) },
             enabled = !regulatorLocked
         )
         TunerSliderParamRow(
             label = stringResource(R.string.dsp_tuner_timbre_preservation),
             rawValue = selectedTuning.getInt(regTimbreTag, 12),
-            minRaw = 0, maxRaw = 16, unit = ParamUnit.INTEGER,
+            minRaw = ParameterRegistry.minFor(regTimbreTag, fallback = 0),
+            maxRaw = ParameterRegistry.maxFor(regTimbreTag, fallback = 16),
+            unit = ParamUnit.INTEGER,
             onChanged = { controller.updateTuningParam(selectedTuning.name, regTimbreTag, it.toString()) },
             enabled = !regulatorLocked
         )

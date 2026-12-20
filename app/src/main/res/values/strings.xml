@@ -891,4 +891,22 @@
     <string name="onboarding_ready_subtitle">Your device is scanned and ready for safe audio tuning.</string>
     <string name="settings_onboarding_title">Setup wizard</string>
     <string name="settings_onboarding_subtitle">Re-run first-time language, hardware, and theme setup</string>
+    <string name="lang_subtitle_ru">Russian</string>
+    <string name="lang_subtitle_en">English</string>
+    <string name="lang_subtitle_zh">Simplified Chinese</string>
+    <string name="plan_pkg_disable">Disable</string>
+    <string name="plan_pkg_enable">Enable</string>
+    <string name="diag_status_err">ERR</string>
+    <string name="diag_raw_dump_clip_label">NLSound Raw Dump</string>
+    <string name="diag_source_nlsound_overlay">NLSound Unified Module</string>
+    <string name="diag_source_oem_stock">OEM Stock</string>
+    <string name="diag_source_bind_mount">Bind Mount (%1$s)</string>
+    <string name="diag_source_overlayfs">OverlayFS (%1$s)</string>
+    <string name="diag_source_hidden_mount">Hidden Mount</string>
+    <string name="about_lineage_title">NLSound Module → App</string>
+    <string name="backup_error_generic">Backup failed</string>
+    <string name="error_generic">Error</string>
+    <string name="pipeline_verdict_direct_alsa">Direct ALSA</string>
+    <string name="pipeline_stage_direct_alsa">ALSA Direct (AudioFlinger bypassed)</string>
+    <string name="diag_af_bypassed_direct_alsa">AudioFlinger bypassed — direct ALSA output active</string>
 </resources>

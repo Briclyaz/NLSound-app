@@ -39,18 +39,19 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.daxtune.core.model.DaxScale
+import com.daxtune.core.model.ParameterRegistry
 import com.nlsound.app.ui.components.rememberAppHaptics
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val SIB_MIN_RAW = -560
-private const val LEVELER_MIN_RAW = -640
+private val SIB_MIN_RAW = ParameterRegistry.minFor("regulator-sibilance-suppress-amounts-left", fallback = -560)
+private val LEVELER_MIN_RAW = ParameterRegistry.minFor("volume-leveler-in-target", fallback = -640)
 
 /** Plain one-decimal dBFS number without a unit; the unit lives in the HUD string resource. */
 private fun formatLevelerDb(raw: Int): String =
-    formatFixedDbValue(raw.coerceIn(LEVELER_MIN_RAW, 0) / 16f)
+    formatFixedDbValue(DaxScale.rawToDb(raw.coerceIn(LEVELER_MIN_RAW, 0)))
 
 /**
  * Six downward sibilance cut faders (B1..B6) in -560..0 raw (1/16 dB). The positive
@@ -97,7 +98,7 @@ fun SibilanceCanvas(
     val selectedRaw = gainsRaw.getOrNull(safeIndex)?.coerceIn(SIB_MIN_RAW, 0) ?: 0
     val hudRaw = if (dragIndex == safeIndex) (liveRaw ?: selectedRaw) else selectedRaw
 
-    val peakDb = gainsRaw.maxOfOrNull { abs(it.coerceIn(SIB_MIN_RAW, 0) / 16f) } ?: 0f
+    val peakDb = gainsRaw.maxOfOrNull { abs(DaxScale.rawToDb(it.coerceIn(SIB_MIN_RAW, 0))) } ?: 0f
     val axisSteps = remember { listOf(12f, 24f, 35f) }
     val axisState = rememberAdaptiveAxisBound(
         peakValue = peakDb,

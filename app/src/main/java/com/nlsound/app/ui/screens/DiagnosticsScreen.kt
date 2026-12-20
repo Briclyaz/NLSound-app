@@ -299,6 +299,20 @@ private fun DiagnosticsOverviewTab(
         BentoCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
+            if (pipelineSnapshot.isDirectAlsaBypass) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = palette.okContainer,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.diag_af_bypassed_direct_alsa),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
             val primary = af.primaryThread
             if (!af.isAvailable || primary == null) {
                 Text(
@@ -583,7 +597,7 @@ private fun DiagnosticsOverviewTab(
                             TinymixCheckStatus.OK -> Triple(palette.ok, palette.okContainer, stringResource(R.string.diag_tinymix_ok))
                             TinymixCheckStatus.MISMATCH -> Triple(palette.warn, palette.warnContainer, stringResource(R.string.diag_tinymix_mismatch))
                             TinymixCheckStatus.ABSENT -> Triple(palette.error, palette.errorContainer, stringResource(R.string.diag_tinymix_absent))
-                            TinymixCheckStatus.INVALID -> Triple(palette.error, palette.errorContainer, "ERR")
+                            TinymixCheckStatus.INVALID -> Triple(palette.error, palette.errorContainer, stringResource(R.string.diag_status_err))
                         }
                         Surface(
                             shape = MaterialTheme.shapes.medium,
@@ -650,11 +664,11 @@ private fun DiagnosticsOverviewTab(
             BentoCard(modifier = Modifier.fillMaxWidth()) {
                 if (env != null) {
                     val sourceLabel = when (env.externalMod.sourceType) {
-                        ConfigSourceType.NLSOUND_OVERLAY -> "NLSound Unified Module"
-                        ConfigSourceType.OEM_STOCK -> "OEM Stock"
-                        ConfigSourceType.BIND_MOUNT -> "Bind Mount (${env.externalMod.moduleId.ifBlank { "ext" }})"
-                        ConfigSourceType.OVERLAYFS -> "OverlayFS (${env.externalMod.moduleId.ifBlank { "ext" }})"
-                        ConfigSourceType.NOMOUNT_OR_HIDDEN -> "Hidden Mount"
+                        ConfigSourceType.NLSOUND_OVERLAY -> stringResource(R.string.diag_source_nlsound_overlay)
+                        ConfigSourceType.OEM_STOCK -> stringResource(R.string.diag_source_oem_stock)
+                        ConfigSourceType.BIND_MOUNT -> stringResource(R.string.diag_source_bind_mount, env.externalMod.moduleId.ifBlank { "ext" })
+                        ConfigSourceType.OVERLAYFS -> stringResource(R.string.diag_source_overlayfs, env.externalMod.moduleId.ifBlank { "ext" })
+                        ConfigSourceType.NOMOUNT_OR_HIDDEN -> stringResource(R.string.diag_source_hidden_mount)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         AdaptiveKeyValueRow(stringResource(R.string.diag_dolby_version), env.daxVersion.ifBlank { "DAX3" }, monoValue = true)
@@ -852,7 +866,7 @@ private fun DiagnosticsRawDumpTab(
                 onClick = {
                     haptics.click()
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("NLSound Raw Dump", filteredLines.joinToString("\n")))
+                    cm.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.diag_raw_dump_clip_label), filteredLines.joinToString("\n")))
                 },
             ) {
                 Icon(AppIcons.Copy, contentDescription = stringResource(R.string.action_copy))

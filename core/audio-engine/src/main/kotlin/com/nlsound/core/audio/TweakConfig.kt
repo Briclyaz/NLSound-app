@@ -152,7 +152,7 @@ data class TweakConfig(
             else v.coerceIn(cap.micVolumeMin, micMaxAllowed)
         }
         val safeSteps = volumeSteps?.let { s ->
-            if (hw.isVolumeStepsProtected) null else s.coerceIn(15, 100)
+            if (hw.isVolumeStepsProtected) null else s.coerceIn(VOLUME_STEPS_MIN, VOLUME_STEPS_MAX)
         }
         val safeAcdb = when (acdbMode) {
             AcdbModeOption.PREPATCHED_GITHUB ->
@@ -223,5 +223,10 @@ data class TweakConfig(
         if (acdbMode != other.acdbMode) count++
         if (usbDacMicFix != other.usbDacMicFix) count++
         return count
+    }
+
+    companion object {
+        const val VOLUME_STEPS_MIN = 15
+        const val VOLUME_STEPS_MAX = 100
     }
 }

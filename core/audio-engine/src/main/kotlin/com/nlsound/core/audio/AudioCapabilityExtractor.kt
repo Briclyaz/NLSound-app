@@ -7,9 +7,32 @@ package com.nlsound.core.audio
  */
 object AudioCapabilityExtractor {
 
-    private val RX_VOL_REGEX = Regex("""^(RX_?RX[0-2]|WSA_RX[0-2]|RX[0-2])(?:\s+Mix)?\s+Digital Volume$""", RegexOption.IGNORE_CASE)
-    private val MIC_VOL_REGEX = Regex("""^(TX_)?DEC[0-2]\s+Volume$""", RegexOption.IGNORE_CASE)
-    private val HPF_CTRL_REGEX = Regex("""^RX[0-9]\s+HPF\s+cut\s+off$""", RegexOption.IGNORE_CASE)
+    private val EXCLUDED_CTRL_TOKENS = listOf(
+        "voice", "handset", "earpiece", "rcv", "incall", "call", "sidetone", "bt", "sco",
+    )
+
+    internal val RX_VOL_REGEX = Regex(
+        """^(RX_?RX[0-9]+|WSA_RX[0-9]+|RX[0-9]+|DAC[0-9]*|Master|Headphone|Speaker)(?:\s+Mix)?\s+(?:Digital\s+)?Volume$""",
+        RegexOption.IGNORE_CASE,
+    )
+    internal val MIC_VOL_REGEX = Regex(
+        """^((?:TX_)?DEC[0-9]+|ADC[0-9]*|Mic[0-9]*)\s+(?:Digital\s+)?Volume$""",
+        RegexOption.IGNORE_CASE,
+    )
+    internal val HPF_CTRL_REGEX = Regex("""^(?:RX|DAC)[0-9]+\s+HPF\s+cut\s*off$""", RegexOption.IGNORE_CASE)
+
+    private fun isRxVolumeControl(name: String): Boolean {
+        val low = name.lowercase()
+        if (EXCLUDED_CTRL_TOKENS.any { low.contains(it) }) return false
+        if (low.contains("mic") || low.contains("tx") || low.contains("ul")) return false
+        return RX_VOL_REGEX.matches(name)
+    }
+
+    private fun isMicVolumeControl(name: String): Boolean {
+        val low = name.lowercase()
+        if (low.contains("voice") || low.contains("call") || low.contains("sidetone")) return false
+        return MIC_VOL_REGEX.matches(name)
+    }
 
     fun extract(
         alsaControls: List<AlsaControlInfo>,
@@ -23,12 +46,21 @@ object AudioCapabilityExtractor {
     ): AudioCapabilities {
         val combinedMixer = mixerXmlSamples.joinToString("\n")
         val combinedPolicy = (audioPolicyXmlSamples + resourceManagerXmlSamples).joinToString("\n")
+        val nonVoiceMixer = mixerXmlSamples
+            .flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
+            .joinToString("\n")
 
-        // 1. Dynamic RX digital volume bounds & stock baseline
-        val rxControl = alsaControls.firstOrNull { RX_VOL_REGEX.matches(it.name) }
-        val xmlRxStock = Regex("""name="(?:RX_?RX[0-2]|WSA_RX[0-2]|RX[0-2])(?:\s+Mix)?\s+Digital Volume"\s+value="([0-9]+)"""")
-            .find(combinedMixer)?.groupValues?.get(1)?.toIntOrNull()
-        val hasRx = rxControl != null || xmlRxStock != null
+        val ctlNameValRegex = Regex("""name="([^"]+)"\s+value="([0-9]+)"""")
+
+        // 1. Dynamic RX digital volume bounds & stock baseline (no hardcoded RX_RX0/RX_RX1)
+        val rxControls = alsaControls.filter { isRxVolumeControl(it.name) }
+        val rxControl = rxControls.firstOrNull()
+        val xmlRxMatches = ctlNameValRegex.findAll(nonVoiceMixer.ifBlank { combinedMixer })
+            .filter { isRxVolumeControl(it.groupValues[1]) }
+            .toList()
+        val xmlRxStock = xmlRxMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
+        val discoveredRxNames = (rxControls.map { it.name } + xmlRxMatches.map { it.groupValues[1] }).distinct()
+        val hasRx = discoveredRxNames.isNotEmpty()
         val rxMinRaw = rxControl?.minInt ?: 0
         val rxMaxRaw = rxControl?.maxInt ?: 124
         val stockRx = (xmlRxStock ?: rxControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(rxMinRaw, rxMaxRaw)
@@ -36,11 +68,15 @@ object AudioCapabilityExtractor {
         val rxSliderMax = (stockRx + 24).coerceAtMost(rxMaxRaw)
         val rxSafeCap = (stockRx + 12).coerceIn(rxSliderMin, rxSliderMax)
 
-        // 2. Dynamic MIC (DEC) gain bounds & stock baseline
-        val micControl = alsaControls.firstOrNull { MIC_VOL_REGEX.matches(it.name) }
-        val xmlMicStock = Regex("""name="(?:TX_)?DEC[0-2]\s+Volume"\s+value="([0-9]+)"""")
-            .find(combinedMixer)?.groupValues?.get(1)?.toIntOrNull()
-        val hasMic = micControl != null || xmlMicStock != null
+        // 2. Dynamic MIC (DEC/ADC/Mic) gain bounds & stock baseline
+        val micControls = alsaControls.filter { isMicVolumeControl(it.name) }
+        val micControl = micControls.firstOrNull()
+        val xmlMicMatches = ctlNameValRegex.findAll(combinedMixer)
+            .filter { isMicVolumeControl(it.groupValues[1]) }
+            .toList()
+        val xmlMicStock = xmlMicMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
+        val discoveredMicNames = (micControls.map { it.name } + xmlMicMatches.map { it.groupValues[1] }).distinct()
+        val hasMic = discoveredMicNames.isNotEmpty()
         val micMinRaw = micControl?.minInt ?: 0
         val micMaxRaw = micControl?.maxInt ?: 124
         val stockMic = (xmlMicStock ?: micControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(micMinRaw, micMaxRaw)
@@ -50,8 +86,12 @@ object AudioCapabilityExtractor {
 
         // 3. Volume curve inspection from volume_tables.xml / audio_policy_volumes.xml
         val combinedVolXml = volumeTableXmlSamples.joinToString("\n")
-        val is160Scale = combinedVolXml.contains("<point>160,")
-        val maxCurveIndex = if (is160Scale) 160 else 100
+        val maxCurveIndex = Regex("""<point>\s*([0-9]+)\s*,""")
+            .findAll(combinedVolXml)
+            .mapNotNull { it.groupValues[1].toIntOrNull() }
+            .maxOrNull()
+            ?.takeIf { it > 0 }
+            ?: 100
         val headsetCurve = extractCurvePoints(
             combinedVolXml,
             Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_HEADSET|NON_MUTABLE_HEADSET|MEDIA)_VOLUME_CURVE[^"]*""""),
@@ -61,12 +101,9 @@ object AudioCapabilityExtractor {
             Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE[^"]*""""),
         ).ifEmpty { defaultFallbackCurve(maxCurveIndex, isSpeaker = true) }
 
-        // 4. Dynamic HPF 4Hz enum detection (STRICTLY RX* HPF cut off) & separate Analog Hi-Fi detection
-        val nonVoiceMixer = mixerXmlSamples
-            .flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
-            .joinToString("\n")
+        // 4. Dynamic HPF 4Hz enum detection (STRICTLY RX/DAC* HPF cut off) & separate Analog Hi-Fi detection
         val hpfAlsaControls = alsaControls.filter { HPF_CTRL_REGEX.matches(it.name) }
-        val hpfXmlMatch = Regex("""name="RX[0-9]\s+HPF\s+cut\s+off"\s+value="([^"]*)"""", RegexOption.IGNORE_CASE)
+        val hpfXmlMatch = Regex("""name="(?:RX|DAC)[0-9]+\s+HPF\s+cut\s*off"\s+value="([^"]*)"""", RegexOption.IGNORE_CASE)
             .find(nonVoiceMixer)
         val hpfTargetEnum = hpfAlsaControls.firstNotNullOfOrNull { ctrl ->
             ctrl.enumOptions.firstOrNull { it.equals("CF_NEG_3DB_4HZ", ignoreCase = true) }
@@ -106,16 +143,19 @@ object AudioCapabilityExtractor {
 
         return AudioCapabilities(
             hasRxVolumeControl = hasRx,
+            rxVolumeControlNames = discoveredRxNames,
             stockRxVolume = stockRx,
             rxVolumeMin = rxSliderMin,
             rxVolumeMax = rxSliderMax,
             rxSafeCap = rxSafeCap,
             hasMicVolumeControl = hasMic,
+            micVolumeControlNames = discoveredMicNames,
             stockMicVolume = stockMic,
             micVolumeMin = micSliderMin,
             micVolumeMax = micSliderMax,
             micSafeCap = micSafeCap,
-            stockVolumeSteps = (currentMediaVolStepsProp ?: 15).coerceIn(10, 100),
+            stockVolumeSteps = (currentMediaVolStepsProp ?: TweakConfig.VOLUME_STEPS_MIN)
+                .coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX),
             volumeCurveMaxIndex = maxCurveIndex,
             stockHeadsetCurve = headsetCurve,
             stockSpeakerCurve = speakerCurve,
@@ -181,23 +221,28 @@ object AudioCapabilityExtractor {
             return emptyList()
         }
 
-        // 1. Dynamic Media Volume Gain (only on RX controls that exist on this device, when hardwareTinymixTweaks is enabled)
+        // 1. Dynamic Media Volume Gain (strictly from discovered ALSA or XML controls)
         config.mediaVolumeGain?.let { vol ->
-            val existingRx = hw.alsaControls.filter { RX_VOL_REGEX.matches(it.name) }
+            val existingRx = hw.alsaControls.filter { isRxVolumeControl(it.name) }
             if (existingRx.isNotEmpty()) {
                 existingRx.forEach { setIfValid(it, vol.toString()) }
             } else {
-                // Fallback for XML-only sync when ALSA dump is empty (e.g., restricted environments)
-                listOf("RX_RX0 Digital Volume", "RX_RX1 Digital Volume").forEach {
-                    ordered[it] = vol.toString()
+                hw.capabilities.rxVolumeControlNames.forEach { name ->
+                    ordered[name] = vol.toString()
                 }
             }
         }
 
-        // 2. Dynamic Mic Sensitivity Gain (only on DEC controls that exist)
+        // 2. Dynamic Mic Sensitivity Gain (only on MIC controls that exist)
         config.micSensitivityGain?.let { mic ->
-            hw.alsaControls.filter { MIC_VOL_REGEX.matches(it.name) }
-                .forEach { setIfValid(it, mic.toString()) }
+            val existingMic = hw.alsaControls.filter { isMicVolumeControl(it.name) }
+            if (existingMic.isNotEmpty()) {
+                existingMic.forEach { setIfValid(it, mic.toString()) }
+            } else {
+                hw.capabilities.micVolumeControlNames.forEach { name ->
+                    ordered[name] = mic.toString()
+                }
+            }
         }
 
         val targetAlsaFormat = config.bitDepth.alsaFormat
@@ -287,7 +332,7 @@ object AudioCapabilityExtractor {
                     pickEnum(ctrl, targetMax192)?.let { ordered[name] = it }
                 }
 
-                config.sampleRate != SampleRateOption.STOCK && hw.isMtk &&
+                config.sampleRate != SampleRateOption.STOCK &&
                     low.contains("samplerate") && ctrl.type == AlsaControlType.INT -> {
                     setIfValid(ctrl, targetMtkRate)
                 }

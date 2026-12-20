@@ -82,7 +82,7 @@ class PatchPlanner(
                     originalPath = origPath,
                     overlayPath = prevFile.overlayRelPath,
                     isExtraPartition = prevFile.isExtraPartition,
-                    action = "REMOVED_OVERLAY",
+                    action = FilePatchAction.REMOVED_OVERLAY,
                     stockSha256 = prevFile.stockSha256,
                     newSha256 = prevFile.originalBytes.sha256Hex(),
                     unifiedDiff = diff,

@@ -3,6 +3,7 @@ package com.nlsound.app.service
 import android.service.quicksettings.Tile
 import com.nlsound.app.AppContainer
 import com.nlsound.app.R
+import com.daxtune.core.model.DaxProfileIds
 import com.nlsound.core.root.RootBackend
 
 /**
@@ -25,11 +26,11 @@ class DolbyAtmosQuickTileService : NlSoundQuickTileService() {
         val state = if (live.dapEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         val subtitle = if (live.dapEnabled) {
             when (live.profileId) {
-                0 -> getString(R.string.dax_profile_dynamic)
-                1 -> getString(R.string.dax_profile_movie)
-                2 -> getString(R.string.dax_profile_music)
-                3 -> getString(R.string.dax_profile_game)
-                4 -> getString(R.string.dax_profile_voice)
+                DaxProfileIds.DYNAMIC -> getString(R.string.dax_profile_dynamic)
+                DaxProfileIds.MOVIE -> getString(R.string.dax_profile_movie)
+                DaxProfileIds.MUSIC -> getString(R.string.dax_profile_music)
+                DaxProfileIds.GAME -> getString(R.string.dax_profile_game)
+                DaxProfileIds.VOICE -> getString(R.string.dax_profile_voice)
                 else -> getString(R.string.state_on)
             }
         } else {

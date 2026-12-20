@@ -49,30 +49,43 @@ internal sealed class ListingFetchResponse {
  * 3. Distinct [AcdbDiscoveryResult.NetworkError] vs [AcdbDiscoveryResult.NotFound] reporting so
  *    network/VPN failures are never misreported as "no archive exists".
  */
+data class AcdbRemoteConfig(
+    val repoOwner: String = "Briclyaz",
+    val repoName: String = "NLSound_module_acdb_addon",
+    val branch: String = "main",
+    val userAgent: String = "NLSound-Android",
+) {
+    val apiUrl: String get() = "https://api.github.com/repos/$repoOwner/$repoName/contents"
+    val rawBaseUrl: String get() = "https://raw.githubusercontent.com/$repoOwner/$repoName/$branch/"
+}
+
 class GitHubAcdbFetcher internal constructor(
     private val json: Json = Json { ignoreUnknownKeys = true },
-    private val headProbe: (String) -> HttpProbeResponse = ::defaultHeadProbe,
-    private val listingFetcher: () -> ListingFetchResponse = { defaultFetchListing(json) },
+    private val remoteConfig: AcdbRemoteConfig = AcdbRemoteConfig(),
+    private val headProbe: (String) -> HttpProbeResponse = { defaultHeadProbe(it, remoteConfig) },
+    private val listingFetcher: () -> ListingFetchResponse = { defaultFetchListing(json, remoteConfig) },
 ) {
-    constructor(json: Json = Json { ignoreUnknownKeys = true }) : this(
+    constructor(
+        json: Json = Json { ignoreUnknownKeys = true },
+        remoteConfig: AcdbRemoteConfig = AcdbRemoteConfig(),
+    ) : this(
         json = json,
-        headProbe = ::defaultHeadProbe,
-        listingFetcher = { defaultFetchListing(json) },
+        remoteConfig = remoteConfig,
+        headProbe = { defaultHeadProbe(it, remoteConfig) },
+        listingFetcher = { defaultFetchListing(json, remoteConfig) },
     )
     companion object {
-        private const val API_URL = "https://api.github.com/repos/Briclyaz/NLSound_module_acdb_addon/contents"
-        private const val RAW_BASE = "https://raw.githubusercontent.com/Briclyaz/NLSound_module_acdb_addon/main/"
         private val IGNORED_CODENAMES = setOf("unknown", "generic", "aosp", "qssi")
 
-        private fun defaultHeadProbe(archiveName: String): HttpProbeResponse {
+        private fun defaultHeadProbe(archiveName: String, config: AcdbRemoteConfig): HttpProbeResponse {
             var conn: HttpURLConnection? = null
             return try {
-                conn = (URL("$RAW_BASE$archiveName").openConnection() as HttpURLConnection).apply {
+                conn = (URL("${config.rawBaseUrl}$archiveName").openConnection() as HttpURLConnection).apply {
                     requestMethod = "HEAD"
                     instanceFollowRedirects = true
                     connectTimeout = 8000
                     readTimeout = 8000
-                    setRequestProperty("User-Agent", "NLSound-Android/2.0")
+                    setRequestProperty("User-Agent", config.userAgent)
                 }
                 when (val code = conn.responseCode) {
                     in 200..299 -> HttpProbeResponse.Found
@@ -88,14 +101,14 @@ class GitHubAcdbFetcher internal constructor(
             }
         }
 
-        private fun defaultFetchListing(json: Json): ListingFetchResponse {
+        private fun defaultFetchListing(json: Json, config: AcdbRemoteConfig): ListingFetchResponse {
             var conn: HttpURLConnection? = null
             return try {
-                conn = (URL(API_URL).openConnection() as HttpURLConnection).apply {
+                conn = (URL(config.apiUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 8000
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "NLSound-Android/2.0")
+                    setRequestProperty("User-Agent", config.userAgent)
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
@@ -230,11 +243,11 @@ class GitHubAcdbFetcher internal constructor(
             return@withContext Result.failure(IllegalArgumentException("Invalid archive name"))
         }
         runCatching {
-            val conn = (URL("$RAW_BASE$cleanName").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("${remoteConfig.rawBaseUrl}$cleanName").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 20000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "NLSound-Android/2.0")
+                setRequestProperty("User-Agent", remoteConfig.userAgent)
             }
             try {
                 if (conn.responseCode !in 200..299) {

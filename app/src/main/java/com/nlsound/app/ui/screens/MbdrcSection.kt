@@ -34,8 +34,6 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 
-private val MbdrcBandFrequencies = intArrayOf(47, 141, 234, 328, 469, 656, 844, 1031)
-
 @Composable
 internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTuning, baseTuning: DaxTuning?) {
     val enableTag = "bass-mbdrc-enable"
@@ -84,7 +82,7 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
         val bandLabel = stringResource(R.string.dsp_mbdrc_band_name, index + 1)
         val activeLabel = stringResource(if (band.enabled) R.string.dsp_mbdrc_active else R.string.dsp_mbdrc_inactive)
         BoolParamRow(
-            label = stringResource(R.string.dsp_mbdrc_band_status, bandLabel, MbdrcBandFrequencies[index], activeLabel),
+            label = stringResource(R.string.dsp_mbdrc_band_status, bandLabel, BassMbdrcBand.BAND_FREQUENCIES_HZ[index], activeLabel),
             checked = band.enabled,
             enabled = !locked,
             onChecked = { onEdit(index, band.copy(enabled = it)) }
@@ -153,7 +151,7 @@ internal fun MbdrcSection(controller: DaxTuneStateHolder, selectedTuning: DaxTun
             listOf(band.thresh1Raw, band.thresh2Raw, band.thresh3Raw, band.thresh4Raw).forEachIndexed { knee, raw ->
                 DaxSliderRow(
                     label = stringResource(R.string.dsp_mbdrc_knee, knee + 1),
-                    valueText = DaxScale.formatDb(raw).replace(" dB", " dBFS"),
+                    valueText = DaxScale.formatDbfs(raw),
                     value = raw,
                     minRaw = MBDRC_MIN_THRESHOLD_RAW,
                     maxRaw = MBDRC_MAX_THRESHOLD_RAW,

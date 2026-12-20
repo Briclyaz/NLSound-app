@@ -7,7 +7,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.nlsound.app.R
+import com.daxtune.core.model.DaxScale
 import com.daxtune.core.model.DaxTuning
+import com.daxtune.core.model.ParameterRegistry
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.infographics.SibilanceCanvas
 import com.nlsound.app.ui.components.DaxCollapsibleSectionCard
@@ -52,7 +54,10 @@ fun SibilanceSection(
                 isLocked = isLocked,
                 onGainChanged = { index, raw ->
                     if (!isLocked && index in left.indices) {
-                        val snappedRaw = (raw.coerceIn(-560, 0) / 8) * 8
+                        val minRaw = ParameterRegistry.minFor(SIB_LEFT_TAG, fallback = -560)
+                        val maxRaw = ParameterRegistry.maxFor(SIB_LEFT_TAG, fallback = 0)
+                        val stepRaw = DaxScale.HALF_DB_STEP_RAW
+                        val snappedRaw = (raw.coerceIn(minRaw, maxRaw) / stepRaw) * stepRaw
                         val nextLeft = left.toMutableList()
                         val nextRight = right.toMutableList()
                         nextLeft[index] = snappedRaw

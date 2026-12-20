@@ -27,64 +27,91 @@ object AudioPatchFunctions {
     fun patchVolumeTables(xml: String, hw: DeviceHardwareProfile): String {
         if (hw.isVolumeStepsProtected) return xml
         var out = xml
-        val is160Scale = out.contains("<point>160,")
 
         out = BlockTextTransformer.transformLineRangeBlocks(
             out,
-            Regex("""<reference name="DEFAULT_(SYSTEM|DEVICE_CATEGORY_EXT_MEDIA|NON_MUTABLE_EXT)_VOLUME_CURVE""""),
+            Regex("""<reference name="DEFAULT_(SYSTEM|DEVICE_CATEGORY_EXT_MEDIA|NON_MUTABLE_EXT)_VOLUME_CURVE[^"]*""""),
             Regex("""</reference>"""),
         ) { block ->
-            block.replace(Regex("""<point>100,-[0-9]+</point>"""), "<point>100,0</point>")
+            val maxIdx = maxCurvePointIndex(block) ?: return@transformLineRangeBlocks block
+            block.replace(Regex("""<point>\s*$maxIdx\s*,\s*-[0-9]+\s*</point>"""), "<point>$maxIdx,0</point>")
         }
 
-        if (is160Scale) {
-            out = BlockTextTransformer.transformLineRangeBlocks(
-                out,
-                Regex("""<reference name="DEFAULT_MEDIA_VOLUME_CURVE[^"]*""""),
-                Regex("""</reference>"""),
-            ) { block ->
-                block.replace(Regex("""<point>160,-[0-9]+</point>"""), "<point>160,0</point>")
-            }
-            out = BlockTextTransformer.transformLineRangeBlocks(
-                out,
-                Regex("""<reference name="DEFAULT_(DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE""""),
-                Regex("""</reference>"""),
-            ) { block ->
-                block.replace(Regex("""<point>160,-[0-9]+</point>"""), "<point>160,0</point>")
-            }
-        } else {
-            out = BlockTextTransformer.transformLineRangeBlocks(
-                out,
-                Regex("""<reference name="DEFAULT_(DEVICE_CATEGORY_HEADSET|NON_MUTABLE_HEADSET)_VOLUME_CURVE""""),
-                Regex("""</reference>"""),
-            ) { block ->
-                block
-                    .replace(Regex("""<point>1,-[0-9]+</point>"""), "<point>1,-6400</point>")
-                    .replace(Regex("""<point>33,-[0-9]+</point>"""), "<point>33,-3800</point>")
-                    .replace(Regex("""<point>66,-[0-9]+</point>"""), "<point>66,-1800</point>")
-            }
-            out = BlockTextTransformer.transformLineRangeBlocks(
-                out,
-                Regex("""<reference name="DEFAULT_(MEDIA|NON_MUTABLE)_VOLUME_CURVE""""),
-                Regex("""</reference>"""),
-            ) { block ->
-                block
-                    .replace(Regex("""<point>1,-[0-9]+</point>"""), "<point>1,-6000</point>")
-                    .replace(Regex("""<point>20,-[0-9]+</point>"""), "<point>20,-4200</point>")
-                    .replace(Regex("""<point>60,-[0-9]+</point>"""), "<point>60,-1800</point>")
-            }
-            out = BlockTextTransformer.transformLineRangeBlocks(
-                out,
-                Regex("""<reference name="DEFAULT_(DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE""""),
-                Regex("""</reference>"""),
-            ) { block ->
-                block
-                    .replace(Regex("""<point>1,-[0-9]+</point>"""), "<point>1,-5800</point>")
-                    .replace(Regex("""<point>20,-[0-9]+</point>"""), "<point>20,-4000</point>")
-                    .replace(Regex("""<point>60,-[0-9]+</point>"""), "<point>60,-1700</point>")
+        out = rewriteCurveBlock(
+            out,
+            Regex("""<reference name="DEFAULT_(DEVICE_CATEGORY_HEADSET|NON_MUTABLE_HEADSET)_VOLUME_CURVE[^"]*""""),
+            listOf(0.0 to -6400, 0.33 to -3800, 0.66 to -1800, 1.0 to 0),
+        )
+        out = rewriteCurveBlock(
+            out,
+            Regex("""<reference name="DEFAULT_(MEDIA|NON_MUTABLE)_VOLUME_CURVE[^"]*""""),
+            listOf(0.0 to -6000, 0.20 to -4200, 0.60 to -1800, 1.0 to 0),
+        )
+        out = rewriteCurveBlock(
+            out,
+            Regex("""<reference name="DEFAULT_(DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE[^"]*""""),
+            listOf(0.0 to -5800, 0.20 to -4000, 0.60 to -1700, 1.0 to 0),
+        )
+        return out
+    }
+
+    private fun maxCurvePointIndex(block: String): Int? =
+        Regex("""<point>\s*([0-9]+)\s*,\s*-?[0-9]+\s*</point>""")
+            .findAll(block)
+            .mapNotNull { it.groupValues[1].toIntOrNull() }
+            .maxOrNull()
+
+    private fun interpolateCurveMillibels(t: Double, anchors: List<Pair<Double, Int>>): Int {
+        val clamped = t.coerceIn(0.0, 1.0)
+        for (i in 0 until anchors.lastIndex) {
+            val (t0, y0) = anchors[i]
+            val (t1, y1) = anchors[i + 1]
+            if (clamped <= t1) {
+                val span = (t1 - t0).takeIf { it > 0.0 } ?: return y1
+                val ratio = (clamped - t0) / span
+                return (y0 + (y1 - y0) * ratio).toInt()
             }
         }
-        return out
+        return anchors.last().second
+    }
+
+    private fun rewriteCurveBlock(
+        xml: String,
+        refRegex: Regex,
+        anchors: List<Pair<Double, Int>>,
+    ): String {
+        val pointRegex = Regex("""<point>\s*([0-9]+)\s*,\s*(-?[0-9]+)\s*</point>""")
+        return BlockTextTransformer.transformLineRangeBlocks(
+            xml,
+            refRegex,
+            Regex("""</reference>"""),
+        ) { block ->
+            val indices = pointRegex.findAll(block).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+            if (indices.isEmpty()) return@transformLineRangeBlocks block
+            val minIdx = indices.minOrNull() ?: return@transformLineRangeBlocks block
+            val maxIdx = indices.maxOrNull() ?: return@transformLineRangeBlocks block
+            if (maxIdx > 100) {
+                // Extended OEM scale (e.g., 0..160): keep monotonic step grid and lift top point to 0 mB.
+                block.replace(Regex("""<point>\s*$maxIdx\s*,\s*-[0-9]+\s*</point>"""), "<point>$maxIdx,0</point>")
+            } else if (maxIdx > minIdx) {
+                pointRegex.replace(block) { m ->
+                    val idx = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+                    val t = (idx - minIdx).toDouble() / (maxIdx - minIdx).toDouble()
+                    val mb = when {
+                        idx == minIdx -> anchors.first().second
+                        idx == maxIdx -> anchors.last().second
+                        else -> {
+                            // Snap exact anchor points if index matches closely to avoid ±10 mB rounding drift.
+                            val exact = anchors.firstOrNull { kotlin.math.abs(t - it.first) < 0.015 }
+                            exact?.second ?: interpolateCurveMillibels(t, anchors)
+                        }
+                    }
+                    "<point>$idx,$mb</point>"
+                }
+            } else {
+                block
+            }
+        }
     }
 
     // --- Shared Comment-Stripping & Protected-Path Helpers (1:1 Parity Between Patcher & Compliance Auditor) ---
@@ -194,23 +221,15 @@ object AudioPatchFunctions {
     fun patchMixerMediaVolume(xml: String, level: Int): String {
         // Preserve root <mixer> RX defaults and protected (voice/earpiece/UPD/camera/haptics) paths:
         // overwriting global RX defaults breaks handset/UPD/CamX audio init on HyperOS 3+ / Android 16.
+        val rxVolAttrRegex = Regex("""(name="(?:RX_?RX[0-9]+|WSA_RX[0-9]+|RX[0-9]+)(?:\s+Mix)?\s+Digital Volume" value=")[^"]*"""")
         return transformNonVoiceMixerLines(xml, skipRoot = true) { raw ->
-            var line = raw
-            for (idx in 0..2) {
-                line = line
-                    .replace(Regex("""(name="RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                    .replace(Regex("""(name="WSA_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                    .replace(Regex("""(name="RX_RX$idx Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-                    .replace(Regex("""(name="RX_RX$idx Mix Digital Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-            }
-            line
+            rxVolAttrRegex.replace(raw) { "${it.groupValues[1]}$level\"" }
         }
     }
 
     fun patchMixerMicVolume(xml: String, level: Int): String {
-        return xml
-            .replace(Regex("""(name="DEC[0-2] Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
-            .replace(Regex("""(name="TX_DEC[0-2] Volume" value=")[^"]*"""")) { "${it.groupValues[1]}$level\"" }
+        val micVolAttrRegex = Regex("""(name="(?:TX_)?DEC[0-9]+\s+Volume" value=")[^"]*"""")
+        return micVolAttrRegex.replace(xml) { "${it.groupValues[1]}$level\"" }
     }
 
     // --- Bit Depth ---
@@ -317,8 +336,6 @@ object AudioPatchFunctions {
         val apcFormat = bit.apcFormat ?: return xml
         val out = patchHifiPlaybackPolicy(xml, bit)
 
-        if (hw.isMtk) return out
-
         val profilesToInsert = when (bit) {
             BitDepthOption.BIT_24 -> listOf(
                 """                    <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED" samplingRates="44100,48000,88200,96000,176400,192000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>""",
@@ -362,12 +379,19 @@ object AudioPatchFunctions {
             }
 
             if (isTargetMix || isTargetDev) {
-                val lookAheadEnd = minOf(lines.lastIndex, i + 10)
-                val alreadyHasFormat = (i + 1..lookAheadEnd).any { lines[it].contains(checkFormat) }
-                if (!alreadyHasFormat) result.addAll(profilesToInsert)
+                val closeTag = if (isTargetMix) "</mixPort>" else "</devicePort>"
+                val blockEnd = ((i + 1)..lines.lastIndex).firstOrNull { lines[it].contains(closeTag) }
+                    ?: minOf(lines.lastIndex, i + 10)
+                val blockLines = if (i + 1 <= blockEnd) lines.subList(i + 1, blockEnd + 1) else emptyList()
+                val hasExplicitPcmProfile = blockLines.any {
+                    it.contains("<profile") && it.contains("AUDIO_FORMAT_PCM_")
+                }
+                val alreadyHasFormat = blockLines.any { it.contains(checkFormat) }
+                if (hasExplicitPcmProfile && !alreadyHasFormat) result.addAll(profilesToInsert)
             }
         }
-        return result.joinToString("\n")
+        val candidate = result.joinToString("\n")
+        return if (XmlBalanceValidator.validate(candidate).isValid) candidate else out
     }
 
     fun patchBackendConfBitDepth(xml: String, bitWidth: String): String {
@@ -695,58 +719,6 @@ object AudioPatchFunctions {
             out = out.replace(Regex(""""ext_spkr_tfa_enabled" value="[^"]*""""), """"ext_spkr_tfa_enabled" value="false"""")
         }
         return out
-    }
-
-    fun patchMediaCodecsDrc(xml: String): String {
-        var out = xml
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*flac"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="sample-rate" ranges="[^"]*""""), """name="sample-rate" ranges="8000-192000"""")
-                .replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="8"""")
-                .replace(Regex("""name="bitrate" ranges?="[^"]*""""), """name="bitrate" range="1-21000000"""")
-        }
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*aac\.decoder"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="sample-rate" ranges="[^"]*""""), """name="sample-rate" ranges="7350-96000"""")
-                .replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="8"""")
-                .replace(Regex("""name="bitrate" ranges?="[^"]*""""), """name="bitrate" range="8000-640000"""")
-        }
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*aac\.encoder"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="6"""")
-                .replace(Regex("""name="bitrate" ranges?="[^"]*""""), """name="bitrate" range="8000-512000"""")
-        }
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*opus"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="8"""")
-                .replace(Regex("""name="bitrate" ranges?="[^"]*""""), """name="bitrate" range="6000-510000"""")
-        }
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*vorbis"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="sample-rate" ranges="[^"]*""""), """name="sample-rate" ranges="8000-192000"""")
-                .replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="8"""")
-        }
-        out = BlockTextTransformer.transformLineRangeBlocks(
-            out, Regex("""<MediaCodec\s[^>]*(eac3|ac4|ac3)"""), Regex("""</MediaCodec>"""),
-        ) { b ->
-            b.replace(Regex("""name="sample-rate" ranges="[^"]*""""), """name="sample-rate" ranges="32000-48000"""")
-                .replace(Regex("""name="channel-count" max="[0-9]*""""), """name="channel-count" max="8"""")
-                .replace(Regex("""name="bitrate" ranges?="[^"]*""""), """name="bitrate" range="32000-6144000"""")
-        }
-        return out
-    }
-
-    fun patchMicCharacteristicsDrc(xml: String): String {
-        return xml
-            .replace("AUDIO_MICROPHONE_CHANNEL_MAPPING_PROCESSED", "AUDIO_MICROPHONE_CHANNEL_MAPPING_DIRECT")
-            .replace(Regex("""max_spl="[0-9.]+""""), """max_spl="140.0"""")
-            .replace(Regex("""min_spl="[0-9.]+""""), """min_spl="25.0"""")
-            .replace(Regex("""sensitivity="-[0-9.]+""""), """sensitivity="-38.0"""")
     }
 
     fun patchAurisysConfigHifi(xml: String): String {
@@ -1315,13 +1287,23 @@ object AudioPatchFunctions {
      * `/odm/etc` — protecting `/system/etc/permissions/privapp-permissions-*.xml` (e.g. HyperOS
      * ScreenRecorder `INTERNAL_SYSTEM_WINDOW` / `STATUS_BAR`) and vendor CamX/Camera HALs.
      */
+    private val SYSTEM_INTERNAL_DIRS = setOf(
+        "etc", "bin", "xbin", "lib", "lib64", "framework", "app", "priv-app",
+        "fonts", "media", "usr", "apex", "data-app",
+    )
+
     fun normalizeOverlayPath(originalPath: String): Pair<String, Boolean> {
         val clean = originalPath.replace(Regex("/+"), "/")
         return when {
-            clean.startsWith("/system/odm/") || clean.startsWith("/system/mi_ext/") ||
-                clean.startsWith("/system/my_product/") || clean.startsWith("/system/vendor/") ||
-                clean.startsWith("/system/product/") || clean.startsWith("/system/system_ext/") ->
-                "/extra_partitions${clean.removePrefix("/system")}" to true
+            clean.startsWith("/system/") -> {
+                val afterSystem = clean.removePrefix("/system/")
+                val secondSeg = afterSystem.substringBefore('/', "")
+                if (secondSeg.isNotEmpty() && secondSeg !in SYSTEM_INTERNAL_DIRS && afterSystem.contains('/')) {
+                    "/extra_partitions/$afterSystem" to true
+                } else {
+                    "/extra_partitions$clean" to true
+                }
+            }
             clean.startsWith("/") ->
                 "/extra_partitions$clean" to true
             else ->

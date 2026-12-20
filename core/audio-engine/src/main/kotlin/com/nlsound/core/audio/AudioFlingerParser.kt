@@ -552,7 +552,7 @@ object AudioFlingerParser {
         val lowUuid = uuid.lowercase()
         return when {
             low.contains("dolby") || low.contains("dax") || low.contains("dap") ||
-                lowUuid.startsWith("9d4921da") || lowUuid.startsWith("46d279d9") -> "Dolby Atmos" to EffectCategory.VENDOR_DSP
+                DolbyEffectUuids.matchesDapUuid(lowUuid) -> "Dolby Atmos" to EffectCategory.VENDOR_DSP
             low.contains("dirac") -> "Dirac Audio" to EffectCategory.VENDOR_DSP
             low.contains("misound") -> "MiSound" to EffectCategory.VENDOR_DSP
             low.contains("dts") -> "DTS" to EffectCategory.VENDOR_DSP

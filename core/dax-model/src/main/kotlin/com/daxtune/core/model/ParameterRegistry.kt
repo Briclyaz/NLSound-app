@@ -807,4 +807,19 @@ object ParameterRegistry {
     fun findByTag(xmlTag: String): ParameterSpec? = byTag[xmlTag]
 
     fun findByFourcc(fourcc: Int): ParameterSpec? = byFourcc[fourcc]
+
+    fun minFor(xmlTag: String, expertUnlocked: Boolean = true, fallback: Int): Int {
+        val spec = byTag[xmlTag] ?: return fallback
+        return if (expertUnlocked) spec.hardMin else spec.standardMin
+    }
+
+    fun maxFor(xmlTag: String, expertUnlocked: Boolean = true, fallback: Int): Int {
+        val spec = byTag[xmlTag] ?: return fallback
+        return if (expertUnlocked) spec.hardMax else spec.standardMax
+    }
+
+    fun stepFor(xmlTag: String, fallback: Int = 1): Int = byTag[xmlTag]?.step ?: fallback
+
+    fun clamp(xmlTag: String, raw: Int, expertUnlocked: Boolean = true): Int =
+        byTag[xmlTag]?.clampForTier(raw, expertUnlocked) ?: raw
 }

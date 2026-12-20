@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Process
 import android.system.Os
 import com.nlsound.core.audio.AudioPathCategorizer
+import com.nlsound.core.audio.DolbyEffectUuids
 import com.nlsound.core.audio.sha256Hex
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -21,29 +22,32 @@ object PureKotlinRootOps {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
 
-    private val audioScanRoots = listOf(
-        "/vendor/etc",
-        "/odm/etc",
-        "/my_product/etc",
-        "/mi_ext/etc",
-        "/product/etc",
-        "/system/etc",
-        "/system_ext/etc",
-        "/vendor/firmware",
-        "/odm/firmware",
+    private val PARTITION_PRIORITY = listOf(
+        "/odm", "/my_product", "/my_stock", "/mi_ext", "/vgc",
+        "/vendor", "/product", "/system_ext", "/system",
     )
 
-    private val dolbyXmlSearchDirs = listOf(
-        "/odm/etc/dolby",
-        "/my_product/etc/dolby",
-        "/my_product/vendor/etc/dolby",
-        "/my_stock/etc/dolby",
-        "/mi_ext/etc/dolby",
-        "/vgc/etc/dolby",
-        "/vendor/etc/dolby",
-        "/system_ext/etc/dolby",
-        "/system/etc/dolby",
-    )
+    private fun discoverPartitionSubdirs(relativeSubdirs: List<String>): List<String> {
+        val roots = DevicePartitionDiscovery.discoverFirmwareRoots()
+            .map { it.absolutePath }
+            .sortedWith(compareBy({ path ->
+                val idx = PARTITION_PRIORITY.indexOf(path)
+                if (idx >= 0) idx else PARTITION_PRIORITY.size
+            }, { it }))
+        val out = LinkedHashSet<String>()
+        for (root in roots) {
+            for (rel in relativeSubdirs) {
+                out += "$root/$rel"
+            }
+        }
+        return out.toList()
+    }
+
+    private fun audioScanRoots(): List<String> =
+        discoverPartitionSubdirs(listOf("etc", "firmware"))
+
+    private fun dolbyXmlSearchDirs(): List<String> =
+        discoverPartitionSubdirs(listOf("etc/dolby", "vendor/etc/dolby"))
 
     private val codecDriverKeywords = listOf(
         "wcd", "ak4", "es9", "cs43", "cs42", "rt56", "rt55", "mt63", "max989", "s2m", "aud3",
@@ -64,7 +68,7 @@ object PureKotlinRootOps {
         val discovered = LinkedHashSet<String>()
         val visitedDirs = HashSet<String>()
 
-        for (rootPath in audioScanRoots) {
+        for (rootPath in audioScanRoots()) {
             val root = File(rootPath)
             if (!root.isDirectory) continue
             walkAudioDir(root, depth = 0, maxDepth = 5, visitedDirs = visitedDirs, out = discovered)
@@ -262,6 +266,22 @@ object PureKotlinRootOps {
 
     // --- Pure-Kotlin Active ALSA & USB Stream Inspection ---
 
+    private val SYSTEM_AUDIO_OWNER_TOKENS = listOf(
+        "audioserver", "hardware.audio", "audio.service", "vendor.audio",
+        "vendor.qti.hardware.audio", "mediacodec", "android.hardware.audio",
+    )
+
+    private fun readSubstreamOwner(subDir: File): Triple<Int?, String, Boolean> {
+        val statusText = runCatching { File(subDir, "status").readText() }.getOrDefault("")
+        val pid = Regex("""owner_pid\s*:\s*(\d+)""").find(statusText)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return Triple(null, "", false)
+        val cmdline = runCatching {
+            File("/proc/$pid/cmdline").readText().substringBefore('\u0000').trim()
+        }.getOrDefault("")
+        val isBypass = cmdline.isNotEmpty() && SYSTEM_AUDIO_OWNER_TOKENS.none { cmdline.contains(it, ignoreCase = true) }
+        return Triple(pid, cmdline, isBypass)
+    }
+
     fun readActiveAlsaStreams(): PureRootAlsaStreamsPayload {
         val streams = mutableListOf<PureRootAlsaStreamEntry>()
         val asound = File("/proc/asound")
@@ -283,12 +303,20 @@ object PureKotlinRootOps {
                         it.groupValues[1].ifBlank { it.groupValues[2] }
                     }.orEmpty()
                     val ch = Regex("""Channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    val owner = cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }
+                        ?.flatMap { pcm -> pcm.listFiles { s -> s.isDirectory && s.name.startsWith("sub") }?.toList().orEmpty() }
+                        ?.map { readSubstreamOwner(it) }
+                        ?.firstOrNull { it.first != null }
+                        ?: Triple(null, "", false)
                     streams += PureRootAlsaStreamEntry(
                         source = "USB DAC",
                         cardName = cardId,
                         format = fmt.ifBlank { "-" },
                         sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
                         channels = if (ch.isNotBlank()) "${ch}ch" else "-",
+                        ownerPid = owner.first,
+                        ownerProcess = owner.second,
+                        isDirectBypass = owner.third,
                     )
                 }
             }
@@ -303,12 +331,16 @@ object PureKotlinRootOps {
                     val fmt = Regex("""format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
                     val rate = Regex("""rate:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
                     val ch = Regex("""channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+                    val (ownerPid, ownerProc, isBypass) = readSubstreamOwner(subDir)
                     streams += PureRootAlsaStreamEntry(
                         source = "ALSA ${pcmDir.name}",
                         cardName = cardId,
                         format = fmt.ifBlank { "-" },
                         sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
                         channels = if (ch.isNotBlank()) "${ch}ch" else "-",
+                        ownerPid = ownerPid,
+                        ownerProcess = ownerProc,
+                        isDirectBypass = isBypass,
                     )
                 }
             }
@@ -491,7 +523,7 @@ object PureKotlinRootOps {
               DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
               if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
                 chmod 0644 "${'$'}DAX_PAYLOAD"
-                nl_apply_ctx "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "u:object_r:vendor_configs_file:s0"
+                nl_apply_ctx "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "${'$'}(nl_fallback_ctx "${'$'}DAX_TARGET")"
                 mount --bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null
               fi
             fi
@@ -528,13 +560,7 @@ object PureKotlinRootOps {
             echo "${'$'}((ATTEMPTS + 1))" > "${'$'}ATTEMPTS_FILE"
 
             # --- SELinux live fallback ---
-            if command -v magiskpolicy >/dev/null 2>&1; then
-              magiskpolicy --live "allow hal_audio_default { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
-              magiskpolicy --live "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
-            elif command -v supolicy >/dev/null 2>&1; then
-              supolicy --live "allow hal_audio_default { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
-              supolicy --live "allow audioserver { vendor_file vendor_configs_file odm_file } file { read open getattr }" 2>/dev/null
-            fi
+            ${SelinuxContextHelper.liveSepolicyShellBlock().prependIndent("            ").trimStart()}
 
             ${SelinuxContextHelper.shellFunctions().prependIndent("            ").trimStart()}
 
@@ -589,7 +615,7 @@ object PureKotlinRootOps {
             diskLibsPresent ||
             effectAttachError.isBlank()
         val halInfo = detectedHal.ifBlank {
-            if (hasAnyDolbyComponent) "AudioEffect DAP (UUID 9d4921da)" else ""
+            if (hasAnyDolbyComponent) "AudioEffect DAP (UUID ${DolbyEffectUuids.EFFECT_UUID_DAP_PREFIX})" else ""
         }
         val customBinaryModId = detectCustomDolbyBinaryMod(loadedLibs)
         val resolvedDapCore = liveDapVersion.ifBlank { extractDapCoreVersionFromLoadedLib(loadedLibs) }
@@ -605,7 +631,7 @@ object PureKotlinRootOps {
             ExternalModInfo()
         }
 
-        val goldenExists = File(RootPaths.DOLBY_GOLDEN_DIR, "golden_metadata.txt").exists()
+        val goldenExists = File(RootPaths.DOLBY_GOLDEN_META_FILE).exists()
         val dolbyOverlayInstalled = File(RootPaths.DOLBY_PAYLOAD_FILE).isFile &&
             !File(RootPaths.COMPANION_DIR, "disable").exists()
 
@@ -651,16 +677,7 @@ object PureKotlinRootOps {
     }
 
     private fun hasDolbyLibsOnDisk(): Boolean {
-        val dirs = listOf(
-            "/vendor/lib64/soundfx",
-            "/vendor/lib/soundfx",
-            "/odm/lib64/soundfx",
-            "/odm/lib/soundfx",
-            "/my_product/lib64/soundfx",
-            "/system_ext/lib64/soundfx",
-            "/vendor/lib64",
-            "/odm/lib64",
-        )
+        val dirs = discoverPartitionSubdirs(listOf("lib64/soundfx", "lib/soundfx", "lib64"))
         return dirs.any { dirPath ->
             val dir = File(dirPath)
             dir.isDirectory && dir.listFiles()?.any { f ->
@@ -708,15 +725,7 @@ object PureKotlinRootOps {
 
     private fun checkAudioEffectsXmlHasDap(): Boolean {
         val discovered = mutableListOf<File>()
-        val roots = listOf(
-            "/odm/etc",
-            "/my_product/etc",
-            "/mi_ext/etc",
-            "/vendor/etc",
-            "/system_ext/etc",
-            "/product/etc",
-            "/system/etc",
-        )
+        val roots = discoverPartitionSubdirs(listOf("etc"))
         for (rootPath in roots) {
             val rootDir = File(rootPath)
             if (!rootDir.isDirectory) continue
@@ -733,7 +742,7 @@ object PureKotlinRootOps {
         if (discovered.isEmpty()) return true
         return discovered.any { file ->
             val text = runCatching { file.readText() }.getOrDefault("")
-            text.contains("9d4921da-8225-4f29-aefa-39537a04bcaa", ignoreCase = true) ||
+            text.contains(DolbyEffectUuids.EFFECT_UUID_DAP_STR, ignoreCase = true) ||
                 text.contains("libswdap", ignoreCase = true) ||
                 text.contains("libhwdap", ignoreCase = true) ||
                 text.contains("libdlbdap", ignoreCase = true) ||
@@ -849,7 +858,7 @@ object PureKotlinRootOps {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.EFFECTS_XML_STRIPPED,
                 severity = DolbyHealthSeverity.BROKEN,
-                details = "audio_effects.xml missing DAP UUID 9d4921da / libswdap",
+                details = "audio_effects.xml missing DAP UUID ${DolbyEffectUuids.EFFECT_UUID_DAP_PREFIX} / libswdap",
             )
         }
         // Only treat disabled Dolby packages as BROKEN when AudioEffect actually failed to attach
@@ -865,7 +874,7 @@ object PureKotlinRootOps {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.EFFECT_NOT_LOADED_IN_AUDIOFLINGER,
                 severity = DolbyHealthSeverity.BROKEN,
-                details = effectAttachError.ifBlank { "AudioEffect UUID 9d4921da unavailable" },
+                details = effectAttachError.ifBlank { "AudioEffect UUID ${DolbyEffectUuids.EFFECT_UUID_DAP_PREFIX} unavailable" },
             )
         }
         // Only flag missing DMS HAL when AudioEffect is also not attached (Samsung/some OPLUS/Moto ROMs run DAP without vendor.dolby.hardware.dms)
@@ -1193,14 +1202,10 @@ object PureKotlinRootOps {
         val propFile = File(modRoot, "module.prop")
         if (!propFile.exists()) {
             propFile.writeText(
-                """
-                id=${RootPaths.COMPANION_MODULE_ID}
-                name=NLSound Engine
-                version=v$appVersionName
-                versionCode=$appVersionCode
-                author=NLSound Team
-                description=Unified systemless audio & Dolby Atmos engine managed by NLSound.
-                """.trimIndent() + "\n",
+                UnifiedCompanionModuleManager(
+                    appVersionName = appVersionName,
+                    appVersionCode = appVersionCode,
+                ).buildModuleProp(activeChangesCount = 0, hasDolbyOverlay = true),
             )
             runCatching { Os.chmod(propFile.absolutePath, 0b110100100) }
         }
@@ -1338,7 +1343,7 @@ object PureKotlinRootOps {
     }
 
     private fun extractModuleIdFromPath(path: String): String {
-        val marker = "/adb/modules/"
+        val marker = RootPaths.MODULES_PATH_MARKER
         val idx = path.indexOf(marker)
         if (idx < 0) return "unknown"
         return path.substring(idx + marker.length).substringBefore("/")
@@ -1356,7 +1361,7 @@ object PureKotlinRootOps {
     }
 
     private fun findActiveDaxXml(): String? {
-        for (dirPath in dolbyXmlSearchDirs) {
+        for (dirPath in dolbyXmlSearchDirs()) {
             val dir = File(dirPath)
             if (!dir.isDirectory) continue
             val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".xml", ignoreCase = true) }.orEmpty()
@@ -1370,7 +1375,7 @@ object PureKotlinRootOps {
     }
 
     private fun findSpatializerXml(): String? {
-        for (dirPath in dolbyXmlSearchDirs) {
+        for (dirPath in dolbyXmlSearchDirs()) {
             val dir = File(dirPath)
             if (!dir.isDirectory) continue
             val match = dir.listFiles()?.firstOrNull {

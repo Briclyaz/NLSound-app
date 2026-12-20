@@ -86,18 +86,18 @@ data class ThemePreviewColors(
     val onSurface: Color,
 )
 
-val LocalStatusPalette = staticCompositionLocalOf {
-    StatusPalette(
-        ok = Color(0xFF2E7D32),
-        okContainer = Color(0xFFD7F2D9),
-        warn = Color(0xFFD97706),
-        warnContainer = Color(0xFFFFECC7),
-        error = Color(0xFFC62828),
-        errorContainer = Color(0xFFFFDAD6),
-        info = Color(0xFF0277BD),
-        infoContainer = Color(0xFFD2EEFF),
-    )
-}
+private val LightStatusPaletteDefault = StatusPalette(
+    ok = Color(0xFF1B7A46),
+    okContainer = Color(0xFFD7F5E3),
+    warn = Color(0xFFB76800),
+    warnContainer = Color(0xFFFFECC8),
+    error = Color(0xFFBA1A1A),
+    errorContainer = Color(0xFFFFDAD6),
+    info = Color(0xFF1360A8),
+    infoContainer = Color(0xFFD4EAFF),
+)
+
+val LocalStatusPalette = staticCompositionLocalOf { LightStatusPaletteDefault }
 
 val LocalSurfaceStyle = staticCompositionLocalOf { AppSurfaceStyle() }
 val LocalThemePreset = staticCompositionLocalOf { AppThemePreset.MIDNIGHT_CORAL }
@@ -634,15 +634,9 @@ fun NLSoundTheme(
             infoContainer = Color(0xFF162E4E),
         )
     } else {
-        StatusPalette(
-            ok = Color(0xFF1B7A46),
-            okContainer = Color(0xFFD7F5E3),
-            warn = Color(0xFFB76800),
-            warnContainer = Color(0xFFFFECC8),
+        LightStatusPaletteDefault.copy(
             error = colorScheme.error,
             errorContainer = colorScheme.errorContainer,
-            info = Color(0xFF1360A8),
-            infoContainer = Color(0xFFD4EAFF),
         )
     }
 

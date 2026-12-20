@@ -11,7 +11,7 @@
     <string name="dax_qt_optimizer">Оптимизатор звука</string>
     <string name="dax_qt_virtual_bass">Виртуальный бас</string>
     <string name="dax_qt_surround_decoder">Декодер объёма</string>
-    <string name="dax_qt_bass_mbdrc">Bass MBDRC</string>
+    <string name="dax_qt_bass_mbdrc">Многополосный бас</string>
     <string name="dax_qt_volume_modeler">Моделирование громкости</string>
     <string name="dax_quick_editor_open">Настроить быстрый доступ</string>
 </resources>

@@ -35,16 +35,16 @@ val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() 
 android {
     namespace = "com.nlsound.app"
     compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
+        version = release(libs.versions.compileSdkMajor.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
         }
     }
-    buildToolsVersion = "38.0.0-rc1"
+    buildToolsVersion = libs.versions.buildTools.get()
 
     defaultConfig {
         applicationId = "com.nlsound.app"
-        minSdk = 31
-        targetSdk = 36
+        minSdk = libs.versions.minSdk.get().toInt()
+        targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = ciVersionCode ?: 200
         versionName = ciVersionName ?: "2.0.0"
 

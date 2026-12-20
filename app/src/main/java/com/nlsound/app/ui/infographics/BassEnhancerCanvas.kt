@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.daxtune.core.model.DaxScale
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.rememberAppHaptics
 import java.util.Locale
@@ -99,8 +100,8 @@ fun BassEnhancerCanvas(
     val chartBackground = chartColors.chartBackground
     val zeroAxisColor = chartColors.zeroAxisColor
 
-    val boostDb = boostRaw.coerceIn(0, maxBoostRaw.coerceAtLeast(0)) / 16f
-    val widthOct = (widthRaw.coerceIn(BE_WIDTH_MIN_RAW, BE_WIDTH_MAX_RAW) / 16f).coerceAtLeast(0.125f)
+    val boostDb = DaxScale.rawToDb(boostRaw.coerceIn(0, maxBoostRaw.coerceAtLeast(0)))
+    val widthOct = DaxScale.rawToOctaves(widthRaw.coerceIn(BE_WIDTH_MIN_RAW, BE_WIDTH_MAX_RAW)).coerceAtLeast(0.125f)
 
     var isGestureActive by remember { mutableStateOf(false) }
     var dragKind by remember { mutableStateOf<BassDragKind?>(null) }
