@@ -3,6 +3,7 @@ package com.nlsound.app.ui.infographics
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -20,7 +21,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -40,13 +40,17 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
+import com.nlsound.app.ui.theme.AppMonoTypography
+import com.nlsound.app.ui.theme.ExpressiveTypography
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.tabularMono
 
 /** Numeric labels keep the chart dimensions and use NLSound's tabular font. */
 internal object DaxTextStyles {
-    private val typography = Typography()
-    val monoLabelSmall = typography.labelSmall.tabularMono()
-    val monoLabelLargeSemiBold = typography.labelLarge.tabularMono().copy(fontWeight = FontWeight.SemiBold)
+    val monoLabelSmall = AppMonoTypography.caption
+    val monoLabelLargeSemiBold = ExpressiveTypography.labelLarge.tabularMono().copy(fontWeight = FontWeight.SemiBold)
     val numericLabelLargeBold = monoLabelLargeSemiBold.copy(fontWeight = FontWeight.Bold)
 }
 
@@ -90,12 +94,19 @@ data class DaxChartColors(
     val outlineVariant: Color,
     val chartBackground: Color,
     val zeroAxisColor: Color,
+    val rightChannel: Color,
+    val onRightChannel: Color,
+    val cardBorder: Color,
+    val statusSuccess: Color,
+    val statusWarning: Color,
+    val statusError: Color,
 )
 
 @Composable
 fun rememberDaxChartColors(): DaxChartColors {
     val scheme = MaterialTheme.colorScheme
-    return remember(scheme) {
+    val ext = MaterialTheme.extendedColors
+    return remember(scheme, ext) {
         DaxChartColors(
             primary = scheme.primary,
             onPrimary = scheme.onPrimary,
@@ -108,6 +119,12 @@ fun rememberDaxChartColors(): DaxChartColors {
             outlineVariant = scheme.outlineVariant,
             chartBackground = scheme.surfaceContainerLowest,
             zeroAxisColor = scheme.onSurfaceVariant.copy(alpha = 0.5f),
+            rightChannel = ext.chartRightChannel,
+            onRightChannel = ext.onChartRightChannel,
+            cardBorder = ext.cardBorder,
+            statusSuccess = ext.statusSuccess,
+            statusWarning = ext.statusWarning,
+            statusError = ext.statusError,
         )
     }
 }
@@ -133,13 +150,15 @@ fun DaxChartSurface(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val corner = (LocalSurfaceStyle.current.cardCornerRadius - 4.dp).coerceAtLeast(14.dp)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(DaxChartTokens.CornerRadius),
+        shape = RoundedCornerShape(corner),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLocked) 0.35f else 0.60f)
+            if (isLocked) MaterialTheme.extendedColors.cardBorder
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
         )
     ) {
         Box(content = content)
@@ -152,13 +171,14 @@ fun DaxChartHud(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     Surface(
         // Paint the pill at the animated bounds, outside the target-sized content.
         modifier = modifier
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
             .animateContentSize(
-                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
                 alignment = Alignment.TopEnd
             ),
         color = Color.Transparent
@@ -201,7 +221,7 @@ fun DaxChartHudText(
 @Composable
 fun rememberChartEnabledMixState(enabled: Boolean, label: String): State<Float> = animateFloatAsState(
     targetValue = if (enabled) 1f else 0f,
-    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+    animationSpec = if (rememberSystemAnimationsEnabled()) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
     label = label
 )
 

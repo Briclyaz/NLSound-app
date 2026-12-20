@@ -35,6 +35,8 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.AdaptiveTokenFlowLayout
+import com.nlsound.app.ui.components.expressive.InfoTokenChip
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.FileChangeRecord
 import com.nlsound.core.audio.PatchPlan
@@ -435,27 +437,33 @@ private fun PlanPropRow(p: PropChangeRecord) {
                     }
                 }
             }
-            val meta = buildList {
+            val meta = buildList<Pair<String, Boolean>> {
                 if (p.verifiedBinaries.isNotEmpty()) {
                     val first = p.verifiedBinaries.first()
                     val extra = p.verifiedBinaries.size - 1
-                    add(if (extra > 0) "$first +$extra" else first)
+                    add((if (extra > 0) "$first +$extra" else first) to true)
                 }
                 if (p.beforeIsDefault) {
-                    add(stringResource(R.string.plan_prop_origin_default))
+                    add(stringResource(R.string.plan_prop_origin_default) to false)
                 }
                 if (p.valueOrigin == PropValueOrigin.EXTERNAL_MODULE && p.originDetail.isNotBlank()) {
-                    add(stringResource(R.string.plan_prop_module_override, p.originDetail))
+                    add(stringResource(R.string.plan_prop_module_override, p.originDetail) to false)
                 }
             }
             if (meta.isNotEmpty()) {
-                Text(
-                    text = meta.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                AdaptiveTokenFlowLayout(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalSpacing = 5.dp,
+                    verticalSpacing = 4.dp,
+                ) {
+                    meta.forEach { (text, isMono) ->
+                        InfoTokenChip(
+                            value = text,
+                            mono = isMono,
+                            compact = true,
+                        )
+                    }
+                }
             }
         }
     }

@@ -323,6 +323,108 @@ object PureKotlinRootOps {
         return Triple(pid, cmdline, isBypass)
     }
 
+    internal data class ParsedUsbStreamInfo(
+        val format: String,
+        val rateHz: String,
+        val channels: String,
+    )
+
+    private data class PcmHwParams(
+        val format: String,
+        val rate: String,
+        val channels: String,
+    )
+
+    private data class UsbAltsetBlock(
+        val iface: Int?,
+        val altset: Int,
+        val lines: MutableList<String> = mutableListOf(),
+    )
+
+    internal fun parseUsbPlaybackStream(streamText: String): ParsedUsbStreamInfo? {
+        val playbackHeader = Regex("""(?m)^Playback:\s*$""", RegexOption.IGNORE_CASE).find(streamText)
+            ?: return null
+        val afterPlayback = streamText.substring(playbackHeader.range.last + 1)
+        val nextSection = Regex("""(?m)^[A-Za-z][A-Za-z0-9 _-]*:\s*$""").find(afterPlayback)
+        val playbackBody = if (nextSection != null) {
+            afterPlayback.substring(0, nextSection.range.first)
+        } else {
+            afterPlayback
+        }
+
+        val firstDesc = Regex("""(?m)^\s*Interface\s+\d+\b""", RegexOption.IGNORE_CASE).find(playbackBody)
+        val statusBlock = if (firstDesc != null) playbackBody.substring(0, firstDesc.range.first) else playbackBody
+        if (!Regex("""Status:\s*Running\b""", RegexOption.IGNORE_CASE).containsMatchIn(statusBlock)) {
+            return null
+        }
+
+        val activeIface = Regex("""Interface\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(statusBlock)?.groupValues?.get(1)?.toIntOrNull()
+        val activeAltset = Regex("""Altset\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(statusBlock)?.groupValues?.get(1)?.toIntOrNull()
+        val momentaryFreq = Regex("""Momentary\s+freq\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(statusBlock)?.groupValues?.get(1).orEmpty()
+
+        val descriptorText = if (firstDesc != null) playbackBody.substring(firstDesc.range.first) else ""
+        val ifaceLineRegex = Regex("""^\s*Interface\s+(\d+)\b""", RegexOption.IGNORE_CASE)
+        val altsetLineRegex = Regex("""^\s*Altset\s+(\d+)\b""", RegexOption.IGNORE_CASE)
+
+        val blocks = mutableListOf<UsbAltsetBlock>()
+        var currentIface: Int? = null
+        var currentBlock: UsbAltsetBlock? = null
+        for (line in descriptorText.lines()) {
+            val ifaceMatch = ifaceLineRegex.find(line)
+            if (ifaceMatch != null) {
+                currentIface = ifaceMatch.groupValues[1].toIntOrNull()
+                currentBlock = null
+                continue
+            }
+            val altsetMatch = altsetLineRegex.find(line)
+            if (altsetMatch != null) {
+                val altsetNum = altsetMatch.groupValues[1].toIntOrNull()
+                if (altsetNum != null) {
+                    currentBlock = UsbAltsetBlock(iface = currentIface, altset = altsetNum)
+                    blocks += currentBlock
+                    continue
+                }
+            }
+            currentBlock?.lines?.add(line)
+        }
+
+        val matchedBlock = if (activeAltset != null) {
+            blocks.firstOrNull { (activeIface == null || it.iface == null || it.iface == activeIface) && it.altset == activeAltset }
+        } else if (blocks.size == 1) {
+            blocks.first()
+        } else {
+            null
+        }
+
+        val blockText = matchedBlock?.lines?.joinToString("\n").orEmpty()
+        val fmt = Regex("""(?m)^\s*Format:\s*([^\n]+)""", RegexOption.IGNORE_CASE)
+            .find(blockText)?.groupValues?.get(1)?.trim().orEmpty()
+        val ch = Regex("""(?m)^\s*Channels:\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(blockText)?.groupValues?.get(1)?.trim().orEmpty()
+        val ratesFirst = Regex("""(?m)^\s*Rates:\s*(\d+)""", RegexOption.IGNORE_CASE)
+            .find(blockText)?.groupValues?.get(1)?.trim().orEmpty()
+
+        return ParsedUsbStreamInfo(
+            format = fmt,
+            rateHz = momentaryFreq.ifBlank { ratesFirst },
+            channels = ch,
+        )
+    }
+
+    private fun readPcmHwParams(subDir: File): PcmHwParams? {
+        val hwParams = File(subDir, "hw_params")
+        if (!hwParams.isFile) return null
+        val text = runCatching { hwParams.readText().trim() }.getOrDefault("")
+        if (text.isEmpty() || text.equals("closed", ignoreCase = true)) return null
+        val fmt = Regex("""format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        val rate = Regex("""rate:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        val ch = Regex("""channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        return PcmHwParams(format = fmt, rate = rate, channels = ch)
+    }
+
     fun readActiveAlsaStreams(): PureRootAlsaStreamsPayload {
         val streams = mutableListOf<PureRootAlsaStreamEntry>()
         val asound = File("/proc/asound")
@@ -334,64 +436,62 @@ object PureKotlinRootOps {
 
         for (cardDir in cardDirs) {
             val cardId = runCatching { File(cardDir, "id").readText().trim() }.getOrDefault(cardDir.name)
+            var usbEmittedForCard = false
 
             // USB DAC streams (/proc/asound/cardX/stream*)
             cardDir.listFiles { f -> f.isFile && f.name.startsWith("stream") }?.forEach { streamFile ->
                 val text = runCatching { streamFile.readText() }.getOrDefault("")
-                if (text.contains("Status: Running", ignoreCase = true)) {
-                    val fmt = Regex("""Format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val rate = Regex("""Momentary freq\s*=\s*([0-9]+)|Rates:\s*([0-9]+)""").find(text)?.let {
-                        it.groupValues[1].ifBlank { it.groupValues[2] }
-                    }.orEmpty()
-                    val ch = Regex("""Channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val subDirsWithStatus = cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }
-                        ?.flatMap { pcm -> pcm.listFiles { s -> s.isDirectory && s.name.startsWith("sub") }?.toList().orEmpty() }
-                        ?.map { sub -> sub to runCatching { File(sub, "status").readText() }.getOrDefault("") }
-                        .orEmpty()
-                    val owner = subDirsWithStatus
-                        .filter { (_, statusText) -> isSubstreamStatusActive(statusText) }
+                val parsed = parseUsbPlaybackStream(text) ?: return@forEach
+                val subDirsWithStatus = cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }
+                    ?.flatMap { pcm -> pcm.listFiles { s -> s.isDirectory && s.name.startsWith("sub") }?.toList().orEmpty() }
+                    ?.map { sub -> sub to runCatching { File(sub, "status").readText() }.getOrDefault("") }
+                    .orEmpty()
+                val activeSubs = subDirsWithStatus.filter { (_, statusText) -> isSubstreamStatusActive(statusText) }
+                val activeHw = activeSubs.firstNotNullOfOrNull { (sub, _) -> readPcmHwParams(sub) }
+                val owner = activeSubs
+                    .map { (sub, statusText) -> readSubstreamOwner(sub, statusText) }
+                    .firstOrNull { it.first != null }
+                    ?: subDirsWithStatus
                         .map { (sub, statusText) -> readSubstreamOwner(sub, statusText) }
                         .firstOrNull { it.first != null }
-                        ?: subDirsWithStatus
-                            .map { (sub, statusText) -> readSubstreamOwner(sub, statusText) }
-                            .firstOrNull { it.first != null }
-                        ?: Triple(null, "", false)
-                    streams += PureRootAlsaStreamEntry(
-                        source = "USB DAC",
-                        cardName = cardId,
-                        format = fmt.ifBlank { "-" },
-                        sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
-                        channels = if (ch.isNotBlank()) "${ch}ch" else "-",
-                        ownerPid = owner.first,
-                        ownerProcess = owner.second,
-                        isDirectBypass = owner.third,
-                    )
-                }
+                    ?: Triple(null, "", false)
+
+                val fmt = parsed.format.ifBlank { activeHw?.format.orEmpty() }
+                val rate = activeHw?.rate?.takeIf { it.isNotBlank() } ?: parsed.rateHz
+                val ch = parsed.channels.ifBlank { activeHw?.channels.orEmpty() }
+
+                streams += PureRootAlsaStreamEntry(
+                    source = "USB DAC",
+                    cardName = cardId,
+                    format = fmt.ifBlank { "-" },
+                    sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
+                    channels = if (ch.isNotBlank()) "${ch}ch" else "-",
+                    ownerPid = owner.first,
+                    ownerProcess = owner.second,
+                    isDirectBypass = owner.third,
+                )
+                usbEmittedForCard = true
             }
 
             // Standard PCM hw_params (/proc/asound/cardX/pcm*p/sub*/hw_params)
-            cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }?.forEach { pcmDir ->
-                pcmDir.listFiles { f -> f.isDirectory && f.name.startsWith("sub") }?.forEach { subDir ->
-                    val hwParams = File(subDir, "hw_params")
-                    if (!hwParams.isFile) return@forEach
-                    val text = runCatching { hwParams.readText().trim() }.getOrDefault("")
-                    if (text.isEmpty() || text.equals("closed", ignoreCase = true)) return@forEach
-                    val fmt = Regex("""format:\s*([^\n]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val rate = Regex("""rate:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val ch = Regex("""channels:\s*([0-9]+)""").find(text)?.groupValues?.get(1)?.trim().orEmpty()
-                    val statusText = runCatching { File(subDir, "status").readText() }.getOrDefault("")
-                    if (statusText.isNotBlank() && !isSubstreamStatusActive(statusText)) return@forEach
-                    val (ownerPid, ownerProc, isBypass) = readSubstreamOwner(subDir, statusText)
-                    streams += PureRootAlsaStreamEntry(
-                        source = "ALSA ${pcmDir.name}",
-                        cardName = cardId,
-                        format = fmt.ifBlank { "-" },
-                        sampleRate = if (rate.isNotBlank()) "$rate Hz" else "-",
-                        channels = if (ch.isNotBlank()) "${ch}ch" else "-",
-                        ownerPid = ownerPid,
-                        ownerProcess = ownerProc,
-                        isDirectBypass = isBypass,
-                    )
+            if (!usbEmittedForCard) {
+                cardDir.listFiles { f -> f.isDirectory && f.name.startsWith("pcm") && f.name.endsWith("p") }?.forEach { pcmDir ->
+                    pcmDir.listFiles { f -> f.isDirectory && f.name.startsWith("sub") }?.forEach { subDir ->
+                        val hw = readPcmHwParams(subDir) ?: return@forEach
+                        val statusText = runCatching { File(subDir, "status").readText() }.getOrDefault("")
+                        if (statusText.isNotBlank() && !isSubstreamStatusActive(statusText)) return@forEach
+                        val (ownerPid, ownerProc, isBypass) = readSubstreamOwner(subDir, statusText)
+                        streams += PureRootAlsaStreamEntry(
+                            source = "ALSA ${pcmDir.name}",
+                            cardName = cardId,
+                            format = hw.format.ifBlank { "-" },
+                            sampleRate = if (hw.rate.isNotBlank()) "${hw.rate} Hz" else "-",
+                            channels = if (hw.channels.isNotBlank()) "${hw.channels}ch" else "-",
+                            ownerPid = ownerPid,
+                            ownerProcess = ownerProc,
+                            isDirectBypass = isBypass,
+                        )
+                    }
                 }
             }
         }

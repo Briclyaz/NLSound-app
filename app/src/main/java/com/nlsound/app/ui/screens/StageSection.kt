@@ -335,7 +335,7 @@ fun StageSection(
 
         Spacer(Modifier.height(2.dp))
 
-        HorizontalDivider()
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
         Spacer(Modifier.height(4.dp))
 

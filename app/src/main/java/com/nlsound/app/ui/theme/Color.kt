@@ -27,6 +27,8 @@ data class ExtendedColors(
     val cardBorder: Color,
     val dividerSubtle: Color,
     val secondaryText: Color,
+    val chartRightChannel: Color,
+    val onChartRightChannel: Color,
 )
 
 @Immutable
@@ -66,6 +68,8 @@ val LocalExtendedColors = staticCompositionLocalOf {
         cardBorder = Color.White.copy(alpha = 0.07f),
         dividerSubtle = Color.White.copy(alpha = 0.07f),
         secondaryText = Color(0xFFA6A6B4).copy(alpha = 0.72f),
+        chartRightChannel = Color(0xFFFFB47A),
+        onChartRightChannel = Color(0xFF201304),
     )
 }
 
@@ -504,6 +508,8 @@ fun extendedColorsFor(
             cardBorder = Color.White.copy(alpha = borderAlpha),
             dividerSubtle = Color.White.copy(alpha = borderAlpha),
             secondaryText = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            chartRightChannel = Color(0xFFFFB47A),
+            onChartRightChannel = Color(0xFF201304),
         )
     } else {
         ExtendedColors(
@@ -518,6 +524,8 @@ fun extendedColorsFor(
             cardBorder = colorScheme.outlineVariant.copy(alpha = 0.75f),
             dividerSubtle = colorScheme.outlineVariant.copy(alpha = 0.55f),
             secondaryText = colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            chartRightChannel = Color(0xFFD96B27),
+            onChartRightChannel = Color.White,
         )
     }
 }

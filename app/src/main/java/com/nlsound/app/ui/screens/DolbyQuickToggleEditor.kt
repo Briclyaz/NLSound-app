@@ -32,20 +32,21 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.DaxAddIconBadge
+import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
+import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.DaxIconActionButton
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
 import com.nlsound.app.ui.components.rememberAppHaptics
-import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.QuickToggleId
+import com.nlsound.app.ui.theme.extendedColors
+import androidx.compose.foundation.layout.navigationBarsPadding
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DolbyQuickToggleSheet(dax: DaxTuneStateHolder, onDismiss: () -> Unit) {
-    val sheetState = rememberDaxModalSheetState()
-    DaxPredictiveModalSheet(
+    AppAdaptiveBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
     ) {
         DolbyQuickToggleEditor(
             activeIds = dax.quickToggleIds,
@@ -75,7 +76,7 @@ internal fun DolbyQuickToggleEditor(
     val placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -111,17 +112,17 @@ internal fun DolbyQuickToggleEditor(
                         modifier = Modifier.fillMaxWidth().animateItem(fadeSpec, placementSpec, fadeSpec),
                         shape = MaterialTheme.shapes.large,
                         color = colors.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
                     ) {
                         QuickToggleRow(id, active = true) { label ->
                             DaxIconActionButton(
-                                icon = DolbyQuickToggleIcons.ChevronUp,
+                                icon = AppIcons.ChevronUp,
                                 description = stringResource(R.string.dax_quick_editor_move_up, label),
                                 enabled = index > 0,
                                 onClick = { haptics.click(); onMove(id, -1) },
                             )
                             DaxIconActionButton(
-                                icon = DolbyQuickToggleIcons.ChevronDown,
+                                icon = AppIcons.ChevronDown,
                                 description = stringResource(R.string.dax_quick_editor_move_down, label),
                                 enabled = index < activeIds.lastIndex,
                                 onClick = { haptics.click(); onMove(id, 1) },
@@ -154,13 +155,13 @@ internal fun DolbyQuickToggleEditor(
                         modifier = Modifier.fillMaxWidth().animateItem(fadeSpec, placementSpec, fadeSpec),
                         shape = MaterialTheme.shapes.large,
                         color = colors.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
                     ) {
                         QuickToggleRow(id, active = false) {
                             DaxAddIconBadge(
                                 modifier = Modifier.padding(9.dp).size(30.dp),
                                 contentDescription = stringResource(R.string.dax_quick_editor_add),
-                                icon = DolbyQuickToggleIcons.Plus,
+                                icon = AppIcons.Add,
                             )
                         }
                     }

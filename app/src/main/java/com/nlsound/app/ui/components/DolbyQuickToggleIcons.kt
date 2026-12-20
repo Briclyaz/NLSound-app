@@ -15,33 +15,6 @@ import kotlin.math.sin
 
 /** DaxTune’s quick control glyphs, cached independently of the layout order. */
 internal object DolbyQuickToggleIcons {
-    val ChevronUp: ImageVector by lazy {
-        icon("ChevronUp") {
-            strokePath(3.6f) {
-                moveTo(5.28f, 15.36f)
-                lineTo(12f, 8.16f)
-                lineTo(18.72f, 15.36f)
-            }
-        }
-    }
-
-    val ChevronDown: ImageVector by lazy {
-        icon("ChevronDown") {
-            strokePath(3.6f) {
-                moveTo(5.28f, 8.64f)
-                lineTo(12f, 15.84f)
-                lineTo(18.72f, 8.64f)
-            }
-        }
-    }
-
-    val Plus: ImageVector by lazy {
-        icon("Plus") {
-            line(5.28f, 12f, 18.72f, 12f, strokeWidth = 3.6f)
-            line(12f, 5.28f, 12f, 18.72f, strokeWidth = 3.6f)
-        }
-    }
-
     val Minus: ImageVector by lazy {
         icon("Minus") {
             line(5.28f, 12f, 18.72f, 12f, strokeWidth = 3.6f)

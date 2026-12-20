@@ -326,6 +326,7 @@
     <string name="diag_tab_overview">通路概览</string>
     <string name="diag_tab_raw_dump">原始日志</string>
     <string name="diag_live_telemetry">实时音频遥测</string>
+    <string name="diag_pipeline_title">音频通路</string>
     <string name="diag_device_identity_title">设备与硬件信息</string>
     <string name="diag_device_name">设备</string>
     <string name="diag_device_sku">型号代号（SKU）</string>
@@ -333,12 +334,16 @@
     <string name="diag_device_audio_hw">音频硬件</string>
     <string name="diag_live_poll">每 3 秒刷新</string>
     <string name="diag_export_pack">导出诊断包</string>
-    <string name="diag_restart_audio">重启音频服务</string>
+    <string name="diag_restart_audio">重启音频</string>
     <string name="diag_af_title">AudioFlinger 与配置核对</string>
     <string name="diag_af_unavailable">AudioFlinger 信息不可用或当前无活跃输出线程。</string>
     <string name="diag_af_hal_rate">HAL 采样率</string>
     <string name="diag_af_hal_format">HAL 格式</string>
     <string name="diag_af_device">输出路由</string>
+    <string name="diag_af_output_stream">输出流</string>
+    <string name="diag_af_route_short">路由</string>
+    <string name="diag_af_effects_header">AudioEffects</string>
+    <string name="diag_af_effects_empty">音频链中未检测到音效</string>
     <string name="diag_af_latency">延迟 / 混音器</string>
     <string name="diag_af_resampling_alert">检测到重采样：%1$d Hz → %2$d Hz</string>
     <string name="diag_alignment_title">配置一致性检查</string>
@@ -349,7 +354,8 @@
     <string name="diag_active_effects_title">活跃 AudioEffects（%1$d/%2$d）</string>
     <string name="diag_streams_title">ALSA / USB 音频流</string>
     <string name="diag_streams_empty">未检测到活跃的 ALSA PCM 播放流。</string>
-    <string name="diag_bt_disconnected">未连接蓝牙音频设备。</string>
+    <string name="diag_bt_title">蓝牙音频</string>
+    <string name="diag_bt_disconnected">未连接设备</string>
     <string name="diag_bt_codec">编解码器</string>
     <string name="diag_bt_rate">采样率</string>
     <string name="diag_bt_bits">位深</string>
@@ -366,6 +372,7 @@
     <string name="diag_dolby_xml">生效 XML</string>
     <string name="diag_dolby_selinux">SELinux</string>
     <string name="diag_dolby_sqlite">SQLite 数据库</string>
+    <string name="diag_dolby_tee_header">param.tee</string>
     <string name="diag_tee_run">校验 param.tee</string>
     <string name="diag_tee_running">正在抓取 param.tee…</string>
     <string name="diag_tee_params_found">已读取 DSP 参数：%1$d 项</string>

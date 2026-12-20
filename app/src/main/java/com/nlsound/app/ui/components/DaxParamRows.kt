@@ -28,8 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.daxtune.core.model.DaxScale
 import com.daxtune.core.model.ParamUnit
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.infographics.DaxLockIconButton
 import com.nlsound.app.ui.infographics.DaxResetIconButton
 import com.nlsound.app.ui.infographics.formatFrequencyValue
@@ -72,8 +73,13 @@ internal fun rememberTapScaleState(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.96f
 ): State<Float> {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val scale = remember { Animatable(1f) }
-    LaunchedEffect(interactionSource, pressedScale) {
+    LaunchedEffect(interactionSource, pressedScale, animationsEnabled) {
+        if (!animationsEnabled) {
+            scale.snapTo(1f)
+            return@LaunchedEffect
+        }
         var pressJob: Job? = null
         var releaseJob: Job? = null
         interactionSource.interactions.collect { interaction ->
@@ -111,10 +117,8 @@ internal fun DaxSectionCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    BentoCard(
+    ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = LocalSurfaceStyle.current.cardCornerRadius,
-        borderColor = MaterialTheme.colorScheme.outlineVariant,
         contentPadding = contentPadding,
         content = content
     )
@@ -274,11 +278,10 @@ internal fun DaxCollapsibleSectionCard(
     val effects = motion.fastEffectsSpec<Float>()
     val rotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = motion.defaultSpatialSpec(),
+        animationSpec = if (rememberSystemAnimationsEnabled()) motion.defaultSpatialSpec() else androidx.compose.animation.core.snap(),
         label = "sectionChevron"
     )
     val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val chevron = remember { Path() }
     DaxSectionCard(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
@@ -299,13 +302,12 @@ internal fun DaxCollapsibleSectionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(Modifier.size(18.dp).graphicsLayer { rotationZ = rotation }) {
-                    chevron.reset()
-                    chevron.moveTo(size.width * 0.18f, size.height * 0.36f)
-                    chevron.lineTo(size.width * 0.5f, size.height * 0.68f)
-                    chevron.lineTo(size.width * 0.82f, size.height * 0.36f)
-                    drawPath(chevron, chevronColor, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
+                Icon(
+                    imageVector = AppIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = chevronColor,
+                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation },
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,

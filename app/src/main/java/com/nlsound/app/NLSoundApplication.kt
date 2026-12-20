@@ -1,9 +1,16 @@
 package com.nlsound.app
 
 import android.app.Application
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import com.topjohnwu.superuser.Shell
 
-class NLSoundApplication : Application() {
+class NLSoundApplication : Application(), ViewModelStoreOwner {
+
+    private val appViewModelStore = ViewModelStore()
+
+    override val viewModelStore: ViewModelStore
+        get() = appViewModelStore
 
     lateinit var container: AppContainer
         private set

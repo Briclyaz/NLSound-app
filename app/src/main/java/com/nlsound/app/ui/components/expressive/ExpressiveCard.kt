@@ -8,15 +8,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,10 +29,12 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
+import com.nlsound.app.ui.theme.AppMonoTypography
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.extendedColors
 
@@ -132,6 +138,56 @@ fun ExpressiveCard(
                     .padding(contentPadding),
                 content = content,
             )
+        }
+    }
+}
+
+/**
+ * Shared nested Bento info tile matching the Diagnostics "Device & Hardware" 2x2 grid style.
+ */
+@Composable
+fun BentoInfoTile(
+    label: String,
+    primary: String,
+    modifier: Modifier = Modifier,
+    secondary: String? = null,
+    primaryMono: Boolean = false,
+    primaryColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        shape = RoundedCornerShape(14.dp),
+        color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
+            Text(
+                text = primary,
+                style = if (primaryMono) {
+                    AppMonoTypography.small.copy(fontWeight = FontWeight.SemiBold)
+                } else {
+                    MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                },
+                color = primaryColor,
+                softWrap = true,
+            )
+            if (!secondary.isNullOrBlank()) {
+                Text(
+                    text = secondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    softWrap = true,
+                )
+            }
         }
     }
 }

@@ -45,6 +45,7 @@ import com.daxtune.core.model.PeqChannel
 import com.daxtune.core.model.PeqFilter
 import com.daxtune.core.model.PeqFilterType
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.theme.extendedColors
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -55,25 +56,14 @@ import kotlin.math.roundToInt
 val ComplexEqUnspecifiedColor: Color = Color.Unspecified
 
 /**
- * Fixed right-channel color, independent of the (possibly dynamic) theme palette so
- * L/R stay visually distinct on any wallpaper-derived scheme.
- */
-val ComplexEqRightDark: Color = Color(0xFFFFB47A)
-
-val ComplexEqRightLight: Color = Color(0xFFD96B27)
-
-/**
  * Shared right-channel color for the ComplexEq legend (ComplexEqSection) and canvas:
  * pass `rightChannelColor = rememberComplexEqRightColor()` to the canvas, or read it
- * directly for the legend dot. Honors an explicit [override] (e.g. a future settings
- * picker) and otherwise falls back to the fixed dark/light pair.
+ * directly for the legend dot. Honors an explicit [override] and otherwise reads the
+ * theme's [ExtendedColors.chartRightChannel] token.
  */
 @Composable
-fun rememberComplexEqRightColor(override: Color = Color.Unspecified): Color = when {
-    override != Color.Unspecified -> override
-    MaterialTheme.colorScheme.surface.luminance() < 0.5f -> ComplexEqRightDark
-    else -> ComplexEqRightLight
-}
+fun rememberComplexEqRightColor(override: Color = Color.Unspecified): Color =
+    if (override != Color.Unspecified) override else MaterialTheme.extendedColors.chartRightChannel
 
 /** Normalizes -0.0 / tiny negatives to 0f so HUD text never renders "-0.0". */
 internal fun formatDbSigned(v: Float): String = formatSignedDbValue(v)
@@ -214,9 +204,10 @@ fun ComplexEqEditorCanvas(
     // Numeral tint kept readable on its node fill: onPrimary (tuned for primary)
     // is too low-contrast on the peach/orange right fill, so use near-black
     // there; other channels keep following onPrimary.
-    val nodeLabelStyleRight = remember {
+    val onRightChannel = MaterialTheme.extendedColors.onChartRightChannel
+    val nodeLabelStyleRight = remember(onRightChannel) {
         DaxTextStyles.numericLabelLargeBold.copy(
-            color = Color(0xFF201304),
+            color = onRightChannel,
             fontSize = 10.sp,
             lineHeight = TextUnit.Unspecified,
             letterSpacing = TextUnit.Unspecified
@@ -732,7 +723,7 @@ fun ComplexEqEditorCanvas(
                             isSel -> overallAlpha
                             else -> 0.78f * overallAlpha
                         }
-                        val labelColor = if (isRight) Color(0xFF201304) else onPrimary
+                        val labelColor = if (isRight) onRightChannel else onPrimary
                         val effContent = if (!f.enabled) {
                             lerp(labelColor, onSurfaceVariant, 0.5f)
                         } else {

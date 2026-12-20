@@ -10,6 +10,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nlsound.app.NLSoundApplication
@@ -216,6 +219,13 @@ data class AppUiState(
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    var splashAnimationDone by mutableStateOf(false)
+        private set
+
+    fun markSplashAnimationDone() {
+        splashAnimationDone = true
+    }
 
     private val app = application as NLSoundApplication
     private val container = app.container

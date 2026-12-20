@@ -64,13 +64,14 @@ import com.nlsound.app.ui.components.expressive.AcousticWaveCanvas
 import com.nlsound.app.ui.components.expressive.AudioPathStepper
 import com.nlsound.app.ui.components.expressive.AudioPathVerdictBadge
 import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.BentoInfoTile
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
-import com.nlsound.app.ui.components.expressive.KeyValueMonoRow
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
+import com.nlsound.app.ui.infographics.DaxTextStyles
 import com.nlsound.app.ui.infographics.DolbySpatialIllustration
 import com.nlsound.app.ui.infographics.TinymixVerificationGauge
 import com.nlsound.app.ui.infographics.localizedDolbyProfileName
@@ -638,8 +639,7 @@ private fun OverviewDolbyCard(
                 ) {
                     Text(
                         text = stringResource(R.string.dolby_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
                         color = cs.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1251,8 +1251,8 @@ private fun OverviewMetricTile(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1284,11 +1284,19 @@ private fun OverviewHardwareStackCard(
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val cs = MaterialTheme.colorScheme
     val hw = uiState.hardware
-    val codecName = hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() }
-        ?.ifBlank { null } ?: stringResource(R.string.overview_hw_integrated)
-    val ampName = hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() }
-        ?.ifBlank { null } ?: "—"
+    val platformPrimary = listOf(hw.socPlatform.uppercase(), hw.deviceCodename)
+        .filter { it.isNotBlank() && !it.equals("UNKNOWN", ignoreCase = true) }
+        .joinToString(" · ")
+        .ifBlank { "—" }
+    val platformSecondary = hw.androidRelease.takeIf { it.isNotBlank() }?.let { "Android $it" }
+    val codecLabel = hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() }.orEmpty()
+    val ampLabel = hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() }.orEmpty()
+    val audioPrimary = codecLabel.ifBlank {
+        ampLabel.ifBlank { stringResource(R.string.overview_hw_integrated) }
+    }
+    val audioSecondary = if (codecLabel.isNotBlank()) ampLabel.takeIf { it.isNotBlank() } else null
 
     ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
@@ -1299,27 +1307,12 @@ private fun OverviewHardwareStackCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Text(
+                text = stringResource(R.string.overview_card_hw_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = cs.onSurface,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.overview_card_hw_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOf(hw.socPlatform.uppercase(), hw.deviceCodename, "Android ${hw.androidRelease}")
-                        .filter { it.isNotBlank() && it != "Android " && it != "UNKNOWN" }
-                        .joinToString(" · "),
-                    style = AppMonoTypography.caption,
-                    color = MaterialTheme.extendedColors.secondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            )
             Spacer(Modifier.width(8.dp))
             StatusBadge(
                 text = rootLabel,
@@ -1329,18 +1322,89 @@ private fun OverviewHardwareStackCard(
         }
 
         Spacer(Modifier.height(10.dp))
-        KeyValueMonoRow(
-            label = stringResource(R.string.overview_hw_codec_label),
-            value = codecName,
-        )
-        KeyValueMonoRow(
-            label = stringResource(R.string.overview_hw_amp_label),
-            value = ampName,
-        )
-        KeyValueMonoRow(
-            label = stringResource(R.string.overview_hw_configs_label),
-            value = "${hw.inventory.totalDiscoveredFiles} (${hw.inventory.mixerPaths.size} mixer)",
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BentoInfoTile(
+                    label = stringResource(R.string.diag_device_name),
+                    primary = hw.displayName.ifBlank { "—" },
+                    modifier = Modifier.weight(1f),
+                )
+                BentoInfoTile(
+                    label = stringResource(R.string.diag_device_sku),
+                    primary = hw.model.ifBlank { hw.deviceCodename.ifBlank { "—" } },
+                    primaryMono = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BentoInfoTile(
+                    label = stringResource(R.string.diag_device_platform),
+                    primary = platformPrimary,
+                    secondary = platformSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                BentoInfoTile(
+                    label = stringResource(R.string.diag_device_audio_hw),
+                    primary = audioPrimary,
+                    secondary = audioSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.overview_hw_configs_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = hw.inventory.totalDiscoveredFiles.toString(),
+                            style = AppMonoTypography.small.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.onSurface,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = cs.surfaceContainerLowest.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                        ) {
+                            Text(
+                                text = "${hw.inventory.mixerPaths.size} mixer",
+                                style = DaxTextStyles.monoLabelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
