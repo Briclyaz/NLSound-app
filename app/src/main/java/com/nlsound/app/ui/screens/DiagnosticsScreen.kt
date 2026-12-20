@@ -369,34 +369,31 @@ private fun DiagnosticsOverviewTab(
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
-                        StatusBadge(
-                            text = primary.rawType.ifBlank { primary.threadType.name },
-                            tone = if (primary.isActive) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
-                            showDot = primary.isActive,
-                            mono = true,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (primary.fastMixerActive) {
+                                StatusBadge(
+                                    text = "FastMixer",
+                                    tone = BadgeTone.SUCCESS,
+                                    mono = true,
+                                )
+                            }
+                            StatusBadge(
+                                text = primary.rawType.ifBlank { primary.threadType.name },
+                                tone = if (primary.isActive) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
+                                showDot = primary.isActive,
+                                mono = true,
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
 
                     KeyValueMonoRow(
-                        label = stringResource(R.string.diag_af_hal_rate),
-                        value = primary.halSampleRateHz?.let { "${it / 1000f} kHz ($it Hz)" } ?: "—",
-                    )
-                    KeyValueMonoRow(
-                        label = stringResource(R.string.diag_af_hal_format),
-                        value = primary.halFormatLabel.ifBlank { primary.halFormatRaw.ifBlank { "—" } },
-                    )
-                    KeyValueMonoRow(
                         label = stringResource(R.string.diag_af_device),
                         value = primary.rawDeviceLabel.ifBlank { primary.outputDevice.name },
-                    )
-                    KeyValueMonoRow(
-                        label = stringResource(R.string.diag_af_latency),
-                        value = buildString {
-                            append(primary.latencyMs?.let { "$it ms" } ?: "—")
-                            if (primary.fastMixerActive) append(" · FastMixer")
-                        },
                     )
 
                     if (af.isResampling) {
@@ -779,7 +776,7 @@ private fun DiagnosticsOverviewTab(
                                 TinymixCheckStatus.OK -> BadgeTone.SUCCESS to stringResource(R.string.diag_tinymix_ok)
                                 TinymixCheckStatus.MISMATCH -> BadgeTone.WARNING to stringResource(R.string.diag_tinymix_mismatch)
                                 TinymixCheckStatus.ABSENT -> BadgeTone.ERROR to stringResource(R.string.diag_tinymix_absent)
-                                TinymixCheckStatus.INVALID -> BadgeTone.ERROR to "ERR"
+                                TinymixCheckStatus.INVALID -> BadgeTone.ERROR to stringResource(R.string.diag_status_err)
                             }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -837,7 +834,6 @@ private fun DiagnosticsOverviewTab(
                         health = dolbyHealth,
                         extraError = dax.errorMessage,
                         alwaysShowChecklist = true,
-                        onRescan = { dax.refreshAll() },
                     )
 
                     if (dax.isDolbyDetected) {
@@ -1161,7 +1157,12 @@ private fun DiagnosticsRawDumpTab(
                 onClick = {
                     haptics.click()
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("NLSound Raw Dump", filteredLines.joinToString("\n")))
+                    cm.setPrimaryClip(
+                        ClipData.newPlainText(
+                            context.getString(R.string.diag_raw_dump_clip_label),
+                            filteredLines.joinToString("\n"),
+                        ),
+                    )
                 },
                 shape = CircleShape,
                 color = cs.surfaceContainer,

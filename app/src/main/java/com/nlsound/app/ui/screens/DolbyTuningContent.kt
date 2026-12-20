@@ -2,6 +2,7 @@ package com.nlsound.app.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +52,6 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.DolbyQuickToggleIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
@@ -59,11 +59,6 @@ import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
-import com.nlsound.app.ui.components.expressive.KeyValueMonoRow
-import com.nlsound.app.ui.components.expressive.SegmentedPillBar
-import com.nlsound.app.ui.components.expressive.SettingsGroupCard
-import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
-import com.nlsound.app.ui.components.expressive.SettingsSwitchRow
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveSubTabTransition
@@ -124,6 +119,12 @@ fun DolbyTuningContent(
         }
 
         if (!dax.isDolbyDetected) {
+            val hasSystemTweakCause = health.issues.any {
+                it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
+                    it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
+                    it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
+                    it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -131,43 +132,55 @@ fun DolbyTuningContent(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DolbyHealthDiagnosticCard(
-                    health = health,
-                    extraError = dax.errorMessage,
-                    alwaysShowChecklist = true,
-                    onRescan = { dax.refreshAll() },
-                    onOpenSystemTuning = onOpenSystemTuning,
-                )
+                ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (dax.isDolbyPresentOnDevice) AppIcons.Warning else AppIcons.SurroundSound,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (dax.isDolbyPresentOnDevice) R.string.dax_xml_load_error_title
+                                else R.string.dax_unavailable_title,
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (dax.isDolbyPresentOnDevice) {
+                            dax.errorMessage ?: dax.env?.activeXmlPath.orEmpty().ifBlank {
+                                stringResource(R.string.dax_unavailable_body)
+                            }
+                        } else {
+                            stringResource(R.string.dax_unavailable_body)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.extendedColors.secondaryText,
+                    )
+                    if (hasSystemTweakCause) {
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onOpenSystemTuning,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.dax_health_open_system_tweaks))
+                        }
+                    }
+                }
             }
             return@AdaptiveContentContainer
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Collapsible health banner when Dolby is BROKEN or DEGRADED
-            if (health.severity == DolbyHealthSeverity.BROKEN || health.severity == DolbyHealthSeverity.DEGRADED) {
-                DolbyHealthDiagnosticCard(
-                    health = health,
-                    extraError = dax.errorMessage,
-                    alwaysShowChecklist = health.severity == DolbyHealthSeverity.BROKEN,
-                    compactBanner = true,
-                    onRescan = { dax.refreshAll() },
-                    onOpenSystemTuning = onOpenSystemTuning,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
-            // 3 DaxTune subtabs: Dolby | DSP Тюнер | Пресеты
-            SegmentedPillBar(
-                options = listOf(
-                    stringResource(R.string.nav_dolby),
-                    stringResource(R.string.dax_subtab_dsp),
-                    stringResource(R.string.dax_subtab_presets),
-                ),
-                selectedIndex = subTab.ordinal,
-                onSelected = { subTab = DolbySubTab.entries[it] },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            )
-
             val motion = MaterialTheme.motionScheme
             AnimatedContent(
                 targetState = subTab,
@@ -183,14 +196,86 @@ fun DolbyTuningContent(
             ) { activeSub ->
                 subTabStates.SaveableStateProvider(activeSub.name) {
                     when (activeSub) {
-                        DolbySubTab.REMOTE -> DolbyRemoteSubScreen(dax, health)
-                        DolbySubTab.DSP -> DolbyDspSubScreen(dax)
-                        DolbySubTab.PRESETS -> DolbyPresetsSubScreen(dax)
+                        DolbySubTab.REMOTE -> DolbyRemoteSubScreen(
+                            dax = dax,
+                            health = health,
+                            onOpenSystemTuning = onOpenSystemTuning,
+                            onOpenDsp = { subTab = DolbySubTab.DSP },
+                            onOpenPresets = { subTab = DolbySubTab.PRESETS },
+                        )
+                        DolbySubTab.DSP -> Column(modifier = Modifier.fillMaxSize()) {
+                            DolbySubScreenBackBar(
+                                title = stringResource(R.string.dax_subtab_dsp),
+                                subtitle = dax.realActiveTuningName.ifBlank { dax.selectedTuningName },
+                                onBack = {
+                                    haptics.click()
+                                    subTab = DolbySubTab.REMOTE
+                                },
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                DolbyDspSubScreen(controller = dax)
+                            }
+                        }
+                        DolbySubTab.PRESETS -> Column(modifier = Modifier.fillMaxSize()) {
+                            DolbySubScreenBackBar(
+                                title = stringResource(R.string.dax_subtab_presets),
+                                subtitle = dax.env?.activeXmlPath?.substringAfterLast('/').orEmpty(),
+                                onBack = {
+                                    haptics.click()
+                                    subTab = DolbySubTab.REMOTE
+                                },
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                DolbyPresetsSubScreen(controller = dax)
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private data class DolbyHealthVisual(
+    val label: String,
+    val tone: BadgeTone,
+    val accent: Color,
+    val container: Color,
+    val title: String,
+)
+
+@Composable
+private fun dolbyHealthVisual(severity: DolbyHealthSeverity): DolbyHealthVisual {
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val labelRes = when (severity) {
+        DolbyHealthSeverity.OK -> R.string.dax_health_ok
+        DolbyHealthSeverity.BYPASSED -> R.string.dax_health_bypassed
+        DolbyHealthSeverity.DEGRADED -> R.string.dax_health_degraded
+        DolbyHealthSeverity.BROKEN -> R.string.dax_health_broken
+        DolbyHealthSeverity.ABSENT -> R.string.dax_health_absent
+    }
+    val titleRes = when (severity) {
+        DolbyHealthSeverity.OK -> R.string.dax_health_title_ok
+        DolbyHealthSeverity.BYPASSED -> R.string.dax_health_title_bypassed
+        DolbyHealthSeverity.DEGRADED -> R.string.dax_health_title_degraded
+        DolbyHealthSeverity.BROKEN -> R.string.dax_health_title_broken
+        DolbyHealthSeverity.ABSENT -> R.string.dax_unavailable_title
+    }
+    val (tone, accent, container) = when (severity) {
+        DolbyHealthSeverity.OK -> Triple(BadgeTone.SUCCESS, ext.statusSuccess, ext.statusSuccessContainer)
+        DolbyHealthSeverity.BYPASSED -> Triple(BadgeTone.INFO, ext.statusInfo, ext.statusInfoContainer)
+        DolbyHealthSeverity.DEGRADED -> Triple(BadgeTone.WARNING, ext.statusWarning, ext.statusWarningContainer)
+        DolbyHealthSeverity.BROKEN -> Triple(BadgeTone.ERROR, ext.statusError, ext.statusErrorContainer)
+        DolbyHealthSeverity.ABSENT -> Triple(BadgeTone.NEUTRAL, cs.onSurfaceVariant, cs.surfaceContainerLow)
+    }
+    return DolbyHealthVisual(
+        label = stringResource(labelRes),
+        tone = tone,
+        accent = accent,
+        container = container,
+        title = stringResource(titleRes),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -209,21 +294,12 @@ fun DolbyHealthDiagnosticCard(
     val haptics = rememberAppHaptics()
     var expanded by remember(health.severity) { mutableStateOf(!compactBanner) }
 
-    val (statusLabel, tone, accent, container) = when (health.severity) {
-        DolbyHealthSeverity.OK -> Quad(stringResource(R.string.dax_health_ok), BadgeTone.SUCCESS, ext.statusSuccess, ext.statusSuccessContainer)
-        DolbyHealthSeverity.BYPASSED -> Quad(stringResource(R.string.dax_health_bypassed), BadgeTone.INFO, ext.statusInfo, ext.statusInfoContainer)
-        DolbyHealthSeverity.DEGRADED -> Quad(stringResource(R.string.dax_health_degraded), BadgeTone.WARNING, ext.statusWarning, ext.statusWarningContainer)
-        DolbyHealthSeverity.BROKEN -> Quad(stringResource(R.string.dax_health_broken), BadgeTone.ERROR, ext.statusError, ext.statusErrorContainer)
-        DolbyHealthSeverity.ABSENT -> Quad(stringResource(R.string.dax_health_absent), BadgeTone.NEUTRAL, cs.onSurfaceVariant, cs.surfaceContainerLow)
-    }
-
-    val titleText = when (health.severity) {
-        DolbyHealthSeverity.OK -> stringResource(R.string.dax_health_title_ok)
-        DolbyHealthSeverity.BYPASSED -> stringResource(R.string.dax_health_title_bypassed)
-        DolbyHealthSeverity.DEGRADED -> stringResource(R.string.dax_health_title_degraded)
-        DolbyHealthSeverity.BROKEN -> stringResource(R.string.dax_health_title_broken)
-        DolbyHealthSeverity.ABSENT -> stringResource(R.string.dax_unavailable_title)
-    }
+    val healthVisual = dolbyHealthVisual(health.severity)
+    val statusLabel = healthVisual.label
+    val tone = healthVisual.tone
+    val accent = healthVisual.accent
+    val container = healthVisual.container
+    val titleText = healthVisual.title
 
     val hasSystemTweakCause = health.issues.any {
         it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
@@ -238,7 +314,6 @@ fun DolbyHealthDiagnosticCard(
         borderColor = accent.copy(alpha = 0.28f),
         contentPadding = PaddingValues(if (compactBanner && !expanded) 14.dp else 16.dp),
     ) {
-        // Subtle green/semantic header strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,10 +373,17 @@ fun DolbyHealthDiagnosticCard(
         }
 
         if (expanded) {
-            if (health.issues.isEmpty() && health.severity == DolbyHealthSeverity.ABSENT) {
+            if (!extraError.isNullOrBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = extraError ?: stringResource(R.string.dax_unavailable_body),
+                    text = extraError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.secondaryText,
+                )
+            } else if (health.issues.isEmpty() && health.severity == DolbyHealthSeverity.ABSENT) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.dax_unavailable_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.secondaryText,
                 )
@@ -360,8 +442,6 @@ fun DolbyHealthDiagnosticCard(
         }
     }
 }
-
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
 @Composable
 private fun DolbyCheckChip(label: String, ok: Boolean) {
@@ -452,12 +532,15 @@ internal fun localizedQuickToggleLabel(id: QuickToggleId): String = when (id) {
 }
 
 // =================================================================================================
-// SUBTAB 1: REMOTE (Пульт — Status Card, 2x2 Profile Tiles, Quick DSP Toggles, Base XML Layer)
+// SUBTAB 1: REMOTE (Status Card + Inline Warnings, Profile Tiles, DSP Entry, Quick Toggles, Presets)
 // =================================================================================================
 @Composable
 private fun DolbyRemoteSubScreen(
     dax: DaxTuneStateHolder,
     health: DolbyHealthReport,
+    onOpenSystemTuning: () -> Unit,
+    onOpenDsp: () -> Unit,
+    onOpenPresets: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
@@ -468,19 +551,37 @@ private fun DolbyRemoteSubScreen(
     val diffCount = dax.currentDiff.entries.size
     val routeLabel = localizedRouteLabel(dax.detectedRouteKind)
 
+    val hasWarnings = health.issues.isNotEmpty() &&
+        (health.severity == DolbyHealthSeverity.BROKEN || health.severity == DolbyHealthSeverity.DEGRADED)
+    val hasSystemTweakCause = health.issues.any {
+        it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
+            it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
+            it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
+            it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
+    }
+    var warningExpanded by remember(health.severity, health.issues.size) { mutableStateOf(false) }
+
     var showCustomizeToggles by rememberSaveable { mutableStateOf(false) }
-    val panicMsg = stringResource(R.string.dax_panic_done)
     val commitMsg = stringResource(R.string.dax_committed_banner)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 1. Dolby Atmos Status Card
-        ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+        // 1. Dolby Atmos Master Card (clickable to expand inline warnings when present)
+        val healthVisual = dolbyHealthVisual(health.severity)
+        ExpressiveCard(
+            modifier = Modifier.fillMaxWidth(),
+            borderColor = if (hasWarnings) healthVisual.accent.copy(alpha = 0.34f) else ext.cardBorder,
+            onClick = if (hasWarnings) {
+                { warningExpanded = !warningExpanded }
+            } else {
+                null
+            },
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -535,17 +636,10 @@ private fun DolbyRemoteSubScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val (hLabel, hTone) = when (health.severity) {
-                    DolbyHealthSeverity.OK -> stringResource(R.string.dax_health_ok) to BadgeTone.SUCCESS
-                    DolbyHealthSeverity.BYPASSED -> stringResource(R.string.dax_health_bypassed) to BadgeTone.INFO
-                    DolbyHealthSeverity.DEGRADED -> stringResource(R.string.dax_health_degraded) to BadgeTone.WARNING
-                    DolbyHealthSeverity.BROKEN -> stringResource(R.string.dax_health_broken) to BadgeTone.ERROR
-                    DolbyHealthSeverity.ABSENT -> stringResource(R.string.dax_health_absent) to BadgeTone.NEUTRAL
-                }
                 StatusBadge(
-                    text = hLabel,
-                    tone = hTone,
-                    showDot = health.severity == DolbyHealthSeverity.OK,
+                    text = healthVisual.label,
+                    tone = healthVisual.tone,
+                    showDot = health.severity == DolbyHealthSeverity.OK || health.severity == DolbyHealthSeverity.BROKEN,
                 )
                 val versionMeta = buildList {
                     if (env != null && env.daxVersion.isNotBlank()) add(env.daxVersion)
@@ -572,6 +666,46 @@ private fun DolbyRemoteSubScreen(
                         tone = BadgeTone.WARNING,
                         mono = true,
                     )
+                }
+                if (hasWarnings) {
+                    Icon(
+                        imageVector = if (warningExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                        contentDescription = null,
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = hasWarnings && warningExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
+                    Text(
+                        text = healthVisual.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = healthVisual.accent,
+                    )
+                    health.issues.forEach { issue ->
+                        DolbyIssueRow(issue = issue)
+                    }
+                    if (hasSystemTweakCause) {
+                        Button(
+                            onClick = {
+                                haptics.click()
+                                onOpenSystemTuning()
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.dax_health_open_system_tweaks))
+                        }
+                    }
                 }
             }
 
@@ -612,147 +746,20 @@ private fun DolbyRemoteSubScreen(
             onSelectProfile = { profile -> dax.selectProfileAndMatchTuning(profile.id, profile.name) },
         )
 
-        // 3. Quick DSP Switches (SettingsGroupCard)
-        SettingsGroupCard(
-            header = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.dax_quick_toggles_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            haptics.click()
-                            showCustomizeToggles = true
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_customize),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = cs.primary,
-                        )
-                    }
-                }
-            },
-        ) {
-            if (dax.quickToggleIds.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.dax_quick_toggles_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.secondaryText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            } else {
-                dax.quickToggleIds.forEachIndexed { idx, id ->
-                    if (idx > 0) SettingsGroupDivider()
-                    SettingsSwitchRow(
-                        title = localizedQuickToggleLabel(id),
-                        leadingIcon = DolbyQuickToggleIcons.forQuickToggle(id),
-                        checked = dax.isQuickToggleChecked(id),
-                        onCheckedChange = { dax.setQuickToggleChecked(id, it) },
-                    )
-                }
-            }
-        }
+        // 3. DSP Tuner Entry Card
+        DolbyDspEntryCard(onOpenDsp = onOpenDsp)
 
-        // 4. Base XML Layer Card
-        ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.diag_dolby_source),
-                style = MaterialTheme.typography.titleMedium,
-                color = cs.onSurface,
-            )
-            Spacer(Modifier.height(10.dp))
-            if (!dax.oemStockXmlRaw.isNullOrBlank()) {
-                SegmentedPillBar(
-                    options = listOf(
-                        stringResource(R.string.dax_base_active),
-                        stringResource(R.string.dax_base_oem),
-                    ),
-                    selectedIndex = if (dax.useOemStockAsBase) 1 else 0,
-                    onSelected = { dax.switchBaseLayer(it == 1) },
-                    height = 38.dp,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            if (env != null) {
-                KeyValueMonoRow(
-                    label = stringResource(R.string.diag_dolby_source),
-                    value = env.externalMod.moduleId.ifBlank { env.externalMod.sourceType.name },
-                )
-                KeyValueMonoRow(
-                    label = stringResource(R.string.diag_dolby_xml),
-                    value = env.activeXmlPath.substringAfterLast('/'),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val panicInteraction = remember { MutableInteractionSource() }
-                OutlinedButton(
-                    onClick = {
-                        haptics.reset()
-                        dax.panicRestoreLive(panicMsg)
-                    },
-                    enabled = diffCount > 0,
-                    interactionSource = panicInteraction,
-                    shape = CircleShape,
-                    border = BorderStroke(
-                        1.dp,
-                        if (diffCount > 0) ext.statusError.copy(alpha = 0.55f) else ext.cardBorder,
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (diffCount > 0) ext.statusError else ext.secondaryText,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .expressivePressScale(panicInteraction, enabled = diffCount > 0),
-                ) {
-                    Text(
-                        text = stringResource(R.string.dax_action_panic_restore),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        // 4. Customizable Quick Sound Toggles (Adaptive Justified Capsules)
+        DolbyQuickTogglesSection(
+            dax = dax,
+            onCustomize = { showCustomizeToggles = true },
+        )
 
-                val rescanInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        haptics.click()
-                        dax.refreshAll()
-                    },
-                    interactionSource = rescanInteraction,
-                    shape = CircleShape,
-                    color = cs.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, ext.cardBorder),
-                    modifier = Modifier
-                        .size(42.dp)
-                        .expressivePressScale(rescanInteraction, pressedScale = 0.94f),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = AppIcons.Refresh,
-                            contentDescription = stringResource(R.string.action_rescan),
-                            tint = cs.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
+        // 5. Presets & Base XML Layer Card
+        DolbyPresetsXmlCard(
+            dax = dax,
+            onOpenPresets = onOpenPresets,
+        )
 
         Spacer(Modifier.height(12.dp))
     }

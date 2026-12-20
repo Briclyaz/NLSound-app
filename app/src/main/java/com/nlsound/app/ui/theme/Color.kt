@@ -412,6 +412,46 @@ internal val VelvetRoseLightScheme = lightColorScheme(
     onErrorContainer = Color(0xFF410009),
 )
 
+private data class OledSurfaceTints(
+    val low: Color,
+    val med: Color,
+    val high: Color,
+    val highest: Color,
+)
+
+private fun oledSurfaceTints(preset: AppThemePreset): OledSurfaceTints = when (preset) {
+    AppThemePreset.WARM_TUBE -> OledSurfaceTints(
+        low = Color(0xFF100D0A),
+        med = Color(0xFF191410),
+        high = Color(0xFF231D17),
+        highest = Color(0xFF2D261F),
+    )
+    AppThemePreset.STUDIO_MONOCHROME -> OledSurfaceTints(
+        low = Color(0xFF0D0E11),
+        med = Color(0xFF15171C),
+        high = Color(0xFF1F2229),
+        highest = Color(0xFF282C35),
+    )
+    AppThemePreset.EMERALD_MATCHA -> OledSurfaceTints(
+        low = Color(0xFF0A100D),
+        med = Color(0xFF111A16),
+        high = Color(0xFF192620),
+        highest = Color(0xFF22332B),
+    )
+    AppThemePreset.VELVET_ROSE -> OledSurfaceTints(
+        low = Color(0xFF100B12),
+        med = Color(0xFF18111B),
+        high = Color(0xFF231928),
+        highest = Color(0xFF2E2235),
+    )
+    else -> OledSurfaceTints(
+        low = Color(0xFF0D0D12),
+        med = Color(0xFF16161C),
+        high = Color(0xFF202029),
+        highest = Color(0xFF2A2A35),
+    )
+}
+
 fun resolveColorScheme(
     preset: AppThemePreset,
     isDark: Boolean,
@@ -433,42 +473,15 @@ fun resolveColorScheme(
 
     if (!isOled) return base
 
-    val lowTint = when (preset) {
-        AppThemePreset.WARM_TUBE -> Color(0xFF100D0A)
-        AppThemePreset.STUDIO_MONOCHROME -> Color(0xFF0D0E11)
-        AppThemePreset.EMERALD_MATCHA -> Color(0xFF0A100D)
-        AppThemePreset.VELVET_ROSE -> Color(0xFF100B12)
-        else -> Color(0xFF0D0D12)
-    }
-    val medTint = when (preset) {
-        AppThemePreset.WARM_TUBE -> Color(0xFF191410)
-        AppThemePreset.STUDIO_MONOCHROME -> Color(0xFF15171C)
-        AppThemePreset.EMERALD_MATCHA -> Color(0xFF111A16)
-        AppThemePreset.VELVET_ROSE -> Color(0xFF18111B)
-        else -> Color(0xFF16161C)
-    }
-    val highTint = when (preset) {
-        AppThemePreset.WARM_TUBE -> Color(0xFF231D17)
-        AppThemePreset.STUDIO_MONOCHROME -> Color(0xFF1F2229)
-        AppThemePreset.EMERALD_MATCHA -> Color(0xFF192620)
-        AppThemePreset.VELVET_ROSE -> Color(0xFF231928)
-        else -> Color(0xFF202029)
-    }
-    val highestTint = when (preset) {
-        AppThemePreset.WARM_TUBE -> Color(0xFF2D261F)
-        AppThemePreset.STUDIO_MONOCHROME -> Color(0xFF282C35)
-        AppThemePreset.EMERALD_MATCHA -> Color(0xFF22332B)
-        AppThemePreset.VELVET_ROSE -> Color(0xFF2E2235)
-        else -> Color(0xFF2A2A35)
-    }
+    val tints = oledSurfaceTints(preset)
     return base.copy(
         background = Color.Black,
         surface = Color.Black,
         surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = lowTint,
-        surfaceContainer = medTint,
-        surfaceContainerHigh = highTint,
-        surfaceContainerHighest = highestTint,
+        surfaceContainerLow = tints.low,
+        surfaceContainer = tints.med,
+        surfaceContainerHigh = tints.high,
+        surfaceContainerHighest = tints.highest,
     )
 }
 

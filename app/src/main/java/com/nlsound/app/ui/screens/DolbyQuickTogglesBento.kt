@@ -50,13 +50,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.QuickToggleId
+import com.nlsound.app.ui.theme.extendedColors
 
 private data class QuickToggleItemUi(
     val id: QuickToggleId,
@@ -84,7 +86,7 @@ internal fun DolbyQuickTogglesSection(
     }
     val activeCount = items.count { it.checked }
 
-    BentoCard(modifier = modifier.fillMaxWidth()) {
+    ExpressiveCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,18 +106,9 @@ internal fun DolbyQuickTogglesSection(
                 )
                 if (quickIds.isNotEmpty()) {
                     val hasActive = activeCount > 0 && dolbyEnabled
-                    StatusPill(
+                    StatusBadge(
                         text = "$activeCount/${quickIds.size}",
-                        color = if (hasActive) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        containerColor = if (hasActive) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
+                        tone = if (hasActive) BadgeTone.PRIMARY else BadgeTone.NEUTRAL,
                         mono = true,
                     )
                 }
@@ -167,7 +160,7 @@ internal fun DolbyQuickTogglesSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateContentSize(animationSpec = if (animationsEnabled) spatialSpec else snap()),
+                    .animateContentSize(animationSpec = if (animationsEnabled) spatialSpec else snap<IntSize>()),
             ) {
                 QuickTogglesJustifiedCapsules(
                     items = items,
@@ -206,7 +199,7 @@ private fun QuickTogglesJustifiedCapsules(
                         onToggle = { onToggle(item.id, !item.checked) },
                         modifier = Modifier.animateBounds(
                             lookaheadScope = this@LookaheadScope,
-                            boundsTransform = { _, _ -> if (animationsEnabled) boundsSpec else snap() },
+                            boundsTransform = { _, _ -> if (animationsEnabled) boundsSpec else snap<Rect>() },
                         ),
                     )
                 }
@@ -315,17 +308,17 @@ private fun FlowCapsuleQuickToggle(
 
     val corner by animateDpAsState(
         targetValue = if (item.checked) 22.dp else 12.dp,
-        animationSpec = if (animationsEnabled) dpSpec else snap(),
+        animationSpec = if (animationsEnabled) dpSpec else snap<Dp>(),
         label = "qtCorner",
     )
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = if (animationsEnabled) floatSpec else snap(),
+        animationSpec = if (animationsEnabled) floatSpec else snap<Float>(),
         label = "qtPress",
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (item.checked) 1f else 0.9f,
-        animationSpec = if (animationsEnabled) floatSpec else snap(),
+        animationSpec = if (animationsEnabled) floatSpec else snap<Float>(),
         label = "qtBadgeScale",
     )
 
@@ -335,7 +328,7 @@ private fun FlowCapsuleQuickToggle(
             item.checked -> MaterialTheme.colorScheme.secondaryContainer
             else -> MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = if (animationsEnabled) colorSpec else snap(),
+        animationSpec = if (animationsEnabled) colorSpec else snap<Color>(),
         label = "qtBg",
     )
     val fg by animateColorAsState(
@@ -344,12 +337,12 @@ private fun FlowCapsuleQuickToggle(
             item.checked -> MaterialTheme.colorScheme.onSecondaryContainer
             else -> MaterialTheme.colorScheme.onSurface
         },
-        animationSpec = if (animationsEnabled) colorSpec else snap(),
+        animationSpec = if (animationsEnabled) colorSpec else snap<Color>(),
         label = "qtFg",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (item.checked) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-        animationSpec = if (animationsEnabled) colorSpec else snap(),
+        targetValue = if (item.checked) Color.Transparent else MaterialTheme.extendedColors.cardBorder,
+        animationSpec = if (animationsEnabled) colorSpec else snap<Color>(),
         label = "qtBorder",
     )
     val badgeBg by animateColorAsState(
@@ -358,7 +351,7 @@ private fun FlowCapsuleQuickToggle(
             item.checked -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f)
             else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
-        animationSpec = if (animationsEnabled) colorSpec else snap(),
+        animationSpec = if (animationsEnabled) colorSpec else snap<Color>(),
         label = "qtBadgeBg",
     )
     val iconTint by animateColorAsState(
@@ -367,7 +360,7 @@ private fun FlowCapsuleQuickToggle(
             item.checked -> MaterialTheme.colorScheme.onSecondaryContainer
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
-        animationSpec = if (animationsEnabled) colorSpec else snap(),
+        animationSpec = if (animationsEnabled) colorSpec else snap<Color>(),
         label = "qtIcon",
     )
 

@@ -1,6 +1,7 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nlsound.app.BuildConfig
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
@@ -55,6 +56,7 @@ import com.nlsound.app.ui.theme.extendedColors
 private data class LanguageChoice(
     val tag: String,
     val label: String,
+    val subtitleRes: Int,
     val badge: String,
 )
 
@@ -79,9 +81,9 @@ fun SettingsScreen(
 
     val languageChoices = remember {
         listOf(
-            LanguageChoice("ru", "Русский", "RU"),
-            LanguageChoice("en", "English", "EN"),
-            LanguageChoice("zh-CN", "中文", "ZH"),
+            LanguageChoice("ru", "Русский", R.string.lang_subtitle_ru, "RU"),
+            LanguageChoice("en", "English", R.string.lang_subtitle_en, "EN"),
+            LanguageChoice("zh-CN", "中文", R.string.lang_subtitle_zh, "ZH"),
         )
     }
     val selectedLanguage = languageChoices.firstOrNull {
@@ -183,12 +185,19 @@ fun SettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Text(
-                                                    text = choice.label,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                                    color = if (isCurrent) cs.primary else cs.onSurface,
-                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                    Text(
+                                                        text = choice.label,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (isCurrent) cs.primary else cs.onSurface,
+                                                    )
+                                                    Text(
+                                                        text = stringResource(choice.subtitleRes),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ext.secondaryText,
+                                                    )
+                                                }
                                                 StatusBadge(
                                                     text = choice.badge,
                                                     tone = if (isCurrent) BadgeTone.PRIMARY else BadgeTone.NEUTRAL,
@@ -367,37 +376,50 @@ fun SettingsScreen(
                             onClick = onOpenOnboarding,
                         )
                         SettingsGroupDivider()
-                        SettingsActionRow(
-                            title = stringResource(R.string.about_title),
-                            trailing = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    StatusBadge(
-                                        text = "v${BuildConfig.VERSION_NAME}",
-                                        tone = BadgeTone.PRIMARY,
-                                        mono = true,
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(expressiveBrandMonogramShape())
-                                            .background(cs.primaryContainer),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        NLMonogramLogo(
-                                            size = 20.dp,
-                                            showBadgeBackground = false,
-                                            monogramColor = cs.onPrimaryContainer,
-                                            accentColor = cs.primary,
-                                        )
-                                    }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptics.click()
+                                    onOpenAbout()
                                 }
-                            },
-                            showChevron = true,
-                            onClick = onOpenAbout,
-                        )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .size(42.dp)
+                                    .clip(expressiveBrandMonogramShape())
+                                    .background(cs.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                NLMonogramLogo(
+                                    size = 30.dp,
+                                    showBadgeBackground = false,
+                                    monogramColor = cs.onPrimaryContainer,
+                                    accentColor = cs.primary,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.about_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = ext.secondaryText,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(18.dp),
+                            )
+                        }
                     }
                 }
             }

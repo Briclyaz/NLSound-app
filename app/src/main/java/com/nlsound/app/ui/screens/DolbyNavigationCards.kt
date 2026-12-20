@@ -22,15 +22,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
-import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.OverviewCardHeader
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.state.DaxTuneStateHolder
-import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.tabularMono
 
 @Composable
@@ -90,7 +90,7 @@ internal fun DolbyDspEntryCard(
     onOpenDsp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BentoCard(
+    ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onOpenDsp,
@@ -119,7 +119,6 @@ internal fun DolbyPresetsXmlCard(
     onOpenPresets: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalStatusPalette.current
     val diffCount = dax.currentDiff.entries.size
     val presetsCount = dax.savedPresets.size
     val baseLayerLabel = stringResource(
@@ -128,7 +127,7 @@ internal fun DolbyPresetsXmlCard(
     val xmlFileName = dax.env?.activeXmlPath?.substringAfterLast('/').orEmpty()
     val panicMsg = stringResource(R.string.dax_panic_done)
 
-    BentoCard(
+    ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         onClick = onOpenPresets,
@@ -149,10 +148,9 @@ internal fun DolbyPresetsXmlCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (diffCount > 0) {
-                        StatusPill(
+                        StatusBadge(
                             text = "+$diffCount",
-                            color = palette.warn,
-                            containerColor = palette.warnContainer,
+                            tone = BadgeTone.WARNING,
                             mono = true,
                         )
                     }
@@ -167,14 +165,14 @@ internal fun DolbyPresetsXmlCard(
         )
         if (!dax.oemStockXmlRaw.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
-            ExpressiveConnectedToggleGroup(
+            SegmentedPillBar(
                 options = listOf(
                     stringResource(R.string.dax_base_active),
                     stringResource(R.string.dax_base_oem),
                 ),
                 selectedIndex = if (dax.useOemStockAsBase) 1 else 0,
                 onSelected = { dax.switchBaseLayer(it == 1) },
-                height = 40.dp,
+                height = 38.dp,
             )
         }
         if (diffCount > 0) {

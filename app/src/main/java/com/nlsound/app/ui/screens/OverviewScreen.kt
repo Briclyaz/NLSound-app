@@ -562,6 +562,7 @@ private fun CircularIconChipButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewDolbyCard(
     dax: DaxTuneStateHolder,
@@ -571,9 +572,9 @@ private fun OverviewDolbyCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
-    val haptics = rememberAppHaptics()
     val activeProfileName = dax.workingDocument?.profiles
         ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
+    val activeTuning = dax.realActiveTuningName
     val isBroken = dolbyHealth.severity == DolbyHealthSeverity.BROKEN
     val isDegraded = dolbyHealth.severity == DolbyHealthSeverity.DEGRADED
     val isAbsent = dolbyHealth.severity == DolbyHealthSeverity.ABSENT && !dax.isDolbyPresentOnDevice
@@ -590,6 +591,25 @@ private fun OverviewDolbyCard(
         else -> ext.cardBorder
     }
 
+    val (badgeText, badgeTone, badgeDot) = when {
+        isBroken -> Triple(stringResource(R.string.dax_health_broken), BadgeTone.ERROR, true)
+        isDegraded -> Triple(stringResource(R.string.dax_health_degraded), BadgeTone.WARNING, true)
+        isAbsent -> Triple(stringResource(R.string.dax_health_absent), BadgeTone.NEUTRAL, false)
+        !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), BadgeTone.INFO, false)
+        dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), BadgeTone.WARNING, true)
+        else -> Triple(stringResource(R.string.overview_dolby_active_pill), BadgeTone.SUCCESS, true)
+    }
+
+    val subtitle = when {
+        isBroken -> stringResource(R.string.dax_overview_broken_hint)
+        isAbsent -> stringResource(R.string.dax_overview_absent_hint)
+        !dax.dolbyProcessingEnabled -> stringResource(R.string.overview_dolby_paused_hint)
+        activeProfileName.isNotBlank() -> listOf(localizedDolbyProfileName(activeProfileName), activeTuning)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        else -> stringResource(R.string.overview_dolby_ready_hint)
+    }
+
     ExpressiveCard(
         modifier = modifier.fillMaxWidth(),
         containerColor = cardBg,
@@ -604,32 +624,38 @@ private fun OverviewDolbyCard(
             DolbySpatialIllustration(
                 isActive = isDolbyActive,
                 isBroken = isBroken,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(44.dp),
             )
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.dolby_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = cs.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val subtitle = when {
-                    isBroken -> stringResource(R.string.dax_overview_broken_hint)
-                    isAbsent -> stringResource(R.string.dax_overview_absent_hint)
-                    !dax.dolbyProcessingEnabled -> stringResource(R.string.overview_dolby_paused_hint)
-                    activeProfileName.isNotBlank() -> localizedDolbyProfileName(activeProfileName)
-                    else -> stringResource(R.string.overview_dolby_ready_hint)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.dolby_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusBadge(
+                        text = badgeText,
+                        tone = badgeTone,
+                        showDot = badgeDot,
+                    )
                 }
+
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isBroken) ext.statusError else ext.secondaryText,
-                    maxLines = 1,
+                    maxLines = if (isBroken || isAbsent) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -640,55 +666,12 @@ private fun OverviewDolbyCard(
                     enabled = !dax.isTogglingDolby && !isBroken,
                     onCheckedChange = { next -> dax.toggleDolbyProcessing(next) },
                 )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val (badgeText, badgeTone, badgeDot) = when {
-                isBroken -> Triple(stringResource(R.string.dax_health_broken), BadgeTone.ERROR, true)
-                isDegraded -> Triple(stringResource(R.string.dax_health_degraded), BadgeTone.WARNING, true)
-                isAbsent -> Triple(stringResource(R.string.dax_health_absent), BadgeTone.NEUTRAL, false)
-                !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), BadgeTone.INFO, false)
-                dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), BadgeTone.WARNING, true)
-                else -> Triple(stringResource(R.string.overview_dolby_active_pill), BadgeTone.SUCCESS, true)
-            }
-            StatusBadge(
-                text = badgeText,
-                tone = badgeTone,
-                showDot = badgeDot,
-            )
-
-            val studioInteraction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = {
-                    haptics.click()
-                    onOpenDolbyStudio()
-                },
-                interactionSource = studioInteraction,
-                shape = CircleShape,
-                color = cs.surfaceContainerHigh,
-                border = BorderStroke(1.dp, ext.cardBorder),
-                modifier = Modifier.expressivePressScale(studioInteraction, pressedScale = 0.96f),
-            ) {
-                Text(
-                    text = if (isBroken || isAbsent) {
-                        stringResource(R.string.nav_diagnostics)
-                    } else {
-                        stringResource(R.string.nav_dolby)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = cs.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            } else {
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = if (isBroken) ext.statusError else ext.secondaryText,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
