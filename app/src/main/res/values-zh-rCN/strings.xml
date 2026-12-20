@@ -10,7 +10,6 @@
     <string name="nav_overview">概览</string>
     <string name="nav_sound">音效</string>
     <string name="nav_dolby">杜比</string>
-    <string name="nav_tuning">调音</string>
     <string name="nav_diagnostics">诊断</string>
     <string name="nav_recovery">备份</string>
     <string name="nav_settings">设置</string>
@@ -24,14 +23,10 @@
     <string name="action_copy_json">复制 JSON</string>
     <string name="action_customize">自定义</string>
     <string name="action_delete">删除</string>
-    <string name="action_disable_module">禁用</string>
     <string name="action_discard">放弃</string>
     <string name="action_expand">展开</string>
     <string name="action_export">导出</string>
-    <string name="action_hide_diff">隐藏差异</string>
-    <string name="action_hide_graph">隐藏图表</string>
     <string name="action_import">导入</string>
-    <string name="action_live_diff">预览差异</string>
     <string name="action_paste">粘贴</string>
     <string name="action_rescan">重新扫描</string>
     <string name="action_reset">重置</string>
@@ -39,9 +34,6 @@
     <string name="action_review_apply">检查并应用</string>
     <string name="action_save">保存</string>
     <string name="action_save_file">保存文件</string>
-    <string name="action_show_dr_graph">动态范围</string>
-    <string name="action_show_hpf_graph">HPF 曲线</string>
-    <string name="action_show_volume_curve">音量曲线</string>
 
     <!-- Splash Screen -->
     <string name="splash_step_root">正在检查 Root 权限…</string>
@@ -60,22 +52,9 @@
     <!-- Overview Screen -->
     <string name="overview_scanning_device">正在扫描音频通路…</string>
     <string name="overview_watchdog_title">防卡米保护已触发</string>
-    <string name="overview_conflicts_title">检测到冲突的音频模块（%1$d）</string>
-    <string name="overview_conflicts_desc">旧版 NLSound、独立版 DaxTune 或其他音频模块可能与统一的 nlsound_engine 覆盖层冲突。建议禁用以保证稳定运行。</string>
-    <string name="overview_active_tweaks_label">已启用项</string>
-    <string name="overview_discovered_configs_label">音频配置</string>
-    <string name="overview_alsa_controls_label">ALSA 控件</string>
     <string name="overview_btn_tune_system">调节音效</string>
-    <string name="overview_open_dolby_studio">打开工作室</string>
-    <string name="overview_hw_codec_title">编解码器 / DAC</string>
-    <string name="overview_hw_amp_title">SmartPA 功放</string>
     <string name="overview_hw_integrated">SoC 集成</string>
-    <string name="overview_hw_not_detected">未检测到</string>
-    <string name="overview_config_distribution">已发现音频配置分布</string>
-    <string name="overview_backup_summary">原厂备份 %1$d · 历史记录 %2$d</string>
     <string name="overview_usb_mic_hint">连接无麦 USB DAC 时强制使用手机内置麦克风</string>
-    <string name="overview_presets_title">快捷系统预设</string>
-    <string name="overview_presets_subtitle">根据真实硬件动态适配配置，应用前可完整预览差异</string>
     <string name="action_close">关闭</string>
     <string name="overview_customize_title">自定义概览卡片</string>
     <string name="overview_customize_subtitle">选择要在主界面显示的实时信息与交互卡片</string>
@@ -84,7 +63,6 @@
     <string name="overview_customize_active_header">已显示（%1$d）</string>
     <string name="overview_customize_empty_active">暂无卡片 — 可从下方列表添加。</string>
     <string name="overview_customize_available_header">可添加的卡片</string>
-    <string name="overview_card_dolby_title">Dolby Atmos</string>
     <string name="overview_card_dolby_desc">实时开关、当前配置与快捷进入 DAX3 工作室</string>
     <string name="overview_card_safety_mic_title">安全防护与 USB 麦克风</string>
     <string name="overview_card_safety_mic_desc">SHA-256 备份库状态及一键切换 USB DAC 麦克风修复</string>
@@ -104,8 +82,6 @@
     <string name="overview_hw_configs_label">音频配置</string>
     <string name="overview_card_tinymix_title">ALSA Tinymix 校验</string>
     <string name="overview_card_tinymix_desc">环形仪表实时展示混音器寄存器匹配度（正常 / 不匹配）</string>
-    <string name="overview_card_actions_title">快捷操作</string>
-    <string name="overview_card_actions_desc">热重启 Audio HAL、完整性检查及快速跳转各功能页</string>
     <string name="integrity_bar_compact_ota">请基于新 ROM 重建备份</string>
     <string name="integrity_bar_compact_culprit">%1$s · 异常 %2$d 项</string>
     <string name="integrity_bar_compact_counts">发现 %1$d 项异常 · 点击查看</string>
@@ -130,10 +106,6 @@
     <string name="pipeline_out_hdmi">HDMI</string>
     <string name="pipeline_out_earpiece">听筒</string>
     <string name="pipeline_out_other">音频输出</string>
-    <string name="chart_cfg_mixer">Mixer XML</string>
-    <string name="chart_cfg_policy">Policy XML</string>
-    <string name="chart_cfg_effects">音效配置</string>
-    <string name="chart_cfg_firmware">ACDB / 固件</string>
     <string name="chart_volume_curve_title">音量步进线性度</string>
     <string name="chart_legend_stock_only">原厂曲线</string>
     <string name="chart_legend_stock_vs_patched">原厂（虚线）与 NLSound</string>
@@ -143,46 +115,17 @@
     <string name="chart_drc_stock_hint">原厂 DRC 已启用 — 高音量下峰值会被压缩</string>
 
     <!-- Tuning Screen & System Tweaks -->
-    <string name="tuning_tab_system">系统音效</string>
-    <string name="tuning_tab_dolby">Dolby Atmos</string>
     <string name="tuning_pending_title">未保存更改：%1$d 项</string>
     <string name="tuning_plan_calculating">正在计算补丁方案…</string>
     <string name="tuning_pending_plan_meta">文件 %1$d · 属性 %2$d · ALSA %3$d</string>
-    <string name="tuning_diff_props_alsa_only">仅修改了系统属性或 ALSA 控件（未改动 XML 文件）。</string>
-    <string name="tuning_quick_presets">精选方案</string>
-    <string name="tuning_section_gain">增益与音量</string>
-    <string name="tuning_section_gain_sub">数字 RX/TX 增益与音量步进曲线</string>
-    <string name="tuning_section_format">PCM 信号格式</string>
-    <string name="tuning_section_format_sub">输出位深、采样率与动态余量</string>
-    <string name="tuning_section_drc_power">DRC、限幅器与 HAL 功耗</string>
-    <string name="tuning_section_drc_power_sub">硬件 DRC、安全音量、PAL 电量降频与 Hi-Fi Offload</string>
-    <string name="tuning_section_hardware">编解码器、DAC 与 ALSA 硬件</string>
-    <string name="tuning_section_hardware_sub">4 Hz 高通滤波、Hi-Fi 模拟供电、实时 tinymix 与固件隐藏标志</string>
-    <string name="tuning_section_resampler_io">重采样器、蓝牙与 USB</string>
-    <string name="tuning_section_resampler_io_sub">AudioFlinger PSD 高精度重采样、蓝牙 A2DP 与 USB DAC 麦克风</string>
-    <string name="tuning_section_dsp_acdb">音效与直通通路（DSP）</string>
-    <string name="tuning_section_dsp_acdb_sub">空间音频、OEM 音效、AAudio MMAP、Direct PCM 与全局绕过</string>
-    <string name="tuning_section_acdb">ACDB 声学校准</string>
-    <string name="tuning_section_acdb_sub">高通声学校准数据库模式与 GitHub 预制补丁包</string>
-    <string name="tuning_expand_all">全部展开</string>
-    <string name="tuning_collapse_all">全部收起</string>
     <string name="tuning_cat_active_count">已启 %1$d</string>
-    <string name="tuning_cat_done_rom">系统已配</string>
-    <string name="tuning_cat_items_count">共 %1$d 项</string>
     <string name="tuning_unavailable_count">当前硬件不支持（%1$d）</string>
     <string name="tuning_unavailable_reason">动态扫描未在此设备中找到所需的配置文件或内核节点。</string>
 
-    <string name="preset_stock">原厂</string>
-    <string name="preset_basic">均衡</string>
-    <string name="preset_no_dsp">纯净（无 DSP）</string>
-    <string name="preset_higher_vol">高增益</string>
-    <string name="preset_bt_direct">蓝牙 + 直通</string>
 
     <string name="tweak_rx_gain_title">输出数字增益（RX）</string>
     <string name="tweak_rx_gain_dynamic_meta">原厂：%1$d · 硬件范围：%2$d–%3$d</string>
-    <string name="tweak_safe_cap_hint">安全上限 %1$d（开启专家模式可解锁完整范围）</string>
     <string name="tweak_mic_gain_title">麦克风增益（TX）</string>
-    <string name="tweak_mic_gain_dynamic_meta">原厂：%1$d · 硬件范围：%2$d–%3$d</string>
     <string name="tweak_volume_steps_title">媒体音量步进数</string>
     <string name="tweak_volume_steps_stock_meta">原厂步进：%1$d 级</string>
     <string name="tweak_volume_steps_selected">%1$d 级</string>
@@ -227,7 +170,6 @@
     <string name="tweak_dolby_bypass_badge">AAudio 流将绕过杜比</string>
     <string name="tweak_dolby_risk_badge">风险：可能干扰 Dolby Atmos</string>
     <string name="tweak_effects_policy_title">系统音效策略</string>
-    <string name="tweak_effects_policy_desc">控制 audio_effects.xml 中 OEM 与 Android 后处理库的加载策略。</string>
     <string name="effects_partial">精简 OEM DSP</string>
     <string name="effects_disable_all">全部绕过</string>
     <string name="effects_disable_dolby_note">注意：完全绕过所有音效将在关闭前停用系统 Dolby Atmos。</string>
@@ -242,15 +184,12 @@
     <!-- Dolby Atmos (DaxTune Integrated Studio) -->
     <string name="dolby_title">Dolby Atmos</string>
     <string name="dax_status_probing">正在探测 Dolby DAX3 音频栈…</string>
-    <string name="dax_status_synced">已同步</string>
     <string name="dax_pending_edits">待保存 %1$d</string>
     <string name="dax_autosaving">保存中…</string>
     <string name="dax_unavailable_title">未检测到 Dolby Atmos DAX3</string>
     <string name="dax_unavailable_body">当前系统未找到有效的 dax-default.xml、libswdap 库或 Dolby AudioEffect 服务。系统音效调节功能仍可完整使用。</string>
-    <string name="dax_warn_effects_disabled">系统音效中已开启「完全绕过所有音效」，这将导致 Dolby Atmos 处理被静音跳过。</string>
     <string name="dax_overview_broken_hint">检测到杜比音频栈异常 — 点击查看诊断</string>
     <string name="dax_overview_absent_hint">系统未加载杜比 — 点击查看详细报告</string>
-    <string name="dax_open_diagnostics">诊断</string>
     <string name="dax_health_ok">正常</string>
     <string name="dax_health_bypassed">已绕过（关）</string>
     <string name="dax_health_degraded">注意</string>
@@ -293,14 +232,9 @@
     <string name="dax_issue_ext_mod_body">其他 Magisk/KSU 模块在 nlsound_engine 之上覆盖了 dax-default.xml。请在「概览」页禁用冲突模块。</string>
     <string name="dax_issue_bypassed_title">杜比音效开关当前处于关闭状态</string>
     <string name="dax_issue_bypassed_body">杜比音频栈健康且已加载，但处于绕过（Bypass）模式。打开主开关即可恢复处理。</string>
-    <string name="dax_source_label">配置来源</string>
-    <string name="dax_xml_path_label">生效 XML</string>
-    <string name="dax_subtab_remote">控制台</string>
     <string name="dax_subtab_dsp">DSP 调音</string>
     <string name="dax_subtab_presets">预设</string>
-    <string name="dax_endpoint_speaker">扬声器</string>
     <string name="dax_endpoint_headphone">耳机</string>
-    <string name="dax_route_speaker">扬声器</string>
     <string name="dax_route_wired">有线耳机</string>
     <string name="dax_route_usb">USB 音频</string>
     <string name="dax_route_bt_a2dp">蓝牙 A2DP</string>
@@ -322,12 +256,10 @@
     <string name="dax_qt_surround">环绕</string>
     <string name="dax_qt_dialogue">人声</string>
     <string name="dax_qt_leveler">音量平衡</string>
-    <string name="dax_base_layer_title">基础 XML 层</string>
     <string name="dax_base_active">当前生效</string>
     <string name="dax_base_oem">OEM 原厂</string>
     <string name="dax_commit_manual_btn">保存杜比（%1$d）</string>
     <string name="dax_committed_banner">Dolby Atmos 配置已写入 nlsound_engine</string>
-    <string name="dax_manual_commit_done">Dolby Atmos 更改已保存</string>
     <string name="dax_action_panic_restore">撤销实时改动</string>
     <string name="dax_panic_done">已将实时杜比参数恢复至基础 XML</string>
     <string name="dax_first_persist_title">持久化保存 Dolby Atmos 覆盖层？</string>
@@ -335,43 +267,19 @@
     <string name="dax_first_persist_done">已在 nlsound_engine 中激活 Dolby Atmos 覆盖层</string>
 
     <!-- Dolby DSP Categories -->
-    <string name="dax_cat_eq">20 段 GEQ</string>
-    <string name="dax_cat_peq">参数均衡器</string>
     <string name="dax_cat_optimizer">音频优化器</string>
     <string name="dax_cat_ieq">智能均衡 IEQ</string>
-    <string name="dax_cat_bass">低音与环绕</string>
-    <string name="dax_cat_dynamics">动态与 MI</string>
     <string name="dax_cat_regulator">扬声器保护</string>
-    <string name="dax_cat_props">ELF 属性</string>
     <string name="dax_chart_selected_band">选中频段</string>
-    <string name="dax_link_lr_channels">联动 L / R 声道</string>
-    <string name="dax_section_vb_advanced">虚拟低音谐波</string>
-    <string name="dax_section_mbdrc">低音多段压缩（MBDRC）</string>
-    <string name="dax_section_virtualizer">环绕虚拟器</string>
-    <string name="dax_section_mi">媒体智能（MI）</string>
-    <string name="dax_section_sibilance">齿音抑制</string>
-    <string name="dax_regulator_warning">硬件风险（专家模式）：扬声器保护器可防止微型扬声器过热及振膜过载。调高阈值时请务必谨慎。</string>
 
     <!-- Dolby Complex EQ (77-bin QMF) -->
     <string name="dax_ceq_unavailable">当前调音块不支持 Complex EQ（77 段 QMF）。</string>
-    <string name="dax_ceq_mode_parametric">10 段 PEQ</string>
-    <string name="dax_ceq_mode_draw">手绘曲线</string>
-    <string name="dax_ceq_phase_chip">相位与延迟</string>
-    <string name="dax_ceq_dsp_phase_title">QMF 相位与对齐</string>
-    <string name="dax_ceq_phase_minimum">最小相位</string>
-    <string name="dax_ceq_phase_linear">线性相位</string>
-    <string name="dax_ceq_base_oem">叠加原厂</string>
-    <string name="dax_ceq_base_flat">平直 0 dB</string>
     <string name="dax_ceq_preamp">前置增益</string>
     <string name="dax_ceq_auto">自动</string>
     <string name="dax_ceq_delay_lr">L/R 延迟</string>
-    <string name="dax_ceq_frequency">频率</string>
     <string name="dax_ceq_gain">增益</string>
     <string name="dax_ceq_q_factor">Q 值</string>
     <string name="dax_ceq_draw_smooth">平滑</string>
-    <string name="dax_ceq_draw_clear">归零</string>
-    <string name="dax_ceq_autoeq_title">导入 AutoEQ / EqualizerAPO</string>
-    <string name="dax_ceq_autoeq_apply">应用 %1$d 个滤波器</string>
 
     <!-- Dolby ELF Props -->
     <string name="dax_props_title">ELF 验证的杜比属性</string>
@@ -414,14 +322,12 @@
     <string name="dax_preset_invalid_json">无效的杜比预设 JSON</string>
     <string name="dax_preset_incompatible">预设格式版本与当前应用不兼容。</string>
     <string name="dax_preset_params_count">共 %1$d 个参数</string>
-    <string name="dax_preset_compat_warn">创建于 %1$s（%2$s）。参数将无损映射至您设备上对应的 XML 节点。</string>
 
     <!-- Diagnostics Screen -->
     <string name="diag_tab_overview">通路概览</string>
     <string name="diag_tab_raw_dump">原始日志</string>
     <string name="diag_live_telemetry">实时音频遥测</string>
     <string name="diag_device_identity_title">设备与硬件信息</string>
-    <string name="diag_device_identity_subtitle">机型名称、硬件代号（SKU）、平台与音频芯片</string>
     <string name="diag_device_name">设备</string>
     <string name="diag_device_sku">型号代号（SKU）</string>
     <string name="diag_device_platform">平台</string>
@@ -430,7 +336,6 @@
     <string name="diag_export_pack">导出诊断包</string>
     <string name="diag_restart_audio">重启音频服务</string>
     <string name="diag_af_title">AudioFlinger 与配置核对</string>
-    <string name="diag_af_subtitle">实时 HAL 输出线程与 NLSound 配置对比</string>
     <string name="diag_af_unavailable">AudioFlinger 信息不可用或当前无活跃输出线程。</string>
     <string name="diag_af_hal_rate">HAL 采样率</string>
     <string name="diag_af_hal_format">HAL 格式</string>
@@ -445,20 +350,17 @@
     <string name="diag_active_effects_title">活跃 AudioEffects（%1$d/%2$d）</string>
     <string name="diag_streams_title">ALSA / USB 音频流</string>
     <string name="diag_streams_empty">未检测到活跃的 ALSA PCM 播放流。</string>
-    <string name="diag_bt_title">蓝牙 A2DP</string>
     <string name="diag_bt_disconnected">未连接蓝牙音频设备。</string>
     <string name="diag_bt_codec">编解码器</string>
     <string name="diag_bt_rate">采样率</string>
     <string name="diag_bt_bits">位深</string>
     <string name="diag_tinymix_title">ALSA tinymix 校验</string>
-    <string name="diag_tinymix_subtitle">声卡 #%1$s 实时寄存器状态</string>
     <string name="diag_tinymix_ok">正常</string>
     <string name="diag_tinymix_mismatch">不一致</string>
     <string name="diag_tinymix_absent">缺失</string>
     <string name="diag_tinymix_empty">当前配置未生成活跃的 tinymix 规则。</string>
     <string name="diag_filter_all">全部（%1$d）</string>
     <string name="diag_dolby_title">Dolby Atmos 与 param.tee</string>
-    <string name="diag_dolby_subtitle">DAX3 实时服务状态与 DSP 参数抓取</string>
     <string name="diag_dolby_version">DAX 版本</string>
     <string name="diag_dolby_hal">HAL 服务</string>
     <string name="diag_dolby_source">XML 层级</string>
@@ -469,7 +371,6 @@
     <string name="diag_tee_running">正在抓取 param.tee…</string>
     <string name="diag_tee_params_found">已读取 DSP 参数：%1$d 项</string>
     <string name="diag_tee_show_raw">原始行</string>
-    <string name="diag_source_af">AudioFlinger</string>
     <string name="diag_source_tinymix">tinymix</string>
     <string name="diag_source_dolby_xml">Dolby XML</string>
     <string name="diag_search_hint">搜索日志内容…</string>
@@ -478,7 +379,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_theme_studio_title">主题工作室</string>
-    <string name="settings_theme_studio_subtitle">选择界面视觉风格与配色方案</string>
     <string name="theme_preset_midnight_coral">午夜珊瑚</string>
     <string name="theme_preset_midnight_coral_sub">标志珊瑚红</string>
     <string name="theme_preset_monet">莫奈取色</string>
@@ -492,21 +392,14 @@
     <string name="theme_preset_velvet_rose">丝绒玫瑰</string>
     <string name="theme_preset_velvet_rose_sub">莓果律动</string>
     <string name="settings_appearance_title">显示与反馈</string>
-    <string name="settings_appearance_subtitle">Material 3 Expressive 主题、配色与刷新率</string>
-    <string name="settings_theme_label">外观主题</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
     <string name="settings_theme_oled">纯黑 OLED</string>
-    <string name="settings_monet_title">动态取色（Monet）</string>
-    <string name="settings_monet_desc">跟随系统壁纸调整配色；关闭后使用标志性的午夜珊瑚主题。</string>
     <string name="settings_language_label">应用语言</string>
-    <string name="settings_about_subtitle">NLSound 音频模块的原生进化，集成备份库与 Dolby Atmos 工作室</string>
     <string name="settings_haptics_title">触感反馈</string>
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>
     <string name="settings_safety_title">安全与高级功能</string>
-    <string name="settings_safety_subtitle">系统音效与 Dolby Atmos 全局共用</string>
-    <string name="settings_safety_subtitle_no_dolby">系统音效的高级选项与安全限制</string>
     <string name="settings_expert_title">专家模式</string>
     <string name="settings_expert_desc">解锁 RX/TX 增益安全上限、杜比扬声器保护器、原始 XML 视图及 ELF 属性编辑。</string>
     <string name="settings_expert_desc_no_dolby">解锁 RX/TX 增益安全上限与扩展诊断视图。</string>
@@ -514,7 +407,6 @@
     <string name="settings_expert_dialog_body">专家模式会解除 RX/TX 数字增益软件保护上限，并开放杜比扬声器保护阈值。过高数值可能导致削波失真或损坏扬声器。</string>
     <string name="settings_expert_enable">解锁专家模式</string>
     <string name="settings_dolby_title">Dolby Atmos 引擎</string>
-    <string name="settings_dolby_subtitle">实时预览、自动保存和自动切换音频路由</string>
     <string name="settings_dax_live_preview">实时生效预览</string>
     <string name="settings_dax_live_preview_desc">拖动滑块时即时将改动发送到 Dolby AudioEffect。</string>
     <string name="settings_dax_auto_persist">自动保存至 nlsound_engine</string>
@@ -530,13 +422,8 @@
     <string name="settings_more_title">恢复与关于</string>
 
     <!-- Recovery Center & History -->
-    <string name="recovery_center_title">恢复中心</string>
-    <string name="recovery_center_subtitle">SHA-256 原厂备份、变更日志与一键还原出厂</string>
-    <string name="recovery_backups_title">受保护的备份</string>
     <string name="recovery_backup_path">存储目录</string>
-    <string name="recovery_stock_files">已保存原厂文件</string>
     <string name="recovery_snapshots_count">应用前快照数</string>
-    <string name="recovery_dolby_golden">杜比 OEM 原厂黄金备份</string>
     <string name="recovery_reset_section_title">维护、重置与重启</string>
     <string name="recovery_reset_section_desc">应用更新后可一键从零重建所有已启用优化（仅需重启一次），也可单独还原 Dolby Atmos 或彻底恢复系统出厂状态。</string>
     <string name="recovery_reapply_all_title">从零重新构建并应用所有优化？</string>
@@ -551,10 +438,7 @@
     <string name="recovery_reboot_title">重启设备？</string>
     <string name="recovery_reboot_confirm">立即重启系统以使 Magisk/KernelSU 重新挂载音频覆盖层。</string>
     <string name="recovery_reboot_action">立即重启</string>
-    <string name="recovery_history_title">变更历史记录</string>
-    <string name="recovery_history_subtitle">共 %1$d 条记录（点击任意条目可查看 diff 差异）</string>
     <string name="recovery_history_empty">暂无变更记录。</string>
-    <string name="recovery_tx_counts">文件 %1$d · 属性 %2$d · 运行时 %3$d</string>
     <string name="recovery_undo_tx_title">撤销此变更？</string>
     <string name="recovery_undo_tx_confirm">将配置回滚至「%1$s」之前的状态。</string>
     <string name="recovery_undo_tx_action">撤销</string>
@@ -563,15 +447,12 @@
     <string name="recovery_restore_tx_action">恢复状态</string>
     <string name="tx_trigger_manual">手动</string>
     <string name="tx_trigger_preset">预设</string>
-    <string name="tx_trigger_import">导入</string>
     <string name="tx_trigger_rollback">回滚</string>
     <string name="tx_trigger_stock">还原原厂</string>
     <string name="tx_trigger_usb_tile">USB 麦克风磁贴</string>
-    <string name="tx_trigger_dolby">Dolby Atmos</string>
 
     <!-- Plan Review & Backup Confirmation Sheets -->
     <string name="plan_review_title">核对更改</string>
-    <string name="plan_review_summary">文件 %1$d · 属性 %2$d · 运行时 %3$d</string>
     <string name="plan_summary_files">文件 %1$d</string>
     <string name="plan_summary_props">属性 %1$d</string>
     <string name="plan_summary_alsa">ALSA/sysfs %1$d</string>
@@ -580,16 +461,10 @@
     <string name="plan_reboot_needed">建议重启</string>
     <string name="plan_section_props">系统属性（%1$d）</string>
     <string name="prop_truth_scanning">正在检测参数…</string>
-    <string name="plan_prop_default_value">默认：%1$s</string>
     <string name="plan_prop_module_override">模块：%1$s</string>
-    <string name="plan_props_skipped_both">已隐藏：%1$d 项未启用 · %2$d 项已生效</string>
     <string name="plan_props_skipped_inactive">已隐藏未启用：%1$d</string>
-    <string name="plan_props_skipped_default">系统已生效：%1$d</string>
-    <string name="plan_prop_status_inactive">未启用</string>
-    <string name="plan_prop_status_already_set">已生效</string>
     <string name="plan_prop_origin_default">默认</string>
     <string name="prop_group_volume_steps">音量步进</string>
-    <string name="prop_group_bit_depth">位深</string>
     <string name="prop_group_limiters_drc">限幅与动态压缩</string>
     <string name="prop_group_safe_vol_aac">安全音量与 AAC</string>
     <string name="prop_group_resampler">音频引擎</string>
@@ -603,15 +478,11 @@
     <string name="plan_section_packages">软件包（%1$d）</string>
     <string name="plan_hot_restart_title">热重启 Audio HAL</string>
     <string name="plan_hot_restart_desc">应用后立即重启 audioserver，无需重启手机即可生效。</string>
-    <string name="backup_confirm_title">SHA-256 校验备份</string>
-    <string name="backup_confirm_body">在修改前，NLSound 将对 %1$d 个原始系统文件进行 SHA-256 校验并备份至内部存储。</string>
-    <string name="backup_confirm_action">备份并应用</string>
 
     <!-- About Screen -->
     <string name="about_title">关于 NLSound</string>
     <string name="about_tagline">开源 Root 音频模块 NLSound 的原生 Android 重生之作：硬件自适应实时音频调优、解除 DSP 限幅器、Dolby Atmos DAX3 工作室与安全回滚，告别刷写 ZIP。</string>
     <string name="about_lineage_section">从模块到应用</string>
-    <string name="about_lineage_subtitle">传承自开源项目 NLSound</string>
     <string name="about_lineage_desc">作为 Briclyaz 为 Magisk、KernelSU 与 APatch 打造的 NLSound 系统音频模块的现代演进版本，本应用不再依赖静态 ZIP 或 Recovery 菜单，而是直接探测设备编解码器与功放硬件，以透明差异预览和原文件保护完成调优。</string>
     <string name="about_lineage_point_1">解除出厂软件与 DSP 限幅器，解锁低至 4 Hz 超低频响应，精细调节编解码器与 SmartPA 硬件寄存器。</string>
     <string name="about_lineage_point_2">媒体音量步进扩展至最高 100 级，独立微调扬声器与有线耳机前置增益及麦克风（DEC）灵敏度。</string>
@@ -619,7 +490,6 @@
     <string name="about_open_module_github">原版 NLSound 模块</string>
     <string name="about_open_app_github">应用 GitHub</string>
     <string name="about_daxtune_section">Dolby Atmos 引擎（DaxTune）</string>
-    <string name="about_daxtune_license">经作者授权基于 GNU GPL-3.0 协议集成</string>
     <string name="about_daxtune_desc">NLSound 2.0 完整集成了合作开发者 pohorg43 的 DaxTune 引擎，包含 Dolby Atmos DAX3 DSP、77 段混合 QMF 参数均衡器、无损 XML 补丁、ELF 属性验证器与实时 AudioEffect 传输层。</string>
     <string name="about_open_daxtune_github">在 GitHub 打开 DaxTune</string>
     <string name="about_links_title">源码与社区</string>
@@ -628,12 +498,9 @@
     <string name="tile_usb_mic_label">USB DAC 麦克风</string>
     <string name="tile_usb_mic_phone">手机麦克风</string>
     <string name="tile_usb_mic_headset">USB 麦克风</string>
-    <string name="tile_dolby_label">Dolby Atmos</string>
-    <string name="tile_dolby_bypassed">已绕过（关）</string>
     <string name="tile_dolby_unavailable">不可用</string>
 
     <!-- Snackbar / Status Messages -->
-    <string name="msg_preset_staged">预设已载入草稿 — 请核对差异后应用</string>
     <string name="msg_applied_success">更改已成功应用</string>
     <string name="msg_applied_reboot_recommended">更改已应用 — 建议重启设备以完全生效</string>
     <string name="msg_reapply_done_reboot">所有优化已基于原厂备份重新构建，请重启一次设备以生效</string>
@@ -651,8 +518,6 @@
     <string name="msg_profile_invalid">无法解析系统配置 JSON</string>
 
     <!-- Live Per-Tweak Compliance Audit -->
-    <string name="compliance_summary_title">系统实时审计</string>
-    <string name="compliance_summary_counts">已完成：%1$d · 部分：%2$d · 建议安装：%3$d</string>
     <string name="compliance_action_reset_stock">重置为原厂</string>
     <string name="compliance_badge_done_rom">系统已内置完成</string>
     <string name="compliance_badge_done_nlsound">已生效（NLSound）</string>
@@ -660,7 +525,6 @@
     <string name="compliance_progress_label">已满足 %1$d / %2$d（%3$d%%）</string>
     <string name="compliance_recommended_single">未应用 · 建议安装</string>
     <string name="compliance_recommended_multi">未应用 · 0 / %1$d 项参数</string>
-    <string name="compliance_stock_format_summary">系统原厂支持：%1$s · 最高 %2$s</string>
 
     <!-- Integrity Guard & Self-Healing -->
     <string name="tx_trigger_integrity_repair">完整性修复</string>
@@ -677,13 +541,6 @@
     <string name="integrity_banner_title_aml">检测到 AML（Audio Modification Library）</string>
     <string name="integrity_banner_title_ota">检测到系统固件更新（OTA）</string>
     <string name="integrity_banner_title_legacy">旧版音频模块冲突</string>
-    <string name="integrity_banner_desc_tampered">检测到外部模块改动了 NLSound 的文件或系统属性。</string>
-    <string name="integrity_banner_desc_culprit">模块 %1$s 影响了 %2$d 项受管配置。点击查看详情或恢复 NLSound。</string>
-    <string name="integrity_banner_desc_generic">受影响：%1$d 个文件，%2$d 个属性。点击检查或一键修复。</string>
-    <string name="integrity_banner_desc_aml">AML 为 nlsound_engine 添加了 skip_mount 并合并了覆盖层。您可以恢复直管或忽略当前状态。</string>
-    <string name="integrity_banner_desc_ota">系统固件已更新。请更新原厂基线并基于新固件重新构建 NLSound 补丁。</string>
-    <string name="integrity_action_details">查看详情</string>
-    <string name="integrity_action_repair_short">修复</string>
     <string name="integrity_action_rebase_short">重建</string>
     <string name="integrity_action_repair_now">恢复 NLSound</string>
     <string name="integrity_action_rebase_ota">更新原厂基线并重建</string>
@@ -716,13 +573,8 @@
     <string name="integrity_badge_ota">OTA</string>
     <string name="integrity_badge_legacy">旧版</string>
     <string name="integrity_badge_tampered">告警</string>
-    <string name="integrity_card_title">完整性守护</string>
-    <string name="integrity_status_ok">正常</string>
-    <string name="integrity_status_idle">原厂（待命）</string>
-    <string name="integrity_status_pending_reboot">等待重启</string>
     <string name="integrity_active_issues_label">活跃异常</string>
     <string name="integrity_ignored_count_label">已忽略项</string>
-    <string name="integrity_force_priority_label">开机强制优先</string>
     <string name="integrity_msg_healthy">全部 NLSound 文件与属性均符合基准</string>
     <string name="integrity_msg_issues_found">检测到配置被干预 — 请打开「查看详情」进行修复</string>
     <string name="integrity_msg_repaired_ok">NLSound 配置已成功恢复</string>
@@ -731,7 +583,6 @@
     <string name="integrity_msg_ignored">当前状态已加入忽略列表（再次变动时会重新提醒）</string>
     <string name="integrity_msg_ignores_cleared">已清除所有忽略的完整性记录</string>
     <string name="diag_other_audio_mods_title">其他音频模块</string>
-    <string name="diag_other_audio_mods_subtitle">当前运行中且与 NLSound 调优无冲突的模块</string>
 
     <!-- M3 Expressive User-Friendly Redesign -->
     <string name="action_back">返回</string>
@@ -815,7 +666,6 @@
     <string name="recovery_stat_none">无</string>
     <string name="recovery_expert_details_title">备份技术详情</string>
     <string name="recovery_timeline_title">还原点时间线</string>
-    <string name="recovery_timeline_subtitle">点击任意节点即可撤销更改或回退到该状态</string>
     <string name="recovery_timeline_show_all">查看全部 (%1$d)</string>
     <string name="recovery_timeline_show_less">收起</string>
     <string name="recovery_show_tech_details">技术详情</string>
@@ -846,11 +696,6 @@
     <string name="plan_action_retry">重试</string>
     <string name="plan_val_on">开启</string>
     <string name="plan_val_off">关闭</string>
-    <string name="plan_reboot_friendly_hint">需要重启设备以使全部更改完整生效</string>
-    <string name="backup_confirm_friendly_title">正在保护原厂音效</string>
-    <string name="backup_confirm_friendly_body">应用更改前，我们将先备份 %1$d 个原厂音频文件，方便您随时一键恢复出厂状态。</string>
-    <string name="backup_confirm_files_toggle">查看即将备份的文件 (%1$d)</string>
-    <string name="backup_confirm_progress_friendly">正在备份第 %1$d / %2$d 项…</string>
     <string name="tweak_inspect_status_active">已在系统中生效</string>
     <string name="tweak_inspect_status_staged">已加入草稿</string>
     <string name="tweak_inspect_status_preview">预览 · 未启用</string>
@@ -887,8 +732,6 @@
     <string name="settings_predictive_back_style">动画风格</string>
     <string name="predictive_back_style_coloros">ColorOS</string>
     <string name="predictive_back_style_material3">Material 3</string>
-    <string name="settings_predictive_back_scrim">背景调暗</string>
-    <string name="settings_predictive_back_scrim_desc">在离开的页面后方显示暗色遮罩。</string>
     <string name="settings_predictive_back_full_screen_swipe">滑动切换标签页</string>
     <string name="settings_predictive_back_full_screen_swipe_desc">在屏幕上左右滑动以切换相邻页面。</string>
     <string name="lang_subtitle_ru">俄语</string>
@@ -905,7 +748,6 @@
     <string name="diag_source_hidden_mount">隐藏挂载</string>
     <string name="about_lineage_title">从 NLSound 模块到应用</string>
     <string name="backup_error_generic">备份失败</string>
-    <string name="error_generic">错误</string>
     <string name="pipeline_verdict_direct_alsa">ALSA 直通</string>
     <string name="pipeline_stage_direct_alsa">ALSA 直通（绕过 AudioFlinger）</string>
     <string name="diag_af_bypassed_direct_alsa">已绕过 AudioFlinger — 当前为 ALSA 直通输出</string>

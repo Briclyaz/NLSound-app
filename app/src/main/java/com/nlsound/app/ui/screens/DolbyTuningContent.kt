@@ -1,9 +1,11 @@
 package com.nlsound.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -78,6 +80,12 @@ fun DolbyTuningContent(
     var subTab by rememberSaveable { mutableStateOf(DolbySubTab.REMOTE) }
     val subTabStates = rememberSaveableStateHolder()
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val haptics = rememberAppHaptics()
+
+    BackHandler(enabled = subTab != DolbySubTab.REMOTE) {
+        haptics.click()
+        subTab = DolbySubTab.REMOTE
+    }
 
     val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
@@ -158,19 +166,6 @@ fun DolbyTuningContent(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // 3 DaxTune subtabs: Пульт | DSP Тюнер | Пресеты
-                ExpressiveConnectedToggleGroup(
-                    options = listOf(
-                        stringResource(R.string.dax_subtab_remote),
-                        stringResource(R.string.dax_subtab_dsp),
-                        stringResource(R.string.dax_subtab_presets),
-                    ),
-                    selectedIndex = subTab.ordinal,
-                    onSelected = { subTab = DolbySubTab.entries[it] },
-                    height = 40.dp,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
-                )
-
                 val motion = MaterialTheme.motionScheme
                 AnimatedContent(
                     targetState = subTab,
@@ -180,9 +175,39 @@ fun DolbyTuningContent(
                 ) { activeSub ->
                     subTabStates.SaveableStateProvider(activeSub.name) {
                         when (activeSub) {
-                            DolbySubTab.REMOTE -> DolbyRemoteSubScreen(dax, health, onOpenSystemTuning)
-                            DolbySubTab.DSP -> DolbyDspSubScreen(dax)
-                            DolbySubTab.PRESETS -> DolbyPresetsSubScreen(dax)
+                            DolbySubTab.REMOTE -> DolbyRemoteSubScreen(
+                                dax = dax,
+                                health = health,
+                                onOpenSystemTuning = onOpenSystemTuning,
+                                onOpenDsp = { subTab = DolbySubTab.DSP },
+                                onOpenPresets = { subTab = DolbySubTab.PRESETS },
+                            )
+                            DolbySubTab.DSP -> Column(modifier = Modifier.fillMaxSize()) {
+                                DolbySubScreenBackBar(
+                                    title = stringResource(R.string.dax_subtab_dsp),
+                                    subtitle = dax.realActiveTuningName.ifBlank { dax.selectedTuningName },
+                                    onBack = {
+                                        haptics.click()
+                                        subTab = DolbySubTab.REMOTE
+                                    },
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    DolbyDspSubScreen(controller = dax)
+                                }
+                            }
+                            DolbySubTab.PRESETS -> Column(modifier = Modifier.fillMaxSize()) {
+                                DolbySubScreenBackBar(
+                                    title = stringResource(R.string.dax_subtab_presets),
+                                    subtitle = dax.env?.activeXmlPath?.substringAfterLast('/').orEmpty(),
+                                    onBack = {
+                                        haptics.click()
+                                        subTab = DolbySubTab.REMOTE
+                                    },
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    DolbyPresetsSubScreen(controller = dax)
+                                }
+                            }
                         }
                     }
                 }
@@ -456,7 +481,7 @@ private fun DolbyIssueRow(issue: DolbyHealthIssue) {
 
 @Composable
 internal fun localizedRouteLabel(kind: AudioRouteKind): String = when (kind) {
-    AudioRouteKind.SPEAKER -> stringResource(R.string.dax_route_speaker)
+    AudioRouteKind.SPEAKER -> stringResource(R.string.pipeline_out_speaker)
     AudioRouteKind.WIRED_HEADPHONES -> stringResource(R.string.dax_route_wired)
     AudioRouteKind.USB_AUDIO -> stringResource(R.string.dax_route_usb)
     AudioRouteKind.BLUETOOTH_A2DP -> stringResource(R.string.dax_route_bt_a2dp)
@@ -472,8 +497,8 @@ internal fun localizedQuickToggleLabel(id: QuickToggleId): String = when (id) {
     QuickToggleId.GEQ -> "GEQ"
     QuickToggleId.PEQ -> "PEQ"
     QuickToggleId.IEQ -> "IEQ"
-    QuickToggleId.OPTIMIZER -> stringResource(R.string.dax_qt_optimizer)
-    QuickToggleId.VIRTUAL_BASS -> stringResource(R.string.dax_qt_virtual_bass)
+    QuickToggleId.OPTIMIZER -> stringResource(R.string.dsp_tuner_audio_optimizer)
+    QuickToggleId.VIRTUAL_BASS -> stringResource(R.string.dsp_vb_title)
     QuickToggleId.SURROUND_DECODER -> stringResource(R.string.dax_qt_surround_decoder)
     QuickToggleId.BASS_MBDRC -> stringResource(R.string.dax_qt_bass_mbdrc)
     QuickToggleId.VOLUME_MODELER -> stringResource(R.string.dax_qt_volume_modeler)
@@ -487,6 +512,8 @@ private fun DolbyRemoteSubScreen(
     dax: DaxTuneStateHolder,
     health: DolbyHealthReport,
     onOpenSystemTuning: () -> Unit,
+    onOpenDsp: () -> Unit,
+    onOpenPresets: () -> Unit,
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -506,7 +533,6 @@ private fun DolbyRemoteSubScreen(
     var warningExpanded by remember(health.severity, health.issues.size) { mutableStateOf(false) }
 
     var showCustomizeToggles by rememberSaveable { mutableStateOf(false) }
-    val panicMsg = stringResource(R.string.dax_panic_done)
     val commitMsg = stringResource(R.string.dax_committed_banner)
 
     Column(
@@ -629,77 +655,18 @@ private fun DolbyRemoteSubScreen(
             onSelectProfile = { profile -> dax.selectProfileAndMatchTuning(profile.id, profile.name) },
         )
 
-        // Customizable Quick Sound Toggles
-        BentoCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.dax_quick_toggles_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { haptics.click(); showCustomizeToggles = true }) {
-                    Text(stringResource(R.string.action_customize))
-                }
-            }
-            if (dax.quickToggleIds.isEmpty()) {
-                Text(stringResource(R.string.dax_quick_toggles_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                dax.quickToggleIds.forEachIndexed { idx, id ->
-                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DaxSwitchRow(
-                        title = localizedQuickToggleLabel(id),
-                        checked = dax.isQuickToggleChecked(id),
-                        onCheckedChange = { dax.setQuickToggleChecked(id, it) },
-                    )
-                }
-            }
-        }
+        DolbyDspEntryCard(onOpenDsp = onOpenDsp)
 
-        // Base Layer (Active/External Mod vs True OEM Stock) & Instant Panic Restore
-        BentoCard(modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.dax_base_layer_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            if (!dax.oemStockXmlRaw.isNullOrBlank()) {
-                ExpressiveConnectedToggleGroup(
-                    options = listOf(stringResource(R.string.dax_base_active), stringResource(R.string.dax_base_oem)),
-                    selectedIndex = if (dax.useOemStockAsBase) 1 else 0,
-                    onSelected = { dax.switchBaseLayer(it == 1) },
-                    height = 40.dp,
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            if (env != null) {
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.dax_source_label),
-                    value = env.externalMod.moduleId.ifBlank { env.externalMod.sourceType.name },
-                    monoValue = true,
-                )
-                Spacer(Modifier.height(4.dp))
-                AdaptiveKeyValueRow(
-                    label = stringResource(R.string.dax_xml_path_label),
-                    value = env.activeXmlPath.substringAfterLast('/'),
-                    monoValue = true,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            ExpressiveActionButtonGroup(
-                items = listOf(
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.dax_action_panic_restore),
-                        style = ExpressiveButtonStyle.OUTLINED_ERROR,
-                        enabled = diffCount > 0,
-                        isDestructive = true,
-                        onClick = { dax.panicRestoreLive(panicMsg) },
-                    ),
-                ),
-                height = 42.dp,
-            )
-        }
+        // Customizable Quick Sound Toggles
+        DolbyQuickTogglesSection(
+            dax = dax,
+            onCustomize = { showCustomizeToggles = true },
+        )
+
+        DolbyPresetsXmlCard(
+            dax = dax,
+            onOpenPresets = onOpenPresets,
+        )
         Spacer(Modifier.height(12.dp))
     }
 

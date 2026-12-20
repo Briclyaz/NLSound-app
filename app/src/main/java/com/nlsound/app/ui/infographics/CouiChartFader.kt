@@ -22,13 +22,6 @@ object CouiChartFaderTokens {
     val VerticalHandleHeight = 26.dp
 }
 
-/** Returns a multiplier which smoothly animates the dot from 0.27w to 0.33w while dragging. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun rememberCouiFaderDotScale(isDragging: Boolean): Float {
-    return rememberCouiFaderDotScaleState(isDragging).value
-}
-
 /** A draw-phase animation handle for editors which must not recompose on every frame. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="dolby_peq_title">PEQ</string>
     <string name="dolby_peq_mode_parametric">Параметрик</string>
     <string name="dolby_peq_mode_draw">Рисование</string>
     <string name="dolby_peq_add_filter">Добавить фильтр</string>

@@ -238,7 +238,7 @@ fun DolbyRouteAndProfileSelector(
                         Text(detectedRouteLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     ExpressiveConnectedToggleGroup(
-                        options = listOf(stringResource(R.string.dax_endpoint_speaker), stringResource(R.string.dax_endpoint_headphone)),
+                        options = listOf(stringResource(R.string.pipeline_out_speaker), stringResource(R.string.dax_endpoint_headphone)),
                         selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
                         onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
                         height = 40.dp,

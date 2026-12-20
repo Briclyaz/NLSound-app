@@ -98,11 +98,8 @@ fun OverviewScreen(
     onOpenDolbyStudio: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenRecoveryCenter: () -> Unit,
-    onOpenSettings: () -> Unit,
     onToggleUsbMic: () -> Unit,
     onOpenIntegritySheet: () -> Unit,
-    onRunIntegrityCheck: () -> Unit,
-    onRestartAudio: () -> Unit,
     onRefreshScan: () -> Unit,
     onSetOverviewCards: (List<OverviewCardId>) -> Unit,
     onResetOverviewCards: () -> Unit,
@@ -429,17 +426,6 @@ fun OverviewScreen(
                                 modifier = itemMod,
                             )
                         }
-
-                        OverviewCardId.QUICK_ACTIONS -> {
-                            OverviewQuickActionsCard(
-                                uiState = uiState,
-                                onRestartAudio = onRestartAudio,
-                                onRunIntegrityCheck = onRunIntegrityCheck,
-                                onOpenDiagnostics = onOpenDiagnostics,
-                                onOpenSettings = onOpenSettings,
-                                modifier = itemMod,
-                            )
-                        }
                     }
                 }
 
@@ -627,7 +613,7 @@ private fun FloatingIntegrityAlertBar(
             ) {
                 Text(
                     text = stringResource(
-                        if (isOta) R.string.integrity_action_rebase_short else R.string.integrity_action_repair_short,
+                        if (isOta) R.string.integrity_action_rebase_short else R.string.dax_health_open_system_tweaks,
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
@@ -650,7 +636,7 @@ private fun FloatingIntegrityAlertBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewDolbyCard(
     dax: DaxTuneStateHolder,
@@ -659,9 +645,9 @@ private fun OverviewDolbyCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalStatusPalette.current
-    val haptics = rememberAppHaptics()
     val activeProfileName = dax.workingDocument?.profiles
         ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
+    val activeTuning = dax.realActiveTuningName
     val isBroken = dolbyHealth.severity == DolbyHealthSeverity.BROKEN
     val isDegraded = dolbyHealth.severity == DolbyHealthSeverity.DEGRADED
     val isAbsent = dolbyHealth.severity == DolbyHealthSeverity.ABSENT && !dax.isDolbyPresentOnDevice
@@ -672,6 +658,31 @@ private fun OverviewDolbyCard(
         isDegraded -> palette.warnContainer
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
+    val titleColor = if (isBroken) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (isBroken) {
+        MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val (pillText, pillFg, pillBg) = when {
+        isBroken -> Triple(stringResource(R.string.dax_health_broken), palette.error, MaterialTheme.colorScheme.surfaceContainerLowest)
+        isDegraded -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, MaterialTheme.colorScheme.surfaceContainerLowest)
+        isAbsent -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHighest)
+        !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
+        dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), palette.warn, palette.warnContainer)
+        else -> Triple(stringResource(R.string.overview_dolby_active_pill), palette.ok, palette.okContainer)
+    }
+
+    val subtitle = when {
+        isBroken -> stringResource(R.string.dax_overview_broken_hint)
+        isAbsent -> stringResource(R.string.dax_overview_absent_hint)
+        !dax.dolbyProcessingEnabled -> stringResource(R.string.overview_dolby_paused_hint)
+        activeProfileName.isNotBlank() -> listOf(localizedDolbyProfileName(activeProfileName), activeTuning)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+        else -> stringResource(R.string.overview_dolby_ready_hint)
+    }
 
     BentoCard(
         modifier = modifier.fillMaxWidth(),
@@ -680,35 +691,40 @@ private fun OverviewDolbyCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DolbySpatialIllustration(
                 isActive = isDolbyActive,
                 isBroken = isBroken,
-                modifier = Modifier.size(62.dp),
+                modifier = Modifier.size(44.dp),
             )
 
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.dolby_title),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                val subtitle = when {
-                    isBroken -> stringResource(R.string.dax_overview_broken_hint)
-                    isAbsent -> stringResource(R.string.dax_overview_absent_hint)
-                    !dax.dolbyProcessingEnabled -> stringResource(R.string.overview_dolby_paused_hint)
-                    activeProfileName.isNotBlank() -> localizedDolbyProfileName(activeProfileName)
-                    else -> stringResource(R.string.overview_dolby_ready_hint)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.dolby_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusPill(text = pillText, color = pillFg, containerColor = pillBg)
                 }
+
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isBroken) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    color = subtitleColor,
+                    maxLines = if (isBroken || isAbsent) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -719,42 +735,12 @@ private fun OverviewDolbyCard(
                     enabled = !dax.isTogglingDolby && !isBroken,
                     onCheckedChange = { next -> dax.toggleDolbyProcessing(next) },
                 )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val (pillText, pillFg, pillBg) = when {
-                isBroken -> Triple(stringResource(R.string.dax_health_broken), palette.error, palette.errorContainer)
-                isDegraded -> Triple(stringResource(R.string.dax_health_degraded), palette.warn, palette.warnContainer)
-                isAbsent -> Triple(stringResource(R.string.dax_health_absent), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceContainerHigh)
-                !dax.dolbyProcessingEnabled -> Triple(stringResource(R.string.dax_health_bypassed), palette.info, palette.infoContainer)
-                dax.currentDiff.entries.isNotEmpty() -> Triple(stringResource(R.string.dax_pending_edits, dax.currentDiff.entries.size), palette.warn, palette.warnContainer)
-                else -> Triple(stringResource(R.string.overview_dolby_active_pill), palette.ok, palette.okContainer)
-            }
-            StatusPill(text = pillText, color = pillFg, containerColor = pillBg)
-
-            FilledTonalButton(
-                onClick = {
-                    haptics.click()
-                    onOpenDolbyStudio()
-                },
-                shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = if (isBroken || isAbsent) stringResource(R.string.dax_open_diagnostics)
-                    else stringResource(R.string.overview_open_dolby_studio),
-                    style = MaterialTheme.typography.labelLarge,
+            } else {
+                Icon(
+                    imageVector = AppIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = if (isBroken) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -1134,63 +1120,6 @@ private fun OverviewTinymixCard(
                 text = stringResource(R.string.diag_tinymix_empty),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun OverviewQuickActionsCard(
-    uiState: AppUiState,
-    onRestartAudio: () -> Unit,
-    onRunIntegrityCheck: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BentoCard(
-        modifier = modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Text(
-            text = stringResource(R.string.overview_card_actions_title),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExpressiveActionButtonGroup(
-                items = listOf(
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.diag_restart_audio),
-                        style = ExpressiveButtonStyle.TONAL,
-                        onClick = onRestartAudio,
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.integrity_action_check_now),
-                        style = ExpressiveButtonStyle.TONAL,
-                        enabled = !uiState.isCheckingIntegrity,
-                        onClick = onRunIntegrityCheck,
-                    ),
-                ),
-                height = 42.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            )
-            ExpressiveActionButtonGroup(
-                items = listOf(
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.nav_diagnostics),
-                        style = ExpressiveButtonStyle.OUTLINED,
-                        onClick = onOpenDiagnostics,
-                    ),
-                    ExpressiveActionItem(
-                        label = stringResource(R.string.nav_settings),
-                        style = ExpressiveButtonStyle.OUTLINED,
-                        onClick = onOpenSettings,
-                    ),
-                ),
-                height = 40.dp,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }

@@ -84,7 +84,6 @@ enum class OverviewCardId(val defaultVisible: Boolean) {
     AUDIOFLINGER_LIVE(false),
     HARDWARE_STACK(false),
     TINYMIX_GAUGE(false),
-    QUICK_ACTIONS(false),
 }
 
 val DEFAULT_OVERVIEW_CARDS: List<OverviewCardId> =

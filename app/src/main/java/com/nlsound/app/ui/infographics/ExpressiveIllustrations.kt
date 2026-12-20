@@ -262,6 +262,7 @@ fun DolbySpatialIllustration(
 
         // Concentric spatial arcs (left & right soundfield)
         val arcRadii = floatArrayOf(r * 0.48f, r * 0.72f, r * 0.94f)
+        val strokeWidthPx = (r * 0.115f).coerceIn(1.5.dp.toPx(), 2.4.dp.toPx())
         arcRadii.forEachIndexed { idx, ar ->
             val a = if (isActive) (0.75f - idx * 0.2f + pulse * 0.15f).coerceIn(0.18f, 0.92f) else 0.28f - idx * 0.06f
             val rect = Rect(cx - ar, cy - ar, cx + ar, cy + ar)
@@ -272,7 +273,7 @@ fun DolbySpatialIllustration(
                 useCenter = false,
                 topLeft = rect.topLeft,
                 size = rect.size,
-                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round),
             )
             drawArc(
                 color = accent.copy(alpha = a),
@@ -281,7 +282,7 @@ fun DolbySpatialIllustration(
                 useCenter = false,
                 topLeft = rect.topLeft,
                 size = rect.size,
-                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round),
             )
         }
 

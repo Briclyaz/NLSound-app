@@ -1184,20 +1184,6 @@ fun ExpressiveWavyLinearProgress(
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun ExpressiveWavyCircularProgress(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
-) {
-    CircularWavyProgressIndicator(
-        modifier = modifier,
-        color = color,
-        trackColor = trackColor,
-    )
-}
-
 /**
  * Material 3 tonal surface card — flat opaque container roles, native ripple, no press-scale or gradient wash.
  */

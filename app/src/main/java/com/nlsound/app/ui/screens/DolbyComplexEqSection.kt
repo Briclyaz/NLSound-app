@@ -199,7 +199,7 @@ fun DolbyComplexEqSection(
     DaxSectionCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             EqualizerCardHeader(
-                title = stringResource(R.string.dolby_peq_title),
+                title = stringResource(R.string.dsp_cat_peq),
                 checked = ceqEnabled,
                 onCheckedChange = { checked ->
                     dax.updateTuningParam(tuningName, "complex-equalizer-enable", checked.toString())
@@ -581,7 +581,7 @@ private fun PeqFilterSliders(
 ) {
     val frequencyRange = ComplexEqEngine.MIN_FREQ_HZ..ComplexEqEngine.MAX_FREQ_HZ
     PeqSliderRow(
-        label = stringResource(R.string.dax_ceq_frequency),
+        label = stringResource(R.string.dsp_bass_enhancer_frequency),
         valueText = formatFrequencyValue(filter.freqHz, decimals = 2),
         value = ln(filter.freqHz.coerceIn(frequencyRange)),
         valueRange = ln(frequencyRange.start)..ln(frequencyRange.endInclusive),

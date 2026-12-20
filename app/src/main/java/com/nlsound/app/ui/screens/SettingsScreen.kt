@@ -10,12 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,18 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nlsound.app.BuildConfig
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.DaxSwitchRow
-import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
-import com.nlsound.app.ui.components.ExpressiveActionItem
-import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
 import com.nlsound.app.ui.components.ExpressiveDropdownOption
 import com.nlsound.app.ui.components.ExpressiveDropdownSelector
@@ -46,7 +43,6 @@ import com.nlsound.app.ui.components.ExpressiveSegmentedItem
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.SegmentedPosition
-import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.ThemeStudioCard
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
@@ -100,10 +96,7 @@ fun SettingsScreen(
             // 1. Unified Theme & Color Studio (live mini-preview + 2x3 palette grid + mode selector)
             item(key = "theme_studio") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_theme_studio_title),
-                        subtitle = stringResource(R.string.settings_theme_studio_subtitle),
-                    )
+                    SectionHeader(title = stringResource(R.string.settings_theme_studio_title))
                     ThemeStudioCard(
                         themeMode = uiState.themeMode,
                         themePreset = uiState.themePreset,
@@ -202,12 +195,7 @@ fun SettingsScreen(
             val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
             item(key = "safety") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_safety_title),
-                        subtitle = stringResource(
-                            if (showDolbySettings) R.string.settings_safety_subtitle else R.string.settings_safety_subtitle_no_dolby,
-                        ),
-                    )
+                    SectionHeader(title = stringResource(R.string.settings_safety_title))
                     ExpressiveSegmentedColumn {
                         ExpressiveSegmentedItem(
                             position = SegmentedPosition.FIRST,
@@ -244,10 +232,7 @@ fun SettingsScreen(
             if (showDolbySettings) {
                 item(key = "dolby_engine") {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.settings_dolby_title),
-                            subtitle = stringResource(R.string.settings_dolby_subtitle),
-                        )
+                        SectionHeader(title = stringResource(R.string.settings_dolby_title))
                         ExpressiveSegmentedColumn {
                             ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
                                 DaxSwitchRow(
@@ -358,67 +343,45 @@ fun SettingsScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             onClick = onOpenAbout,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(54.dp)
+                                        .align(Alignment.CenterStart)
+                                        .size(42.dp)
                                         .clip(expressiveBrandMonogramShape())
                                         .background(MaterialTheme.colorScheme.primaryContainer),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     NLMonogramLogo(
-                                        size = 38.dp,
+                                        size = 30.dp,
                                         showBadgeBackground = false,
                                         monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                         accentColor = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.about_title),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        StatusPill(
-                                            text = "v${BuildConfig.VERSION_NAME}",
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            mono = true,
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.settings_about_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = AppIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = stringResource(R.string.about_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                                Icon(
+                                    imageVector = AppIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .size(18.dp),
+                                )
                             }
                         }
                     }

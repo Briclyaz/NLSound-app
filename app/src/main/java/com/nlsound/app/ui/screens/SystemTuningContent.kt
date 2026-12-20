@@ -708,7 +708,7 @@ fun SystemTuningContent(
                                                     )
                                                     Text(
                                                         text = if (expert) {
-                                                            stringResource(R.string.tweak_mic_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
+                                                            stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
                                                         } else {
                                                             stringResource(R.string.tweak_friendly_mic_gain_desc)
                                                         },

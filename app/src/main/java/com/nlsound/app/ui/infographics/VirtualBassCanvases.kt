@@ -149,16 +149,16 @@ private fun VbSpectrumLegendHud(
     }
     val selectedText = when (selectedHandle) {
         VbSpectrumHandle.SRC_LOW -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_src_low), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_src_low), selectedValue
         )
         VbSpectrumHandle.SRC_HIGH -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_src_high), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_src_high), selectedValue
         )
         VbSpectrumHandle.MIX_LOW -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_mix_low), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_mix_low), selectedValue
         )
         VbSpectrumHandle.MIX_HIGH -> stringResource(
-            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dax_chart_vb_mix_high), selectedValue
+            R.string.dax_chart_vb_frequency_hud, stringResource(R.string.dsp_vb_mix_high), selectedValue
         )
         null -> null
     }
@@ -794,7 +794,7 @@ fun VirtualBassHarmonicsCanvas(
     val hudText = if (gainsRaw.isEmpty()) {
         ""
     } else {
-        stringResource(R.string.dax_chart_vb_gain_hud, selectedLabel, DaxScale.formatDb(gainsRaw[safeIndex]))
+        stringResource(R.string.dax_chart_regulator_stress_hud, selectedLabel, DaxScale.formatDb(gainsRaw[safeIndex]))
     }
 
     DaxChartSurface(

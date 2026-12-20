@@ -8,10 +8,7 @@
     <string name="dax_quick_editor_move_down">下移“%1$s”</string>
     <string name="dax_quick_editor_remove">从快捷控制中移除“%1$s”</string>
     <string name="dax_quick_editor_add">添加到快捷控制</string>
-    <string name="dax_qt_optimizer">音频优化器</string>
-    <string name="dax_qt_virtual_bass">虚拟低音</string>
     <string name="dax_qt_surround_decoder">环绕声解码器</string>
     <string name="dax_qt_bass_mbdrc">低音 MBDRC</string>
     <string name="dax_qt_volume_modeler">音量建模器</string>
-    <string name="dax_quick_editor_open">自定义快捷控制</string>
 </resources>

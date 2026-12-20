@@ -192,7 +192,7 @@ fun VirtualBassSection(
         when (view) {
             VbView.SPECTRUM -> stringResource(R.string.dsp_vb_view_spectrum)
             VbView.HARMONICS -> stringResource(R.string.dsp_vb_view_harmonics)
-            VbView.COMPRESSOR -> stringResource(R.string.dsp_vb_view_compressor)
+            VbView.COMPRESSOR -> stringResource(R.string.dsp_vb_compressor_enable)
         }
     }
 
@@ -227,7 +227,7 @@ fun VirtualBassSection(
     ) {
         ExpressiveConnectedToggleGroup(
             options = listOf(
-                stringResource(R.string.dsp_vb_mode_off),
+                stringResource(R.string.plan_val_off),
                 stringResource(R.string.dsp_vb_mode_delay),
                 stringResource(R.string.dsp_vb_mode_harmonic),
                 stringResource(R.string.dsp_vb_mode_hybrid)
@@ -363,8 +363,8 @@ fun VirtualBassSection(
 
                 DaxFineValuesSection(
                     title = stringResource(R.string.dsp_vb_precise_frequencies),
-                    showLabel = stringResource(R.string.dsp_vb_show),
-                    hideLabel = stringResource(R.string.dsp_vb_hide),
+                    showLabel = stringResource(R.string.dsp_stage_show),
+                    hideLabel = stringResource(R.string.dsp_stage_hide),
                     expanded = fineExpanded,
                     onToggle = { fineExpanded = !fineExpanded }
                 ) {
@@ -642,7 +642,7 @@ fun VirtualBassSection(
                         onChanged = { value -> writeCompIndex(4, value) }
                     )
                     DaxSliderRow(
-                        label = stringResource(R.string.dsp_vb_attack),
+                        label = stringResource(R.string.dsp_mbdrc_attack),
                         valueText = stringResource(
                             R.string.dsp_mbdrc_ms_value,
                             compressor.getOrElse(5) { 1 }

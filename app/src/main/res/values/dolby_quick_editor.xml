@@ -8,10 +8,7 @@
     <string name="dax_quick_editor_move_down">Move %1$s down</string>
     <string name="dax_quick_editor_remove">Remove %1$s from quick controls</string>
     <string name="dax_quick_editor_add">Add quick control</string>
-    <string name="dax_qt_optimizer">Audio Optimizer</string>
-    <string name="dax_qt_virtual_bass">Virtual Bass</string>
     <string name="dax_qt_surround_decoder">Surround Decoder</string>
     <string name="dax_qt_bass_mbdrc">Bass MBDRC</string>
     <string name="dax_qt_volume_modeler">Volume Modeler</string>
-    <string name="dax_quick_editor_open">Customize quick controls</string>
 </resources>
