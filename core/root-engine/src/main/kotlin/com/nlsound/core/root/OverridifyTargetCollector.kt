@@ -1,10 +1,10 @@
 package com.nlsound.core.root
 
+import android.system.OsConstants
 import java.io.File
-import java.io.FileInputStream
 
 /**
- * Exhaustive, zero-hardcode target collector for `liboverridify_scan.so`.
+ * Exclusion-based, zero-hardcode target collector for `liboverridify_scan.so`.
  * Uses [DevicePartitionDiscovery] exclusion-based root traversal plus live `/proc/<pid>/maps`
  * for active audio/Bluetooth/Dolby processes so exotic OEM partitions and non-standard library
  * names are never missed.
@@ -18,13 +18,29 @@ object OverridifyTargetCollector {
         val propFilePaths: List<String>,
     )
 
+    private data class InodeKey(val dev: Long, val ino: Long)
+
     private const val MIN_ELF_BYTES = 1024L
     private const val MAX_ELF_BYTES = 32L * 1024L * 1024L
 
+    // Scanner is ELFCLASS64-only; skip 32-bit lib/ and system/lib/.
     private val ELF_SUBDIRS = listOf(
-        "bin", "bin/hw", "lib64", "lib",
-        "system/bin", "system/lib64", "system/lib",
+        "bin", "bin/hw", "lib64",
+        "system/bin", "system/lib64",
         "product/bin", "product/bin/hw", "product/lib64",
+    )
+
+    private val EXCLUDED_LIB64_SUBDIRS = setOf(
+        "camera", "egl", "vulkan", "gpu", "opencl",
+        "aiboost", "aiframe", "rfsa", "qnn", "snpe", "neuralnetworks", "npu",
+        "drm", "mediadrm", "mediacas", "bionic", "bootstrap",
+    )
+
+    private val EXCLUDED_RC_PROP_SUBDIRS = setOf(
+        "lib", "lib64", "bin", "xbin", "app", "priv-app", "framework",
+        "fonts", "media", "firmware", "overlay", "rfs", "dsp", "camera",
+        "wallpaper", "preload", "usr", "tts", "apex", "data-app", "del-app",
+        "reserve", "regionSwitch", "SimSwitchFirstTime",
     )
 
     private val FRAMEWORK_SUBDIRS = listOf("framework", "system/framework")
@@ -45,104 +61,135 @@ object OverridifyTargetCollector {
         val allRoots = fwRoots + apexRoots
 
         val elfPaths = LinkedHashSet<String>()
+        val seenElfInodes = HashSet<InodeKey>()
         val dexPaths = LinkedHashSet<String>()
+        val seenDexInodes = HashSet<InodeKey>()
         val rcPaths = LinkedHashSet<String>()
+        val seenRcInodes = HashSet<InodeKey>()
         val propFiles = LinkedHashSet<String>()
+        val seenPropInodes = HashSet<InodeKey>()
 
-        // 1. ELF scan roots
+        // 1. ELF64 scan roots (magic check delegated to 8-threaded native C scanner)
         for (root in allRoots) {
+            val isApex = root.absolutePath.startsWith("/apex/")
             for (sub in ELF_SUBDIRS) {
                 val dir = File(root, sub)
-                if (!dir.isDirectory) continue
+                val dst = DevicePartitionDiscovery.lstatOrNull(dir.absolutePath) ?: continue
+                if (OsConstants.S_ISLNK(dst.st_mode) || !OsConstants.S_ISDIR(dst.st_mode)) continue
                 val inBin = sub.endsWith("bin") || sub.endsWith("bin/hw")
-                dir.walkTopDown()
-                    .maxDepth(3)
-                    .filter { f ->
-                        if (!f.isFile || DevicePartitionDiscovery.isSymlink(f)) return@filter false
-                        val len = f.length()
-                        if (len < MIN_ELF_BYTES || len > MAX_ELF_BYTES) return@filter false
-                        (f.name.endsWith(".so") || inBin) && hasElfMagic(f)
+                val excludedDirs = if (sub.endsWith("lib64")) EXCLUDED_LIB64_SUBDIRS else emptySet()
+                walkNoSymlinks(dir, maxDepth = 3, excludedDirNames = excludedDirs) { f, name ->
+                    if (!inBin && !name.endsWith(".so")) return@walkNoSymlinks
+                    val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@walkNoSymlinks
+                    if (!OsConstants.S_ISREG(st.st_mode)) return@walkNoSymlinks
+                    if (st.st_size < MIN_ELF_BYTES || st.st_size > MAX_ELF_BYTES) return@walkNoSymlinks
+                    if (seenElfInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                        elfPaths += f.absolutePath
                     }
-                    .forEach { elfPaths += it.absolutePath }
+                }
             }
 
-            // JNI libs in app/priv-app (e.g., libbluetooth_jni.so)
+            // JNI libs & APKs in app/priv-app
             for (appSub in APP_SUBDIRS) {
                 val appDir = File(root, appSub)
-                if (!appDir.isDirectory) continue
+                val ast = DevicePartitionDiscovery.lstatOrNull(appDir.absolutePath) ?: continue
+                if (OsConstants.S_ISLNK(ast.st_mode) || !OsConstants.S_ISDIR(ast.st_mode)) continue
                 val children = appDir.listFiles() ?: continue
                 for (pkgDir in children) {
-                    if (!pkgDir.isDirectory) continue
                     val pkgLow = pkgDir.name.lowercase()
-                    val isApex = root.absolutePath.startsWith("/apex/")
                     val relevantApp = isApex || AUDIO_APK_KEYWORDS.any { pkgLow.contains(it) }
                     if (!relevantApp) continue
+                    val pst = DevicePartitionDiscovery.lstatOrNull(pkgDir.absolutePath) ?: continue
+                    if (OsConstants.S_ISLNK(pst.st_mode) || !OsConstants.S_ISDIR(pst.st_mode)) continue
 
-                    pkgDir.walkTopDown()
-                        .maxDepth(3)
-                        .filter { f ->
-                            if (!f.isFile || DevicePartitionDiscovery.isSymlink(f)) return@filter false
-                            when {
-                                f.name.endsWith(".apk") -> true
-                                f.name.endsWith(".so") && f.length() in MIN_ELF_BYTES..MAX_ELF_BYTES -> hasElfMagic(f)
-                                else -> false
+                    walkNoSymlinks(pkgDir, maxDepth = 3, excludedDirNames = emptySet()) { f, name ->
+                        when {
+                            name.endsWith(".apk") -> {
+                                val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@walkNoSymlinks
+                                if (OsConstants.S_ISREG(st.st_mode) && seenDexInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                                    dexPaths += f.absolutePath
+                                }
+                            }
+                            name.endsWith(".so") -> {
+                                val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@walkNoSymlinks
+                                if (OsConstants.S_ISREG(st.st_mode) &&
+                                    st.st_size in MIN_ELF_BYTES..MAX_ELF_BYTES &&
+                                    seenElfInodes.add(InodeKey(st.st_dev, st.st_ino))
+                                ) {
+                                    elfPaths += f.absolutePath
+                                }
                             }
                         }
-                        .forEach { f ->
-                            if (f.name.endsWith(".apk")) dexPaths += f.absolutePath
-                            else elfPaths += f.absolutePath
-                        }
+                    }
                 }
             }
 
             // Framework JARs
             for (fwSub in FRAMEWORK_SUBDIRS) {
                 val fwDir = File(root, fwSub)
-                if (!fwDir.isDirectory) continue
-                fwDir.walkTopDown()
-                    .maxDepth(2)
-                    .filter { f -> f.isFile && !DevicePartitionDiscovery.isSymlink(f) && f.name.endsWith(".jar") }
-                    .forEach { dexPaths += it.absolutePath }
+                val fst = DevicePartitionDiscovery.lstatOrNull(fwDir.absolutePath) ?: continue
+                if (OsConstants.S_ISLNK(fst.st_mode) || !OsConstants.S_ISDIR(fst.st_mode)) continue
+                walkNoSymlinks(fwDir, maxDepth = 2, excludedDirNames = emptySet()) { f, name ->
+                    if (!name.endsWith(".jar")) return@walkNoSymlinks
+                    val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@walkNoSymlinks
+                    if (OsConstants.S_ISREG(st.st_mode) && seenDexInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                        dexPaths += f.absolutePath
+                    }
+                }
             }
         }
 
         // 2. Live /proc/<pid>/maps safeguard for active audio/BT/Dolby processes
-        collectFromLiveProcMaps(elfPaths)
+        collectFromLiveProcMaps(elfPaths, seenElfInodes)
 
-        // 3. Init .rc files (/init*.rc + fwRoots + apexRoots)
+        // 3. Init .rc files at /
         File("/").listFiles()?.forEach { f ->
-            if (f.isFile && f.name.startsWith("init") && f.name.endsWith(".rc")) {
+            val name = f.name
+            if (!name.startsWith("init") || !name.endsWith(".rc")) return@forEach
+            val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@forEach
+            if (OsConstants.S_ISREG(st.st_mode) && seenRcInodes.add(InodeKey(st.st_dev, st.st_ino))) {
                 rcPaths += f.absolutePath
             }
         }
+
+        // 4. Merged single pruned pass for .rc (depth 4) and .prop (depth 5, fwRoots only)
+        val fwRootSet = fwRoots.mapTo(HashSet()) { it.absolutePath }
         for (root in allRoots) {
-            if (!root.isDirectory) continue
-            root.walkTopDown()
-                .maxDepth(4)
-                .filter { f -> f.isFile && !DevicePartitionDiscovery.isSymlink(f) && f.name.endsWith(".rc") }
-                .forEach { rcPaths += it.absolutePath }
+            val isFw = root.absolutePath in fwRootSet
+            val maxDepth = if (isFw) 5 else 4
+            walkNoSymlinks(root, maxDepth = maxDepth, excludedDirNames = EXCLUDED_RC_PROP_SUBDIRS) { f, name ->
+                when {
+                    name.endsWith(".rc") -> {
+                        val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@walkNoSymlinks
+                        if (OsConstants.S_ISREG(st.st_mode) && seenRcInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                            rcPaths += f.absolutePath
+                        }
+                    }
+                    isFw && (name.endsWith(".prop") || name.endsWith("default.prop") || name.endsWith("prop.default")) -> {
+                        val p = f.absolutePath
+                        if (p.contains("/cust/") || p.contains("/etc/rsc/")) return@walkNoSymlinks
+                        val st = DevicePartitionDiscovery.lstatOrNull(p) ?: return@walkNoSymlinks
+                        if (OsConstants.S_ISREG(st.st_mode) && seenPropInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                            propFiles += p
+                        }
+                    }
+                }
+            }
         }
 
-        // 4. *.prop files across all fwRoots (+ active RSC / cust.prop)
-        for (root in fwRoots) {
-            root.walkTopDown()
-                .maxDepth(5)
-                .filter { f ->
-                    if (!f.isFile || DevicePartitionDiscovery.isSymlink(f)) return@filter false
-                    val n = f.name
-                    val p = f.absolutePath
-                    val isProp = n.endsWith(".prop") || n.endsWith("default.prop") || n.endsWith("prop.default")
-                    isProp && !p.contains("/cust/") && !p.contains("/etc/rsc/")
-                }
-                .forEach { propFiles += it.absolutePath }
-        }
+        // Active RSC / cust.prop
         for (key in listOf("ro.vendor.vnd.current_rsc_path", "ro.sys.current_rsc_path")) {
             val rscPath = liveProps[key]?.trim().orEmpty()
             if (rscPath.isNotEmpty()) {
                 val rscDir = File(rscPath)
                 if (rscDir.isDirectory) {
-                    rscDir.listFiles()?.filter { it.isFile && it.name.endsWith(".prop") }
-                        ?.forEach { propFiles += it.absolutePath }
+                    rscDir.listFiles()?.forEach { f ->
+                        if (!f.name.endsWith(".prop")) return@forEach
+                        val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: return@forEach
+                        if (OsConstants.S_ISREG(st.st_mode) && seenPropInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                            propFiles += f.absolutePath
+                        }
+                    }
                 }
             }
         }
@@ -152,7 +199,10 @@ object OverridifyTargetCollector {
         if (custReg.isNotEmpty()) {
             for (cd in listOf("/system_ext/cust", "/product/cust", "/cust")) {
                 val f = File("$cd/$custReg/cust.prop")
-                if (f.isFile) propFiles += f.absolutePath
+                val st = DevicePartitionDiscovery.lstatOrNull(f.absolutePath) ?: continue
+                if (OsConstants.S_ISREG(st.st_mode) && seenPropInodes.add(InodeKey(st.st_dev, st.st_ino))) {
+                    propFiles += f.absolutePath
+                }
             }
         }
 
@@ -164,7 +214,37 @@ object OverridifyTargetCollector {
         )
     }
 
-    private fun collectFromLiveProcMaps(out: MutableSet<String>) {
+    private fun walkNoSymlinks(
+        root: File,
+        maxDepth: Int,
+        excludedDirNames: Set<String>,
+        onFile: (File, String) -> Unit,
+    ) {
+        val stack = ArrayDeque<Pair<File, Int>>()
+        stack.addLast(root to 0)
+        while (stack.isNotEmpty()) {
+            val (dir, depth) = stack.removeLast()
+            val names = dir.list() ?: continue
+            for (name in names) {
+                val child = File(dir, name)
+                if (depth + 1 < maxDepth && name !in excludedDirNames) {
+                    val st = DevicePartitionDiscovery.lstatOrNull(child.absolutePath) ?: continue
+                    if (OsConstants.S_ISLNK(st.st_mode)) continue
+                    if (OsConstants.S_ISDIR(st.st_mode)) {
+                        stack.addLast(child to (depth + 1))
+                        continue
+                    }
+                    if (OsConstants.S_ISREG(st.st_mode)) {
+                        onFile(child, name)
+                    }
+                } else {
+                    onFile(child, name)
+                }
+            }
+        }
+    }
+
+    private fun collectFromLiveProcMaps(out: MutableSet<String>, seenInodes: MutableSet<InodeKey>) {
         val procDirs = File("/proc").listFiles { f -> f.isDirectory && f.name.all(Char::isDigit) } ?: return
         for (proc in procDirs) {
             val cmdline = runCatching {
@@ -181,22 +261,14 @@ object OverridifyTargetCollector {
                 val rawPath = line.substring(pathStart).substringBefore(" (deleted)").trim()
                 if (!rawPath.endsWith(".so") && !rawPath.contains("/bin/")) continue
                 if (rawPath.startsWith("/data/app/") || rawPath.startsWith("/dev/") || rawPath.startsWith("/memfd:")) continue
-                val f = File(rawPath)
-                if (f.isFile && f.length() in MIN_ELF_BYTES..MAX_ELF_BYTES && hasElfMagic(f)) {
+                val st = DevicePartitionDiscovery.lstatOrNull(rawPath) ?: continue
+                if (OsConstants.S_ISREG(st.st_mode) &&
+                    st.st_size in MIN_ELF_BYTES..MAX_ELF_BYTES &&
+                    seenInodes.add(InodeKey(st.st_dev, st.st_ino))
+                ) {
                     out += rawPath
                 }
             }
         }
     }
-
-    private fun hasElfMagic(file: File): Boolean = runCatching {
-        FileInputStream(file).use { fis ->
-            val magic = ByteArray(4)
-            fis.read(magic) == 4 &&
-                magic[0] == 0x7F.toByte() &&
-                magic[1] == 'E'.code.toByte() &&
-                magic[2] == 'L'.code.toByte() &&
-                magic[3] == 'F'.code.toByte()
-        }
-    }.getOrDefault(false)
 }

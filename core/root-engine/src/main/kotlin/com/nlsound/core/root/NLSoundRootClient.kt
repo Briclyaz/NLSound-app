@@ -37,6 +37,7 @@ class NLSoundRootClient(private val context: Context) {
     private var bindWatchdog: Runnable? = null
     private val nextId = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, (Result<Bundle>) -> Unit>()
+    private val progressListeners = ConcurrentHashMap<Int, (com.nlsound.core.audio.PropScanProgress) -> Unit>()
     private val queued = mutableListOf<Triple<Int, Int, Bundle>>()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -45,6 +46,25 @@ class NLSoundRootClient(private val context: Context) {
 
     private val replyMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
+            if (msg.what == NLSoundRootService.MSG_SCAN_AUDIO_PROP_TRUTH_PROGRESS) {
+                val listener = progressListeners[msg.arg1] ?: return
+                val b = msg.data
+                val stageName = b.getString(NLSoundRootService.KEY_PROGRESS_STAGE)
+                val stage = runCatching {
+                    if (stageName != null) com.nlsound.core.audio.PropScanStage.valueOf(stageName)
+                    else com.nlsound.core.audio.PropScanStage.SCANNING_ELF
+                }.getOrDefault(com.nlsound.core.audio.PropScanStage.SCANNING_ELF)
+                listener(
+                    com.nlsound.core.audio.PropScanProgress(
+                        stage = stage,
+                        fraction = b.getFloat(NLSoundRootService.KEY_PROGRESS_FRACTION, 0f),
+                        done = b.getInt(NLSoundRootService.KEY_PROGRESS_DONE, 0),
+                        total = b.getInt(NLSoundRootService.KEY_PROGRESS_TOTAL, 0),
+                    ),
+                )
+                return
+            }
+            progressListeners.remove(msg.arg1)
             val cb = pending.remove(msg.arg1) ?: return
             cb(Result.success(msg.data))
         }
@@ -72,10 +92,12 @@ class NLSoundRootClient(private val context: Context) {
         val droppedQueued = queued.toList()
         queued.clear()
         droppedQueued.forEach { (_, id, _) ->
+            progressListeners.remove(id)
             pending.remove(id)?.invoke(Result.failure(cause))
         }
         val remainingIds = pending.keys.toList()
         remainingIds.forEach { id ->
+            progressListeners.remove(id)
             pending.remove(id)?.invoke(Result.failure(cause))
         }
     }
@@ -150,6 +172,7 @@ class NLSoundRootClient(private val context: Context) {
         what: Int,
         payload: Bundle = Bundle(),
         timeoutMs: Long = defaultTimeoutFor(what),
+        onProgress: ((com.nlsound.core.audio.PropScanProgress) -> Unit)? = null,
     ): Result<Bundle> {
         val reqId = nextId.getAndIncrement()
         val res = withTimeoutOrNull(timeoutMs) {
@@ -158,7 +181,9 @@ class NLSoundRootClient(private val context: Context) {
                     if (cont.isActive) cont.resume(result)
                 }
                 pending[reqId] = callback
+                if (onProgress != null) progressListeners[reqId] = onProgress
                 cont.invokeOnCancellation {
+                    progressListeners.remove(reqId)
                     pending.remove(reqId)
                     mainHandler.post { queued.removeAll { it.second == reqId } }
                 }
@@ -179,6 +204,7 @@ class NLSoundRootClient(private val context: Context) {
             }
         }
         if (res == null) {
+            progressListeners.remove(reqId)
             pending.remove(reqId)
             mainHandler.post { queued.removeAll { it.second == reqId } }
             return Result.failure(TimeoutException("Root IPC request $what timed out after ${timeoutMs}ms"))
@@ -195,6 +221,7 @@ class NLSoundRootClient(private val context: Context) {
             remote.send(msg)
         } catch (t: Throwable) {
             remoteMessenger = null
+            progressListeners.remove(reqId)
             pending.remove(reqId)?.invoke(Result.failure(t))
         }
     }
@@ -526,6 +553,7 @@ class NLSoundRootClient(private val context: Context) {
         scannerBinPath: String,
         forceRescan: Boolean = false,
         cacheOnly: Boolean = false,
+        onProgress: ((com.nlsound.core.audio.PropScanProgress) -> Unit)? = null,
     ): Result<com.nlsound.core.audio.PropTruthReport> = withContext(Dispatchers.IO) {
         ipcDir.mkdirs()
         val outFile = File(ipcDir, "prop_truth_${nextId.getAndIncrement()}.json")
@@ -538,6 +566,7 @@ class NLSoundRootClient(private val context: Context) {
                     putBoolean(NLSoundRootService.KEY_FORCE_RESCAN, forceRescan)
                     putBoolean(NLSoundRootService.KEY_CACHE_ONLY, cacheOnly)
                 },
+                onProgress = onProgress,
             ).mapCatching { b ->
                 if (outFile.isFile && outFile.length() > 0L) {
                     json.decodeFromString(com.nlsound.core.audio.PropTruthReport.serializer(), outFile.readText())

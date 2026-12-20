@@ -51,9 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
-import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
-import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -84,35 +82,20 @@ internal fun DolbyQuickTogglesSection(
             checked = dax.isQuickToggleChecked(id),
         )
     }
-    val activeCount = items.count { it.checked }
-
     ExpressiveCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Text(
+                text = stringResource(R.string.dax_quick_toggles_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.dax_quick_toggles_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (quickIds.isNotEmpty()) {
-                    val hasActive = activeCount > 0 && dolbyEnabled
-                    StatusBadge(
-                        text = "$activeCount/${quickIds.size}",
-                        tone = if (hasActive) BadgeTone.PRIMARY else BadgeTone.NEUTRAL,
-                        mono = true,
-                    )
-                }
-            }
+            )
             Spacer(Modifier.width(8.dp))
             Surface(
                 onClick = {

@@ -101,6 +101,23 @@ data class PropTruthEntry(
 }
 
 @Serializable
+enum class PropScanStage {
+    COLLECT,
+    INDEXING,
+    SCANNING_ELF,
+    SCANNING_DEX,
+    FINALIZING,
+}
+
+@Serializable
+data class PropScanProgress(
+    val stage: PropScanStage = PropScanStage.COLLECT,
+    val fraction: Float = 0f,
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+@Serializable
 data class PropTruthReport(
     val scannerVersion: String = "",
     val buildFingerprint: String = "",

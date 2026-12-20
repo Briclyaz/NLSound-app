@@ -52,7 +52,7 @@ import com.nlsound.core.audio.PipelineNodeStage
 
 /**
  * Infographic Suite #1: Material 3 Expressive Real-time Vertical Tree Audio Signal Pipeline Diagram
- * (`Source -> AudioFlinger -> [DSP / Dolby] -> HAL / ALSA -> Output`)
+ * (`Source -> AudioFlinger -> [DSP / Effects] -> HAL / ALSA -> Output`)
  * Uses borderless tonal containers, spring color transitions, and zero idle animation overhead.
  */
 @Composable
@@ -143,7 +143,6 @@ fun AudioPipelineDiagramCard(
                     isLast = isLast,
                     isNestedBranch = isNestedDsp,
                     isPlaying = snapshot.isPlaying,
-                    hasDolbyStack = snapshot.hasDolbyStack,
                     isDirectAlsaBypass = snapshot.isDirectAlsaBypass,
                     outputDevice = snapshot.outputDevice,
                     pulseState = pulseState,
@@ -162,7 +161,6 @@ private fun PipelineTreeRow(
     isLast: Boolean,
     isNestedBranch: Boolean,
     isPlaying: Boolean,
-    hasDolbyStack: Boolean,
     isDirectAlsaBypass: Boolean = false,
     outputDevice: AudioOutputDeviceType,
     pulseState: State<Float>?,
@@ -213,9 +211,7 @@ private fun PipelineTreeRow(
     val stageTitle = when (node.stage) {
         PipelineNodeStage.SOURCE -> stringResource(R.string.pipeline_stage_source)
         PipelineNodeStage.AUDIO_FLINGER -> stringResource(R.string.pipeline_stage_af)
-        PipelineNodeStage.DSP_EFFECTS -> stringResource(
-            if (hasDolbyStack) R.string.pipeline_stage_dsp else R.string.pipeline_stage_dsp_generic,
-        )
+        PipelineNodeStage.DSP_EFFECTS -> stringResource(R.string.pipeline_stage_dsp_generic)
         PipelineNodeStage.HAL_ALSA -> stringResource(
             if (isDirectAlsaBypass) R.string.pipeline_stage_direct_alsa else R.string.pipeline_stage_hal,
         )

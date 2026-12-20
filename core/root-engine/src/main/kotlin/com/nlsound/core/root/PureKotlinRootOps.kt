@@ -1114,6 +1114,7 @@ object PureKotlinRootOps {
         scannerBinPath: String,
         forceRescan: Boolean = false,
         cacheOnly: Boolean = false,
+        onProgress: ((com.nlsound.core.audio.PropScanProgress) -> Unit)? = null,
     ): com.nlsound.core.audio.PropTruthReport {
         val liveProps = linkedMapOf<String, String>()
         val raw = runShell("getprop")
@@ -1129,6 +1130,7 @@ object PureKotlinRootOps {
             liveProps = liveProps,
             forceRescan = forceRescan,
             cacheOnly = cacheOnly,
+            onProgress = onProgress,
         )
     }
 

@@ -49,6 +49,27 @@ class OverridifyPropEngineTest {
     }
 
     @Test
+    fun `parseProgressLine parses native PROG lines and ignores malformed`() {
+        val xso = OverridifyPropEngine.parseProgressLine("PROG\tXSO\t120\t4000")
+        assertEquals("XSO", xso?.phase)
+        assertEquals(120, xso?.done)
+        assertEquals(4000, xso?.total)
+
+        val elf = OverridifyPropEngine.parseProgressLine("PROG\tELF\t4500\t4000")
+        assertEquals("ELF", elf?.phase)
+        assertEquals(4000, elf?.done)
+        assertEquals(4000, elf?.total)
+
+        val dex = OverridifyPropEngine.parseProgressLine("PROG\tDEX\t50\t280")
+        assertEquals("DEX", dex?.phase)
+        assertEquals(50, dex?.done)
+
+        assertEquals(null, OverridifyPropEngine.parseProgressLine("NOT_PROG\tELF\t1\t2"))
+        assertEquals(null, OverridifyPropEngine.parseProgressLine("PROG\tELF\t1\t0"))
+        assertEquals(null, OverridifyPropEngine.parseProgressLine("PROG\tELF\tbad\t10"))
+    }
+
+    @Test
     fun `parseRcFiles extracts triggers and setprop sources`() {
         val tmp = File.createTempFile("test_init", ".rc")
         try {

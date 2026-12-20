@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -372,21 +373,46 @@ fun SystemTuningContent(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Live prop truth scan indicator from origin/main
+                        // Live prop truth scan indicator with real progress
                         item(key = "prop_truth_progress") {
                             AnimatedVisibility(visible = uiState.isScanningPropTruth) {
+                                val scanProgress = uiState.propTruthProgress
+                                val rawFraction = (scanProgress?.fraction ?: 0.02f).coerceIn(0.02f, 1f)
+                                val animatedFraction by animateFloatAsState(
+                                    targetValue = rawFraction,
+                                    animationSpec = if (animationsEnabled) motion.defaultEffectsSpec() else snap(),
+                                    label = "propTruthProgress",
+                                )
+                                val stageLabel = when (scanProgress?.stage) {
+                                    com.nlsound.core.audio.PropScanStage.COLLECT -> stringResource(R.string.prop_truth_stage_collect)
+                                    com.nlsound.core.audio.PropScanStage.FINALIZING -> stringResource(R.string.prop_truth_stage_finalizing)
+                                    else -> stringResource(R.string.prop_truth_scanning)
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 4.dp, vertical = 2.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.prop_truth_scanning),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.extendedColors.secondaryText,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stageLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.extendedColors.secondaryText,
+                                        )
+                                        Text(
+                                            text = "${(animatedFraction * 100f).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                     com.nlsound.app.ui.components.ExpressiveWavyLinearProgress(
+                                        progress = { animatedFraction },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }

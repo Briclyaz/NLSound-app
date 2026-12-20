@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
@@ -368,34 +368,80 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_more_title))
                     SettingsGroupCard {
-                        SettingsActionRow(
-                            title = stringResource(R.string.settings_onboarding_title),
-                            subtitle = stringResource(R.string.settings_onboarding_subtitle),
-                            leadingIcon = AppIcons.Sparkle,
-                            showChevron = true,
-                            onClick = onOpenOnboarding,
-                        )
-                        SettingsGroupDivider()
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable {
+                                    haptics.click()
+                                    onOpenOnboarding()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cs.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Sparkle,
+                                    contentDescription = null,
+                                    tint = cs.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_onboarding_title),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = cs.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_onboarding_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.secondaryText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = ext.secondaryText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        SettingsGroupDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
                                 .clickable {
                                     haptics.click()
                                     onOpenAbout()
                                 }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterStart)
-                                    .size(42.dp)
+                                    .size(36.dp)
                                     .clip(expressiveBrandMonogramShape())
                                     .background(cs.primaryContainer),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 NLMonogramLogo(
-                                    size = 30.dp,
+                                    size = 24.dp,
                                     showBadgeBackground = false,
                                     monogramColor = cs.onPrimaryContainer,
                                     accentColor = cs.primary,
@@ -403,21 +449,17 @@ fun SettingsScreen(
                             }
                             Text(
                                 text = stringResource(R.string.about_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = cs.onSurface,
-                                textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.Center),
+                                modifier = Modifier.weight(1f),
                             )
                             Icon(
                                 imageVector = AppIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = ext.secondaryText,
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .size(18.dp),
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }

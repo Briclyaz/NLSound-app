@@ -205,6 +205,7 @@ data class AppUiState(
     val languageTag: String = "en",
     val overviewCards: List<OverviewCardId> = DEFAULT_OVERVIEW_CARDS,
     val isScanningPropTruth: Boolean = false,
+    val propTruthProgress: com.nlsound.core.audio.PropScanProgress? = null,
     val lastSupportPackFile: File? = null,
 ) {
     val pendingSystemChangeCount: Int
@@ -427,9 +428,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.hardware.propTruth?.isComplete == true) return
         if (coldPropScanJob?.isActive == true) return
         coldPropScanJob = viewModelScope.launch {
-            _uiState.update { it.copy(isScanningPropTruth = true) }
+            _uiState.update {
+                it.copy(
+                    isScanningPropTruth = true,
+                    propTruthProgress = com.nlsound.core.audio.PropScanProgress(
+                        stage = com.nlsound.core.audio.PropScanStage.COLLECT,
+                        fraction = 0.02f,
+                    ),
+                )
+            }
             try {
-                val truth = backend.scanAudioPropTruth(forceRescan = false, cacheOnly = false)
+                val truth = backend.scanAudioPropTruth(
+                    forceRescan = false,
+                    cacheOnly = false,
+                    onProgress = { progress ->
+                        _uiState.update { it.copy(propTruthProgress = progress) }
+                    },
+                )
                 if (truth.isComplete) {
                     val refreshedHw = backend.scanHardwareProfile(
                         remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
@@ -444,7 +459,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } finally {
-                _uiState.update { it.copy(isScanningPropTruth = false) }
+                _uiState.update { it.copy(isScanningPropTruth = false, propTruthProgress = null) }
             }
         }
     }
