@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.BuildConfig
@@ -36,28 +43,30 @@ import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
-import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
-import com.nlsound.app.ui.components.ExpressiveActionItem
-import com.nlsound.app.ui.components.ExpressiveButtonStyle
-import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
-import com.nlsound.app.ui.components.ExpressiveDropdownOption
-import com.nlsound.app.ui.components.ExpressiveDropdownSelector
-import com.nlsound.app.ui.components.ExpressiveSegmentedColumn
-import com.nlsound.app.ui.components.ExpressiveSegmentedItem
-import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.NLMonogramLogo
-import com.nlsound.app.ui.components.SectionHeader
-import com.nlsound.app.ui.components.SegmentedPosition
-import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.ThemeStudioCard
-import com.nlsound.app.ui.components.TonalIconContainer
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.SettingsActionRow
+import com.nlsound.app.ui.components.expressive.SettingsGroupCard
+import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
+import com.nlsound.app.ui.components.expressive.SettingsSwitchRow
+import com.nlsound.app.ui.components.expressive.StatusBadge
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
-import com.nlsound.app.ui.theme.LocalStatusPalette
+import com.nlsound.app.ui.theme.extendedColors
+
+private data class LanguageChoice(
+    val tag: String,
+    val label: String,
+    val badge: String,
+)
 
 @Composable
 fun SettingsScreen(
@@ -74,9 +83,22 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
 ) {
-    val palette = LocalStatusPalette.current
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
     val haptics = rememberAppHaptics()
     var showExpertConfirmDialog by remember { mutableStateOf(false) }
+    var showLanguageMenu by remember { mutableStateOf(false) }
+
+    val languageChoices = remember {
+        listOf(
+            LanguageChoice("ru", "Русский", "RU"),
+            LanguageChoice("en", "English", "EN"),
+            LanguageChoice("zh-CN", "中文", "ZH"),
+        )
+    }
+    val selectedLanguage = languageChoices.firstOrNull {
+        it.tag.equals(uiState.languageTag, ignoreCase = true)
+    } ?: languageChoices[1]
 
     if (showExpertConfirmDialog) {
         AppAdaptiveDialog(
@@ -95,19 +117,30 @@ fun SettingsScreen(
         )
     }
 
+    val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+
     AdaptiveContentContainer {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. Unified Theme & Color Studio (live mini-preview + 2x3 palette grid + mode selector)
+            // Header
+            item(key = "settings_header") {
+                Text(
+                    text = stringResource(R.string.nav_settings),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+            }
+
+            // 1. Theme Studio Section
             item(key = "theme_studio") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_theme_studio_title),
-                        subtitle = stringResource(R.string.settings_theme_studio_subtitle),
-                    )
+                    SettingsSectionTitle(title = stringResource(R.string.settings_theme_studio_title))
                     ThemeStudioCard(
                         themeMode = uiState.themeMode,
                         themePreset = uiState.themePreset,
@@ -117,234 +150,302 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Language & Haptics
-            item(key = "appearance") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(title = stringResource(R.string.settings_appearance_title))
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                            Text(
-                                text = stringResource(R.string.settings_language_label),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            val languageOptions = listOf(
-                                ExpressiveDropdownOption(
-                                    value = "ru",
-                                    label = "Русский",
-                                    subtitle = "Russian",
-                                    badge = "RU",
-                                ),
-                                ExpressiveDropdownOption(
-                                    value = "en",
-                                    label = "English",
-                                    subtitle = "English",
-                                    badge = "EN",
-                                ),
-                                ExpressiveDropdownOption(
-                                    value = "zh-CN",
-                                    label = "中文",
-                                    subtitle = "简体中文",
-                                    badge = "ZH",
-                                ),
-                            )
-                            val normalizedLang = languageOptions.firstOrNull {
-                                it.value.equals(uiState.languageTag, ignoreCase = true)
-                            }?.value ?: "en"
-                            ExpressiveDropdownSelector(
-                                options = languageOptions,
-                                selectedValue = normalizedLang,
-                                onSelected = onSetLanguageTag,
+            // 2. Display, Language, Haptics & Motion Group
+            item(key = "display_and_feedback") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionTitle(title = stringResource(R.string.settings_appearance_title))
+                    SettingsGroupCard {
+                        // Interface language row with compact RU/EN/ZH badge & dropdown menu
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            SettingsActionRow(
+                                title = stringResource(R.string.settings_language_label),
                                 leadingIcon = AppIcons.Language,
-                            )
-                        }
-
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_haptics_title),
-                                subtitle = stringResource(R.string.settings_haptics_desc),
-                                checked = uiState.hapticsEnabled,
-                                onCheckedChange = onSetHapticsEnabled,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Safety & Expert Mode
-            val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
-            item(key = "safety") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_safety_title),
-                        subtitle = stringResource(
-                            if (showDolbySettings) R.string.settings_safety_subtitle else R.string.settings_safety_subtitle_no_dolby,
-                        ),
-                    )
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(
-                            position = SegmentedPosition.FIRST,
-                            containerColor = if (uiState.expertMode) palette.warnContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        ) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_expert_title),
-                                subtitle = stringResource(
-                                    if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
-                                ),
-                                checked = uiState.expertMode,
-                                onCheckedChange = { next ->
-                                    if (next) {
-                                        showExpertConfirmDialog = true
-                                    } else {
-                                        onSetExpertMode(false)
+                                trailing = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = selectedLanguage.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.secondaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        StatusBadge(
+                                            text = selectedLanguage.badge,
+                                            tone = BadgeTone.PRIMARY,
+                                            mono = true,
+                                        )
                                     }
                                 },
+                                onClick = { showLanguageMenu = true },
                             )
+                            DropdownMenu(
+                                expanded = showLanguageMenu,
+                                onDismissRequest = { showLanguageMenu = false },
+                                shape = RoundedCornerShape(18.dp),
+                                containerColor = cs.surfaceContainerHigh,
+                            ) {
+                                languageChoices.forEach { choice ->
+                                    val isCurrent = choice.tag == selectedLanguage.tag
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = choice.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (isCurrent) cs.primary else cs.onSurface,
+                                                )
+                                                StatusBadge(
+                                                    text = choice.badge,
+                                                    tone = if (isCurrent) BadgeTone.PRIMARY else BadgeTone.NEUTRAL,
+                                                    mono = true,
+                                                )
+                                            }
+                                        },
+                                        trailingIcon = if (isCurrent) {
+                                            {
+                                                Icon(
+                                                    imageVector = AppIcons.Check,
+                                                    contentDescription = null,
+                                                    tint = cs.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            showLanguageMenu = false
+                                            if (!isCurrent) {
+                                                haptics.click()
+                                                onSetLanguageTag(choice.tag)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_integrity_notif_title),
-                                subtitle = stringResource(R.string.settings_integrity_notif_desc),
-                                checked = uiState.integrityNotificationsEnabled,
-                                onCheckedChange = onSetIntegrityNotifications,
-                            )
-                        }
-                    }
-                }
-            }
 
-            // 4. Dolby Atmos Engine Behavior (only when Dolby stack is present on device)
-            if (showDolbySettings) {
-                item(key = "dolby_engine") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SectionHeader(
-                            title = stringResource(R.string.settings_dolby_title),
-                            subtitle = stringResource(R.string.settings_dolby_subtitle),
+                        SettingsGroupDivider()
+
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_haptics_title),
+                            subtitle = stringResource(R.string.settings_haptics_desc),
+                            checked = uiState.hapticsEnabled,
+                            onCheckedChange = onSetHapticsEnabled,
                         )
-                        ExpressiveSegmentedColumn {
-                            ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.settings_dax_live_preview),
-                                    subtitle = stringResource(R.string.settings_dax_live_preview_desc),
-                                    checked = dax.livePreviewEnabled,
-                                    onCheckedChange = { dax.updateLivePreview(it) },
-                                )
-                            }
-                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.settings_dax_auto_persist),
-                                    subtitle = stringResource(R.string.settings_dax_auto_persist_desc),
-                                    checked = dax.autoPersistEnabled,
-                                    onCheckedChange = { dax.updateAutoPersist(it) },
-                                )
-                            }
-                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.settings_dax_autofollow),
-                                    subtitle = stringResource(R.string.settings_dax_autofollow_desc),
-                                    checked = dax.autoFollowRoute,
-                                    onCheckedChange = { dax.updateAutoFollowRoute(it) },
-                                )
-                            }
-                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.settings_dax_sync_profile),
-                                    subtitle = stringResource(R.string.settings_dax_sync_profile_desc),
-                                    checked = dax.syncSystemProfile,
-                                    onCheckedChange = { dax.updateSyncSystemProfile(it) },
-                                )
-                            }
-                            ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.settings_dax_unused_profiles),
-                                    subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
-                                    checked = dax.showUnusedProfiles,
-                                    onCheckedChange = { dax.updateShowUnusedProfiles(it) },
-                                )
-                            }
-                            ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.dsp_settings_show_stock_curve),
-                                    subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
-                                    checked = dax.showStockCurve,
-                                    onCheckedChange = { dax.updateShowStockCurve(it) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
 
-            // 5. System Profile JSON Backup / Portability
-            item(key = "profile_io") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(
-                        title = stringResource(R.string.settings_profiles_title),
-                        subtitle = stringResource(R.string.settings_profiles_subtitle),
-                    )
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.SINGLE) {
-                            ExpressiveActionButtonGroup(
-                                items = listOf(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.action_export),
-                                        style = ExpressiveButtonStyle.TONAL,
-                                        onClick = onExportSystemProfile,
-                                    ),
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.action_import),
-                                        style = ExpressiveButtonStyle.OUTLINED,
-                                        onClick = onImportSystemProfile,
-                                    ),
-                                ),
-                                height = 44.dp,
-                            )
-                        }
-                    }
-                }
-            }
+                        SettingsGroupDivider()
 
-            // 5b. Predictive Back gestures
-            item(key = "predictive_back") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(title = stringResource(R.string.settings_predictive_back))
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(position = SegmentedPosition.FIRST) {
+                        // Animation style (ColorOS | Material 3)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
                                 text = stringResource(R.string.settings_predictive_back_style),
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(10.dp))
-                            ExpressiveConnectedToggleGroup(
+                            SegmentedPillBar(
                                 options = listOf(
                                     stringResource(R.string.predictive_back_style_coloros),
                                     stringResource(R.string.predictive_back_style_material3),
                                 ),
                                 selectedIndex = if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) 1 else 0,
                                 onSelected = { idx ->
-                                    haptics.click()
                                     dax.updatePredictiveBackStyle(
                                         if (idx == 1) PredictiveBackStyle.MATERIAL_3 else PredictiveBackStyle.COLOR_OS,
                                     )
                                 },
-                                height = 40.dp,
+                                height = 38.dp,
                             )
                         }
-                        ExpressiveSegmentedItem(position = SegmentedPosition.MIDDLE) {
+
+                        SettingsGroupDivider()
+
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_predictive_back_scrim),
+                            subtitle = stringResource(R.string.settings_predictive_back_scrim_desc),
+                            checked = dax.predictiveBackScrim,
+                            onCheckedChange = dax::updatePredictiveBackScrim,
+                        )
+
+                        SettingsGroupDivider()
+
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
+                            subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
+                            checked = dax.predictiveBackFullScreenSwipe,
+                            onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
+                        )
+                    }
+                }
+            }
+
+            // 3. Safety & Advanced Features
+            item(key = "safety") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionTitle(title = stringResource(R.string.settings_safety_title))
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_expert_title),
+                            subtitle = stringResource(
+                                if (showDolbySettings) R.string.settings_expert_desc else R.string.settings_expert_desc_no_dolby,
+                            ),
+                            checked = uiState.expertMode,
+                            onCheckedChange = { next ->
+                                if (next) {
+                                    showExpertConfirmDialog = true
+                                } else {
+                                    onSetExpertMode(false)
+                                }
+                            },
+                        )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_integrity_notif_title),
+                            subtitle = stringResource(R.string.settings_integrity_notif_desc),
+                            checked = uiState.integrityNotificationsEnabled,
+                            onCheckedChange = onSetIntegrityNotifications,
+                        )
+                    }
+                }
+            }
+
+            // 4. Dolby Atmos Engine Switches (6 toggles)
+            if (showDolbySettings) {
+                item(key = "dolby_engine") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsSectionTitle(title = stringResource(R.string.settings_dolby_title))
+                        SettingsGroupCard {
                             SettingsSwitchRow(
-                                title = stringResource(R.string.settings_predictive_back_scrim),
-                                subtitle = stringResource(R.string.settings_predictive_back_scrim_desc),
-                                checked = dax.predictiveBackScrim,
-                                onCheckedChange = dax::updatePredictiveBackScrim,
+                                title = stringResource(R.string.settings_dax_live_preview),
+                                subtitle = stringResource(R.string.settings_dax_live_preview_desc),
+                                checked = dax.livePreviewEnabled,
+                                onCheckedChange = { dax.updateLivePreview(it) },
+                            )
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_dax_auto_persist),
+                                subtitle = stringResource(R.string.settings_dax_auto_persist_desc),
+                                checked = dax.autoPersistEnabled,
+                                onCheckedChange = { dax.updateAutoPersist(it) },
+                            )
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_dax_autofollow),
+                                subtitle = stringResource(R.string.settings_dax_autofollow_desc),
+                                checked = dax.autoFollowRoute,
+                                onCheckedChange = { dax.updateAutoFollowRoute(it) },
+                            )
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_dax_sync_profile),
+                                subtitle = stringResource(R.string.settings_dax_sync_profile_desc),
+                                checked = dax.syncSystemProfile,
+                                onCheckedChange = { dax.updateSyncSystemProfile(it) },
+                            )
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_dax_unused_profiles),
+                                subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
+                                checked = dax.showUnusedProfiles,
+                                onCheckedChange = { dax.updateShowUnusedProfiles(it) },
+                            )
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.dsp_settings_show_stock_curve),
+                                subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
+                                checked = dax.showStockCurve,
+                                onCheckedChange = { dax.updateShowStockCurve(it) },
                             )
                         }
-                        ExpressiveSegmentedItem(position = SegmentedPosition.LAST) {
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_predictive_back_full_screen_swipe),
-                                subtitle = stringResource(R.string.settings_predictive_back_full_screen_swipe_desc),
-                                checked = dax.predictiveBackFullScreenSwipe,
-                                onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
-                            )
+                    }
+                }
+            }
+
+            // 5. System Profile Portability (JSON Export / Import)
+            item(key = "profile_io") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionTitle(title = stringResource(R.string.settings_profiles_title))
+                    ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(R.string.settings_profiles_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.secondaryText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val exportInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.click()
+                                    onExportSystemProfile()
+                                },
+                                interactionSource = exportInteraction,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, ext.cardBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = cs.surfaceContainer,
+                                    contentColor = cs.onSurface,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .expressivePressScale(exportInteraction),
+                            ) {
+                                Icon(AppIcons.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_export),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            val importInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.click()
+                                    onImportSystemProfile()
+                                },
+                                interactionSource = importInteraction,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, ext.cardBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = cs.surfaceContainer,
+                                    contentColor = cs.onSurface,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                                    .expressivePressScale(importInteraction),
+                            ) {
+                                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_import),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -352,123 +453,49 @@ fun SettingsScreen(
 
             // 6. Setup Wizard & About
             item(key = "more") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionHeader(title = stringResource(R.string.settings_more_title))
-                    ExpressiveSegmentedColumn {
-                        ExpressiveSegmentedItem(
-                            position = SegmentedPosition.FIRST,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            onClick = {
-                                haptics.click()
-                                onOpenOnboarding()
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TonalIconContainer(
-                                    icon = AppIcons.Sparkle,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    size = 42.dp,
-                                    iconSize = 20.dp,
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSectionTitle(title = stringResource(R.string.settings_more_title))
+                    SettingsGroupCard {
+                        SettingsActionRow(
+                            title = stringResource(R.string.settings_onboarding_title),
+                            subtitle = stringResource(R.string.settings_onboarding_subtitle),
+                            leadingIcon = AppIcons.Sparkle,
+                            showChevron = true,
+                            onClick = onOpenOnboarding,
+                        )
+                        SettingsGroupDivider()
+                        SettingsActionRow(
+                            title = stringResource(R.string.about_title),
+                            subtitle = stringResource(R.string.settings_about_subtitle),
+                            trailing = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_onboarding_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                    StatusBadge(
+                                        text = "v${BuildConfig.VERSION_NAME}",
+                                        tone = BadgeTone.PRIMARY,
+                                        mono = true,
                                     )
-                                    Text(
-                                        text = stringResource(R.string.settings_onboarding_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = AppIcons.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
-                        ExpressiveSegmentedItem(
-                            position = SegmentedPosition.LAST,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            onClick = onOpenAbout,
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(expressiveBrandMonogramShape())
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    NLMonogramLogo(
-                                        size = 38.dp,
-                                        showBadgeBackground = false,
-                                        monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        accentColor = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(expressiveBrandMonogramShape())
+                                            .background(cs.primaryContainer),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.about_title),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        StatusPill(
-                                            text = "v${BuildConfig.VERSION_NAME}",
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            mono = true,
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(R.string.settings_about_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = AppIcons.ChevronRight,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
+                                        NLMonogramLogo(
+                                            size = 20.dp,
+                                            showBadgeBackground = false,
+                                            monogramColor = cs.onPrimaryContainer,
+                                            accentColor = cs.primary,
                                         )
                                     }
                                 }
-                            }
-                        }
+                            },
+                            showChevron = true,
+                            onClick = onOpenAbout,
+                        )
                     }
                 }
             }
@@ -477,31 +504,17 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSwitchRow(
+private fun SettingsSectionTitle(
     title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        ExpressiveSwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
-    }
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.extendedColors.secondaryText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(horizontal = 4.dp),
+    )
 }

@@ -1,18 +1,17 @@
 package com.nlsound.app.ui.infographics
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -33,8 +33,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import com.nlsound.app.ui.components.DaxPredictiveModalSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,14 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,41 +59,14 @@ import androidx.compose.ui.unit.dp
 import com.daxtune.core.model.DaxProfile
 import com.daxtune.core.model.DaxTuning
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
+import com.nlsound.app.ui.components.DaxPredictiveModalSheet
+import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import com.nlsound.app.ui.components.expressive.SegmentedPillBar
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.tabularMono
-
-private fun loadNativeDolbyTileBitmap(context: Context, profileName: String): ImageBitmap? {
-    val key = profileName.lowercase()
-    val resName = when {
-        key.contains("dynamic") || key.contains("smart") || key.contains("intel") -> "dolby_mode_intelligence"
-        key.contains("movie") || key.contains("cinema") || key.contains("video") -> "dolby_mode_movie"
-        key.contains("music") -> "dolby_mode_music"
-        key.contains("game") -> "dolby_mode_game"
-        key.contains("room") -> "dolby_mode_room"
-        key.contains("commute") -> "dolby_mode_commute"
-        key.contains("plane") -> "dolby_mode_plane"
-        key.contains("street") -> "dolby_mode_street"
-        else -> return null
-    }
-    return runCatching {
-        val pm = context.packageManager
-        val res = pm.getResourcesForApplication("com.android.settings")
-        val id = res.getIdentifier(resName, "drawable", "com.android.settings")
-        if (id == 0) return null
-        val drawable = res.getDrawable(id, null) ?: return null
-        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 420
-        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 240
-        val scale = minOf(1f, 480f / maxOf(w, h).toFloat())
-        val bw = (w * scale).toInt().coerceAtLeast(64)
-        val bh = (h * scale).toInt().coerceAtLeast(64)
-        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(bmp)
-        drawable.setBounds(0, 0, bw, bh)
-        drawable.draw(canvas)
-        bmp.asImageBitmap()
-    }.getOrNull()
-}
 
 @Composable
 fun localizedDolbyProfileName(rawName: String): String {
@@ -211,12 +177,11 @@ fun DolbyRouteAndProfileSelector(
                         Text(stringResource(R.string.dax_tuner_output_device), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(detectedRouteLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    ExpressiveConnectedToggleGroup(
+                    SegmentedPillBar(
                         options = listOf(stringResource(R.string.dax_endpoint_speaker), stringResource(R.string.dax_endpoint_headphone)),
                         selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
                         onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
-                        height = 40.dp,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        height = 38.dp,
                     )
                 }
 
@@ -399,96 +364,126 @@ private fun DolbyProfileTileCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val nativeBitmap = remember(profile.name) { loadNativeDolbyTileBitmap(context, profile.name) }
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
     val displayTitle = localizedDolbyProfileName(profile.name)
-
     val key = profile.name.lowercase()
-    val fallbackGradient = when {
-        key.contains("dynamic") || key.contains("smart") -> listOf(Color(0xFF5B76E3), Color(0xFF8EA7FF))
-        key.contains("movie") -> listOf(Color(0xFFE06470), Color(0xFFF39AA4))
-        key.contains("game") -> listOf(Color(0xFFDF9E3E), Color(0xFFF2C87A))
-        key.contains("music") -> listOf(Color(0xFFDD7E9A), Color(0xFFF2B6C7))
-        else -> listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-    }
+
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) cs.primaryContainer else cs.surfaceContainer,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
+        label = "dolbyTileBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) cs.primary else ext.cardBorder,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
+        label = "dolbyTileBorder",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) cs.onPrimaryContainer else cs.onSurface,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
+        label = "dolbyTileContent",
+    )
+    val glyphColor by animateColorAsState(
+        targetValue = if (selected) cs.primary else ext.secondaryText,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
+        label = "dolbyTileGlyph",
+    )
 
     Card(
         onClick = onClick,
-        modifier = modifier.height(92.dp),
-        shape = RoundedCornerShape(22.dp),
-        border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
-        else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        interactionSource = interactionSource,
+        modifier = modifier
+            .height(94.dp)
+            .expressivePressScale(interactionSource, pressedScale = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (nativeBitmap != null) {
-                Image(bitmap = nativeBitmap, contentDescription = displayTitle, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Box(modifier = Modifier.fillMaxSize().background(Brush.linearGradient(fallbackGradient))) {
-                    FallbackProfileGlyph(profileKey = key, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(34.dp))
-                }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+        ) {
+            // Top-left active indicator dot
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(cs.primary),
+                )
             }
 
-            Box(
+            // Top-right profile glyph
+            ProfileTileGlyph(
+                profileKey = key,
+                tint = glyphColor,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)))),
+                    .align(Alignment.TopEnd)
+                    .size(22.dp),
             )
 
-            Row(
-                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = displayTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (selected) {
-                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
-                        Box(modifier = Modifier.size(10.dp))
-                    }
-                }
-            }
+            // Bottom-left profile title
+            Text(
+                text = displayTitle,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(),
+            )
         }
     }
 }
 
 @Composable
-private fun FallbackProfileGlyph(profileKey: String, modifier: Modifier = Modifier) {
+private fun ProfileTileGlyph(
+    profileKey: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier = modifier) {
-        val c = Color.White.copy(alpha = 0.85f)
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round)
+        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
         when {
             profileKey.contains("movie") -> {
-                drawRoundRect(c, Offset(w * 0.1f, h * 0.2f), Size(w * 0.8f, h * 0.62f), CornerRadius(w * 0.16f), style = stroke)
-                drawLine(c, Offset(w * 0.1f, h * 0.4f), Offset(w * 0.9f, h * 0.4f), strokeWidth = w * 0.09f)
+                drawRoundRect(tint, Offset(w * 0.1f, h * 0.2f), Size(w * 0.8f, h * 0.62f), CornerRadius(w * 0.16f), style = stroke)
+                drawLine(tint, Offset(w * 0.1f, h * 0.4f), Offset(w * 0.9f, h * 0.4f), strokeWidth = w * 0.08f)
             }
             profileKey.contains("music") -> {
-                drawCircle(c, radius = w * 0.15f, center = Offset(w * 0.3f, h * 0.72f))
-                drawCircle(c, radius = w * 0.15f, center = Offset(w * 0.72f, h * 0.64f))
-                drawLine(c, Offset(w * 0.42f, h * 0.72f), Offset(w * 0.42f, h * 0.22f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                drawLine(c, Offset(w * 0.84f, h * 0.64f), Offset(w * 0.84f, h * 0.16f), strokeWidth = w * 0.10f, cap = StrokeCap.Round)
-                drawLine(c, Offset(w * 0.42f, h * 0.22f), Offset(w * 0.84f, h * 0.16f), strokeWidth = w * 0.12f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.14f, center = Offset(w * 0.3f, h * 0.72f))
+                drawCircle(tint, radius = w * 0.14f, center = Offset(w * 0.72f, h * 0.64f))
+                drawLine(tint, Offset(w * 0.42f, h * 0.72f), Offset(w * 0.42f, h * 0.22f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.84f, h * 0.64f), Offset(w * 0.84f, h * 0.16f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.42f, h * 0.22f), Offset(w * 0.84f, h * 0.16f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
             }
             profileKey.contains("game") -> {
-                drawRoundRect(c, Offset(w * 0.08f, h * 0.28f), Size(w * 0.84f, h * 0.46f), CornerRadius(w * 0.23f), style = stroke)
-                drawLine(c, Offset(w * 0.28f, h * 0.42f), Offset(w * 0.28f, h * 0.60f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawLine(c, Offset(w * 0.19f, h * 0.51f), Offset(w * 0.37f, h * 0.51f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                drawCircle(c, radius = w * 0.06f, center = Offset(w * 0.66f, h * 0.46f))
-                drawCircle(c, radius = w * 0.06f, center = Offset(w * 0.76f, h * 0.56f))
+                drawRoundRect(tint, Offset(w * 0.08f, h * 0.28f), Size(w * 0.84f, h * 0.46f), CornerRadius(w * 0.23f), style = stroke)
+                drawLine(tint, Offset(w * 0.28f, h * 0.42f), Offset(w * 0.28f, h * 0.60f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.19f, h * 0.51f), Offset(w * 0.37f, h * 0.51f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.66f, h * 0.46f))
+                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.76f, h * 0.56f))
+            }
+            profileKey.contains("custom") || profileKey.contains("voice") -> {
+                drawLine(tint, Offset(w * 0.15f, h * 0.28f), Offset(w * 0.85f, h * 0.28f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.35f, h * 0.28f))
+                drawLine(tint, Offset(w * 0.15f, h * 0.52f), Offset(w * 0.85f, h * 0.52f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.68f, h * 0.52f))
+                drawLine(tint, Offset(w * 0.15f, h * 0.76f), Offset(w * 0.85f, h * 0.76f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.44f, h * 0.76f))
             }
             else -> {
-                drawCircle(c, radius = w * 0.18f, center = Offset(w * 0.5f, h * 0.5f))
-                drawCircle(c, radius = w * 0.38f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawCircle(tint, radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.5f))
+                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
             }
         }
     }

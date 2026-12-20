@@ -6,16 +6,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,7 +28,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -72,6 +77,11 @@ import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
+import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import com.nlsound.app.ui.components.expressive.StatusBadge
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveDrillTransition
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
@@ -80,7 +90,10 @@ import com.nlsound.app.ui.infographics.HpfResponseChart
 import com.nlsound.app.ui.infographics.SoundCategoryArt
 import com.nlsound.app.ui.infographics.SoundCategoryIllustration
 import com.nlsound.app.ui.infographics.VolumeCurveChart
+import com.nlsound.app.ui.theme.AppMonoTypography
 import com.nlsound.app.ui.theme.LocalStatusPalette
+import com.nlsound.app.ui.theme.LocalSurfaceStyle
+import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.BitDepthOption
@@ -330,12 +343,13 @@ fun SystemTuningContent(
         }
     }
 
-    val bottomPadding = if (pendingCount > 0) 144.dp else 24.dp
+    val bottomPadding = 20.dp
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
+    val surfaceStyle = LocalSurfaceStyle.current
 
     AdaptiveContentContainer {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = selectedCategory,
                 transitionSpec = {
@@ -345,111 +359,113 @@ fun SystemTuningContent(
                         animationsEnabled = animationsEnabled,
                     )
                 },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 label = "soundHubNav",
             ) { currentCat ->
                 if (currentCat == null) {
                     // === VISUAL CATEGORY HUB ===
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Top friendly status & reset strip
+                        // Top clean summary header + Reset to stock action
                         item(key = "hub_summary") {
                             val totalActive = draft.activeCount
-                            val summaryBg by animateColorAsState(
-                                targetValue = if (totalActive > 0) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainer
-                                },
-                                animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-                                label = "hubSummaryBg",
-                            )
-                            BentoCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                containerColor = summaryBg,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top,
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ExpressiveRollingLabel(
+                                        text = if (totalActive > 0) {
+                                            stringResource(R.string.sound_hub_active_title, totalActive)
+                                        } else {
+                                            stringResource(R.string.sound_hub_stock_title)
+                                        },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.sound_hub_subtitle),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.extendedColors.secondaryText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (!draft.isAllStock) {
+                                    Spacer(Modifier.width(10.dp))
+                                    val resetInteraction = remember { MutableInteractionSource() }
+                                    Surface(
+                                        onClick = {
+                                            haptics.reset()
+                                            onResetDraftToStock()
+                                        },
+                                        interactionSource = resetInteraction,
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+                                        modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = 0.95f),
                                     ) {
-                                        ExpressiveRollingLabel(
-                                            text = if (totalActive > 0) {
-                                                stringResource(R.string.sound_hub_active_title, totalActive)
-                                            } else {
-                                                stringResource(R.string.sound_hub_stock_title)
-                                            },
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (totalActive > 0) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                        )
                                         Text(
-                                            text = stringResource(R.string.sound_hub_subtitle),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (totalActive > 0) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
+                                            text = stringResource(R.string.compliance_action_reset_stock),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         )
-                                    }
-                                    if (!draft.isAllStock) {
-                                        TextButton(
-                                            onClick = { haptics.reset(); onResetDraftToStock() },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.compliance_action_reset_stock),
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
 
-                        // 2-column expressive visual category cards
+                        // 2x2 Bento grid of categories with equal height rows
                         val pairs = mainCategories.chunked(2)
                         pairs.forEachIndexed { pairIdx, pair ->
                             item(key = "cat_pair_$pairIdx") {
                                 if (pair.size == 2) {
-                                    AdaptiveBentoPair(
-                                        first = { mod ->
-                                            SoundCategoryHubCard(
-                                                meta = pair[0],
-                                                onClick = {
-                                                    haptics.click()
-                                                    selectedCategory = pair[0].id
-                                                },
-                                                modifier = mod,
-                                            )
-                                        },
-                                        second = { mod ->
-                                            SoundCategoryHubCard(
-                                                meta = pair[1],
-                                                onClick = {
-                                                    haptics.click()
-                                                    selectedCategory = pair[1].id
-                                                },
-                                                modifier = mod,
-                                            )
-                                        },
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(surfaceStyle.bentoSpacing),
+                                    ) {
+                                        SoundCategoryHubCard(
+                                            meta = pair[0],
+                                            onClick = {
+                                                selectedCategory = pair[0].id
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                        SoundCategoryHubCard(
+                                            meta = pair[1],
+                                            onClick = {
+                                                selectedCategory = pair[1].id
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight(),
+                                        )
+                                    }
                                 } else {
                                     SoundCategoryHubCard(
                                         meta = pair[0],
                                         onClick = {
-                                            haptics.click()
                                             selectedCategory = pair[0].id
                                         },
                                         modifier = Modifier.fillMaxWidth(),
@@ -458,28 +474,37 @@ fun SystemTuningContent(
                             }
                         }
 
-                        // Engineering / Advanced category card (full-width horizontal banner)
+                        // Wide Engineering / Pro settings card
                         if (engineeringCategory != null) {
                             item(key = "cat_engineering") {
-                                BentoCard(
+                                val cs = MaterialTheme.colorScheme
+                                val ext = MaterialTheme.extendedColors
+                                ExpressiveCard(
                                     modifier = Modifier.fillMaxWidth(),
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    contentPadding = PaddingValues(16.dp),
                                     onClick = {
-                                        haptics.click()
                                         selectedCategory = SoundCategoryId.ENGINEERING
                                     },
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        SoundCategoryIllustration(
-                                            art = SoundCategoryArt.ENGINEERING,
-                                            accentColor = MaterialTheme.colorScheme.secondary,
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.size(56.dp),
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(surfaceStyle.iconContainerRadius))
+                                                .background(cs.surfaceContainer),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = AppIcons.Diagnostics,
+                                                contentDescription = null,
+                                                tint = cs.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                         Column(
                                             modifier = Modifier.weight(1f),
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -490,36 +515,45 @@ fun SystemTuningContent(
                                             ) {
                                                 Text(
                                                     text = stringResource(engineeringCategory.titleRes),
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = cs.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
-                                                StatusPill(
+                                                StatusBadge(
                                                     text = stringResource(R.string.sound_cat_pro_badge),
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    tone = BadgeTone.PRIMARY,
                                                 )
                                             }
                                             Text(
                                                 text = stringResource(engineeringCategory.subtitleRes),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = ext.secondaryText,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         if (engineeringCategory.activeCount > 0) {
-                                            StatusPill(
-                                                text = engineeringCategory.activeCount.toString(),
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                mono = true,
-                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = cs.primary,
+                                                modifier = Modifier.size(26.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = engineeringCategory.activeCount.toString(),
+                                                        style = AppMonoTypography.caption,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = cs.onPrimary,
+                                                    )
+                                                }
+                                            }
                                         } else {
                                             Icon(
                                                 imageVector = AppIcons.ChevronRight,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp),
+                                                tint = ext.secondaryText,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -527,10 +561,10 @@ fun SystemTuningContent(
                             }
                         }
 
-                        // Unavailable tweaks disclosure (Expert Mode only to keep default UI clean)
+                        // Unavailable tweaks disclosure (Expert Mode only)
                         if (expert && unavailableItems.isNotEmpty()) {
                             item(key = "unavailable_card") {
-                                BentoCard(
+                                ExpressiveCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { showUnavailable = !showUnavailable },
                                 ) {
@@ -542,12 +576,12 @@ fun SystemTuningContent(
                                         Text(
                                             text = stringResource(R.string.tuning_unavailable_count, unavailableItems.size),
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.extendedColors.secondaryText,
                                         )
                                         Icon(
                                             imageVector = if (showUnavailable) AppIcons.ChevronUp else AppIcons.ChevronDown,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = MaterialTheme.extendedColors.secondaryText,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -556,7 +590,7 @@ fun SystemTuningContent(
                                             Text(
                                                 text = stringResource(R.string.tuning_unavailable_reason),
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.extendedColors.secondaryText,
                                             )
                                             unavailableItems.forEach { resId ->
                                                 Text("• ${stringResource(resId)}", style = MaterialTheme.typography.bodySmall)
@@ -1271,45 +1305,58 @@ fun SystemTuningContent(
                 }
             }
 
-            // Docked Pending Changes Action Bar
+            // Non-overlapping Docked Pending Changes Action Bar
             AnimatedVisibility(
                 visible = pendingCount > 0,
-                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                exit = slideOutVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                enter = if (animationsEnabled) {
+                    expandVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeIn()
+                } else {
+                    fadeIn(snap<Float>())
+                },
+                exit = if (animationsEnabled) {
+                    shrinkVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeOut()
+                } else {
+                    fadeOut(snap<Float>())
+                },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    shadowElevation = 3.dp,
+                ExpressiveCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TonalIconContainer(
-                                icon = AppIcons.Tune,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                size = 36.dp,
-                                iconSize = 18.dp,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Tune,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.tuning_pending_title, pendingCount),
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 val plan = uiState.pendingPlan
                                 val metaText = when {
@@ -1324,8 +1371,8 @@ fun SystemTuningContent(
                                 }
                                 Text(
                                     text = metaText,
-                                    style = if (expert) MaterialTheme.typography.labelSmall.tabularMono() else MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = if (expert) AppMonoTypography.caption else MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.extendedColors.secondaryText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -1362,22 +1409,22 @@ private fun SoundCategoryHubCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalStatusPalette.current
-    val (accent, container) = when (meta.art) {
-        SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
-        SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
-        SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val surfaceStyle = LocalSurfaceStyle.current
+    val icon = when (meta.art) {
+        SoundCategoryArt.VOLUME_BALANCE -> AppIcons.Speaker
+        SoundCategoryArt.CLARITY_DYNAMICS -> AppIcons.GraphicEq
+        SoundCategoryArt.HEADPHONES_IO -> AppIcons.Headphones
+        SoundCategoryArt.PURE_DIRECT -> AppIcons.Sparkle
+        SoundCategoryArt.ENGINEERING -> AppIcons.Diagnostics
     }
 
-    BentoCard(
+    ExpressiveCard(
         modifier = modifier,
-        containerColor = if (meta.activeCount > 0) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
+        containerColor = cs.surfaceContainerLow,
+        borderColor = if (meta.activeCount > 0) cs.primary.copy(alpha = 0.28f) else ext.cardBorder,
+        contentPadding = PaddingValues(14.dp),
         onClick = onClick,
     ) {
         Row(
@@ -1385,35 +1432,37 @@ private fun SoundCategoryHubCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            SoundCategoryIllustration(
-                art = meta.art,
-                accentColor = accent,
-                containerColor = container,
-                modifier = Modifier.size(62.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(surfaceStyle.iconContainerRadius))
+                    .background(cs.surfaceContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (meta.activeCount > 0) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             when {
-                meta.activeCount > 0 -> StatusPill(
+                meta.activeCount > 0 -> StatusBadge(
                     text = stringResource(R.string.tuning_cat_active_count, meta.activeCount),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    containerColor = MaterialTheme.colorScheme.primary,
+                    customContentColor = cs.onPrimary,
+                    customContainerColor = cs.primary,
                     mono = true,
                 )
-                meta.allDoneInRom -> Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = palette.okContainer,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Check,
-                        contentDescription = stringResource(R.string.compliance_badge_done_rom),
-                        tint = palette.ok,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).size(14.dp),
-                    )
-                }
+                meta.allDoneInRom -> StatusBadge(
+                    text = stringResource(R.string.diag_tinymix_ok),
+                    tone = BadgeTone.SUCCESS,
+                    leadingIcon = AppIcons.Check,
+                )
                 else -> Icon(
                     imageVector = AppIcons.ChevronRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    tint = ext.secondaryText,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -1423,7 +1472,7 @@ private fun SoundCategoryHubCard(
         Text(
             text = stringResource(meta.titleRes),
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            color = cs.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1431,8 +1480,8 @@ private fun SoundCategoryHubCard(
         Text(
             text = stringResource(meta.subtitleRes),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
+            color = ext.secondaryText,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1443,49 +1492,61 @@ private fun CategoryDetailHeaderCard(
     meta: SoundCategoryMeta,
     onBack: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
+    val haptics = rememberAppHaptics()
+    val backInteraction = remember { MutableInteractionSource() }
     val (accent, container) = when (meta.art) {
-        SoundCategoryArt.VOLUME_BALANCE -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.primaryContainer
-        SoundCategoryArt.CLARITY_DYNAMICS -> MaterialTheme.colorScheme.tertiary to MaterialTheme.colorScheme.tertiaryContainer
-        SoundCategoryArt.HEADPHONES_IO -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.PURE_DIRECT -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.secondaryContainer
-        SoundCategoryArt.ENGINEERING -> MaterialTheme.colorScheme.secondary to MaterialTheme.colorScheme.surfaceContainerHighest
+        SoundCategoryArt.VOLUME_BALANCE -> cs.primary to cs.primaryContainer
+        SoundCategoryArt.CLARITY_DYNAMICS -> cs.tertiary to cs.tertiaryContainer
+        SoundCategoryArt.HEADPHONES_IO -> cs.secondary to cs.secondaryContainer
+        SoundCategoryArt.PURE_DIRECT -> cs.primary to cs.secondaryContainer
+        SoundCategoryArt.ENGINEERING -> cs.secondary to cs.surfaceContainerHigh
     }
 
-    BentoCard(
+    ExpressiveCard(
         modifier = Modifier.fillMaxWidth(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentPadding = PaddingValues(14.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onBack,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ),
-                modifier = Modifier.size(40.dp),
+            Surface(
+                onClick = {
+                    haptics.click()
+                    onBack()
+                },
+                interactionSource = backInteraction,
+                shape = CircleShape,
+                color = cs.surfaceContainerHigh,
+                border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier
+                    .size(38.dp)
+                    .expressivePressScale(backInteraction, pressedScale = 0.93f),
             ) {
-                Icon(
-                    imageVector = AppIcons.ArrowBack,
-                    contentDescription = stringResource(R.string.action_back),
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AppIcons.ArrowBack,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = cs.onSurface,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(meta.titleRes),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
+                    color = cs.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = stringResource(meta.subtitleRes),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = ext.secondaryText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1494,7 +1555,7 @@ private fun CategoryDetailHeaderCard(
                 art = meta.art,
                 accentColor = accent,
                 containerColor = container,
-                modifier = Modifier.size(54.dp),
+                modifier = Modifier.size(46.dp),
             )
         }
     }
@@ -1516,22 +1577,25 @@ private fun TweakSwitchCard(
 ) {
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
+    val cs = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extendedColors
     val cardColor by animateColorAsState(
-        targetValue = if (checked) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
+        targetValue = if (checked) cs.surfaceContainer else cs.surfaceContainerLow,
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
         label = "tweakCardBg",
     )
-    BentoCard(
+    ExpressiveCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>() else snap<androidx.compose.ui.unit.IntSize>(),
+                animationSpec = if (animationsEnabled) {
+                    ExpressiveMotionSpecs.spatialSpring<androidx.compose.ui.unit.IntSize>()
+                } else {
+                    snap<androidx.compose.ui.unit.IntSize>()
+                },
             ),
         containerColor = cardColor,
+        borderColor = if (checked) cs.primary.copy(alpha = 0.28f) else ext.cardBorder,
         onClick = onInspect?.let { cb ->
             {
                 haptics.tick()
