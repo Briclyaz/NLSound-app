@@ -160,14 +160,13 @@
     <string name="tweak_disable_oem_fx_desc">Убирает Dirac, MiSound, DTS, Waves, OReality, реверберацию и DynamicsProcessing в audio_effects.xml и свойствах. Сохраняет Dolby Atmos.</string>
     <string name="tweak_aaudio_mmap_title">AAudio MMAP и сверхнизкая задержка</string>
     <string name="tweak_aaudio_mmap_desc">Форсирует эксклюзивный AAudio MMAP (policy=2) и буфер 2 мс. Внимание: приложения через AAudio будут обходить эффекты и Dolby.</string>
-    <string name="tweak_hifi_direct_path_title">Hi-Fi тракт кодека (обход DSP)</string>
-    <string name="tweak_hifi_direct_path_desc">Выставляет hifi.int_codec=true и dsp.pathdelay=false. Внимание: на прошивках Qualcomm/Xiaomi/OPLUS это может ломать или обходить Dolby Atmos.</string>
+    <string name="tweak_hifi_direct_path_title">Hi-Fi внутреннего кодека (Legacy QCOM)</string>
+    <string name="tweak_hifi_direct_path_desc">Выставляет свойства старого Qualcomm Audio HAL (hifi.int_codec, hifi_audio, dsp.pathdelay) на Android 8–11. На современных прошивках AR-PAL не используется.</string>
     <string name="tweak_disable_all_fx_title">Полный обход ВСЕХ эффектов (вкл. Dolby)</string>
     <string name="tweak_disable_all_fx_title_no_dolby">Полный обход ВСЕХ эффектов</string>
     <string name="tweak_disable_all_fx_desc">Вырезает постобработку в audio_effects.xml, отключает системные пакеты эффектов и блокирует Dolby Atmos ради чистого тракта.</string>
     <string name="tweak_disable_all_fx_desc_no_dolby">Вырезает постобработку в audio_effects.xml и отключает системные пакеты эффектов ради чистого тракта.</string>
     <string name="tweak_dolby_bypass_badge">Обходит Dolby для AAudio-потоков</string>
-    <string name="tweak_dolby_risk_badge">Риск: может нарушать работу Dolby Atmos</string>
     <string name="tweak_effects_policy_title">Политика системных эффектов</string>
     <string name="effects_partial">Убрать OEM DSP</string>
     <string name="effects_disable_all">Отключить все</string>
@@ -198,7 +197,6 @@
     <string name="dax_health_title_bypassed">Dolby Atmos загружен, но выключен</string>
     <string name="dax_health_title_degraded">Обнаружены факторы, мешающие Dolby Atmos</string>
     <string name="dax_health_title_broken">Dolby Atmos не работает или заблокирован</string>
-    <string name="dax_health_issues_count">Найдено проблем или предупреждений: %1$d</string>
     <string name="dax_health_checklist_title">Проверка компонентов Dolby в системе</string>
     <string name="dax_health_open_system_tweaks">Исправить</string>
     <string name="dax_xml_load_error_title">Не удалось загрузить конфигурацию Dolby</string>
@@ -216,15 +214,15 @@
     <string name="dax_issue_hal_title">Сервис Dolby DMS HAL не запущен</string>
     <string name="dax_issue_hal_body">Демон vendor.dolby.hardware.dms не обнаружен среди активных HIDL/AIDL-сервисов. Без него системные профили Dolby и сохранение состояния в SQLite могут не срабатывать.</string>
     <string name="dax_issue_blocking_props_title">Системные свойства принудительно блокируют Dolby</string>
-    <string name="dax_issue_blocking_props_body">В системе активны свойства (getprop), отключающие DAX3/DS2. Их мог задать пункт полного обхода эффектов или сторонний Magisk/KSU-модуль. Отключите конфликтующий пункт и перезагрузите устройство.</string>
+    <string name="dax_issue_blocking_props_body">В прошивке активны подтверждённые свойства, отключающие AudioEffects или Dolby Atmos (например, ro.audio.ignore_effects или ro.oplus.audio.effect.type). Отключите конфликтующий модуль или твик и перезагрузите устройство.</string>
     <string name="dax_issue_effects_xml_title">Запись Dolby удалена из audio_effects.xml</string>
     <string name="dax_issue_effects_xml_body">В активных файлах audio_effects.xml не найдена библиотека libswdap или эффект dap (UUID 9d4921da). Без этой регистрации AudioFlinger вообще не загружает Dolby Atmos.</string>
     <string name="dax_issue_pkg_disabled_title">Системный пакет Dolby отключён (disabled)</string>
     <string name="dax_issue_pkg_disabled_body">Пакет службы/интерфейса Dolby заморожен в PackageManager. Включите его обратно (или снимите «Полный обход всех эффектов» и перезагрузите смартфон).</string>
     <string name="dax_issue_nl_disable_all_title">В NLSound включён «Полный обход всех эффектов»</string>
     <string name="dax_issue_nl_disable_all_body">Этот режим намеренно удаляет Dolby из audio_effects.xml, замораживает системные пакеты эффектов и выставляет блокирующие свойства. Выключите его во вкладке «Системный звук», чтобы вернуть Dolby.</string>
-    <string name="dax_issue_nl_bypass_props_title">Активны свойства обхода DSP (AAudio MMAP / Hi-Fi Direct)</string>
-    <string name="dax_issue_nl_bypass_props_body">Свойства эксклюзивного AAudio MMAP или прямого Hi-Fi тракта кодека могут направлять звук в обход AudioFlinger и нарушать работу Dolby Atmos. Рекомендуется отключить их в «Системном звуке», если вы пользуетесь Dolby.</string>
+    <string name="dax_issue_nl_bypass_props_title">Активен принудительный обход AAudio MMAP</string>
+    <string name="dax_issue_nl_bypass_props_body">Свойства принудительного AAudio MMAP (policy=3 / ALWAYS) направляют AAudio-потоки в обход программных эффектов AudioFlinger, включая Dolby Atmos. Верните значение AUTO (2) или отключите конфликтующий модуль.</string>
     <string name="dax_issue_direct_pcm_title">Включён Direct PCM (возможен обход Dolby в Hi-Res)</string>
     <string name="dax_issue_direct_pcm_body">Флаг AUDIO_OUTPUT_FLAG_DIRECT_PCM позволяет совместимым Hi-Res плеерам обходить стандартный микшер, поэтому обработка Dolby может не применяться к таким трекам.</string>
     <string name="dax_issue_ext_mod_title">Конфликт со сторонним модулем Dolby</string>

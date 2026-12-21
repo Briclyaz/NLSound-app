@@ -160,14 +160,13 @@
     <string name="tweak_disable_oem_fx_desc">Removes Dirac, MiSound, DTS, Waves, OReality, reverb, and DynamicsProcessing in audio_effects.xml &amp; props while preserving Dolby Atmos.</string>
     <string name="tweak_aaudio_mmap_title">AAudio MMAP &amp; Ultra-Low Latency</string>
     <string name="tweak_aaudio_mmap_desc">Forces exclusive AAudio MMAP (policy=2) and 2 ms buffering. Warning: AAudio apps will bypass global effects including Dolby.</string>
-    <string name="tweak_hifi_direct_path_title">Hi-Fi Codec Direct Path (DSP Bypass)</string>
-    <string name="tweak_hifi_direct_path_desc">Sets hifi.int_codec=true and dsp.pathdelay=false. Warning: on Qualcomm/Xiaomi/OPLUS ROMs this can break or bypass Dolby Atmos.</string>
+    <string name="tweak_hifi_direct_path_title">Hi-Fi Internal Codec (Legacy QCOM)</string>
+    <string name="tweak_hifi_direct_path_desc">Sets legacy Qualcomm audio HAL properties (hifi.int_codec, hifi_audio, dsp.pathdelay) on Android 8–11 devices. Unused on modern AR-PAL ROMs.</string>
     <string name="tweak_disable_all_fx_title">Bypass ALL Audio Effects (incl. Dolby)</string>
     <string name="tweak_disable_all_fx_title_no_dolby">Bypass ALL Audio Effects</string>
     <string name="tweak_disable_all_fx_desc">Strips post-processing from audio_effects.xml, disables effect packages, and blocks Dolby Atmos for a raw signal path.</string>
     <string name="tweak_disable_all_fx_desc_no_dolby">Strips post-processing from audio_effects.xml and disables system effect packages for a raw signal path.</string>
     <string name="tweak_dolby_bypass_badge">Bypasses Dolby on AAudio streams</string>
-    <string name="tweak_dolby_risk_badge">Warning: may interfere with Dolby Atmos</string>
     <string name="tweak_effects_policy_title">System Effects Policy</string>
     <string name="effects_partial">Trim OEM DSP</string>
     <string name="effects_disable_all">Bypass All</string>
@@ -198,7 +197,6 @@
     <string name="dax_health_title_bypassed">Dolby Atmos is loaded but switched off</string>
     <string name="dax_health_title_degraded">Factors interfering with Dolby Atmos</string>
     <string name="dax_health_title_broken">Dolby Atmos is not working or blocked</string>
-    <string name="dax_health_issues_count">%1$d warning(s) or issue(s) found</string>
     <string name="dax_health_checklist_title">Dolby system component checks</string>
     <string name="dax_health_open_system_tweaks">Fix</string>
     <string name="dax_xml_load_error_title">Failed to load Dolby config</string>
@@ -216,15 +214,15 @@
     <string name="dax_issue_hal_title">Dolby DMS HAL service is not running</string>
     <string name="dax_issue_hal_body">The vendor.dolby.hardware.dms daemon was not found among active HIDL/AIDL services. System profile switching and SQLite state persistence may fail without it.</string>
     <string name="dax_issue_blocking_props_title">System properties are blocking Dolby</string>
-    <string name="dax_issue_blocking_props_body">Active getprop flags are explicitly disabling DAX3/DS2. This may come from full effect bypass or a conflicting Magisk/KSU module. Disable the conflicting tweak and reboot.</string>
+    <string name="dax_issue_blocking_props_body">Active system properties verified in this ROM are disabling AudioEffects or Dolby Atmos (for example ro.audio.ignore_effects or ro.oplus.audio.effect.type). Disable the conflicting module or tweak and reboot.</string>
     <string name="dax_issue_effects_xml_title">Dolby entry missing from audio_effects.xml</string>
     <string name="dax_issue_effects_xml_body">Active audio_effects.xml files do not contain libswdap or the dap effect (UUID 9d4921da). Without this registration, AudioFlinger will never load Dolby Atmos.</string>
     <string name="dax_issue_pkg_disabled_title">Dolby system package is disabled</string>
     <string name="dax_issue_pkg_disabled_body">A system Dolby service/UI package is disabled in PackageManager. Re-enable it (or turn off Bypass All Effects and reboot).</string>
     <string name="dax_issue_nl_disable_all_title">NLSound Bypass ALL Effects is enabled</string>
     <string name="dax_issue_nl_disable_all_body">This tweak intentionally removes Dolby from audio_effects.xml, disables effect packages, and sets blocking props. Turn it off in System Audio to restore Dolby Atmos.</string>
-    <string name="dax_issue_nl_bypass_props_title">DSP-bypassing properties are active (AAudio MMAP / Hi-Fi Direct)</string>
-    <string name="dax_issue_nl_bypass_props_body">Exclusive AAudio MMAP or Hi-Fi direct codec path properties can route audio around AudioFlinger and break Dolby Atmos. Turn them off in System Audio if you use Dolby.</string>
+    <string name="dax_issue_nl_bypass_props_title">Forced AAudio MMAP bypass is active</string>
+    <string name="dax_issue_nl_bypass_props_body">Properties forcing AAudio MMAP (policy=3 / ALWAYS) route AAudio streams around AudioFlinger software effects, including Dolby Atmos. Reset them to AUTO (2) or disable the conflicting module.</string>
     <string name="dax_issue_direct_pcm_title">Direct PCM enabled (may bypass Dolby on Hi-Res)</string>
     <string name="dax_issue_direct_pcm_body">AUDIO_OUTPUT_FLAG_DIRECT_PCM lets compatible Hi-Res players skip the standard mixer, so Dolby post-processing may not apply to those streams.</string>
     <string name="dax_issue_ext_mod_title">External Dolby module conflict</string>

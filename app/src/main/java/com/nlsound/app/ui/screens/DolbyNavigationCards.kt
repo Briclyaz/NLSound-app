@@ -27,6 +27,8 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.OverviewCardHeader
 import com.nlsound.app.ui.components.expressive.BadgeTone
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
 import com.nlsound.app.ui.components.expressive.StatusBadge
@@ -47,13 +49,17 @@ internal fun DolbySubScreenBackBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val backInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         IconButton(
             onClick = onBack,
+            interactionSource = backInteraction,
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier
+                .size(40.dp)
+                .expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
         ) {
             Icon(
                 imageVector = AppIcons.ArrowBack,

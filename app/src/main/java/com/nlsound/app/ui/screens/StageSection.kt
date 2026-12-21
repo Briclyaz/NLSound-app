@@ -152,9 +152,7 @@ fun StageSection(
         }
     }
 
-    DaxSectionCard(
-        modifier = Modifier.animateContentSize(animationSpec = fineSpatialSpec)
-    ) {
+    DaxSectionCard {
         EqualizerCardHeader(
             title = stringResource(R.string.dsp_stage_virtualizer_title),
             checked = ep?.getBool(ST_TAG_VIRTUALIZER_ENABLE),

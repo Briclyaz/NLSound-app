@@ -26,6 +26,8 @@ import com.daxtune.core.model.RawParamEntry
 import com.daxtune.core.model.SafetyTier
 import com.daxtune.core.model.SemanticPatch
 import com.nlsound.app.BuildConfig
+import com.nlsound.core.audio.DolbyPropSafetyEvaluator
+import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.root.DolbyDeviceEnvironment
 import com.nlsound.core.root.DolbyHealthIssue
@@ -198,6 +200,7 @@ class DaxTuneStateHolder(
     fun buildEffectiveHealthReport(
         activeConfig: TweakConfig,
         draftConfig: TweakConfig = activeConfig,
+        propTruth: PropTruthReport? = null,
     ): DolbyHealthReport {
         val base = env?.health ?: DolbyHealthReport(
             severity = if (isDolbyDetected) DolbyHealthSeverity.OK else DolbyHealthSeverity.ABSENT,
@@ -208,7 +211,12 @@ class DaxTuneStateHolder(
         if (base.severity == DolbyHealthSeverity.ABSENT && !isDolbyPresentOnDevice) {
             return base
         }
-        val issues = base.issues.toMutableList()
+        val issues = base.issues
+            .filterNot {
+                it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS ||
+                    it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE
+            }
+            .toMutableList()
 
         if (activeConfig.isDisableAllEffects || draftConfig.isDisableAllEffects) {
             if (issues.none { it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS }) {
@@ -223,15 +231,26 @@ class DaxTuneStateHolder(
             }
         }
 
-        val riskyTweakDetails = buildList {
-            if (activeConfig.aaudioMmapLowLatency || draftConfig.aaudioMmapLowLatency) add("AAudio MMAP")
-            if (activeConfig.hifiDirectPathProps || draftConfig.hifiDirectPathProps) add("Hi-Fi Direct Path")
+        val propVerdict = DolbyPropSafetyEvaluator.evaluate(
+            propTruth = propTruth,
+            effectAttached = base.audioEffectAttached,
+            dolbyPresentOnDevice = isDolbyPresentOnDevice,
+        )
+        if (propVerdict.blockingProps.isNotEmpty()) {
+            issues.add(
+                0,
+                DolbyHealthIssue(
+                    code = DolbyIssueCode.BLOCKING_SYSTEM_PROPS,
+                    severity = DolbyHealthSeverity.BROKEN,
+                    details = propVerdict.blockingProps.joinToString(", "),
+                ),
+            )
         }
-        if (riskyTweakDetails.isNotEmpty() && issues.none { it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE }) {
+        if (propVerdict.bypassProps.isNotEmpty()) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE,
                 severity = DolbyHealthSeverity.DEGRADED,
-                details = riskyTweakDetails.joinToString(", "),
+                details = propVerdict.bypassProps.joinToString(", "),
             )
         }
 
@@ -264,7 +283,12 @@ class DaxTuneStateHolder(
             else -> if (isDolbyDetected) DolbyHealthSeverity.OK else base.severity
         }
 
-        return base.copy(severity = severity, issues = issues)
+        return base.copy(
+            severity = severity,
+            blockingProps = propVerdict.blockingProps,
+            bypassProps = propVerdict.bypassProps,
+            issues = issues,
+        )
     }
 
     val currentDeviceLabel: String = listOf(Build.MANUFACTURER, Build.MODEL)

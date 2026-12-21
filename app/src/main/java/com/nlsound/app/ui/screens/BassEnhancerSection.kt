@@ -39,6 +39,7 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.infographics.BassEnhancerCanvas
 import com.nlsound.app.ui.infographics.EqualizerCardHeader
 import com.nlsound.app.ui.components.DaxSectionCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.DaxSwitchRow
 import com.nlsound.app.ui.infographics.formatSignedDbValue
 import com.nlsound.app.ui.components.DaxSliderRow
@@ -114,9 +115,7 @@ fun BassEnhancerSection(
         enable = diff.endpointParam(BE_TAG_ENABLE, "false")
     )
 
-    DaxSectionCard(
-        modifier = Modifier.animateContentSize(animationSpec = spatialSpec)
-    ) {
+    DaxSectionCard {
         EqualizerCardHeader(
             title = stringResource(R.string.dsp_bass_enhancer_title),
             checked = ep?.getBool(BE_TAG_ENABLE),
@@ -241,13 +240,7 @@ fun BassEnhancerSection(
             },
         )
 
-        AnimatedVisibility(
-            visible = extractionEnabled,
-            enter = expandVertically(animationSpec = spatialSpec) +
-                fadeIn(animationSpec = effectsSpec),
-            exit = shrinkVertically(animationSpec = spatialSpec) +
-                fadeOut(animationSpec = effectsSpec)
-        ) {
+        ExpressiveExpandable(visible = extractionEnabled) {
             DaxSliderRow(
                 label = stringResource(R.string.dsp_bass_extraction_cutoff),
                 valueText = stringResource(R.string.dsp_bass_enhancer_frequency_value, extractionCutoffHz),

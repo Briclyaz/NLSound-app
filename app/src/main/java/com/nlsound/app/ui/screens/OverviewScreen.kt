@@ -65,6 +65,7 @@ import com.nlsound.app.ui.components.expressive.AudioPathStepper
 import com.nlsound.app.ui.components.expressive.AudioPathVerdictBadge
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.BentoInfoTile
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
 import com.nlsound.app.ui.components.expressive.StatusBadge
@@ -135,8 +136,8 @@ fun OverviewScreen(
         )
     }
 
-    val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
-        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
+    val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth) {
+        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth)
     }
 
     val rootLabel = when {
@@ -451,14 +452,17 @@ private fun OverviewHeroCard(
 
         if (expertMeta.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
+            val metaInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = {
                     haptics.click()
                     onOpenDiagnostics()
                 },
+                interactionSource = metaInteraction,
                 shape = CircleShape,
                 color = cs.surfaceContainer,
                 border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier.expressivePressScale(metaInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Row(
                     modifier = Modifier
@@ -503,7 +507,7 @@ private fun OverviewHeroCard(
                 onOpenSystemTuning()
             },
             interactionSource = ctaInteraction,
-            shape = CircleShape,
+            shapes = ButtonDefaults.shapes(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = cs.primary,
                 contentColor = cs.onPrimary,
@@ -550,7 +554,7 @@ private fun CircularIconChipButton(
         border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
         modifier = Modifier
             .size(36.dp)
-            .expressivePressScale(interaction, pressedScale = 0.93f),
+            .expressivePressScale(interaction, pressedScale = ExpressivePressScale.COMPACT),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -889,7 +893,7 @@ private fun OverviewActionPillButton(
         border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
         modifier = modifier
             .height(40.dp)
-            .expressivePressScale(interaction, enabled = enabled, pressedScale = 0.96f),
+            .expressivePressScale(interaction, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp),
@@ -969,7 +973,7 @@ private fun DockedIntegrityBanner(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
         modifier = modifier
             .fillMaxWidth()
-            .expressivePressScale(interaction, pressedScale = 0.98f),
+            .expressivePressScale(interaction, pressedScale = ExpressivePressScale.CARD),
     ) {
         Row(
             modifier = Modifier
@@ -998,8 +1002,6 @@ private fun DockedIntegrityBanner(
                 )
             }
             Surface(
-                onClick = onOpenDetails,
-                enabled = !isRepairing,
                 shape = CircleShape,
                 color = accent.copy(alpha = 0.18f),
             ) {
@@ -1015,11 +1017,15 @@ private fun DockedIntegrityBanner(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
+            val dismissInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = onDismiss,
+                interactionSource = dismissInteraction,
                 shape = CircleShape,
                 color = Color.Transparent,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier
+                    .size(26.dp)
+                    .expressivePressScale(dismissInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(

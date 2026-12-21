@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -57,6 +59,10 @@ import com.nlsound.app.R
 import com.daxtune.core.model.DaxScale
 import com.daxtune.core.model.ParamUnit
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.infographics.DaxLockIconButton
 import com.nlsound.app.ui.infographics.DaxResetIconButton
 import com.nlsound.app.ui.infographics.formatFrequencyValue
@@ -212,6 +218,7 @@ fun DaxFineValuesSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
@@ -243,11 +250,7 @@ fun DaxFineValuesSection(
                 softWrap = false
             )
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(animationSpec = spatialSpec) + fadeIn(animationSpec = effectsSpec),
-            exit = shrinkVertically(animationSpec = spatialSpec) + fadeOut(animationSpec = effectsSpec)
-        ) {
+        ExpressiveExpandable(visible = expanded) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -273,14 +276,10 @@ internal fun DaxCollapsibleSectionCard(
 ) {
     var expanded by rememberSaveable(title, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val spatial = motion.defaultSpatialSpec<IntSize>()
     val effects = motion.fastEffectsSpec<Float>()
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (rememberSystemAnimationsEnabled()) motion.defaultSpatialSpec() else androidx.compose.animation.core.snap(),
-        label = "sectionChevron"
-    )
     val chevronColor = MaterialTheme.colorScheme.onSurfaceVariant
     DaxSectionCard(
         modifier = modifier,
@@ -302,11 +301,10 @@ internal fun DaxCollapsibleSectionCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = AppIcons.ChevronDown,
-                    contentDescription = null,
+                ExpressiveExpandChevron(
+                    expanded = expanded,
                     tint = chevronColor,
-                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = rotation },
+                    size = 18.dp,
                 )
                 Text(
                     text = title,
@@ -325,8 +323,8 @@ internal fun DaxCollapsibleSectionCard(
                 if (onReset != null || (isLocked != null && onLockToggle != null)) {
                     AnimatedVisibility(
                         visible = expanded,
-                        enter = fadeIn(effects) + expandHorizontally(spatial),
-                        exit = fadeOut(effects) + shrinkHorizontally(spatial)
+                        enter = if (animationsEnabled) fadeIn(effects) + expandHorizontally(spatial) else EnterTransition.None,
+                        exit = if (animationsEnabled) fadeOut(effects) + shrinkHorizontally(spatial) else ExitTransition.None,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (onReset != null) DaxResetIconButton(canReset, onReset)
@@ -339,11 +337,7 @@ internal fun DaxCollapsibleSectionCard(
                 }
             }
         }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(spatial) + fadeIn(effects),
-            exit = shrinkVertically(spatial) + fadeOut(effects)
-        ) {
+        ExpressiveExpandable(visible = expanded) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

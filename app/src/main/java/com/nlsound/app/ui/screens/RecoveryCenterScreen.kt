@@ -60,8 +60,12 @@ import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.BentoInfoTile
+import androidx.compose.animation.animateContentSize
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.SettingsActionRow
 import com.nlsound.app.ui.components.expressive.SettingsGroupCard
 import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
@@ -365,7 +369,7 @@ fun RecoveryCenterScreen(
                             },
                             enabled = !uiState.isCheckingIntegrity,
                             interactionSource = checkInteraction,
-                            shape = CircleShape,
+                            shapes = ButtonDefaults.shapes(),
                             border = BorderStroke(1.dp, ext.cardBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = cs.surfaceContainer.copy(alpha = 0.6f),
@@ -392,7 +396,7 @@ fun RecoveryCenterScreen(
                                 },
                                 enabled = !uiState.isRepairingIntegrity,
                                 interactionSource = fixInteraction,
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = cs.primary,
                                     contentColor = cs.onPrimary,
@@ -444,7 +448,7 @@ fun RecoveryCenterScreen(
                                 onExportSystemProfile()
                             },
                             interactionSource = exportInteraction,
-                            shape = CircleShape,
+                            shapes = ButtonDefaults.shapes(),
                             border = BorderStroke(1.dp, ext.cardBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = cs.surfaceContainer,
@@ -476,7 +480,7 @@ fun RecoveryCenterScreen(
                                 onImportSystemProfile()
                             },
                             interactionSource = importInteraction,
-                            shape = CircleShape,
+                            shapes = ButtonDefaults.shapes(),
                             border = BorderStroke(1.dp, ext.cardBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = cs.surfaceContainer,
@@ -598,14 +602,18 @@ fun RecoveryCenterScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (integrity.ignoredEntries.isNotEmpty()) {
+                                    val clearIgnoresInteraction = remember { MutableInteractionSource() }
                                     OutlinedButton(
                                         onClick = {
                                             haptics.click()
                                             onClearIgnoredIntegrity()
                                         },
-                                        shape = CircleShape,
+                                        interactionSource = clearIgnoresInteraction,
+                                        shapes = ButtonDefaults.shapes(),
                                         border = BorderStroke(1.dp, ext.cardBorder),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .expressivePressScale(clearIgnoresInteraction, pressedScale = ExpressivePressScale.COMPACT),
                                     ) {
                                         Text(
                                             text = stringResource(R.string.integrity_action_clear_ignores),
@@ -616,14 +624,18 @@ fun RecoveryCenterScreen(
                                     }
                                 }
                                 if (integrity.forcePriorityOnBoot) {
+                                    val disablePriorityInteraction = remember { MutableInteractionSource() }
                                     OutlinedButton(
                                         onClick = {
                                             haptics.click()
                                             onSetForcePriorityOnBoot(false)
                                         },
-                                        shape = CircleShape,
+                                        interactionSource = disablePriorityInteraction,
+                                        shapes = ButtonDefaults.shapes(),
                                         border = BorderStroke(1.dp, ext.cardBorder),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .expressivePressScale(disablePriorityInteraction, pressedScale = ExpressivePressScale.COMPACT),
                                     ) {
                                         Text(
                                             text = stringResource(R.string.integrity_action_disable_force_priority),
@@ -658,7 +670,13 @@ fun RecoveryCenterScreen(
                             color = ext.secondaryText,
                         )
                     } else {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                ),
+                        ) {
                             visibleHistory.forEachIndexed { idx, tx ->
                                 val isFirst = idx == 0
                                 val isLast = idx == visibleHistory.lastIndex
@@ -681,12 +699,6 @@ fun RecoveryCenterScreen(
                                 val secondaryTag = triggerLabel.takeUnless {
                                     it.equals(displayTitle, ignoreCase = true)
                                 }
-
-                                val chevronRotation by animateFloatAsState(
-                                    targetValue = if (expanded) 180f else 0f,
-                                    animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Float>() else snap<Float>(),
-                                    label = "txChevron",
-                                )
 
                                 Row(
                                     modifier = Modifier
@@ -754,29 +766,14 @@ fun RecoveryCenterScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Icon(
-                                                imageVector = AppIcons.ChevronDown,
-                                                contentDescription = null,
+                                            ExpressiveExpandChevron(
+                                                expanded = expanded,
                                                 tint = ext.secondaryText,
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .rotate(chevronRotation),
+                                                size = 18.dp,
                                             )
                                         }
 
-                                        AnimatedVisibility(
-                                            visible = expanded,
-                                            enter = if (animationsEnabled) {
-                                                expandVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeIn()
-                                            } else {
-                                                fadeIn(snap<Float>())
-                                            },
-                                            exit = if (animationsEnabled) {
-                                                shrinkVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeOut()
-                                            } else {
-                                                fadeOut(snap<Float>())
-                                            },
-                                        ) {
+                                        ExpressiveExpandable(visible = expanded) {
                                             Column(modifier = Modifier.padding(top = 8.dp)) {
                                                 if (secondaryTag != null) {
                                                     StatusBadge(text = secondaryTag, tone = BadgeTone.NEUTRAL)
@@ -784,12 +781,18 @@ fun RecoveryCenterScreen(
                                                 }
 
                                                 if (!expert) {
+                                                    val techBtnInteraction = remember { MutableInteractionSource() }
                                                     TextButton(
                                                         onClick = {
                                                             haptics.click()
                                                             showTxTechDetailsId = if (showTxTechDetailsId == tx.id) null else tx.id
                                                         },
+                                                        interactionSource = techBtnInteraction,
                                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                                        modifier = Modifier.expressivePressScale(
+                                                            techBtnInteraction,
+                                                            pressedScale = ExpressivePressScale.COMPACT,
+                                                        ),
                                                     ) {
                                                         Text(
                                                             text = stringResource(
@@ -800,7 +803,8 @@ fun RecoveryCenterScreen(
                                                     }
                                                 }
 
-                                                if (showTech) {
+                                                ExpressiveExpandable(visible = showTech) {
+                                                    Column {
                                                     Spacer(Modifier.height(4.dp))
                                                     tx.fileChanges.forEach { fc ->
                                                         Text(
@@ -832,23 +836,31 @@ fun RecoveryCenterScreen(
                                                         )
                                                     }
                                                     Spacer(Modifier.height(6.dp))
+                                                    }
                                                 }
 
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
+                                                    val undoInteraction = remember { MutableInteractionSource() }
                                                     OutlinedButton(
                                                         onClick = {
                                                             haptics.click()
                                                             confirmUndoTx = tx
                                                         },
                                                         enabled = !uiState.isApplying,
-                                                        shape = CircleShape,
+                                                        interactionSource = undoInteraction,
+                                                        shapes = ButtonDefaults.shapes(),
                                                         border = BorderStroke(1.dp, ext.cardBorder),
                                                         modifier = Modifier
                                                             .weight(1f)
-                                                            .height(38.dp),
+                                                            .height(38.dp)
+                                                            .expressivePressScale(
+                                                                undoInteraction,
+                                                                enabled = !uiState.isApplying,
+                                                                pressedScale = ExpressivePressScale.COMPACT,
+                                                            ),
                                                     ) {
                                                         Text(
                                                             text = stringResource(R.string.recovery_undo_tx_action),
@@ -857,20 +869,27 @@ fun RecoveryCenterScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                         )
                                                     }
+                                                    val restoreInteraction = remember { MutableInteractionSource() }
                                                     Button(
                                                         onClick = {
                                                             haptics.click()
                                                             confirmRestoreTx = tx
                                                         },
                                                         enabled = !uiState.isApplying,
-                                                        shape = CircleShape,
+                                                        interactionSource = restoreInteraction,
+                                                        shapes = ButtonDefaults.shapes(),
                                                         colors = ButtonDefaults.buttonColors(
                                                             containerColor = cs.surfaceContainerHigh,
                                                             contentColor = cs.onSurface,
                                                         ),
                                                         modifier = Modifier
                                                             .weight(1f)
-                                                            .height(38.dp),
+                                                            .height(38.dp)
+                                                            .expressivePressScale(
+                                                                restoreInteraction,
+                                                                enabled = !uiState.isApplying,
+                                                                pressedScale = ExpressivePressScale.COMPACT,
+                                                            ),
                                                     ) {
                                                         Text(
                                                             text = stringResource(R.string.recovery_restore_tx_action),

@@ -82,9 +82,13 @@ import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.ExpressiveMotionSpecs
+import androidx.compose.material3.ButtonDefaults
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
-import com.nlsound.app.ui.components.expressiveDrillTransition
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.BitDepthDrcChart
@@ -366,7 +370,7 @@ fun SystemTuningContent(
                     ) {
                         // Live prop truth scan indicator with real progress
                         item(key = "prop_truth_progress") {
-                            AnimatedVisibility(visible = uiState.isScanningPropTruth) {
+                            ExpressiveExpandable(visible = uiState.isScanningPropTruth) {
                                 val scanProgress = uiState.propTruthProgress
                                 val rawFraction = (scanProgress?.fraction ?: 0.02f).coerceIn(0.02f, 1f)
                                 val animatedFraction by animateFloatAsState(
@@ -454,7 +458,7 @@ fun SystemTuningContent(
                                         shape = CircleShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
-                                        modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = 0.95f),
+                                        modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = ExpressivePressScale.COMPACT),
                                     ) {
                                         Text(
                                             text = stringResource(R.string.compliance_action_reset_stock),
@@ -617,14 +621,13 @@ fun SystemTuningContent(
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.extendedColors.secondaryText,
                                         )
-                                        Icon(
-                                            imageVector = if (showUnavailable) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                            contentDescription = null,
+                                        ExpressiveExpandChevron(
+                                            expanded = showUnavailable,
                                             tint = MaterialTheme.extendedColors.secondaryText,
-                                            modifier = Modifier.size(20.dp),
+                                            size = 20.dp,
                                         )
                                     }
-                                    if (showUnavailable) {
+                                    ExpressiveExpandable(visible = showUnavailable) {
                                         Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(
                                                 text = stringResource(R.string.tuning_unavailable_reason),
@@ -1026,10 +1029,7 @@ fun SystemTuningContent(
                                             complianceMap[TweakCheckId.HPF_4HZ]?.state == TweakComplianceState.ALREADY_DONE
                                         BentoCard(
                                             modifier = Modifier.fillMaxWidth(),
-                                            onClick = {
-                                                haptics.tick()
-                                                onInspectTweak(TweakInspectId.HPF_4HZ)
-                                            },
+                                            onClick = { onInspectTweak(TweakInspectId.HPF_4HZ) },
                                         ) {
                                             InlineSwitchRow(
                                                 title = stringResource(if (expert) R.string.tweak_hpf_title else R.string.tweak_friendly_hpf_title),
@@ -1157,7 +1157,6 @@ fun SystemTuningContent(
                                             checked = draft.hifiDirectPathProps,
                                             onChecked = { on -> onUpdateDraft { it.copy(hifiDirectPathProps = on) } },
                                             onInspect = { onInspectTweak(TweakInspectId.HIFI_DIRECT_PATH) },
-                                            warningBadge = if (hasDolby && draft.hifiDirectPathProps) stringResource(R.string.tweak_dolby_risk_badge) else null,
                                             compliance = complianceMap[TweakCheckId.HIFI_DIRECT_PATH],
                                             isAppliedByNlSound = active.hifiDirectPathProps,
                                             expertMode = expert,
@@ -1280,10 +1279,16 @@ fun SystemTuningContent(
                                                 if (uiState.isCheckingRemoteAcdb) {
                                                     ExpressiveLoadingIndicator(size = 32.dp)
                                                 } else {
+                                                    val acdbInteraction = remember { MutableInteractionSource() }
                                                     OutlinedButton(
                                                         onClick = { haptics.click(); onCheckRemoteAcdb() },
-                                                        shape = RoundedCornerShape(50),
+                                                        interactionSource = acdbInteraction,
+                                                        shapes = ButtonDefaults.shapes(),
                                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                        modifier = Modifier.expressivePressScale(
+                                                            acdbInteraction,
+                                                            pressedScale = ExpressivePressScale.COMPACT,
+                                                        ),
                                                     ) {
                                                         Text(stringResource(R.string.action_check_github_acdb), style = MaterialTheme.typography.labelSmall)
                                                     }
@@ -1566,7 +1571,7 @@ private fun CategoryDetailHeaderCard(
                 border = BorderStroke(1.dp, ext.cardBorder),
                 modifier = Modifier
                     .size(38.dp)
-                    .expressivePressScale(backInteraction, pressedScale = 0.93f),
+                    .expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1617,7 +1622,6 @@ private fun TweakSwitchCard(
     isAppliedByNlSound: Boolean = false,
     expertMode: Boolean = false,
 ) {
-    val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
@@ -1638,12 +1642,7 @@ private fun TweakSwitchCard(
             ),
         containerColor = cardColor,
         borderColor = if (checked) cs.primary.copy(alpha = 0.28f) else ext.cardBorder,
-        onClick = onInspect?.let { cb ->
-            {
-                haptics.tick()
-                cb()
-            }
-        },
+        onClick = onInspect,
     ) {
         InlineSwitchRow(
             title = title,

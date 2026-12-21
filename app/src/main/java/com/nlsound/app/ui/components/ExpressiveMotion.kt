@@ -66,39 +66,3 @@ fun expressiveSubTabTransition(
         fadeIn(animationSpec = effectsFade))
         .togetherWith(exitSlide + fadeOut(animationSpec = effectsFade))
 }
-
-/**
- * Material 3 Expressive Shared-Axis X + subtle depth scale transition for hierarchical drill-in / drill-out
- * navigation (Sound Hub <-> Category Detail, Main <-> About).
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun expressiveDrillTransition(
-    forward: Boolean,
-    motionScheme: MotionScheme,
-    animationsEnabled: Boolean = true,
-): ContentTransform {
-    if (!animationsEnabled) {
-        return EnterTransition.None togetherWith ExitTransition.None
-    }
-    val spatialInt = motionScheme.defaultSpatialSpec<IntOffset>()
-    val spatialFloat = motionScheme.defaultSpatialSpec<Float>()
-    val effectsFade = motionScheme.fastEffectsSpec<Float>()
-
-    return if (forward) {
-        (slideInHorizontally(animationSpec = spatialInt) { (it * 0.16f).toInt().coerceAtLeast(36) } +
-            fadeIn(animationSpec = effectsFade))
-            .togetherWith(
-                slideOutHorizontally(animationSpec = spatialInt) { -(it * 0.08f).toInt().coerceAtLeast(20) } +
-                    scaleOut(targetScale = 0.95f, animationSpec = spatialFloat) +
-                    fadeOut(animationSpec = effectsFade),
-            )
-    } else {
-        (slideInHorizontally(animationSpec = spatialInt) { -(it * 0.08f).toInt().coerceAtLeast(20) } +
-            scaleIn(initialScale = 0.95f, animationSpec = spatialFloat) +
-            fadeIn(animationSpec = effectsFade))
-            .togetherWith(
-                slideOutHorizontally(animationSpec = spatialInt) { (it * 0.16f).toInt().coerceAtLeast(36) } +
-                    fadeOut(animationSpec = effectsFade),
-            )
-    }
-}

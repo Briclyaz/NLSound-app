@@ -252,7 +252,12 @@ fun VirtualBassSection(
 
         Spacer(Modifier.height(10.dp))
 
-        Column(modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+        val vbAnimationsEnabled = com.nlsound.app.ui.components.rememberSystemAnimationsEnabled()
+        Column(
+            modifier = Modifier.animateContentSize(
+                if (vbAnimationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else androidx.compose.animation.core.snap()
+            )
+        ) {
         when (effectiveView) {
             VbView.SPECTRUM -> {
                 VirtualBassSpectrumCanvas(

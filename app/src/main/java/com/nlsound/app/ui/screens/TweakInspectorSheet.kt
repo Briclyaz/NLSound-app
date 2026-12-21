@@ -260,10 +260,7 @@ fun TweakInspectorSheet(
                             else R.string.tweak_inspect_action_enable,
                         ),
                         style = ExpressiveButtonStyle.FILLED,
-                        onClick = {
-                            haptics.toggle(!state.isEnabledInDraft)
-                            onToggleTweak()
-                        },
+                        onClick = onToggleTweak,
                     ),
                 ),
                 height = 46.dp,

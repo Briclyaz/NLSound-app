@@ -50,11 +50,12 @@ fun TinymixVerificationGauge(
     val ok = report.okCount
     val mismatch = report.mismatchCount
     val absent = report.absentCount
+    val invalid = report.invalidCount
     val pct = if (total > 0) ((ok * 100f) / total).toInt() else 0
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val animEnabled = rememberSystemAnimationsEnabled()
     val revealProgress = remember { Animatable(if (animEnabled) 0f else 1f) }
-    LaunchedEffect(total, ok, mismatch, absent, animEnabled) {
+    LaunchedEffect(total, ok, mismatch, absent, invalid, animEnabled) {
         if (!animEnabled) {
             revealProgress.snapTo(1f)
         } else {
@@ -95,7 +96,7 @@ fun TinymixVerificationGauge(
                     val parts = listOf(
                         ok to palette.ok,
                         mismatch to palette.warn,
-                        absent to palette.error,
+                        (absent + invalid) to palette.error,
                     )
                     for ((count, color) in parts) {
                         if (count <= 0) continue
@@ -133,6 +134,9 @@ fun TinymixVerificationGauge(
             GaugeLegendRow(stringResource(R.string.diag_tinymix_ok), ok, palette.ok)
             GaugeLegendRow(stringResource(R.string.diag_tinymix_mismatch), mismatch, palette.warn)
             GaugeLegendRow(stringResource(R.string.diag_tinymix_absent), absent, palette.error)
+            if (invalid > 0) {
+                GaugeLegendRow(stringResource(R.string.diag_status_err), invalid, palette.error)
+            }
         }
     }
 }

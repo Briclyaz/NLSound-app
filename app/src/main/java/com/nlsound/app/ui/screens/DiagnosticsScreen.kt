@@ -72,6 +72,9 @@ import com.nlsound.app.ui.components.expressive.AudioPathStepper
 import com.nlsound.app.ui.components.expressive.AudioPathVerdictBadge
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.BentoInfoTile
+import androidx.compose.animation.animateColorAsState
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.InfoTokenChip
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
@@ -85,6 +88,7 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppMonoTypography
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.extendedColors
+import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.core.audio.AlignmentCheckKind
 import com.nlsound.core.audio.AudioOutputDeviceType
 import com.nlsound.core.audio.AudioPipelineSnapshot
@@ -143,7 +147,7 @@ fun DiagnosticsScreen(
                         1.dp,
                         if (uiState.liveDiagnosticsPolling) ext.statusSuccess.copy(alpha = 0.35f) else ext.cardBorder,
                     ),
-                    modifier = Modifier.expressivePressScale(pollInteraction, pressedScale = 0.95f),
+                    modifier = Modifier.expressivePressScale(pollInteraction, pressedScale = ExpressivePressScale.COMPACT),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -227,7 +231,7 @@ private fun DiagnosticsOverviewTab(
     val hw = uiState.hardware
     val diag = uiState.diagnostics
     val af = diag.audioFlinger
-    var tinymixFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Mismatch, 2=OK, 3=Absent
+    var tinymixFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Mismatch, 2=OK, 3=Absent, 4=Invalid
     var showRawTee by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -813,61 +817,145 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
-        // 6. Compact ALSA tinymix Card
+        // 6. ALSA tinymix Verification Card — Bento + MD3 Expressive
         item(key = "tinymix") {
             val tm = diag.tinymix
-            ExpressiveCard(modifier = Modifier.fillMaxWidth()) {
+            val effectiveFilter = when (tinymixFilter) {
+                1 -> if (tm.mismatchCount > 0) 1 else 0
+                2 -> if (tm.okCount > 0) 2 else 0
+                3 -> if (tm.absentCount > 0) 3 else 0
+                4 -> if (tm.invalidCount > 0) 4 else 0
+                else -> 0
+            }
+            ExpressiveCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = if (animationsEnabled) {
+                            motion.defaultSpatialSpec()
+                        } else {
+                            snap()
+                        },
+                    ),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
                             text = stringResource(R.string.diag_tinymix_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        Text(
-                            text = "card ${tm.cardId}",
-                            style = AppMonoTypography.caption,
-                            color = ext.secondaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = cs.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                        ) {
+                            Text(
+                                text = "card ${tm.cardId}",
+                                style = DaxTextStyles.monoLabelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     if (tm.total > 0) {
+                        Spacer(Modifier.width(8.dp))
                         val pct = ((tm.okCount * 100f) / tm.total).toInt()
+                        val headerTone = when {
+                            tm.absentCount > 0 || tm.invalidCount > 0 -> BadgeTone.ERROR
+                            tm.mismatchCount > 0 -> BadgeTone.WARNING
+                            else -> BadgeTone.SUCCESS
+                        }
                         StatusBadge(
                             text = "$pct% · ${tm.okCount}/${tm.total}",
-                            tone = if (tm.mismatchCount == 0 && tm.absentCount == 0) BadgeTone.SUCCESS else BadgeTone.WARNING,
+                            tone = headerTone,
+                            showDot = true,
                             mono = true,
                         )
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // Compact single-row inline counters: ● OK, ● Расхождение, ● Нет
+                // Interactive Bento KPI tiles (double as filters)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_ok), tm.okCount, ext.statusSuccess)
-                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_mismatch), tm.mismatchCount, ext.statusWarning)
-                    TinymixInlineCounter(stringResource(R.string.diag_tinymix_absent), tm.absentCount, ext.statusError)
+                    TinymixBentoStatTile(
+                        label = stringResource(R.string.diag_tinymix_ok),
+                        count = tm.okCount,
+                        accent = ext.statusSuccess,
+                        selected = effectiveFilter == 2,
+                        animationsEnabled = animationsEnabled,
+                        onClick = {
+                            haptics.tick()
+                            tinymixFilter = if (effectiveFilter == 2) 0 else 2
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TinymixBentoStatTile(
+                        label = stringResource(R.string.diag_tinymix_mismatch),
+                        count = tm.mismatchCount,
+                        accent = ext.statusWarning,
+                        selected = effectiveFilter == 1,
+                        animationsEnabled = animationsEnabled,
+                        onClick = {
+                            haptics.tick()
+                            tinymixFilter = if (effectiveFilter == 1) 0 else 1
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TinymixBentoStatTile(
+                        label = stringResource(R.string.diag_tinymix_absent),
+                        count = tm.absentCount,
+                        accent = ext.statusError,
+                        selected = effectiveFilter == 3,
+                        animationsEnabled = animationsEnabled,
+                        onClick = {
+                            haptics.tick()
+                            tinymixFilter = if (effectiveFilter == 3) 0 else 3
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (tm.invalidCount > 0) {
+                        TinymixBentoStatTile(
+                            label = stringResource(R.string.diag_status_err),
+                            count = tm.invalidCount,
+                            accent = ext.statusError,
+                            selected = effectiveFilter == 4,
+                            animationsEnabled = animationsEnabled,
+                            onClick = {
+                                haptics.tick()
+                                tinymixFilter = if (effectiveFilter == 4) 0 else 4
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 if (tm.total > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    // Slim stacked verification bar
+                    Spacer(Modifier.height(10.dp))
+                    val errorTotal = tm.absentCount + tm.invalidCount
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(6.dp)
                             .clip(CircleShape)
                             .background(cs.surfaceContainerHigh),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -888,10 +976,10 @@ private fun DiagnosticsOverviewTab(
                                     .background(ext.statusWarning),
                             )
                         }
-                        if (tm.absentCount > 0) {
+                        if (errorTotal > 0) {
                             Box(
                                 modifier = Modifier
-                                    .weight(tm.absentCount.toFloat())
+                                    .weight(errorTotal.toFloat())
                                     .fillMaxHeight()
                                     .background(ext.statusError),
                             )
@@ -900,48 +988,43 @@ private fun DiagnosticsOverviewTab(
                 }
 
                 if (tm.rows.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val filterLabels = listOf(
-                            stringResource(R.string.diag_filter_all, tm.total),
-                            "${stringResource(R.string.diag_tinymix_mismatch)} (${tm.mismatchCount})",
-                            "${stringResource(R.string.diag_tinymix_ok)} (${tm.okCount})",
-                            "${stringResource(R.string.diag_tinymix_absent)} (${tm.absentCount})",
-                        )
-                        filterLabels.forEachIndexed { idx, lbl ->
-                            val active = tinymixFilter == idx
+                    if (effectiveFilter != 0) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            val resetInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = {
                                     haptics.tick()
-                                    tinymixFilter = idx
+                                    tinymixFilter = 0
                                 },
+                                interactionSource = resetInteraction,
                                 shape = CircleShape,
-                                color = if (active) cs.primaryContainer else cs.surfaceContainer,
-                                border = BorderStroke(1.dp, if (active) cs.primary.copy(alpha = 0.4f) else ext.cardBorder),
+                                color = cs.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                                modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = ExpressivePressScale.COMPACT),
                             ) {
                                 Text(
-                                    text = lbl,
+                                    text = stringResource(R.string.diag_filter_all, tm.total),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (active) cs.onPrimaryContainer else ext.secondaryText,
+                                    color = cs.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(8.dp))
-                    val filteredRows = remember(tm.rows, tinymixFilter) {
-                        when (tinymixFilter) {
+                    Spacer(Modifier.height(10.dp))
+                    val filteredRows = remember(tm.rows, effectiveFilter) {
+                        when (effectiveFilter) {
                             1 -> tm.rows.filter { it.status == TinymixCheckStatus.MISMATCH }
                             2 -> tm.rows.filter { it.status == TinymixCheckStatus.OK }
                             3 -> tm.rows.filter { it.status == TinymixCheckStatus.ABSENT }
+                            4 -> tm.rows.filter { it.status == TinymixCheckStatus.INVALID }
                             else -> tm.rows
                         }
                     }
@@ -953,36 +1036,78 @@ private fun DiagnosticsOverviewTab(
                                 TinymixCheckStatus.ABSENT -> BadgeTone.ERROR to stringResource(R.string.diag_tinymix_absent)
                                 TinymixCheckStatus.INVALID -> BadgeTone.ERROR to stringResource(R.string.diag_status_err)
                             }
+                            val (actualBg, actualFg) = when (row.status) {
+                                TinymixCheckStatus.OK -> cs.surfaceContainerHighest.copy(alpha = 0.55f) to cs.onSurface
+                                TinymixCheckStatus.MISMATCH -> ext.statusWarning.copy(alpha = 0.16f) to ext.statusWarning
+                                TinymixCheckStatus.ABSENT, TinymixCheckStatus.INVALID -> ext.statusError.copy(alpha = 0.16f) to ext.statusError
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = cs.surfaceContainer,
-                                border = BorderStroke(1.dp, ext.cardBorder),
+                                color = cs.surfaceContainerHigh.copy(alpha = 0.42f),
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
                                         Text(
                                             text = row.control,
                                             style = AppMonoTypography.small,
-                                            fontWeight = FontWeight.Medium,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = cs.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            maxLines = 2,
+                                            softWrap = true,
                                         )
-                                        Text(
-                                            text = "${row.expected} → ${row.actual.ifBlank { "—" }}",
-                                            style = AppMonoTypography.caption,
-                                            color = ext.secondaryText,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            itemVerticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = cs.surfaceContainerHighest.copy(alpha = 0.55f),
+                                            ) {
+                                                Text(
+                                                    text = row.expected,
+                                                    style = DaxTextStyles.monoLabelSmall,
+                                                    color = cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = "→",
+                                                style = DaxTextStyles.monoLabelSmall,
+                                                color = cs.onSurfaceVariant.copy(alpha = 0.7f),
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = actualBg,
+                                            ) {
+                                                Text(
+                                                    text = row.actual.ifBlank { "—" },
+                                                    style = DaxTextStyles.monoLabelSmall,
+                                                    color = actualFg,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    StatusBadge(text = lbl, tone = tone)
+                                    StatusBadge(
+                                        text = lbl,
+                                        tone = tone,
+                                        showDot = row.status != TinymixCheckStatus.OK,
+                                    )
                                 }
                             }
                         }
@@ -999,18 +1124,9 @@ private fun DiagnosticsOverviewTab(
         }
 
         // 7. Dolby Atmos Stack & param.tee Live Verification Card
-        if (dax.isDolbyPresentOnDevice || af.hasDolbyEffect) {
+        if (dax.isDolbyDetected) {
             item(key = "dolby_stack") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val dolbyHealth = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
-                        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
-                    }
-                    DolbyHealthDiagnosticCard(
-                        health = dolbyHealth,
-                        extraError = dax.errorMessage,
-                        alwaysShowChecklist = true,
-                    )
-
                     if (dax.isDolbyDetected) {
                         val env = dax.env
                         val tee = dax.teeResult
@@ -1154,14 +1270,22 @@ private fun DiagnosticsOverviewTab(
                                     }
                                 }
                                 if (tee != null && tee.success) {
+                                    val rawTeeInteraction = remember { MutableInteractionSource() }
+                                    val rawTeeBg by animateColorAsState(
+                                        targetValue = if (showRawTee) cs.primaryContainer else cs.surfaceContainerHigh,
+                                        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+                                        label = "rawTeeBg",
+                                    )
                                     Surface(
                                         onClick = {
                                             haptics.tick()
                                             showRawTee = !showRawTee
                                         },
+                                        interactionSource = rawTeeInteraction,
                                         shape = CircleShape,
-                                        color = cs.surfaceContainerHigh,
+                                        color = rawTeeBg,
                                         border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                                        modifier = Modifier.expressivePressScale(rawTeeInteraction, pressedScale = ExpressivePressScale.COMPACT),
                                     ) {
                                         Text(
                                             text = stringResource(if (showRawTee) R.string.action_collapse else R.string.diag_tee_show_raw),
@@ -1227,7 +1351,7 @@ private fun DiagnosticsOverviewTab(
                                 },
                                 enabled = !dax.isTeeRunning,
                                 interactionSource = teeInteraction,
-                                shape = CircleShape,
+                                shapes = ButtonDefaults.shapes(),
                                 border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.primary),
                                 modifier = Modifier
@@ -1454,7 +1578,7 @@ private fun DiagActionPill(
         border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
         modifier = modifier
             .height(38.dp)
-            .expressivePressScale(interaction, enabled = enabled, pressedScale = 0.96f),
+            .expressivePressScale(interaction, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp),
@@ -1486,28 +1610,69 @@ private fun DiagActionPill(
 }
 
 @Composable
-private fun TinymixInlineCounter(
+private fun TinymixBentoStatTile(
     label: String,
     count: Int,
-    dotColor: Color,
+    accent: Color,
+    selected: Boolean,
+    animationsEnabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    val cs = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.14f) else cs.surfaceContainerHigh.copy(alpha = 0.55f),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "tinymixStatBg_$label",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.45f) else cs.outlineVariant.copy(alpha = 0.25f),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "tinymixStatBorder_$label",
+    )
+    Surface(
+        onClick = onClick,
+        enabled = count > 0 || selected,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .fillMaxHeight()
+            .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.COMPACT),
     ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(
-            text = "$label: $count",
-            style = AppMonoTypography.caption,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (count > 0) accent else cs.onSurfaceVariant.copy(alpha = 0.35f)),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.titleMedium.tabularMono(),
+                fontWeight = FontWeight.SemiBold,
+                color = if (count > 0) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.55f),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -1573,32 +1738,55 @@ private fun DiagnosticsRawDumpTab(
                 leadingIcon = { Icon(AppIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchState.clearText() }) {
+                        val clearInteraction = remember { MutableInteractionSource() }
+                        IconButton(
+                            onClick = {
+                                haptics.click()
+                                searchState.clearText()
+                            },
+                            interactionSource = clearInteraction,
+                            modifier = Modifier.expressivePressScale(clearInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                        ) {
                             Icon(AppIcons.Close, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     }
                 },
                 shape = CircleShape,
             )
+            val wrapInteraction = remember { MutableInteractionSource() }
+            val wrapBg by animateColorAsState(
+                targetValue = if (wrapLines) cs.primaryContainer else cs.surfaceContainer,
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "rawWrapBg",
+            )
+            val wrapFg by animateColorAsState(
+                targetValue = if (wrapLines) cs.primary else cs.onSurfaceVariant,
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "rawWrapFg",
+            )
             Surface(
                 onClick = {
                     haptics.click()
                     wrapLines = !wrapLines
                 },
+                interactionSource = wrapInteraction,
                 shape = CircleShape,
-                color = if (wrapLines) cs.primaryContainer else cs.surfaceContainer,
+                color = wrapBg,
                 border = BorderStroke(1.dp, ext.cardBorder),
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier
+                    .size(40.dp)
+                    .expressivePressScale(wrapInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = AppIcons.WrapText,
                         contentDescription = stringResource(R.string.diag_toggle_wrap),
-                        tint = if (wrapLines) cs.primary else cs.onSurfaceVariant,
+                        tint = wrapFg,
                         modifier = Modifier.size(18.dp),
                     )
                 }
             }
+            val copyInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = {
                     haptics.click()
@@ -1610,10 +1798,13 @@ private fun DiagnosticsRawDumpTab(
                         ),
                     )
                 },
+                interactionSource = copyInteraction,
                 shape = CircleShape,
                 color = cs.surfaceContainer,
                 border = BorderStroke(1.dp, ext.cardBorder),
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier
+                    .size(40.dp)
+                    .expressivePressScale(copyInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(

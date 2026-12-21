@@ -41,10 +41,15 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.nlsound.app.ui.components.DaxPredictiveModalSheet
 import com.nlsound.app.ui.components.DaxSliderScaffold
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberDaxModalSheetState
 import com.nlsound.app.ui.infographics.formatFixedDbValue
 import com.nlsound.app.ui.infographics.formatFrequencyValue
@@ -342,6 +347,7 @@ fun DolbyComplexEqSection(
         state = state,
         isLocked = isLocked,
         isClipping = showClippingWarning,
+        settingsExpanded = showDspSettingsSheet,
         onSettings = { showDspSettingsSheet = true },
         onAutoEq = { showAutoEqSheet = true },
     )
@@ -535,13 +541,16 @@ private fun PeqFilterControls(
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, border),
         ) {
-            AnimatedContent(
+            val peqAnimationsEnabled = com.nlsound.app.ui.components.rememberSystemAnimationsEnabled()
+        AnimatedContent(
                 targetState = filter.channel,
                 transitionSpec = {
                     (fadeIn(motion.fastEffectsSpec()) + scaleIn(initialScale = 0.82f, animationSpec = motion.fastSpatialSpec()))
                         .togetherWith(fadeOut(motion.fastEffectsSpec()) + scaleOut(targetScale = 0.82f, animationSpec = motion.fastSpatialSpec()))
                 },
-                modifier = Modifier.padding(horizontal = 12.dp).animateContentSize(animationSpec = motion.fastSpatialSpec()),
+                modifier = Modifier.padding(horizontal = 12.dp).animateContentSize(
+                    animationSpec = if (peqAnimationsEnabled) motion.fastSpatialSpec() else androidx.compose.animation.core.snap(),
+                ),
                 label = "channelLabelTransition",
             ) { channel ->
                 PeqChannelLabel(channel, rightChannelColor)
@@ -667,6 +676,7 @@ private fun PeqActions(
     state: ComplexEqTuningState,
     isLocked: Boolean,
     isClipping: Boolean,
+    settingsExpanded: Boolean,
     onSettings: () -> Unit,
     onAutoEq: () -> Unit,
 ) {
@@ -691,11 +701,17 @@ private fun PeqActions(
         }
         val summary = "$phaseLabel · $baseLabel · ${signedDb(state.preampDb)}$delaySuffix"
         val summaryColor = if (isClipping) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+        val settingsInteraction = remember { MutableInteractionSource() }
         Surface(
             modifier = Modifier
                 .weight(1f)
+                .expressivePressScale(settingsInteraction, pressedScale = ExpressivePressScale.COMPACT)
                 .clip(CircleShape)
-                .clickable(role = Role.Button) {
+                .clickable(
+                    interactionSource = settingsInteraction,
+                    indication = null,
+                    role = Role.Button,
+                ) {
                     haptics.click()
                     onSettings()
                 },
@@ -721,17 +737,24 @@ private fun PeqActions(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(AppIcons.ChevronDown, contentDescription = null, modifier = Modifier.size(18.dp), tint = summaryColor)
+                ExpressiveExpandChevron(expanded = settingsExpanded, tint = summaryColor, size = 18.dp)
             }
         }
+        val autoEqInteraction = remember { MutableInteractionSource() }
         OutlinedButton(
             onClick = {
                 haptics.click()
                 onAutoEq()
             },
             enabled = !isLocked,
-            shape = CircleShape,
+            interactionSource = autoEqInteraction,
+            shapes = ButtonDefaults.shapes(),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.expressivePressScale(
+                autoEqInteraction,
+                enabled = !isLocked,
+                pressedScale = ExpressivePressScale.COMPACT,
+            ),
         ) {
             Text(stringResource(R.string.dolby_peq_autoeq_short))
         }
@@ -752,7 +775,17 @@ private fun PeqSliderRow(
 ) {
     val trailingAction: (@Composable () -> Unit)? = if (onAuto != null) {
         {
-            TextButton(enabled = enabled, onClick = onAuto) {
+            val autoInteraction = remember { MutableInteractionSource() }
+            TextButton(
+                enabled = enabled,
+                onClick = onAuto,
+                interactionSource = autoInteraction,
+                modifier = Modifier.expressivePressScale(
+                    autoInteraction,
+                    enabled = enabled,
+                    pressedScale = ExpressivePressScale.COMPACT,
+                ),
+            ) {
                 Text(stringResource(R.string.dax_ceq_auto))
             }
         }
@@ -782,13 +815,7 @@ private fun PeqClippingBanner(
     enabled: Boolean,
     onAuto: () -> Unit,
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = expandVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-            fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-        exit = shrinkVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-            fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-    ) {
+    ExpressiveExpandable(visible = visible) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -806,12 +833,20 @@ private fun PeqClippingBanner(
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                 )
+                val autoPreampInteraction = remember { MutableInteractionSource() }
                 FilledTonalButton(
                     onClick = onAuto,
                     enabled = enabled,
-                    shape = CircleShape,
+                    interactionSource = autoPreampInteraction,
+                    shapes = ButtonDefaults.shapes(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .expressivePressScale(
+                            autoPreampInteraction,
+                            enabled = enabled,
+                            pressedScale = ExpressivePressScale.COMPACT,
+                        ),
                 ) {
                     Text(stringResource(R.string.dax_ceq_auto), style = MaterialTheme.typography.labelMedium)
                 }
@@ -956,24 +991,33 @@ private fun AutoEqImportExportSheet(
             color = if (parsed.filters.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val pasteInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
                 onClick = {
                     haptics.click()
                     val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
                     if (!clip.isNullOrBlank()) textFieldState.setTextAndPlaceCursorAtEnd(clip)
                 },
-                modifier = Modifier.weight(1f),
-                shape = CircleShape,
+                interactionSource = pasteInteraction,
+                modifier = Modifier
+                    .weight(1f)
+                    .expressivePressScale(pasteInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                shapes = ButtonDefaults.shapes(),
             ) { Text(stringResource(R.string.action_paste)) }
+            val copyInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
                 onClick = {
                     haptics.click()
                     clipboard.setPrimaryClip(ClipData.newPlainText(clipboardLabel, currentText))
                 },
-                modifier = Modifier.weight(1f),
-                shape = CircleShape,
+                interactionSource = copyInteraction,
+                modifier = Modifier
+                    .weight(1f)
+                    .expressivePressScale(copyInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                shapes = ButtonDefaults.shapes(),
             ) { Text(stringResource(R.string.action_copy)) }
         }
+        val applyInteraction = remember { MutableInteractionSource() }
         Button(
             onClick = {
                 haptics.click()
@@ -988,8 +1032,11 @@ private fun AutoEqImportExportSheet(
                 }
             },
             enabled = parsed.filters.isNotEmpty() && !applying,
-            modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
+            interactionSource = applyInteraction,
+            modifier = Modifier
+                .fillMaxWidth()
+                .expressivePressScale(applyInteraction, enabled = parsed.filters.isNotEmpty() && !applying),
+            shapes = ButtonDefaults.shapes(),
         ) { Text(stringResource(R.string.action_apply)) }
     }
 }

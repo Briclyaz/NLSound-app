@@ -39,7 +39,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
-import com.nlsound.app.ui.components.expressiveDrillTransition
+import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
@@ -701,7 +701,11 @@ private fun NLSoundAppRoot(
                     backTouchTracker.useTouchX = backEvent.touchX > 0f || backEvent.touchY > 0f
                     started = true
                 }
-                backTouchDeltaY = backEvent.touchY - backTouchTracker.startY
+                backTouchDeltaY = if (backTouchTracker.useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
+                    backEvent.touchY - backTouchTracker.startY
+                } else {
+                    0f
+                }
                 if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) {
                     animateSystemBackProgress(backEvent.progress)
                 } else {
@@ -868,10 +872,10 @@ private fun NLSoundAppRoot(
                                                 uiState = uiState,
                                                 dax = dax,
                                                 pipelineSnapshot = pipelineSnapshot,
-                                                onOpenSystemTuning = { selectedTab = MainTab.SOUND },
-                                                onOpenDolbyStudio = { selectedTab = MainTab.DOLBY },
-                                                onOpenDiagnostics = { selectedTab = MainTab.DIAGNOSTICS },
-                                                onOpenRecoveryCenter = { selectedTab = MainTab.RECOVERY },
+                                                onOpenSystemTuning = { requestTab(MainTab.SOUND) },
+                                                onOpenDolbyStudio = { requestTab(MainTab.DOLBY) },
+                                                onOpenDiagnostics = { requestTab(MainTab.DIAGNOSTICS) },
+                                                onOpenRecoveryCenter = { requestTab(MainTab.RECOVERY) },
                                                 onToggleUsbMic = { viewModel.toggleUsbMicFixQuick(usbMicSummary) },
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,
                                                 onRefreshScan = { viewModel.refreshHardwareAndState() },
@@ -893,7 +897,7 @@ private fun NLSoundAppRoot(
                                             MainTab.DOLBY -> DolbyTuningContent(
                                                 uiState = uiState,
                                                 dax = dax,
-                                                onOpenSystemTuning = { selectedTab = MainTab.SOUND },
+                                                onOpenSystemTuning = { requestTab(MainTab.SOUND) },
                                             )
 
                                             MainTab.DIAGNOSTICS -> DiagnosticsScreen(
@@ -1053,41 +1057,28 @@ private fun NLSoundAppRoot(
                                     }
                                 },
                         ) {
-                            PredictiveBackDrillHost(
-                                current = subRoute,
-                                canGoBack = subRoute != null,
-                                backTarget = null,
-                                onBackCommit = { subRoute = null },
-                                isForward = { _, to -> to != null },
-                                modifier = Modifier.fillMaxSize(),
-                            ) { activeSubRoute ->
-                                when (activeSubRoute) {
-                                    SubRoute.ABOUT -> AboutScreen(
-                                        onBack = { subRoute = null },
-                                    )
-                                    null -> {
-                                        val isMaterial3Back = dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3
-                                        val dark = when (uiState.themeMode) {
-                                            AppThemeMode.DARK, AppThemeMode.OLED -> true
-                                            AppThemeMode.LIGHT -> false
-                                            AppThemeMode.SYSTEM -> isSystemInDarkTheme()
-                                        }
-                                        val scrimBaseAlpha = if (dax.predictiveBackScrim) {
-                                            if (dark) 0.32f else 0.16f
-                                        } else {
-                                            0f
-                                        }
-                                        BoxWithConstraints(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .statusBarsPadding()
-                                                .clipToBounds()
-                                                .onSizeChanged { tabContentWidthPx = it.width },
-                                            contentAlignment = Alignment.TopCenter,
-                                        ) {
-                                            val widthPx = constraints.maxWidth.toFloat()
-                                            val heightPx = constraints.maxHeight.toFloat()
-                                            visibleTabs.filter { it in warmTabsState.value }.forEach { tab ->
+                            val isMaterial3Back = dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3
+                            val dark = when (uiState.themeMode) {
+                                AppThemeMode.DARK, AppThemeMode.OLED -> true
+                                AppThemeMode.LIGHT -> false
+                                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                            }
+                            val scrimBaseAlpha = if (dax.predictiveBackScrim) {
+                                if (dark) 0.32f else 0.16f
+                            } else {
+                                0f
+                            }
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .clipToBounds()
+                                    .onSizeChanged { tabContentWidthPx = it.width },
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                val widthPx = constraints.maxWidth.toFloat()
+                                val heightPx = constraints.maxHeight.toFloat()
+                                visibleTabs.filter { it in warmTabsState.value }.forEach { tab ->
                                                 key(tab) {
                                                     val outgoingTab = outgoingTabState.value
                                                     val gestureMode = gestureModeState.value
@@ -1242,43 +1233,50 @@ private fun NLSoundAppRoot(
                                             )
                                         }
                                     }
-                                }
-                            }
-                        }
                     }
-                    if (useRail) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (subRoute == null) {
-                                ExpressiveNavigationRail(
-                                    items = navItems,
-                                    selectedId = selectedTab.id,
-                                    onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
-                                )
-                            }
-                            Scaffold(
-                                snackbarHost = { SnackbarHost(snackbarHostState) },
-                                containerColor = MaterialTheme.colorScheme.background,
-                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            ) { innerPadding ->
-                                contentBlock(Modifier.padding(innerPadding))
-                            }
-                        }
-                    } else {
-                        Scaffold(
-                            snackbarHost = { SnackbarHost(snackbarHostState) },
-                            containerColor = MaterialTheme.colorScheme.background,
-                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            bottomBar = {
-                                if (subRoute == null) {
-                                    ExpressiveBottomBar(
+                    PredictiveBackDrillHost(
+                        current = subRoute,
+                        canGoBack = subRoute != null,
+                        backTarget = null,
+                        onBackCommit = { subRoute = null },
+                        isForward = { _, to -> to != null },
+                        modifier = Modifier.fillMaxSize(),
+                    ) { activeSubRoute ->
+                        when (activeSubRoute) {
+                            SubRoute.ABOUT -> AboutScreen(
+                                onBack = { subRoute = null },
+                            )
+                            null -> if (useRail) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    ExpressiveNavigationRail(
                                         items = navItems,
                                         selectedId = selectedTab.id,
                                         onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
                                     )
+                                    Scaffold(
+                                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                                        containerColor = MaterialTheme.colorScheme.background,
+                                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                    ) { innerPadding ->
+                                        contentBlock(Modifier.padding(innerPadding))
+                                    }
                                 }
-                            },
-                        ) { innerPadding ->
-                            contentBlock(Modifier.padding(innerPadding))
+                            } else {
+                                Scaffold(
+                                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                                    containerColor = MaterialTheme.colorScheme.background,
+                                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                    bottomBar = {
+                                        ExpressiveBottomBar(
+                                            items = navItems,
+                                            selectedId = selectedTab.id,
+                                            onSelect = { id -> requestTab(MainTab.entries.first { it.id == id }) },
+                                        )
+                                    },
+                                ) { innerPadding ->
+                                    contentBlock(Modifier.padding(innerPadding))
+                                }
+                            }
                         }
                     }
 

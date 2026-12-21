@@ -68,6 +68,10 @@ import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ExpressiveWavyLinearProgress
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.infographics.BackupVaultIllustration
@@ -223,11 +227,6 @@ private fun ApplyReviewPhase(
         }
 
         // Lazy scrollable middle area prevents Measure/Layout spikes when inspecting many XML diffs
-        val techChevronRotation by animateFloatAsState(
-            targetValue = if (showTechDiff) 180f else 0f,
-            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
-            label = "planTechChevron",
-        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -316,11 +315,13 @@ private fun ApplyReviewPhase(
             }
 
             item(key = "tech_diff_toggle") {
+                val techInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = {
                         haptics.click()
                         showTechDiff = !showTechDiff
                     },
+                    interactionSource = techInteraction,
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     border = BorderStroke(
@@ -331,7 +332,9 @@ private fun ApplyReviewPhase(
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                         },
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressivePressScale(techInteraction, pressedScale = ExpressivePressScale.CARD),
                 ) {
                     Row(
                         modifier = Modifier
@@ -359,13 +362,10 @@ private fun ApplyReviewPhase(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Icon(
-                            imageVector = AppIcons.ChevronDown,
-                            contentDescription = null,
+                        ExpressiveExpandChevron(
+                            expanded = showTechDiff,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .rotate(techChevronRotation),
+                            size = 20.dp,
                         )
                     }
                 }

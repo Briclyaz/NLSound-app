@@ -38,7 +38,11 @@ import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import androidx.compose.animation.core.snap
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberTapScaleState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -674,13 +678,20 @@ fun DspCurveCanvas(
             )
             if (baseSelectedPoint != null && baseSelectedPoint.rawValue != selectedPoint.rawValue) {
                 Spacer(Modifier.width(6.dp))
+                val resetInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = {
                         haptics.reset()
                         onPointChanged(safeIndex, baseSelectedPoint.rawValue)
                     },
                     enabled = !isLocked,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    interactionSource = resetInteraction,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.expressivePressScale(
+                        resetInteraction,
+                        enabled = !isLocked,
+                        pressedScale = ExpressivePressScale.COMPACT,
+                    ),
                 ) {
                     Text(stringResource(R.string.action_reset), style = MaterialTheme.typography.labelMedium)
                 }
@@ -766,10 +777,11 @@ fun EqualizerCardHeader(
 @Composable
 internal fun DaxResetIconButton(canReset: Boolean, onReset: () -> Unit) {
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     var spinStep by remember { mutableIntStateOf(0) }
     val rotationState = animateFloatAsState(
         targetValue = spinStep * -360f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
         label = "resetRotation"
     )
     CircularChartIconButton(
@@ -814,9 +826,10 @@ internal fun DaxResetIconButton(canReset: Boolean, onReset: () -> Unit) {
 @Composable
 internal fun DaxLockIconButton(isLocked: Boolean, onLockToggle: (Boolean) -> Unit) {
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val lockMix = animateFloatAsState(
         targetValue = if (isLocked) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
         label = "lockShackle"
     )
     CircularChartIconButton(
@@ -876,9 +889,10 @@ private fun CircularChartIconButton(
     icon: @Composable (State<Color>) -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val pressScaleState = rememberTapScaleState(interactionSource, pressedScale = 0.88f)
     val colors = MaterialTheme.colorScheme
-    val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val fadeSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Float>() else snap()
     val activeAlpha = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = fadeSpec,
@@ -899,7 +913,7 @@ private fun CircularChartIconButton(
             active -> colors.onPrimaryContainer
             else -> colors.onSurface
         },
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
         label = "chartButtonIcon"
     )
     Box(

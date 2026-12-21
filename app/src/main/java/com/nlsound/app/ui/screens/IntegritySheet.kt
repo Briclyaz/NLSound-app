@@ -29,7 +29,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
+import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
@@ -289,12 +294,22 @@ private fun IntegrityIssueRow(
         IntegrityIssueKind.LEGACY_MODULE_ACTIVE -> stringResource(R.string.integrity_kind_legacy)
     }
     val hasDiff = issue.unifiedDiff.isNotBlank()
+    val haptics = rememberAppHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
 
     Surface(
-        onClick = { if (hasDiff) onToggleExpand() },
+        onClick = {
+            if (hasDiff) {
+                haptics.click()
+                onToggleExpand()
+            }
+        },
+        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .expressivePressScale(interactionSource, enabled = hasDiff, pressedScale = ExpressivePressScale.CARD),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -349,9 +364,11 @@ private fun IntegrityIssueRow(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (expanded) {
-                    Spacer(Modifier.height(4.dp))
-                    ReadableDiffView(unifiedDiff = issue.unifiedDiff, maxLines = 45)
+                ExpressiveExpandable(visible = expanded) {
+                    Column {
+                        Spacer(Modifier.height(4.dp))
+                        ReadableDiffView(unifiedDiff = issue.unifiedDiff, maxLines = 45)
+                    }
                 }
             }
         }

@@ -11,6 +11,7 @@ object TinymixParser {
     private val RANGE_REGEX = Regex("""\(range\s*(-?[0-9]+)\s*->\s*(-?[0-9]+)\)""", RegexOption.IGNORE_CASE)
 
     fun parseControls(contentsLines: List<String>): List<AlsaControlInfo> {
+        val hasDeviceColumnInHeader = contentsLines.any { it.contains("\tdevice\t", ignoreCase = true) }
         val result = mutableListOf<AlsaControlInfo>()
         for (raw in contentsLines) {
             val headerMatch = CONTROL_LINE_REGEX.find(raw) ?: continue
@@ -26,9 +27,11 @@ object TinymixParser {
 
             var ctrl = ""
             var rawValPart = ""
+            var isGluedDeviceValue = false
             val tabParts = raw.split('\t')
             if (tabParts.size >= 4) {
                 ctrl = tabParts[3].trim()
+                isGluedDeviceValue = hasDeviceColumnInHeader && tabParts.size == 5
                 rawValPart = when {
                     tabParts.size >= 6 && tabParts[4].trim().all(Char::isDigit) -> tabParts[5]
                     tabParts.size >= 5 -> tabParts[4]
@@ -57,6 +60,8 @@ object TinymixParser {
 
             ctrl = ctrl.trim()
             if (ctrl.isEmpty()) continue
+
+            rawValPart = stripGluedDevicePrefix(rawValPart, type, isGluedDeviceValue)
 
             val rangeMatch = RANGE_REGEX.find(rawValPart)
             val minInt = rangeMatch?.groupValues?.get(1)?.toIntOrNull()
@@ -184,9 +189,41 @@ object TinymixParser {
         return TinymixCheckReport(cardId = cardId, rows = rows)
     }
 
-    fun parseBool(v: String): Int = when {
-        v.equals("on", ignoreCase = true) || v == "1" || v.equals("true", ignoreCase = true) -> 1
-        v.equals("off", ignoreCase = true) || v == "0" || v.equals("false", ignoreCase = true) -> 0
+    private fun stripGluedDevicePrefix(
+        raw: String,
+        type: AlsaControlType,
+        hasGluedDeviceColumn: Boolean,
+    ): String {
+        val trimmed = raw.trim()
+        val stripped = if (hasGluedDeviceColumn && trimmed.startsWith("0") && trimmed.length > 1) {
+            trimmed.substring(1)
+        } else {
+            trimmed
+        }
+        return when (type) {
+            AlsaControlType.BOOL -> stripped.replaceFirst(Regex("""^\d+(?=(?:on|off)\b)""", RegexOption.IGNORE_CASE), "")
+            AlsaControlType.ENUM -> stripped.replaceFirst(Regex("""^\d+(?=>)"""), "")
+            AlsaControlType.INT, AlsaControlType.BYTE -> stripped.replaceFirst(Regex("""^0(?=-)"""), "")
+            AlsaControlType.UNKNOWN -> stripped
+        }
+    }
+
+    fun parseBool(v: String): Int {
+        val clean = v.trim().replaceFirst(Regex("""^\d+(?=(?:on|off)\b)""", RegexOption.IGNORE_CASE), "")
+        if (clean.contains(',')) {
+            val parsed = clean.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map(::parseSingleBool)
+            return when {
+                parsed.isNotEmpty() && parsed.all { it == 1 } -> 1
+                parsed.isNotEmpty() && parsed.all { it == 0 } -> 0
+                else -> -1
+            }
+        }
+        return parseSingleBool(clean)
+    }
+
+    private fun parseSingleBool(token: String): Int = when {
+        token.equals("on", ignoreCase = true) || token == "1" || token.equals("true", ignoreCase = true) -> 1
+        token.equals("off", ignoreCase = true) || token == "0" || token.equals("false", ignoreCase = true) -> 0
         else -> -1
     }
 

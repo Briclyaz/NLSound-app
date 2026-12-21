@@ -224,4 +224,64 @@ class AudioCapabilitiesAndTinymixTest {
         assertTrue(passband > -0.05f)
         assertEquals(48, InfographicMath.generateHpfCurve(4f).size)
     }
+
+    @Test
+    fun `tinyalsa 2x glued device=0 prefix is stripped cleanly across BOOL, ENUM and INT`() {
+        val dump = listOf(
+            "Number of controls: 8",
+            "ctl\ttype\tnum\tname \tdevice\tvalue",
+            "131\tENUM\t1\tRX_HPH_PWR_MODE \t0ULP, > LOHIFI, ",
+            "24\tENUM\t1\tTX DMIC MUX0 \t0> ZERO, DMIC0, DMIC1, ",
+            "133\tBOOL\t1\tRX_Softclip Enable \t0Off",
+            "195\tBOOL\t1\tLPI Enable \t0Off",
+            "314\tBOOL\t1\tEAR_RDAC Switch \t0On",
+            "243\tBOOL\t3\tTFA Stop \t0Off, Off, Off",
+            "117\tINT\t1\tRX_RX0 Digital Volume \t096 (range 0->124)",
+            "259\tINT\t2\tExternal HDMI Device \t0-1, -1 (range 0->2)",
+        )
+        val controls = TinymixParser.parseControls(dump).associateBy { it.name }
+
+        assertEquals("LOHIFI", controls.getValue("RX_HPH_PWR_MODE").currentValue)
+        assertEquals(listOf("ULP", "LOHIFI"), controls.getValue("RX_HPH_PWR_MODE").enumOptions)
+        assertEquals("ZERO", controls.getValue("TX DMIC MUX0").currentValue)
+        assertEquals(listOf("ZERO", "DMIC0", "DMIC1"), controls.getValue("TX DMIC MUX0").enumOptions)
+        assertEquals("0", controls.getValue("RX_Softclip Enable").currentValue)
+        assertEquals("0", controls.getValue("LPI Enable").currentValue)
+        assertEquals("1", controls.getValue("EAR_RDAC Switch").currentValue)
+        assertEquals("0", controls.getValue("TFA Stop").currentValue)
+        assertEquals("96", controls.getValue("RX_RX0 Digital Volume").currentValue)
+        assertEquals("-1 -1", controls.getValue("External HDMI Device").currentValue)
+
+        val report = TinymixParser.compareTinymixDump(
+            cardId = "0",
+            contentsLines = dump,
+            expectedRules = listOf(
+                TinymixRule("RX_HPH_PWR_MODE", "LOHIFI"),
+                TinymixRule("RX_Softclip Enable", "0"),
+                TinymixRule("LPI Enable", "0"),
+                TinymixRule("EAR_RDAC Switch", "1"),
+            ),
+        )
+        assertEquals(4, report.okCount)
+        assertFalse(report.hasIssues)
+    }
+
+    @Test
+    fun `invalidCount and hasIssues reflect INVALID rows and headless 0Off parses`() {
+        assertEquals(0, TinymixParser.parseBool("0Off"))
+        assertEquals(1, TinymixParser.parseBool("0On"))
+
+        val report = TinymixCheckReport(
+            cardId = "0",
+            rows = listOf(
+                TinymixCheckRow("A", "0", "0", TinymixCheckStatus.OK),
+                TinymixCheckRow("B", "", "-", TinymixCheckStatus.INVALID),
+            ),
+        )
+        assertEquals(1, report.okCount)
+        assertEquals(0, report.mismatchCount)
+        assertEquals(0, report.absentCount)
+        assertEquals(1, report.invalidCount)
+        assertTrue(report.hasIssues)
+    }
 }
