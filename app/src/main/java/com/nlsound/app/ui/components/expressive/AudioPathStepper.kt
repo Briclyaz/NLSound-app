@@ -262,12 +262,6 @@ private fun AudioPathStepRow(
     var expanded by remember(node.stage) { mutableStateOf(false) }
     val isExpanded = expanded && canExpand
 
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.spatialSpring() else snap(),
-        label = "rackChevron",
-    )
-
     val spineColor = ext.cardBorder.copy(alpha = if (isPlaying) 0.22f else 0.14f)
     val pulseTint = cs.primary
     val pulseRef = rememberUpdatedState(pulseProgressState)
@@ -395,13 +389,10 @@ private fun AudioPathStepRow(
                     }
                     if (canExpand) {
                         Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = AppIcons.ChevronDown,
-                            contentDescription = null,
+                        ExpressiveExpandChevron(
+                            expanded = isExpanded,
                             tint = ext.secondaryText,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .graphicsLayer { rotationZ = chevronRotation },
+                            size = 16.dp,
                         )
                     }
                 }

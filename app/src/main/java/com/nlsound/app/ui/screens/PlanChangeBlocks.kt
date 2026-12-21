@@ -32,7 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
-import com.nlsound.app.ui.components.AppIcons
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
+import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.expressive.AdaptiveTokenFlowLayout
@@ -102,11 +107,19 @@ internal fun PlanFileChangeGroupCard(
 ) {
     val change = group.representative
     val isBatch = group.files.size > 1
+    val haptics = rememberAppHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptics.click()
+            onClick()
+        },
+        interactionSource = interactionSource,
         shape = MaterialTheme.shapes.large,
         color = containerColor,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.CARD),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -149,7 +162,7 @@ internal fun PlanFileChangeGroupCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (expanded) {
+            ExpressiveExpandable(visible = expanded) {
                 if (isBatch) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         group.files.forEach { f ->
@@ -164,7 +177,8 @@ internal fun PlanFileChangeGroupCard(
                 if (change.unifiedDiff.isNotBlank()) {
                     ReadableDiffView(unifiedDiff = change.unifiedDiff, maxLines = 45)
                 }
-            } else if (showTapHint && change.unifiedDiff.isNotBlank()) {
+            }
+            if (!expanded && showTapHint && change.unifiedDiff.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.tweak_inspect_tap_diff_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -199,6 +213,7 @@ internal fun PlanPropChangesCard(
     var propsExpanded by remember(plan.propChanges) {
         mutableStateOf(showGroupHeaders || plan.propChanges.size <= 5)
     }
+    val haptics = rememberAppHaptics()
     var showInactive by remember(plan) { mutableStateOf(false) }
 
     Surface(
@@ -214,7 +229,10 @@ internal fun PlanPropChangesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { propsExpanded = !propsExpanded }
+                        .clickable {
+                            haptics.click()
+                            propsExpanded = !propsExpanded
+                        }
                         .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -224,10 +242,10 @@ internal fun PlanPropChangesCard(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    Icon(
-                        imageVector = if (propsExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                        contentDescription = null,
+                    ExpressiveExpandChevron(
+                        expanded = propsExpanded,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = 20.dp,
                     )
                 }
             } else {
@@ -238,7 +256,7 @@ internal fun PlanPropChangesCard(
                 )
             }
 
-            AnimatedVisibility(visible = propsExpanded && plan.propChanges.isNotEmpty()) {
+            ExpressiveExpandable(visible = propsExpanded && plan.propChanges.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     grouped.entries.forEachIndexed { groupIdx, (group, items) ->
                         if (groupIdx > 0 && showGroupHeaders) {
@@ -252,7 +270,10 @@ internal fun PlanPropChangesCard(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { expandedGroups[group] = !isOpen }
+                                    .clickable {
+                                        haptics.click()
+                                        expandedGroups[group] = !isOpen
+                                    }
                                     .padding(vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -275,13 +296,13 @@ internal fun PlanPropChangesCard(
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
                                     )
                                 }
-                                Icon(
-                                    imageVector = if (isOpen) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                    contentDescription = null,
+                                ExpressiveExpandChevron(
+                                    expanded = isOpen,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    size = 20.dp,
                                 )
                             }
-                            AnimatedVisibility(visible = isOpen) {
+                            ExpressiveExpandable(visible = isOpen) {
                                 Column(modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
                                     items.forEachIndexed { idx, p ->
                                         if (idx > 0) {
@@ -317,7 +338,10 @@ internal fun PlanPropChangesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showInactive = !showInactive }
+                        .clickable {
+                            haptics.click()
+                            showInactive = !showInactive
+                        }
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -327,13 +351,13 @@ internal fun PlanPropChangesCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Icon(
-                        imageVector = if (showInactive) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                        contentDescription = null,
+                    ExpressiveExpandChevron(
+                        expanded = showInactive,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = 20.dp,
                     )
                 }
-                AnimatedVisibility(visible = showInactive) {
+                ExpressiveExpandable(visible = showInactive) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         inactiveDecisions.forEach { d ->
                             Text(

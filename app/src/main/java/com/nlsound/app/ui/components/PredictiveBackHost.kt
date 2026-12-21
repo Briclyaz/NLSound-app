@@ -55,6 +55,16 @@ data class PredictiveBackConfig(
 
 val LocalPredictiveBackConfig = staticCompositionLocalOf { PredictiveBackConfig() }
 
+private object NullDrillKey
+
+private enum class DrillLayerRole {
+    IDLE,
+    GESTURE_TARGET,
+    GESTURE_SOURCE,
+    PROG_OUTGOING,
+    PROG_INCOMING,
+}
+
 internal data class MaterialBackReveal(
     val eased: Float,
     val commit: Float,
@@ -97,7 +107,7 @@ fun <T> PredictiveBackDrillHost(
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val scrimBaseAlpha = if (config.scrimEnabled) (if (dark) 0.32f else 0.16f) else 0f
     val effectsSpec = motion.fastEffectsSpec<Float>()
-    val spatialSpec = motion.defaultSpatialSpec<Float>()
+    val drillSpatialSpec = motion.fastSpatialSpec<Float>()
 
     var isGestureActive by remember { mutableStateOf(false) }
     var gestureSource by remember { mutableStateOf(current) }
@@ -110,7 +120,6 @@ fun <T> PredictiveBackDrillHost(
     var hostWidthPx by remember { mutableIntStateOf(0) }
     val gestureProgress = remember { Animatable(0f) }
     val backCommitProgress = remember { Animatable(0f) }
-    var skipNextProgrammatic by remember { mutableStateOf(false) }
     var gestureGeneration by remember { mutableIntStateOf(0) }
     var gestureJob by remember { mutableStateOf<Job?>(null) }
     var backDragJob by remember { mutableStateOf<Job?>(null) }
@@ -124,8 +133,18 @@ fun <T> PredictiveBackDrillHost(
 
     LaunchedEffect(current) {
         if (current == displayed) return@LaunchedEffect
-        if (skipNextProgrammatic || !animationsEnabled) {
-            skipNextProgrammatic = false
+        if (isGestureActive) {
+            gestureGeneration += 1
+            gestureJob?.cancel()
+            gestureJob = null
+            backDragJob?.cancel()
+            backDragJob = null
+            isGestureActive = false
+            touchDeltaY = 0f
+            gestureProgress.snapTo(0f)
+            backCommitProgress.snapTo(0f)
+        }
+        if (!animationsEnabled) {
             displayed = current
             hasOutgoing = false
             outgoing = null
@@ -137,9 +156,14 @@ fun <T> PredictiveBackDrillHost(
         hasOutgoing = true
         displayed = current
         programmaticProgress.snapTo(0f)
-        programmaticProgress.animateTo(1f, animationSpec = spatialSpec)
-        hasOutgoing = false
-        outgoing = null
+        try {
+            programmaticProgress.animateTo(1f, animationSpec = drillSpatialSpec)
+        } finally {
+            if (displayed == current) {
+                hasOutgoing = false
+                outgoing = null
+            }
+        }
     }
 
     fun beginSystemBack(edge: Int): Boolean {
@@ -207,7 +231,6 @@ fun <T> PredictiveBackDrillHost(
                         )
                     }
                     if (generation == gestureGeneration) {
-                        skipNextProgrammatic = true
                         displayed = gestureTarget
                         isGestureActive = false
                         gestureProgress.snapTo(0f)
@@ -289,7 +312,11 @@ fun <T> PredictiveBackDrillHost(
                     useTouchX = firstUseTouchX
                     started = true
                 }
-                touchDeltaY = backEvent.touchY - startY
+                touchDeltaY = if (useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
+                    backEvent.touchY - startY
+                } else {
+                    0f
+                }
                 if (config.style == PredictiveBackStyle.MATERIAL_3) {
                     animateSystemBackProgress(backEvent.progress)
                 } else {
@@ -337,131 +364,172 @@ fun <T> PredictiveBackDrillHost(
     ) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val slidePx = with(density) { 40.dp.toPx() }
 
-        if (isGestureActive) {
-            key(gestureTarget) {
+        val layers: List<Pair<T, DrillLayerRole>> = when {
+            isGestureActive -> if (gestureTarget == gestureSource) {
+                listOf(gestureSource to DrillLayerRole.IDLE)
+            } else {
+                listOf(
+                    gestureTarget to DrillLayerRole.GESTURE_TARGET,
+                    gestureSource to DrillLayerRole.GESTURE_SOURCE,
+                )
+            }
+            hasOutgoing -> {
+                @Suppress("UNCHECKED_CAST")
+                val outItem = outgoing as T
+                if (outItem == displayed) {
+                    listOf(displayed to DrillLayerRole.IDLE)
+                } else {
+                    listOf(
+                        outItem to DrillLayerRole.PROG_OUTGOING,
+                        displayed to DrillLayerRole.PROG_INCOMING,
+                    )
+                }
+            }
+            else -> listOf(displayed to DrillLayerRole.IDLE)
+        }
+
+        layers.forEach { (item, role) ->
+            key(item ?: NullDrillKey) {
+                val layerZ = when (role) {
+                    DrillLayerRole.IDLE, DrillLayerRole.GESTURE_TARGET -> 0f
+                    DrillLayerRole.GESTURE_SOURCE -> 1f
+                    DrillLayerRole.PROG_OUTGOING -> if (programmaticForward) 0f else 1f
+                    DrillLayerRole.PROG_INCOMING -> if (programmaticForward) 1f else 0f
+                }
+                val disableInput = role == DrillLayerRole.PROG_OUTGOING || role == DrillLayerRole.GESTURE_TARGET
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(0f)
+                        .zIndex(layerZ)
                         .graphicsLayer {
-                            val progress = gestureProgress.value.coerceIn(0f, 1f)
-                            if (isMaterial3) {
-                                val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
-                                val s = 0.95f + 0.05f * reveal
-                                scaleX = s
-                                scaleY = s
-                            } else {
-                                translationX = -0.25f * widthPx * (1f - progress)
+                            when (role) {
+                                DrillLayerRole.IDLE -> {
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationX = 0f
+                                    translationY = 0f
+                                    alpha = 1f
+                                    shape = RectangleShape
+                                    clip = false
+                                }
+                                DrillLayerRole.GESTURE_TARGET -> {
+                                    val progress = gestureProgress.value.coerceIn(0f, 1f)
+                                    if (isMaterial3) {
+                                        val reveal = materialBackReveal(progress, backCommitProgress.value).reveal
+                                        val s = 0.95f + 0.05f * reveal
+                                        scaleX = s
+                                        scaleY = s
+                                    } else {
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        translationX = -0.25f * widthPx * (1f - progress)
+                                    }
+                                    translationY = 0f
+                                    alpha = 1f
+                                    shape = RectangleShape
+                                    clip = false
+                                }
+                                DrillLayerRole.GESTURE_SOURCE -> {
+                                    val progress = gestureProgress.value.coerceIn(0f, 1f)
+                                    if (isMaterial3) {
+                                        val reveal = materialBackReveal(progress, backCommitProgress.value)
+                                        val eased = reveal.eased
+                                        val commit = reveal.commit
+                                        val swipeDir = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                                        val maxShiftY = minOf(
+                                            with(density) { 28.dp.toPx() },
+                                            (heightPx * 0.05f - with(density) { 8.dp.toPx() }).coerceAtLeast(0f),
+                                        )
+                                        val normalizedY = (touchDeltaY / with(density) { 180.dp.toPx() }).coerceIn(-1f, 1f)
+                                        val finalScale = (1f - 0.10f * eased) - 0.08f * commit
+                                        scaleX = finalScale
+                                        scaleY = finalScale
+                                        translationX = swipeDir * with(density) { 16.dp.toPx() } * eased
+                                        translationY = normalizedY * maxShiftY * eased
+                                        alpha = (1f - commit * 1.15f).coerceIn(0f, 1f)
+                                        shape = RoundedCornerShape((28.dp * maxOf(eased, commit)).toPx())
+                                        clip = eased > 0f || commit > 0f
+                                    } else {
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        translationX = progress * widthPx
+                                        translationY = 0f
+                                        alpha = 1f
+                                        shape = RectangleShape
+                                        clip = false
+                                    }
+                                }
+                                DrillLayerRole.PROG_OUTGOING -> {
+                                    val p = programmaticProgress.value.coerceIn(0f, 1f)
+                                    alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
+                                    translationX = if (programmaticForward) -slidePx * 0.45f * p else slidePx * p
+                                    val s = if (programmaticForward) 1f - 0.04f * p else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = 0f
+                                    shape = RectangleShape
+                                    clip = false
+                                }
+                                DrillLayerRole.PROG_INCOMING -> {
+                                    val p = programmaticProgress.value.coerceIn(0f, 1f)
+                                    alpha = (p * 1.35f).coerceIn(0f, 1f)
+                                    translationX = if (programmaticForward) slidePx * (1f - p) else -slidePx * 0.45f * (1f - p)
+                                    val s = if (programmaticForward) 1f else 0.96f + 0.04f * p
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = 0f
+                                    shape = RectangleShape
+                                    clip = false
+                                }
                             }
                         }
-                        .background(MaterialTheme.colorScheme.background),
-                ) {
-                    content(gestureTarget)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(0.5f)
-                    .graphicsLayer {
-                        val progress = gestureProgress.value.coerceIn(0f, 1f)
-                        val r = if (isMaterial3) materialBackReveal(progress, backCommitProgress.value).reveal else progress
-                        alpha = scrimBaseAlpha * (1f - r)
-                    }
-                    .background(MaterialTheme.colorScheme.scrim),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(24.dp)
-                    .fillMaxHeight()
-                    .zIndex(0.6f)
-                    .graphicsLayer {
-                        val p = if (!isMaterial3) gestureProgress.value.coerceIn(0f, 1f) else 1f
-                        translationX = p * widthPx - 24.dp.toPx()
-                        alpha = if (!isMaterial3) 0.18f * (1f - p) else 0f
-                    }
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.scrim))),
-            )
-            key(gestureSource) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(1f)
-                        .graphicsLayer {
-                            val progress = gestureProgress.value.coerceIn(0f, 1f)
-                            if (isMaterial3) {
-                                val reveal = materialBackReveal(progress, backCommitProgress.value)
-                                val eased = reveal.eased
-                                val commit = reveal.commit
-                                val swipeDir = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                                val maxShiftY = minOf(
-                                    with(density) { 28.dp.toPx() },
-                                    (heightPx * 0.05f - with(density) { 8.dp.toPx() }).coerceAtLeast(0f),
-                                )
-                                val normalizedY = (touchDeltaY / with(density) { 180.dp.toPx() }).coerceIn(-1f, 1f)
-                                val finalScale = (1f - 0.10f * eased) - 0.08f * commit
-                                scaleX = finalScale
-                                scaleY = finalScale
-                                translationX = swipeDir * with(density) { 16.dp.toPx() } * eased
-                                translationY = normalizedY * maxShiftY * eased
-                                alpha = (1f - commit * 1.15f).coerceIn(0f, 1f)
-                                shape = RoundedCornerShape((28.dp * maxOf(eased, commit)).toPx())
-                                clip = eased > 0f || commit > 0f
+                        .then(
+                            if (disableInput) {
+                                Modifier
+                                    .focusProperties { canFocus = false }
+                                    .clearAndSetSemantics {}
                             } else {
-                                translationX = progress * widthPx
-                                shape = RectangleShape
-                                clip = false
-                            }
-                        }
-                        .background(MaterialTheme.colorScheme.background),
+                                Modifier
+                            },
+                        )
+                        .background(
+                            if (role == DrillLayerRole.IDLE) Color.Transparent else MaterialTheme.colorScheme.background,
+                        ),
                 ) {
-                    content(gestureSource)
-                }
-            }
-        } else if (hasOutgoing && outgoing != null) {
-            val slidePx = with(density) { 40.dp.toPx() }
-            val outItem = outgoing
-            key(outItem) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(if (programmaticForward) 0f else 1f)
-                        .graphicsLayer {
-                            val p = programmaticProgress.value.coerceIn(0f, 1f)
-                            alpha = (1f - p * 1.3f).coerceIn(0f, 1f)
-                            translationX = if (programmaticForward) -slidePx * 0.4f * p else slidePx * p
-                        }
-                        .focusProperties { canFocus = false }
-                        .clearAndSetSemantics {}
-                        .background(MaterialTheme.colorScheme.background),
-                ) {
-                    @Suppress("UNCHECKED_CAST")
-                    content(outItem as T)
-                }
-            }
-            key(displayed) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .zIndex(if (programmaticForward) 1f else 0f)
-                        .graphicsLayer {
-                            val p = programmaticProgress.value.coerceIn(0f, 1f)
-                            alpha = (p * 1.3f).coerceIn(0f, 1f)
-                            translationX = if (programmaticForward) slidePx * (1f - p) else -slidePx * 0.4f * (1f - p)
-                        }
-                        .background(MaterialTheme.colorScheme.background),
-                ) {
-                    content(displayed)
-                }
-            }
-        } else {
-            key(displayed) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    content(displayed)
+                    content(item)
                 }
             }
         }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(0.5f)
+                .graphicsLayer {
+                    alpha = if (isGestureActive) {
+                        val progress = gestureProgress.value.coerceIn(0f, 1f)
+                        val r = if (isMaterial3) materialBackReveal(progress, backCommitProgress.value).reveal else progress
+                        scrimBaseAlpha * (1f - r)
+                    } else {
+                        0f
+                    }
+                }
+                .background(MaterialTheme.colorScheme.scrim),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(24.dp)
+                .fillMaxHeight()
+                .zIndex(0.6f)
+                .graphicsLayer {
+                    val p = if (isGestureActive && !isMaterial3) gestureProgress.value.coerceIn(0f, 1f) else 1f
+                    translationX = p * widthPx - 24.dp.toPx()
+                    alpha = if (isGestureActive && !isMaterial3) 0.18f * (1f - p) else 0f
+                }
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.scrim))),
+        )
     }
 }

@@ -63,7 +63,9 @@ import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.ThemeStudioCard
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
-import com.nlsound.app.ui.components.expressiveDrillTransition
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.themePresetTitleRes
@@ -135,11 +137,14 @@ fun OnboardingScreen(
                     }
 
                     if (step < ONBOARDING_STEP_COUNT - 1) {
+                        val skipInteraction = remember { MutableInteractionSource() }
                         TextButton(
                             onClick = {
                                 haptics.click()
                                 onFinish()
                             },
+                            interactionSource = skipInteraction,
+                            modifier = Modifier.expressivePressScale(skipInteraction, pressedScale = ExpressivePressScale.COMPACT),
                         ) {
                             Text(
                                 text = stringResource(R.string.onboarding_skip),
@@ -331,12 +336,16 @@ private fun OnboardingWelcomeLanguageStep(
                     animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
                     label = "onbLangBg_$tag",
                 )
+                val langInteraction = remember(tag) { MutableInteractionSource() }
                 Card(
                     onClick = { onSelectLanguage(tag) },
+                    interactionSource = langInteraction,
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = bgColor),
                     border = if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressivePressScale(langInteraction, pressedScale = ExpressivePressScale.CARD),
                 ) {
                     Row(
                         modifier = Modifier

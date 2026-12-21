@@ -43,6 +43,10 @@ import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
 import com.nlsound.app.ui.components.expressive.StatusBadge
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ButtonDefaults
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.tabularMono
@@ -83,7 +87,13 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
                 if (dax.isScanningProps) {
                     ExpressiveLoadingIndicator(size = 38.dp)
                 } else {
-                    OutlinedButton(onClick = { haptics.click(); dax.scanDolbyProperties() }, shape = RoundedCornerShape(50)) {
+                    val scanInteraction = remember { MutableInteractionSource() }
+                    OutlinedButton(
+                        onClick = { haptics.click(); dax.scanDolbyProperties() },
+                        interactionSource = scanInteraction,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.expressivePressScale(scanInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                    ) {
                         Text(stringResource(R.string.action_rescan))
                     }
                 }

@@ -843,36 +843,6 @@ object PureKotlinRootOps {
         }
     }
 
-    /**
-     * Collects property keys explicitly overridden by active Magisk/KSU/APatch modules' `system.prop`
-     * files so stock OEM ROM properties (e.g., Vivo Hi-Fi DAC or stock Android AAudio policy)
-     * never produce false-positive bypass warnings.
-     */
-    private fun collectModuleOverriddenProps(): Map<String, String> {
-        val result = LinkedHashMap<String, String>()
-        val root = File(RootPaths.MODULES_ROOT)
-        if (!root.isDirectory) return result
-        val modules = root.listFiles()?.filter {
-            it.isDirectory && !File(it, "disable").exists() && !File(it, "remove").exists()
-        }.orEmpty()
-        for (mod in modules) {
-            val propFile = File(mod, "system.prop")
-            if (!propFile.isFile) continue
-            runCatching {
-                propFile.readLines().forEach { raw ->
-                    val line = raw.trim()
-                    if (line.isEmpty() || line.startsWith("#")) return@forEach
-                    val eq = line.indexOf('=')
-                    if (eq <= 0) return@forEach
-                    val key = line.substring(0, eq).trim()
-                    val value = line.substring(eq + 1).trim()
-                    if (key.isNotEmpty()) result[key] = value
-                }
-            }
-        }
-        return result
-    }
-
     private fun checkAudioEffectsXmlHasDap(): Boolean {
         val discovered = mutableListOf<File>()
         val roots = discoverPartitionSubdirs(listOf("etc"))
@@ -933,46 +903,6 @@ object PureKotlinRootOps {
         // Ground truth: if AudioEffect already attached to AudioFlinger, DAP is definitely registered in active effects config
         val effectsHasDap = effectAttached || checkAudioEffectsXmlHasDap()
         val disabledPkgs = findDisabledDolbyPackages()
-        val moduleProps = collectModuleOverriddenProps()
-
-        // Explicit runtime kill-switches are always blocking; ro.* capability flags are only blocking when AudioEffect failed to load
-        val runtimeKillProps = listOf(
-            "persist.vendor.audio.dolby.disable" to "true",
-            "vendor.audio.dolby.ds2.hardbypass" to "true",
-        )
-        val bootDisableProps = listOf(
-            "ro.vendor.audio.dolby.dax.support" to "false",
-            "ro.vendor.dolby.dax.version" to "none",
-        )
-        val blockingProps = buildList {
-            for ((k, badVal) in runtimeKillProps) {
-                val cur = getSystemProperty(k)
-                if (cur.equals(badVal, ignoreCase = true)) add("$k=$cur")
-            }
-            if (!effectAttached) {
-                for ((k, badVal) in bootDisableProps) {
-                    val cur = getSystemProperty(k)
-                    if (cur.equals(badVal, ignoreCase = true)) add("$k=$cur")
-                }
-            }
-        }
-
-        // Only flag DSP-bypassing props when overridden by an active root module (never false-positive on stock OEM Vivo/OPPO/Xiaomi props)
-        val bypassPropChecks = listOf(
-            "aaudio.mmap_exclusive_policy" to "3",
-            "aaudio.mmap_policy" to "3",
-            "persist.audio.hifi.int_codec" to "true",
-            "persist.vendor.audio.hifi.int_codec" to "true",
-            "vendor.audio.playback.dsp.pathdelay" to "false",
-            "vendor.audio.offload.passthrough" to "true",
-        )
-        val bypassProps = buildList {
-            for ((k, riskyVal) in bypassPropChecks) {
-                if (!moduleProps.containsKey(k)) continue
-                val cur = getSystemProperty(k)
-                if (cur.equals(riskyVal, ignoreCase = true)) add("$k=$cur")
-            }
-        }
 
         val issues = mutableListOf<DolbyHealthIssue>()
 
@@ -990,20 +920,13 @@ object PureKotlinRootOps {
                 audioEffectAttached = false,
                 audioEffectError = effectAttachError,
                 effectsXmlHasDap = effectsHasDap,
-                blockingProps = blockingProps,
-                bypassProps = bypassProps,
+                blockingProps = emptyList(),
+                bypassProps = emptyList(),
                 disabledDolbyPackages = disabledPkgs,
                 issues = issues,
             )
         }
 
-        if (blockingProps.isNotEmpty()) {
-            issues += DolbyHealthIssue(
-                code = DolbyIssueCode.BLOCKING_SYSTEM_PROPS,
-                severity = DolbyHealthSeverity.BROKEN,
-                details = blockingProps.joinToString(", "),
-            )
-        }
         if (!effectsHasDap) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.EFFECTS_XML_STRIPPED,
@@ -1033,13 +956,6 @@ object PureKotlinRootOps {
                 code = DolbyIssueCode.HAL_SERVICE_NOT_RUNNING,
                 severity = DolbyHealthSeverity.BROKEN,
                 details = halInfo,
-            )
-        }
-        if (bypassProps.isNotEmpty()) {
-            issues += DolbyHealthIssue(
-                code = DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE,
-                severity = DolbyHealthSeverity.DEGRADED,
-                details = bypassProps.joinToString(", "),
             )
         }
         if (externalMod.conflictWithOverlay) {
@@ -1072,8 +988,8 @@ object PureKotlinRootOps {
             audioEffectAttached = effectAttached,
             audioEffectError = effectAttachError,
             effectsXmlHasDap = effectsHasDap,
-            blockingProps = blockingProps,
-            bypassProps = bypassProps,
+            blockingProps = emptyList(),
+            bypassProps = emptyList(),
             disabledDolbyPackages = disabledPkgs,
             issues = issues,
         )

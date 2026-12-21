@@ -59,6 +59,10 @@ import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressiveSubTabTransition
@@ -90,8 +94,8 @@ fun DolbyTuningContent(
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val haptics = rememberAppHaptics()
 
-    val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig) {
-        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig)
+    val health = remember(dax.env, dax.dolbyProcessingEnabled, uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth) {
+        dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth)
     }
 
     AdaptiveContentContainer {
@@ -162,10 +166,17 @@ fun DolbyTuningContent(
                     )
                     if (hasSystemTweakCause) {
                         Spacer(Modifier.height(12.dp))
+                        val openTweaksInteraction = remember { MutableInteractionSource() }
                         Button(
-                            onClick = onOpenSystemTuning,
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                haptics.click()
+                                onOpenSystemTuning()
+                            },
+                            interactionSource = openTweaksInteraction,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressivePressScale(openTweaksInteraction),
                         ) {
                             Text(stringResource(R.string.dax_health_open_system_tweaks))
                         }
@@ -265,181 +276,6 @@ private fun dolbyHealthVisual(severity: DolbyHealthSeverity): DolbyHealthVisual 
         accent = accent,
         container = container,
         title = stringResource(titleRes),
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun DolbyHealthDiagnosticCard(
-    health: DolbyHealthReport,
-    extraError: String? = null,
-    alwaysShowChecklist: Boolean = false,
-    compactBanner: Boolean = false,
-    onRescan: (() -> Unit)? = null,
-    onOpenSystemTuning: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val ext = MaterialTheme.extendedColors
-    val haptics = rememberAppHaptics()
-    var expanded by remember(health.severity) { mutableStateOf(!compactBanner) }
-
-    val healthVisual = dolbyHealthVisual(health.severity)
-    val statusLabel = healthVisual.label
-    val tone = healthVisual.tone
-    val accent = healthVisual.accent
-    val container = healthVisual.container
-    val titleText = healthVisual.title
-
-    val hasSystemTweakCause = health.issues.any {
-        it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
-            it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
-            it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
-            it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
-    }
-
-    ExpressiveCard(
-        modifier = modifier.fillMaxWidth(),
-        containerColor = if (health.severity == DolbyHealthSeverity.OK) cs.surfaceContainerLow else container,
-        borderColor = accent.copy(alpha = 0.28f),
-        contentPadding = PaddingValues(if (compactBanner && !expanded) 14.dp else 16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    imageVector = if (health.severity == DolbyHealthSeverity.OK) AppIcons.SurroundSound else AppIcons.Warning,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            StatusBadge(
-                text = statusLabel,
-                tone = tone,
-                showDot = health.severity == DolbyHealthSeverity.OK || health.severity == DolbyHealthSeverity.BROKEN,
-            )
-        }
-
-        if (compactBanner) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.dax_health_issues_count, health.issues.size),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.secondaryText,
-                )
-                TextButton(
-                    onClick = {
-                        haptics.click()
-                        expanded = !expanded
-                    },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                ) {
-                    Text(if (expanded) stringResource(R.string.action_collapse) else stringResource(R.string.action_expand))
-                }
-            }
-        }
-
-        if (expanded) {
-            if (!extraError.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = extraError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.secondaryText,
-                )
-            } else if (health.issues.isEmpty() && health.severity == DolbyHealthSeverity.ABSENT) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.dax_unavailable_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ext.secondaryText,
-                )
-            }
-
-            if (health.issues.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    health.issues.forEach { issue ->
-                        DolbyIssueRow(issue = issue)
-                    }
-                }
-            }
-
-            if (alwaysShowChecklist) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(thickness = 0.5.dp, color = ext.dividerSubtle)
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    DolbyCheckChip("XML", health.xmlFound)
-                    DolbyCheckChip("Libs", health.libsFound)
-                    DolbyCheckChip("HAL", health.halRunning)
-                    DolbyCheckChip("FX", health.audioEffectAttached)
-                    DolbyCheckChip("effects.xml", health.effectsXmlHasDap)
-                    DolbyCheckChip("Props", health.blockingProps.isEmpty())
-                }
-            }
-
-            if (onRescan != null || (hasSystemTweakCause && onOpenSystemTuning != null)) {
-                Spacer(Modifier.height(12.dp))
-                val actions = buildList {
-                    if (hasSystemTweakCause && onOpenSystemTuning != null) {
-                        add(
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.dax_health_open_system_tweaks),
-                                style = ExpressiveButtonStyle.FILLED,
-                                onClick = onOpenSystemTuning,
-                            ),
-                        )
-                    }
-                    if (onRescan != null) {
-                        add(
-                            ExpressiveActionItem(
-                                label = stringResource(R.string.action_rescan),
-                                style = ExpressiveButtonStyle.TONAL,
-                                onClick = onRescan,
-                            ),
-                        )
-                    }
-                }
-                ExpressiveActionButtonGroup(items = actions, height = 40.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DolbyCheckChip(label: String, ok: Boolean) {
-    StatusBadge(
-        text = "$label ${if (ok) "OK" else "FAIL"}",
-        tone = if (ok) BadgeTone.SUCCESS else BadgeTone.ERROR,
-        showDot = true,
-        mono = true,
     )
 }
 
@@ -661,16 +497,15 @@ private fun DolbyRemoteSubScreen(
                     )
                 }
                 if (hasWarnings) {
-                    Icon(
-                        imageVector = if (warningExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                        contentDescription = null,
+                    ExpressiveExpandChevron(
+                        expanded = warningExpanded,
                         tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
+                        size = 20.dp,
                     )
                 }
             }
 
-            AnimatedVisibility(visible = hasWarnings && warningExpanded) {
+            ExpressiveExpandable(visible = hasWarnings && warningExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -688,13 +523,17 @@ private fun DolbyRemoteSubScreen(
                         DolbyIssueRow(issue = issue)
                     }
                     if (hasSystemTweakCause) {
+                        val openTweaksWarnInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = {
                                 haptics.click()
                                 onOpenSystemTuning()
                             },
-                            shape = CircleShape,
-                            modifier = Modifier.fillMaxWidth(),
+                            interactionSource = openTweaksWarnInteraction,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressivePressScale(openTweaksWarnInteraction),
                         ) {
                             Text(stringResource(R.string.dax_health_open_system_tweaks))
                         }
@@ -711,7 +550,7 @@ private fun DolbyRemoteSubScreen(
                         dax.commitManuallyNow(commitMsg)
                     },
                     interactionSource = commitInteraction,
-                    shape = CircleShape,
+                    shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = cs.primary,
                         contentColor = cs.onPrimary,

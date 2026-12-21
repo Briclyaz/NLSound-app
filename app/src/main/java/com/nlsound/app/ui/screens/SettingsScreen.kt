@@ -44,6 +44,7 @@ import com.nlsound.app.ui.components.expressive.SettingsActionRow
 import com.nlsound.app.ui.components.expressive.SettingsGroupCard
 import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
 import com.nlsound.app.ui.components.expressive.SettingsSwitchRow
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
@@ -166,6 +167,11 @@ fun SettingsScreen(
                                             text = selectedLanguage.badge,
                                             tone = BadgeTone.PRIMARY,
                                             mono = true,
+                                        )
+                                        ExpressiveExpandChevron(
+                                            expanded = showLanguageMenu,
+                                            tint = ext.secondaryText,
+                                            size = 18.dp,
                                         )
                                     }
                                 },

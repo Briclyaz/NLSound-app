@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
@@ -107,7 +108,7 @@ internal fun DolbyQuickTogglesSection(
                 interactionSource = customizeInteraction,
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.expressivePressScale(customizeInteraction, pressedScale = 0.96f),
+                modifier = Modifier.expressivePressScale(customizeInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Text(
                     text = stringResource(R.string.action_customize),
@@ -122,14 +123,18 @@ internal fun DolbyQuickTogglesSection(
         Spacer(Modifier.height(10.dp))
 
         if (quickIds.isEmpty()) {
+            val emptyInteraction = remember { MutableInteractionSource() }
             Surface(
                 onClick = {
                     haptics.click()
                     onCustomize()
                 },
+                interactionSource = emptyInteraction,
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .expressivePressScale(emptyInteraction, pressedScale = ExpressivePressScale.CARD),
             ) {
                 Text(
                     text = stringResource(R.string.dax_quick_toggles_empty),
@@ -298,11 +303,6 @@ private fun FlowCapsuleQuickToggle(
         animationSpec = if (animationsEnabled) dpSpec else snap<Dp>(),
         label = "qtCorner",
     )
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = if (animationsEnabled) floatSpec else snap<Float>(),
-        label = "qtPress",
-    )
     val badgeScale by animateFloatAsState(
         targetValue = if (item.checked) 1f else 0.9f,
         animationSpec = if (animationsEnabled) floatSpec else snap<Float>(),
@@ -359,8 +359,9 @@ private fun FlowCapsuleQuickToggle(
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .height(44.dp)
+            .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.COMPACT)
             .graphicsLayer {
-                val s = pressScale * (0.9f + 0.1f * enterProgress.value)
+                val s = 0.9f + 0.1f * enterProgress.value
                 scaleX = s
                 scaleY = s
                 alpha = enterProgress.value.coerceIn(0f, 1f)

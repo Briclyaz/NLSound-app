@@ -186,6 +186,8 @@ data class TinymixCheckReport(
     val okCount: Int get() = rows.count { it.status == TinymixCheckStatus.OK }
     val mismatchCount: Int get() = rows.count { it.status == TinymixCheckStatus.MISMATCH }
     val absentCount: Int get() = rows.count { it.status == TinymixCheckStatus.ABSENT }
+    val invalidCount: Int get() = rows.count { it.status == TinymixCheckStatus.INVALID }
+    val hasIssues: Boolean get() = mismatchCount > 0 || absentCount > 0 || invalidCount > 0
 }
 
 @Serializable

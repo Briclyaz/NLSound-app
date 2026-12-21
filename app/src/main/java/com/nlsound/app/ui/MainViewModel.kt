@@ -514,7 +514,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val activeDolbyProfile = dax.workingDocument?.profiles
             ?.firstOrNull { it.id == dax.selectedProfileId }?.name.orEmpty()
-        val health = dax.buildEffectiveHealthReport(state.activeConfig, state.draftConfig)
+        val health = dax.buildEffectiveHealthReport(state.activeConfig, state.draftConfig, state.hardware.propTruth)
         val hasDolby = dax.isDolbyPresentOnDevice || state.diagnostics.audioFlinger.hasDolbyEffect
         return InfographicMath.buildAudioPipeline(
             diag = state.diagnostics,

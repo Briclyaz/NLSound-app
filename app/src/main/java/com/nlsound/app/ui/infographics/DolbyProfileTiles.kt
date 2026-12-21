@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -68,10 +71,14 @@ import com.nlsound.app.R
 import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.tabularMono
 
@@ -252,11 +259,21 @@ fun DolbyRouteAndProfileSelector(
 
                 if (matchingTunings.isNotEmpty()) {
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.extendedColors.dividerSubtle)
+                    val tuningRowInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .expressivePressScale(
+                                tuningRowInteraction,
+                                enabled = matchingTunings.size > 1,
+                                pressedScale = ExpressivePressScale.CARD,
+                            )
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(enabled = matchingTunings.size > 1) {
+                            .clickable(
+                                enabled = matchingTunings.size > 1,
+                                interactionSource = tuningRowInteraction,
+                                indication = null,
+                            ) {
                                 haptics.click()
                                 onRefreshLiveState?.invoke()
                                 showTuningSheet = true
@@ -291,13 +308,23 @@ fun DolbyRouteAndProfileSelector(
                         }
                         if (matchingTunings.size > 1) {
                             Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                                Text(
-                                    text = "${matchingTunings.size} ▾",
-                                    style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                ) {
+                                    Text(
+                                        text = matchingTunings.size.toString(),
+                                        style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                    ExpressiveExpandChevron(
+                                        expanded = showTuningSheet,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        size = 16.dp,
+                                    )
+                                }
                             }
                         }
                     }
@@ -341,11 +368,7 @@ fun DolbyRouteAndProfileSelector(
             }
         }
 
-        AnimatedVisibility(
-            visible = showProfileTiles,
-            enter = expandVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
-            exit = shrinkVertically(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(),
-        ) {
+        ExpressiveExpandable(visible = showProfileTiles) {
             DolbyProfileTilesGrid(
                 profiles = profiles,
                 selectedProfileId = selectedProfileId,
@@ -371,16 +394,20 @@ fun DolbyRouteAndProfileSelector(
                 Text(stringResource(R.string.dax_tuner_pick_tuning_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
                 matchingTunings.forEach { tuning ->
                     val isSelected = tuning.name == selectedTuningName
+                    val itemInteraction = remember(tuning.name) { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             haptics.click()
                             onSelectTuning(tuning.name)
                             showTuningSheet = false
                         },
+                        interactionSource = itemInteraction,
                         shape = MaterialTheme.shapes.large,
                         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .expressivePressScale(itemInteraction, pressedScale = ExpressivePressScale.CARD),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -416,6 +443,7 @@ fun DolbyRouteAndProfileSelector(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DolbyProfileTileCard(
     profile: DaxProfile,
@@ -427,34 +455,57 @@ private fun DolbyProfileTileCard(
     val nativeBitmap = remember(profile.name) { loadNativeDolbyTileBitmap(context, profile.name) }
     val displayTitle = localizedDolbyProfileName(profile.name)
     val interactionSource = remember { MutableInteractionSource() }
+    val animationsEnabled = rememberSystemAnimationsEnabled()
 
     val scheme = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
+    val isDark = scheme.background.luminance() < 0.5f
     val key = profile.name.lowercase()
-    val fallbackGradient = when {
-        key.contains("dynamic") || key.contains("smart") -> listOf(scheme.primary, scheme.tertiary)
-        key.contains("movie") -> listOf(scheme.tertiary, scheme.secondary)
-        key.contains("game") -> listOf(scheme.secondary, scheme.primaryContainer)
-        key.contains("music") -> listOf(scheme.primary, scheme.secondary)
-        else -> listOf(scheme.primary, scheme.secondary)
+    val (baseStart, baseEnd, accent) = when {
+        key.contains("dynamic") || key.contains("smart") ->
+            Triple(scheme.primaryContainer, scheme.tertiaryContainer, scheme.primary)
+        key.contains("movie") ->
+            Triple(scheme.tertiaryContainer, scheme.secondaryContainer, scheme.tertiary)
+        key.contains("game") ->
+            Triple(scheme.secondaryContainer, lerp(scheme.primaryContainer, scheme.surfaceContainerHigh, 0.35f), scheme.secondary)
+        else ->
+            Triple(scheme.primaryContainer, scheme.secondaryContainer, scheme.primary)
     }
 
-    val useDarkGlyph = scheme.primary.luminance() > 0.55f
-    val glyphColor = if (useDarkGlyph) scheme.onPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.85f)
+    val targetStart = when {
+        isDark && selected -> lerp(baseStart, accent, 0.14f)
+        isDark -> lerp(baseStart, scheme.surfaceContainerLow, 0.28f)
+        selected -> baseStart
+        else -> lerp(baseStart, scheme.surfaceContainerLow, 0.30f)
+    }
+    val targetEnd = when {
+        isDark && selected -> lerp(baseEnd, scheme.surfaceContainerLow, 0.10f)
+        isDark -> lerp(baseEnd, scheme.surfaceContainerLow, 0.42f)
+        selected -> lerp(baseEnd, accent, 0.10f)
+        else -> lerp(baseEnd, scheme.surfaceContainerLow, 0.45f)
+    }
+
+    val colorSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap()
+    val gradStart by animateColorAsState(targetValue = targetStart, animationSpec = colorSpec, label = "dolbyTileGradStart")
+    val gradEnd by animateColorAsState(targetValue = targetEnd, animationSpec = colorSpec, label = "dolbyTileGradEnd")
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) scheme.primary else ext.cardBorder,
+        animationSpec = colorSpec,
+        label = "dolbyTileBorder",
+    )
+
+    val glyphColor = accent.copy(alpha = if (selected) 0.45f else 0.30f)
+    val titleColor = if (nativeBitmap != null) Color.White else scheme.onSurface
 
     Card(
         onClick = onClick,
         interactionSource = interactionSource,
         modifier = modifier
             .height(92.dp)
-            .expressivePressScale(interactionSource, pressedScale = 0.96f),
+            .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.CARD),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (selected) {
-            BorderStroke(2.dp, scheme.primary)
-        } else {
-            BorderStroke(1.dp, ext.cardBorder)
-        },
+        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (nativeBitmap != null) {
@@ -468,7 +519,7 @@ private fun DolbyProfileTileCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Brush.linearGradient(fallbackGradient)),
+                        .background(Brush.linearGradient(listOf(gradStart, gradEnd))),
                 ) {
                     FallbackProfileGlyph(
                         profileKey = key,
@@ -481,13 +532,15 @@ private fun DolbyProfileTileCard(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.68f)))),
-            )
+            if (nativeBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, scheme.scrim.copy(alpha = 0.68f)))),
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -501,7 +554,7 @@ private fun DolbyProfileTileCard(
                     text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

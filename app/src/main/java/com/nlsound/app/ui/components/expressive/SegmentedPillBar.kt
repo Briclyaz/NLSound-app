@@ -117,6 +117,7 @@ fun SegmentedPillBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .expressivePressScale(interactionSource, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT)
                             .clip(CircleShape)
                             .clickable(
                                 enabled = enabled,

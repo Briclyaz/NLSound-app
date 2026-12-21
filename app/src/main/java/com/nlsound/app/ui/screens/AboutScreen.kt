@@ -63,6 +63,8 @@ import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.tabularMono
@@ -117,11 +119,14 @@ fun AboutScreen(
                 title = stringResource(R.string.about_title),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
+                    val backInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = {
                             haptics.click()
                             onBack()
                         },
+                        interactionSource = backInteraction,
+                        modifier = Modifier.expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
                     ) {
                         Icon(AppIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }

@@ -36,6 +36,8 @@ import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.DaxIconActionButton
 import com.nlsound.app.ui.components.DolbyQuickToggleIcons
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.state.QuickToggleId
@@ -72,9 +74,10 @@ internal fun DolbyQuickToggleEditor(
         QuickToggleId.entries.filterNot { it in activeIds }
     }
     val haptics = rememberAppHaptics()
+    val animationsEnabled = com.nlsound.app.ui.components.rememberSystemAnimationsEnabled()
     val colors = MaterialTheme.colorScheme
-    val placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-    val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val placementSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>() else androidx.compose.animation.core.snap()
+    val fadeSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Float>() else androidx.compose.animation.core.snap()
 
     Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(
@@ -87,7 +90,12 @@ internal fun DolbyQuickToggleEditor(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { haptics.reset(); onResetDefaults() }) {
+            val resetInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            TextButton(
+                onClick = { haptics.reset(); onResetDefaults() },
+                interactionSource = resetInteraction,
+                modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = ExpressivePressScale.COMPACT),
+            ) {
                 Text(stringResource(R.string.dax_quick_editor_defaults))
             }
         }
@@ -150,9 +158,14 @@ internal fun DolbyQuickToggleEditor(
                     )
                 }
                 items(availableIds, key = { id -> "available_${id.name}" }) { id ->
+                    val addInteraction = androidx.compose.runtime.remember(id) { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Surface(
                         onClick = { haptics.click(); onAdd(id) },
-                        modifier = Modifier.fillMaxWidth().animateItem(fadeSpec, placementSpec, fadeSpec),
+                        interactionSource = addInteraction,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(fadeSpec, placementSpec, fadeSpec)
+                            .expressivePressScale(addInteraction, pressedScale = ExpressivePressScale.CARD),
                         shape = MaterialTheme.shapes.large,
                         color = colors.surfaceContainerLowest,
                         border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),

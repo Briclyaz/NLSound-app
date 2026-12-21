@@ -1,9 +1,17 @@
 package com.nlsound.app.ui.components.expressive
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,11 +42,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.AppMonoTypography
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.extendedColors
+
+/**
+ * Unified press-scale presets across cards and compact controls.
+ */
+object ExpressivePressScale {
+    const val CARD = 0.97f
+    const val COMPACT = 0.94f
+}
 
 /**
  * Shared spring physics matching Material Design 3 Expressive motion tokens.
@@ -54,25 +74,85 @@ object ExpressiveMotionSpecs {
 }
 
 /**
- * Subtle tactile squish animation (`scale = 0.97f` while pressed) rendered in [graphicsLayer]
+ * Subtle tactile squish animation rendered in [graphicsLayer]
  * to avoid layout passes or parent recomposition.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun Modifier.expressivePressScale(
     interactionSource: InteractionSource,
     enabled: Boolean = true,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = ExpressivePressScale.CARD,
 ): Modifier = composed {
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (enabled && pressed) pressedScale else 1f,
-        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Float>() else snap<Float>(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
         label = "expressivePressScale",
     )
     graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
+}
+
+/**
+ * Unified rotating chevron indicator for expandable cards, accordions, and dropdown triggers.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveExpandChevron(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: Dp = 20.dp,
+    contentDescription: String? = null,
+) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val rotationState = animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+        label = "expressiveChevron",
+    )
+    Icon(
+        imageVector = AppIcons.ChevronDown,
+        contentDescription = contentDescription,
+        tint = tint,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { rotationZ = rotationState.value },
+    )
+}
+
+/**
+ * Unified vertical expand/collapse container obeying [rememberSystemAnimationsEnabled].
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveExpandable(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (animationsEnabled) {
+            expandVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeIn(animationSpec = motion.fastEffectsSpec())
+        } else {
+            EnterTransition.None
+        },
+        exit = if (animationsEnabled) {
+            shrinkVertically(animationSpec = motion.defaultSpatialSpec()) +
+                fadeOut(animationSpec = motion.fastEffectsSpec())
+        } else {
+            ExitTransition.None
+        },
+        content = content,
+    )
 }
 
 /**

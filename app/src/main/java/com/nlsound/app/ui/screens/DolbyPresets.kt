@@ -59,6 +59,10 @@ import com.nlsound.app.ui.components.DaxSectionCard
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ButtonDefaults
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.AppWindowWidthClass
 import com.nlsound.app.ui.components.rememberWindowWidthClass
@@ -335,9 +339,12 @@ private fun PresetActionsAndDiff(
                     fontWeight = FontWeight.SemiBold
                 )
                 if (diff.entries.isNotEmpty()) {
+                    val exportInteraction = remember { MutableInteractionSource() }
                     FilledTonalButton(
                         onClick = onExport,
-                        shape = RoundedCornerShape(50)
+                        interactionSource = exportInteraction,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.expressivePressScale(exportInteraction, pressedScale = ExpressivePressScale.COMPACT),
                     ) {
                         Text(stringResource(R.string.action_export))
                     }
@@ -444,6 +451,7 @@ private fun SavedPresetsCard(
                                 ExpressiveActionItem(
                                     label = stringResource(R.string.action_delete),
                                     style = ExpressiveButtonStyle.OUTLINED_ERROR,
+                                    isDestructive = true,
                                     onClick = { onDelete(p.name) }
                                 )
                             ),
@@ -484,13 +492,18 @@ private fun PresetImportSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            val pickInteraction = remember { MutableInteractionSource() }
             FilledTonalButton(
                 onClick = {
                     haptics.click()
                     onPickFile()
                 },
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                interactionSource = pickInteraction,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .expressivePressScale(pickInteraction),
             ) {
                 Text(stringResource(R.string.dsp_preset_import_from_file), fontWeight = FontWeight.SemiBold)
             }
@@ -501,14 +514,19 @@ private fun PresetImportSheet(
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                 modifier = Modifier.fillMaxWidth()
             )
+            val importInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = {
                     haptics.click()
                     onConfirmJson()
                 },
                 enabled = jsonInput.isNotBlank(),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                interactionSource = importInteraction,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .expressivePressScale(importInteraction, enabled = jsonInput.isNotBlank()),
             ) {
                 Text(stringResource(R.string.action_import), fontWeight = FontWeight.SemiBold)
             }

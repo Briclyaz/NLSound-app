@@ -2,6 +2,7 @@ package com.nlsound.core.root
 
 import com.nlsound.core.audio.AudioPropRadarEntry
 import com.nlsound.core.audio.AudioPropRadarReport
+import com.nlsound.core.audio.DolbyPropSafetyEvaluator
 import com.nlsound.core.audio.PropBinaryHit
 import com.nlsound.core.audio.PropHookSource
 import com.nlsound.core.audio.PropScanProgress
@@ -290,6 +291,7 @@ object OverridifyPropEngine {
         // Compute live origin attribution for relevant keys (catalog + live audio/Dolby/BT props)
         val originKeys = LinkedHashSet<String>()
         originKeys.addAll(SystemPropCatalog.allCandidateKeys())
+        originKeys.addAll(DolbyPropSafetyEvaluator.trackedKeys)
         for (k in liveProps.keys) {
             if (isDolbyAudioPropName(k) || audioRadarKeyRegex.containsMatchIn(k)) {
                 originKeys += k

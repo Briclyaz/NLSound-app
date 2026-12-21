@@ -109,6 +109,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.ui.components.expressive.ExpressiveCard
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.theme.LocalStatusPalette
 import com.nlsound.app.ui.theme.extendedColors
@@ -198,6 +201,7 @@ fun ExpressiveFloatingToolbar(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val style = LocalSurfaceStyle.current
     val pillRadius = style.pillCornerRadius
     val outlineBorder = if (style.subtleOutlineAlpha > 0f) {
@@ -231,39 +235,26 @@ fun ExpressiveFloatingToolbar(
                     items.forEach { item ->
                         val selected = item.id == selectedId
                         val interactionSource = remember(item.id) { MutableInteractionSource() }
-                        val pressed by interactionSource.collectIsPressedAsState()
-                        val pressScale by animateFloatAsState(
-                            targetValue = if (pressed) 0.93f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessHigh,
-                            ),
-                            label = "navPress",
-                        )
                         val bgColor by animateColorAsState(
                             targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
                             label = "navBg",
                         )
                         val fgColor by animateColorAsState(
                             targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
                             label = "navFg",
                         )
                         val itemCorner by animateDpAsState(
                             targetValue = if (selected) (pillRadius - 5.dp).coerceAtLeast(18.dp) else 16.dp,
-                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
                             label = "navCorner",
                         )
 
                         Box(
                             modifier = Modifier
                                 .height(46.dp)
-                                .graphicsLayer {
-                                    scaleX = pressScale
-                                    scaleY = pressScale
-                                }
-                                .animateContentSize(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+                                .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.COMPACT)
                                 .clip(RoundedCornerShape(itemCorner))
                                 .background(bgColor)
                                 .clickable(
@@ -660,10 +651,12 @@ fun ExpressiveActionButtonGroup(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { item ->
+            val interactionSource = remember(item.label) { MutableInteractionSource() }
             val itemModifier = Modifier
                 .weight(item.weight)
                 .fillMaxHeight()
                 .heightIn(min = height.coerceAtLeast(40.dp))
+                .expressivePressScale(interactionSource, enabled = item.enabled)
             val onPress: () -> Unit = {
                 if (item.isDestructive) haptics.reset() else haptics.click()
                 item.onClick()
@@ -673,6 +666,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
@@ -688,6 +682,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     contentPadding = contentPadding,
                     modifier = itemModifier,
                 ) {
@@ -703,6 +698,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     border = BorderStroke(
                         1.dp,
                         if (item.enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant,
@@ -722,6 +718,7 @@ fun ExpressiveActionButtonGroup(
                     onClick = onPress,
                     shapes = morphShapes,
                     enabled = item.enabled,
+                    interactionSource = interactionSource,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(
                         1.dp,
@@ -877,11 +874,7 @@ fun <T> ExpressiveDropdownSelector(
     var triggerWidthPx by remember { mutableIntStateOf(0) }
 
     val selectedOption = options.firstOrNull { it.value == selectedValue } ?: options.first()
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap<Float>(),
-        label = "dropdownChevron",
-    )
+    val triggerInteraction = remember { MutableInteractionSource() }
     val triggerBg by animateColorAsState(
         targetValue = if (expanded) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
@@ -905,13 +898,15 @@ fun <T> ExpressiveDropdownSelector(
                 expanded = !expanded
             },
             enabled = enabled,
+            interactionSource = triggerInteraction,
             shape = MaterialTheme.shapes.large,
             color = triggerBg,
             contentColor = triggerFg,
-            border = if (expanded) BorderStroke(1.5.dp, borderColor) else null,
+            border = BorderStroke(1.5.dp, borderColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
+                .expressivePressScale(triggerInteraction, enabled = enabled)
                 .onGloballyPositioned { triggerWidthPx = it.size.width }
                 .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
         ) {
@@ -957,13 +952,10 @@ fun <T> ExpressiveDropdownSelector(
                         mono = true,
                     )
                 }
-                Icon(
-                    imageVector = AppIcons.ChevronDown,
-                    contentDescription = null,
+                ExpressiveExpandChevron(
+                    expanded = expanded,
                     tint = if (expanded) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(chevronRotation),
+                    size = 20.dp,
                 )
             }
         }
@@ -1275,7 +1267,12 @@ fun AppAdaptiveDialog(
         title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = text.takeIf { it.isNotBlank() }?.let { { Text(it) } },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            val confirmInteraction = remember { MutableInteractionSource() }
+            TextButton(
+                onClick = onConfirm,
+                interactionSource = confirmInteraction,
+                modifier = Modifier.expressivePressScale(confirmInteraction, pressedScale = ExpressivePressScale.COMPACT),
+            ) {
                 Text(
                     text = confirmLabel,
                     color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -1283,13 +1280,19 @@ fun AppAdaptiveDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            val dismissInteraction = remember { MutableInteractionSource() }
+            TextButton(
+                onClick = onDismiss,
+                interactionSource = dismissInteraction,
+                modifier = Modifier.expressivePressScale(dismissInteraction, pressedScale = ExpressivePressScale.COMPACT),
+            ) {
                 Text(dismissLabel)
             }
         },
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppAdaptiveDialog(
     title: String,
@@ -1317,10 +1320,13 @@ fun AppAdaptiveDialog(
         title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = content,
         confirmButton = {
+            val confirmInteraction = remember { MutableInteractionSource() }
             Button(
                 onClick = onConfirm,
                 enabled = confirmEnabled,
-                shape = CircleShape,
+                interactionSource = confirmInteraction,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.expressivePressScale(confirmInteraction, enabled = confirmEnabled),
                 colors = if (isDestructive) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
@@ -1332,7 +1338,12 @@ fun AppAdaptiveDialog(
             ) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(dismissLabel) }
+            val dismissInteraction = remember { MutableInteractionSource() }
+            TextButton(
+                onClick = onDismiss,
+                interactionSource = dismissInteraction,
+                modifier = Modifier.expressivePressScale(dismissInteraction, pressedScale = ExpressivePressScale.COMPACT),
+            ) { Text(dismissLabel) }
         },
     )
 }

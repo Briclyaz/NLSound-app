@@ -38,6 +38,10 @@ import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.DaxAddIconBadge
 import com.nlsound.app.ui.components.DaxIconActionButton
 import com.nlsound.app.ui.components.TonalIconContainer
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 
@@ -133,11 +137,14 @@ fun OverviewCustomizeSheet(
                         color = colors.onSurfaceVariant,
                     )
                 }
+                val resetInteraction = remember { MutableInteractionSource() }
                 TextButton(
                     onClick = {
                         haptics.reset()
                         onResetDefaults()
                     },
+                    interactionSource = resetInteraction,
+                    modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = ExpressivePressScale.COMPACT),
                 ) {
                     Text(stringResource(R.string.overview_customize_reset))
                 }
@@ -283,14 +290,17 @@ fun OverviewCustomizeSheet(
 
                     itemsIndexed(available, key = { _, id -> "avail_${id.name}" }) { _, id ->
                         val meta = overviewCardMeta(id)
+                        val addInteraction = remember(id) { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 haptics.click()
                                 onUpdateCards(active + id)
                             },
+                            interactionSource = addInteraction,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .animateItem(fadeSpec, placementSpec, fadeSpec),
+                                .animateItem(fadeSpec, placementSpec, fadeSpec)
+                                .expressivePressScale(addInteraction, pressedScale = ExpressivePressScale.CARD),
                             shape = MaterialTheme.shapes.large,
                             color = colors.surfaceContainerLow,
                             border = BorderStroke(1.dp, colors.outlineVariant),
