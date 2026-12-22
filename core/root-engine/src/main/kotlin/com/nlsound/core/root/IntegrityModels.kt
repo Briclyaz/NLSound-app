@@ -32,6 +32,7 @@ enum class IntegrityIssueKind {
     MODULE_FILE_MISSING,
     TARGET_FILE_SHADOWED,
     PROP_OVERRIDDEN,
+    EXTERNAL_CONFLICTING_PROP,
     AML_ACTIVE,
     OTA_ROM_CHANGED,
     LEGACY_MODULE_ACTIVE,
@@ -171,7 +172,10 @@ data class IntegrityReport(
         }
 
     val affectedPropCount: Int
-        get() = activeIssues.count { it.kind == IntegrityIssueKind.PROP_OVERRIDDEN }
+        get() = activeIssues.count {
+            it.kind == IntegrityIssueKind.PROP_OVERRIDDEN ||
+                it.kind == IntegrityIssueKind.EXTERNAL_CONFLICTING_PROP
+        }
 }
 
 @Serializable

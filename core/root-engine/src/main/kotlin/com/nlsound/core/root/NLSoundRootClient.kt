@@ -235,10 +235,15 @@ class NLSoundRootClient(private val context: Context) {
 
     // --- System & Pure-Kotlin File I/O ---
 
-    suspend fun scanHardwareFiles(): Result<PureRootHardwareScanPayload> = withContext(Dispatchers.IO) {
+    suspend fun scanHardwareFiles(pcmProbeBin: String? = null): Result<PureRootHardwareScanPayload> = withContext(Dispatchers.IO) {
         ipcDir.mkdirs()
         val ipcFile = File(ipcDir, "hw_scan_${nextId.getAndIncrement()}.json")
-        val req = Bundle().apply { putString(NLSoundRootService.KEY_IPC_FILE, ipcFile.absolutePath) }
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcFile.absolutePath)
+            if (!pcmProbeBin.isNullOrBlank()) {
+                putString(NLSoundRootService.KEY_PCM_PROBE_BIN, pcmProbeBin)
+            }
+        }
         try {
             sendRequest(NLSoundRootService.MSG_SCAN_HARDWARE_FILES, req).mapCatching { b ->
                 if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
@@ -257,6 +262,63 @@ class NLSoundRootClient(private val context: Context) {
             val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "{}")
             json.decodeFromString(PureRootAlsaStreamsPayload.serializer(), raw)
         }
+
+    suspend fun readKernelAlsaControls(
+        pcmProbeBin: String?,
+        cardId: Int = 0,
+    ): Result<List<com.nlsound.core.audio.AlsaControlInfo>> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        val ipcFile = File(ipcDir, "alsa_ctl_${nextId.getAndIncrement()}.json")
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcFile.absolutePath)
+            putInt(NLSoundRootService.KEY_ALSA_CARD_ID, cardId)
+            if (!pcmProbeBin.isNullOrBlank()) {
+                putString(NLSoundRootService.KEY_PCM_PROBE_BIN, pcmProbeBin)
+            }
+        }
+        try {
+            sendRequest(NLSoundRootService.MSG_READ_ALSA_CONTROLS, req).mapCatching { b ->
+                if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) {
+                    error(b.getString(NLSoundRootService.KEY_MESSAGE, "Kernel ALSA control probe failed"))
+                }
+                json.decodeFromString(
+                    kotlinx.serialization.builtins.ListSerializer(com.nlsound.core.audio.AlsaControlInfo.serializer()),
+                    ipcFile.readText(),
+                )
+            }
+        } finally {
+            ipcFile.delete()
+        }
+    }
+
+    suspend fun listAlsaSoundCards(): Result<List<AlsaCardInfo>> =
+        sendRequest(NLSoundRootService.MSG_LIST_ALSA_CARDS).mapCatching { b ->
+            if (!b.getBoolean(NLSoundRootService.KEY_OK, false)) error("ALSA card list failed")
+            val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "[]")
+            json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(AlsaCardInfo.serializer()), raw)
+        }
+
+    suspend fun writeKernelAlsaControl(
+        pcmProbeBin: String?,
+        fallbackTinymixBin: String?,
+        cardId: Int,
+        controlId: Int,
+        controlName: String,
+        value: String,
+    ): Result<AlsaControlWriteResult> {
+        val req = Bundle().apply {
+            putInt(NLSoundRootService.KEY_ALSA_CARD_ID, cardId)
+            putInt(NLSoundRootService.KEY_ALSA_CONTROL_ID, controlId)
+            putString(NLSoundRootService.KEY_ALSA_CONTROL_NAME, controlName)
+            putString(NLSoundRootService.KEY_VALUE, value)
+            if (!pcmProbeBin.isNullOrBlank()) putString(NLSoundRootService.KEY_PCM_PROBE_BIN, pcmProbeBin)
+            if (!fallbackTinymixBin.isNullOrBlank()) putString(NLSoundRootService.KEY_TINYMIX_BIN, fallbackTinymixBin)
+        }
+        return sendRequest(NLSoundRootService.MSG_WRITE_ALSA_CONTROL, req).mapCatching { b ->
+            val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "{}")
+            json.decodeFromString(AlsaControlWriteResult.serializer(), raw)
+        }
+    }
 
     suspend fun detectConflictingModules(): List<ConflictingModuleInfo> {
         val b = sendRequest(NLSoundRootService.MSG_DETECT_CONFLICTS).getOrNull() ?: return emptyList()

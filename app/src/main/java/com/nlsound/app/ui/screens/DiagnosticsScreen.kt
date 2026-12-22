@@ -105,6 +105,7 @@ fun DiagnosticsScreen(
     onToggleLivePoll: (Boolean) -> Unit,
     onRestartAudio: () -> Unit,
     onExportSupportPack: () -> Unit,
+    onOpenTinymixManager: () -> Unit = {},
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val animationsEnabled = rememberSystemAnimationsEnabled()
@@ -200,6 +201,7 @@ fun DiagnosticsScreen(
                         onRefresh = onRefresh,
                         onRestartAudio = onRestartAudio,
                         onExportSupportPack = onExportSupportPack,
+                        onOpenTinymixManager = onOpenTinymixManager,
                     )
                 } else {
                     DiagnosticsRawDumpTab(
@@ -221,6 +223,7 @@ private fun DiagnosticsOverviewTab(
     onRefresh: () -> Unit,
     onRestartAudio: () -> Unit,
     onExportSupportPack: () -> Unit,
+    onOpenTinymixManager: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
@@ -856,10 +859,18 @@ private fun DiagnosticsOverviewTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        var showConfigGraph by remember { mutableStateOf(false) }
+                        if (showConfigGraph) {
+                            ActiveConfigGraphSheet(
+                                graph = uiState.hardware.capabilities.configGraph,
+                                onDismiss = { showConfigGraph = false },
+                            )
+                        }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = cs.surfaceContainerHigh,
                             border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                            onClick = { showConfigGraph = true },
                         ) {
                             Text(
                                 text = "card ${tm.cardId}",
@@ -868,6 +879,23 @@ private fun DiagnosticsOverviewTab(
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = cs.primaryContainer,
+                            onClick = {
+                                haptics.click()
+                                onOpenTinymixManager()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tinymix_mgr_open_short),
+                                style = DaxTextStyles.monoLabelSmall,
+                                color = cs.onPrimaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }

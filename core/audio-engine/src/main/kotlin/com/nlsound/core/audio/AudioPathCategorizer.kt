@@ -29,6 +29,7 @@ object AudioPathCategorizer {
         // Never touch media_codecs_*audio.xml or microphone_characteristics*.xml (breaks Camera/MediaRecorder on HyperOS 3 / Android 15-16)
         if (nameLower.startsWith("microphone_characteristics")) return false
         if (nameLower.startsWith("media_codecs") && nameLower != "media_codecs_dolby_audio.xml") return false
+        if (nameLower.contains("mixer_paths") && ActiveConfigGraphResolver.isFactoryOrDiagMixerPath(pathLower)) return false
         return nameLower.contains("audio") ||
             nameLower.contains("mixer_paths") ||
             nameLower.contains("volume_tables") ||
@@ -102,7 +103,8 @@ object AudioPathCategorizer {
                 name == "audio_output_policy.conf" -> outputPolicies += file
                 name.contains("resourcemanager") && name.endsWith(".xml") -> resourceManagers += file
                 DOLBY_DAX_REGEX.matches(file) -> dolbyDax += file
-                name.contains("mixer_paths") && name.endsWith(".xml") -> mixerPaths += file
+                name.contains("mixer_paths") && name.endsWith(".xml") &&
+                    !ActiveConfigGraphResolver.isFactoryOrDiagMixerPath(file) -> mixerPaths += file
                 name.startsWith("audio_platform_info") && name.endsWith(".xml") -> platformInfos += file
                 name.startsWith("audio_effects") && name.endsWith(".conf") -> audioEffectsConf += file
                 name.startsWith("audio_effects") && name.endsWith(".xml") -> audioEffectsXml += file

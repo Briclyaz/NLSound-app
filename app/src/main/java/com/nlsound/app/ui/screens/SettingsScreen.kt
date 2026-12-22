@@ -38,14 +38,12 @@ import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.ThemeStudioCard
-import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
 import com.nlsound.app.ui.components.expressive.SettingsActionRow
 import com.nlsound.app.ui.components.expressive.SettingsGroupCard
 import com.nlsound.app.ui.components.expressive.SettingsGroupDivider
 import com.nlsound.app.ui.components.expressive.SettingsSwitchRow
 import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
-import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.DaxTuneStateHolder
@@ -58,7 +56,6 @@ private data class LanguageChoice(
     val tag: String,
     val label: String,
     val subtitleRes: Int,
-    val badge: String,
 )
 
 @Composable
@@ -82,9 +79,9 @@ fun SettingsScreen(
 
     val languageChoices = remember {
         listOf(
-            LanguageChoice("ru", "Русский", R.string.lang_subtitle_ru, "RU"),
-            LanguageChoice("en", "English", R.string.lang_subtitle_en, "EN"),
-            LanguageChoice("zh-CN", "中文", R.string.lang_subtitle_zh, "ZH"),
+            LanguageChoice("ru", "Русский", R.string.lang_subtitle_ru),
+            LanguageChoice("en", "English", R.string.lang_subtitle_en),
+            LanguageChoice("zh-CN", "中文", R.string.lang_subtitle_zh),
         )
     }
     val selectedLanguage = languageChoices.firstOrNull {
@@ -146,7 +143,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_appearance_title))
                     SettingsGroupCard {
-                        // Interface language row with compact RU/EN/ZH badge & dropdown menu
+                        // Interface language row with dropdown menu
                         Box(modifier = Modifier.fillMaxWidth()) {
                             SettingsActionRow(
                                 title = stringResource(R.string.settings_language_label),
@@ -162,11 +159,6 @@ fun SettingsScreen(
                                             color = ext.secondaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                        )
-                                        StatusBadge(
-                                            text = selectedLanguage.badge,
-                                            tone = BadgeTone.PRIMARY,
-                                            mono = true,
                                         )
                                         ExpressiveExpandChevron(
                                             expanded = showLanguageMenu,
@@ -187,27 +179,17 @@ fun SettingsScreen(
                                     val isCurrent = choice.tag == selectedLanguage.tag
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                                    Text(
-                                                        text = choice.label,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                                        color = if (isCurrent) cs.primary else cs.onSurface,
-                                                    )
-                                                    Text(
-                                                        text = stringResource(choice.subtitleRes),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ext.secondaryText,
-                                                    )
-                                                }
-                                                StatusBadge(
-                                                    text = choice.badge,
-                                                    tone = if (isCurrent) BadgeTone.PRIMARY else BadgeTone.NEUTRAL,
-                                                    mono = true,
+                                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(
+                                                    text = choice.label,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (isCurrent) cs.primary else cs.onSurface,
+                                                )
+                                                Text(
+                                                    text = stringResource(choice.subtitleRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ext.secondaryText,
                                                 )
                                             }
                                         },

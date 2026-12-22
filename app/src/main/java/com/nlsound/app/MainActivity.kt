@@ -120,6 +120,7 @@ import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.DiagnosticsScreen
+import com.nlsound.app.ui.screens.TinymixManagerScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
 import com.nlsound.app.ui.screens.IntegrityRepairSheet
 import com.nlsound.app.ui.screens.OnboardingScreen
@@ -150,6 +151,7 @@ private enum class MainTab(val id: String) {
 
 private enum class SubRoute {
     ABOUT,
+    TINYMIX_MANAGER,
 }
 
 private enum class RootGateState {
@@ -892,6 +894,10 @@ private fun NLSoundAppRoot(
                                                 onOpenPlanReview = viewModel::openPlanReviewSheet,
                                                 onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
                                                 onInspectTweak = viewModel::inspectTweak,
+                                                onOpenTinymixManager = {
+                                                    viewModel.openTinymixManager()
+                                                    subRoute = SubRoute.TINYMIX_MANAGER
+                                                },
                                             )
 
                                             MainTab.DOLBY -> DolbyTuningContent(
@@ -908,6 +914,10 @@ private fun NLSoundAppRoot(
                                                 onToggleLivePoll = viewModel::toggleLiveDiagnosticsPolling,
                                                 onRestartAudio = viewModel::restartAudioStack,
                                                 onExportSupportPack = { viewModel.exportSupportPack(onShareSupportPack) },
+                                                onOpenTinymixManager = {
+                                                    viewModel.openTinymixManager()
+                                                    subRoute = SubRoute.TINYMIX_MANAGER
+                                                },
                                             )
 
                                             MainTab.RECOVERY -> RecoveryCenterScreen(
@@ -1246,6 +1256,23 @@ private fun NLSoundAppRoot(
                             SubRoute.ABOUT -> AboutScreen(
                                 onBack = { subRoute = null },
                             )
+                            SubRoute.TINYMIX_MANAGER -> {
+                                val tmState by viewModel.tinymixState.collectAsStateWithLifecycle()
+                                TinymixManagerScreen(
+                                    state = tmState,
+                                    customRules = uiState.draftConfig.customTinymixRules,
+                                    activeCustomRules = uiState.activeConfig.customTinymixRules,
+                                    onBack = { subRoute = null },
+                                    onRefresh = { viewModel.refreshTinymixControls() },
+                                    onSelectCard = viewModel::selectTinymixCard,
+                                    onWriteControl = viewModel::writeTinymixControlLive,
+                                    onRestoreControl = viewModel::restoreTinymixControlToBaseline,
+                                    onToggleFavorite = viewModel::toggleTinymixFavorite,
+                                    onTogglePinRule = viewModel::togglePinTinymixRule,
+                                    onStageAndSave = viewModel::stageAllLiveTinymixChangesToModule,
+                                    onClearAll = { viewModel.clearCustomTinymixRules(restoreLive = true) },
+                                )
+                            }
                             null -> if (useRail) {
                                 Row(modifier = Modifier.fillMaxSize()) {
                                     ExpressiveNavigationRail(

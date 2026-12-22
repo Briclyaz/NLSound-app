@@ -1,8 +1,24 @@
 package com.nlsound.core.audio
 
+data class DolbyPropSafetyFinding(
+    val key: String,
+    val liveValue: String,
+    val isBlocking: Boolean,
+    val valueOrigin: PropValueOrigin = PropValueOrigin.UNKNOWN,
+    val originDetail: String = "",
+) {
+    fun formatDetail(): String =
+        if (valueOrigin == PropValueOrigin.EXTERNAL_MODULE && originDetail.isNotBlank()) {
+            "$key=$liveValue [$originDetail]"
+        } else {
+            "$key=$liveValue"
+        }
+}
+
 data class DolbyPropSafetyVerdict(
     val bypassProps: List<String> = emptyList(),
     val blockingProps: List<String> = emptyList(),
+    val findings: List<DolbyPropSafetyFinding> = emptyList(),
 )
 
 /**
@@ -36,45 +52,68 @@ object DolbyPropSafetyEvaluator {
             return DolbyPropSafetyVerdict()
         }
 
-        val bypassProps = buildList {
-            for (key in listOf(PROP_MMAP_EXCLUSIVE_POLICY, PROP_MMAP_POLICY)) {
-                val entry = propTruth.lookup(key) ?: continue
-                if (!entry.isAlive) continue
-                val live = entry.liveValue?.trim().orEmpty()
-                if (live == "3" && isNonStockOverride(entry)) {
-                    add("$key=$live")
-                }
+        val findings = mutableListOf<DolbyPropSafetyFinding>()
+
+        for (key in listOf(PROP_MMAP_EXCLUSIVE_POLICY, PROP_MMAP_POLICY)) {
+            val entry = propTruth.lookup(key) ?: continue
+            if (!entry.isAlive) continue
+            val live = entry.liveValue?.trim().orEmpty()
+            if (live == "3" && isNonStockOverride(entry)) {
+                findings += DolbyPropSafetyFinding(
+                    key = key,
+                    liveValue = live,
+                    isBlocking = false,
+                    valueOrigin = entry.valueOrigin,
+                    originDetail = entry.originDetail,
+                )
             }
         }
 
-        val blockingProps = buildList {
-            propTruth.lookup(PROP_IGNORE_EFFECTS)?.let { entry ->
+        propTruth.lookup(PROP_IGNORE_EFFECTS)?.let { entry ->
+            val live = entry.liveValue?.trim().orEmpty()
+            if (entry.isAlive && live.equals("true", ignoreCase = true)) {
+                findings += DolbyPropSafetyFinding(
+                    key = PROP_IGNORE_EFFECTS,
+                    liveValue = live,
+                    isBlocking = true,
+                    valueOrigin = entry.valueOrigin,
+                    originDetail = entry.originDetail,
+                )
+            }
+        }
+        if (dolbyPresentOnDevice) {
+            propTruth.lookup(PROP_OPLUS_EFFECT_TYPE)?.let { entry ->
                 val live = entry.liveValue?.trim().orEmpty()
-                if (entry.isAlive && live.equals("true", ignoreCase = true)) {
-                    add("$PROP_IGNORE_EFFECTS=$live")
+                if (entry.isAlive && live.isNotEmpty() && !live.equals("dolby", ignoreCase = true)) {
+                    findings += DolbyPropSafetyFinding(
+                        key = PROP_OPLUS_EFFECT_TYPE,
+                        liveValue = live,
+                        isBlocking = true,
+                        valueOrigin = entry.valueOrigin,
+                        originDetail = entry.originDetail,
+                    )
                 }
             }
-            if (dolbyPresentOnDevice) {
-                propTruth.lookup(PROP_OPLUS_EFFECT_TYPE)?.let { entry ->
-                    val live = entry.liveValue?.trim().orEmpty()
-                    if (entry.isAlive && live.isNotEmpty() && !live.equals("dolby", ignoreCase = true)) {
-                        add("$PROP_OPLUS_EFFECT_TYPE=$live")
-                    }
-                }
-            }
-            if (!effectAttached) {
-                propTruth.lookup(PROP_VENDOR_DAX_VERSION)?.let { entry ->
-                    val live = entry.liveValue?.trim().orEmpty()
-                    if (entry.isAlive && live.equals("none", ignoreCase = true)) {
-                        add("$PROP_VENDOR_DAX_VERSION=$live")
-                    }
+        }
+        if (!effectAttached) {
+            propTruth.lookup(PROP_VENDOR_DAX_VERSION)?.let { entry ->
+                val live = entry.liveValue?.trim().orEmpty()
+                if (entry.isAlive && live.equals("none", ignoreCase = true)) {
+                    findings += DolbyPropSafetyFinding(
+                        key = PROP_VENDOR_DAX_VERSION,
+                        liveValue = live,
+                        isBlocking = true,
+                        valueOrigin = entry.valueOrigin,
+                        originDetail = entry.originDetail,
+                    )
                 }
             }
         }
 
         return DolbyPropSafetyVerdict(
-            bypassProps = bypassProps,
-            blockingProps = blockingProps,
+            bypassProps = findings.filter { !it.isBlocking }.map { it.formatDetail() },
+            blockingProps = findings.filter { it.isBlocking }.map { it.formatDetail() },
+            findings = findings,
         )
     }
 

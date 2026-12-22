@@ -11,6 +11,14 @@ object AudioCapabilityExtractor {
         "voice", "handset", "earpiece", "rcv", "incall", "call", "sidetone", "bt", "sco",
     )
 
+    internal val PRIMARY_RX_VOL_REGEX = Regex(
+        """^(RX_?RX[0-9]+|WSA_RX[0-9]+|RX[0-9]+)(?:\s+Mix)?\s+(?:Digital\s+)?Volume$""",
+        RegexOption.IGNORE_CASE,
+    )
+    internal val PRIMARY_MIC_VOL_REGEX = Regex(
+        """^(?:TX_)?DEC[0-9]+\s+(?:Digital\s+)?Volume$""",
+        RegexOption.IGNORE_CASE,
+    )
     internal val RX_VOL_REGEX = Regex(
         """^(RX_?RX[0-9]+|WSA_RX[0-9]+|RX[0-9]+|DAC[0-9]*|Master|Headphone|Speaker)(?:\s+Mix)?\s+(?:Digital\s+)?Volume$""",
         RegexOption.IGNORE_CASE,
@@ -43,20 +51,47 @@ object AudioCapabilityExtractor {
         currentMediaVolStepsProp: Int?,
         installedEffectPackages: List<String>,
         remoteAcdbArchiveName: String? = null,
+        backendConfXmlSamples: List<String> = emptyList(),
+        platformInfoXmlSamples: List<String> = emptyList(),
+        kernelPcmProbes: List<KernelPcmProbeEntry> = emptyList(),
+        usbDacDescriptors: List<UsbDacStreamDescriptor> = emptyList(),
+        halSupportsPlaybackFloat: Boolean? = null,
+        configGraph: ActiveConfigGraph = ActiveConfigGraph(),
+        liveStreamMusicMaxSteps: Int? = null,
+        steplessVolumeActive: Boolean = false,
+        detectedSubStepFactor: Int = 1,
+        romMaxStepsCap: Int? = null,
+        romMaxStepsProof: String = "",
+        halTruth: HalBinaryTruthReport = HalBinaryTruthReport(),
     ): AudioCapabilities {
         val combinedMixer = mixerXmlSamples.joinToString("\n")
-        val combinedPolicy = (audioPolicyXmlSamples + resourceManagerXmlSamples).joinToString("\n")
         val nonVoiceMixer = mixerXmlSamples
             .flatMap { AudioPatchFunctions.extractNonVoiceMixerLines(it) }
             .joinToString("\n")
 
         val ctlNameValRegex = Regex("""name="([^"]+)"\s+value="([0-9]+)"""")
+        val hasKernelCtl = alsaControls.any { it.fromKernelIoctl }
+        val usableAlsaControls = if (hasKernelCtl) {
+            alsaControls.filter { it.isMutableByUserspace }
+        } else {
+            alsaControls
+        }
 
-        // 1. Dynamic RX digital volume bounds & stock baseline (no hardcoded RX_RX0/RX_RX1)
-        val rxControls = alsaControls.filter { isRxVolumeControl(it.name) }
-        val rxControl = rxControls.firstOrNull()
+        // 1. Dynamic RX digital volume bounds & stock baseline (compatible-scale grouping)
+        val allRxControls = usableAlsaControls.filter { isRxVolumeControl(it.name) }
+        val rxControl = allRxControls.firstOrNull { PRIMARY_RX_VOL_REGEX.matches(it.name) }
+            ?: allRxControls.firstOrNull()
+        val rxControls = if (rxControl != null && rxControl.minInt != null && rxControl.maxInt != null) {
+            allRxControls.filter { it.minInt == rxControl.minInt && it.maxInt == rxControl.maxInt }
+        } else {
+            allRxControls
+        }
+        val compatibleRxSet = rxControls.mapTo(HashSet()) { it.name.lowercase() }
         val xmlRxMatches = ctlNameValRegex.findAll(nonVoiceMixer.ifBlank { combinedMixer })
-            .filter { isRxVolumeControl(it.groupValues[1]) }
+            .filter {
+                val n = it.groupValues[1]
+                isRxVolumeControl(n) && (compatibleRxSet.isEmpty() || n.lowercase() in compatibleRxSet)
+            }
             .toList()
         val xmlRxStock = xmlRxMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
         val discoveredRxNames = (rxControls.map { it.name } + xmlRxMatches.map { it.groupValues[1] }).distinct()
@@ -64,15 +99,29 @@ object AudioCapabilityExtractor {
         val rxMinRaw = rxControl?.minInt ?: 0
         val rxMaxRaw = rxControl?.maxInt ?: 124
         val stockRx = (xmlRxStock ?: rxControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(rxMinRaw, rxMaxRaw)
-        val rxSliderMin = (stockRx - 18).coerceAtLeast(rxMinRaw)
-        val rxSliderMax = (stockRx + 24).coerceAtMost(rxMaxRaw)
-        val rxSafeCap = (stockRx + 12).coerceIn(rxSliderMin, rxSliderMax)
+        val rxScale = VolumeTruthAnalyzer.resolveGainScale(rxControl, discoveredRxNames, stockRx)
+        val rxMinDelta = rxScale.stepDb?.let { (-18f / it).toInt() } ?: -18
+        val rxMaxDelta = rxScale.stepDb?.let { (24f / it).toInt() } ?: 24
+        val rxSafeDelta = rxScale.stepDb?.let { (12f / it).toInt() } ?: 12
+        val rxSliderMin = (stockRx + rxMinDelta).coerceAtLeast(rxMinRaw)
+        val rxSliderMax = (stockRx + rxMaxDelta).coerceAtMost(rxMaxRaw)
+        val rxSafeCap = (stockRx + rxSafeDelta).coerceIn(rxSliderMin, rxSliderMax)
 
-        // 2. Dynamic MIC (DEC/ADC/Mic) gain bounds & stock baseline
-        val micControls = alsaControls.filter { isMicVolumeControl(it.name) }
-        val micControl = micControls.firstOrNull()
+        // 2. Dynamic MIC (DEC/ADC/Mic) gain bounds & stock baseline (compatible-scale grouping)
+        val allMicControls = usableAlsaControls.filter { isMicVolumeControl(it.name) }
+        val micControl = allMicControls.firstOrNull { PRIMARY_MIC_VOL_REGEX.matches(it.name) }
+            ?: allMicControls.firstOrNull()
+        val micControls = if (micControl != null && micControl.minInt != null && micControl.maxInt != null) {
+            allMicControls.filter { it.minInt == micControl.minInt && it.maxInt == micControl.maxInt }
+        } else {
+            allMicControls
+        }
+        val compatibleMicSet = micControls.mapTo(HashSet()) { it.name.lowercase() }
         val xmlMicMatches = ctlNameValRegex.findAll(combinedMixer)
-            .filter { isMicVolumeControl(it.groupValues[1]) }
+            .filter {
+                val n = it.groupValues[1]
+                isMicVolumeControl(n) && (compatibleMicSet.isEmpty() || n.lowercase() in compatibleMicSet)
+            }
             .toList()
         val xmlMicStock = xmlMicMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
         val discoveredMicNames = (micControls.map { it.name } + xmlMicMatches.map { it.groupValues[1] }).distinct()
@@ -80,12 +129,16 @@ object AudioCapabilityExtractor {
         val micMinRaw = micControl?.minInt ?: 0
         val micMaxRaw = micControl?.maxInt ?: 124
         val stockMic = (xmlMicStock ?: micControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(micMinRaw, micMaxRaw)
-        val micSliderMin = (stockMic - 18).coerceAtLeast(micMinRaw)
-        val micSliderMax = (stockMic + 24).coerceAtMost(micMaxRaw)
-        val micSafeCap = (stockMic + 12).coerceIn(micSliderMin, micSliderMax)
+        val micScale = VolumeTruthAnalyzer.resolveGainScale(micControl, discoveredMicNames, stockMic)
+        val micMinDelta = micScale.stepDb?.let { (-18f / it).toInt() } ?: -18
+        val micMaxDelta = micScale.stepDb?.let { (24f / it).toInt() } ?: 24
+        val micSafeDelta = micScale.stepDb?.let { (12f / it).toInt() } ?: 12
+        val micSliderMin = (stockMic + micMinDelta).coerceAtLeast(micMinRaw)
+        val micSliderMax = (stockMic + micMaxDelta).coerceAtMost(micMaxRaw)
+        val micSafeCap = (stockMic + micSafeDelta).coerceIn(micSliderMin, micSliderMax)
 
-        // 3. Volume curve inspection from volume_tables.xml / audio_policy_volumes.xml
-        val combinedVolXml = volumeTableXmlSamples.joinToString("\n")
+        // 3. Volume curve inspection from volume_tables.xml / audio_policy_volumes.xml (comments stripped!)
+        val combinedVolXml = volumeTableXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
         val maxCurveIndex = Regex("""<point>\s*([0-9]+)\s*,""")
             .findAll(combinedVolXml)
             .mapNotNull { it.groupValues[1].toIntOrNull() }
@@ -94,15 +147,20 @@ object AudioCapabilityExtractor {
             ?: 100
         val headsetCurve = extractCurvePoints(
             combinedVolXml,
-            Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_HEADSET|NON_MUTABLE_HEADSET|MEDIA)_VOLUME_CURVE[^"]*""""),
-        ).ifEmpty { defaultFallbackCurve(maxCurveIndex, isSpeaker = false) }
+            Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_HEADSET|NON_MUTABLE_HEADSET)_VOLUME_CURVE[^"]*""""),
+        ).ifEmpty {
+            extractCurvePoints(
+                combinedVolXml,
+                Regex("""<reference name="DEFAULT_MEDIA_VOLUME_CURVE[^"]*""""),
+            )
+        }.ifEmpty { defaultFallbackCurve(maxCurveIndex, isSpeaker = false) }
         val speakerCurve = extractCurvePoints(
             combinedVolXml,
             Regex("""<reference name="DEFAULT_(?:DEVICE_CATEGORY_SPEAKER|NON_MUTABLE_SPEAKER)_VOLUME_CURVE[^"]*""""),
         ).ifEmpty { defaultFallbackCurve(maxCurveIndex, isSpeaker = true) }
 
         // 4. Dynamic HPF 4Hz enum detection (STRICTLY RX/DAC* HPF cut off) & separate Analog Hi-Fi detection
-        val hpfAlsaControls = alsaControls.filter { HPF_CTRL_REGEX.matches(it.name) }
+        val hpfAlsaControls = usableAlsaControls.filter { HPF_CTRL_REGEX.matches(it.name) }
         val hpfXmlMatch = Regex("""name="(?:RX|DAC)[0-9]+\s+HPF\s+cut\s*off"\s+value="([^"]*)"""", RegexOption.IGNORE_CASE)
             .find(nonVoiceMixer)
         val hpfTargetEnum = hpfAlsaControls.firstNotNullOfOrNull { ctrl ->
@@ -118,28 +176,40 @@ object AudioCapabilityExtractor {
         val hasHpf = hpfAlsaControls.isNotEmpty() || hpfXmlMatch != null
         val hasAnalogHifi = AudioPatchFunctions.hasAnalogHifiControls(nonVoiceMixer, alsaControls)
 
-        // 5. Supported Bit Depths & Sample Rates discovered from XML + ALSA format/rate ENUMs
-        val allEnumStrings = alsaControls.flatMap { it.enumOptions }.joinToString(" ")
-        val supportedBits = buildList {
-            add(BitDepthOption.STOCK)
-            add(BitDepthOption.BIT_16)
-            add(BitDepthOption.BIT_24)
-            val has32 = combinedPolicy.contains("32") || allEnumStrings.contains("S32_LE", ignoreCase = true)
-            if (has32 || combinedPolicy.isBlank()) add(BitDepthOption.BIT_32)
-            val hasFloat = combinedPolicy.contains("PCM_FLOAT", ignoreCase = true) || has32
-            if (hasFloat || combinedPolicy.isBlank()) add(BitDepthOption.FLOAT)
-        }
+        // 5. Ground-truth Supported Bit Depths & Sample Rates (Kernel HW_REFINE + USB descriptors + ALSA ENUM + playback-only XML)
+        val pcmTruth = PcmTruthAnalyzer.analyze(
+            kernelPcmProbes = kernelPcmProbes,
+            usbDacDescriptors = usbDacDescriptors,
+            alsaControls = alsaControls,
+            resourceManagerXmlSamples = resourceManagerXmlSamples,
+            audioPolicyXmlSamples = audioPolicyXmlSamples,
+            backendConfXmlSamples = backendConfXmlSamples,
+            platformInfoXmlSamples = platformInfoXmlSamples,
+            halSupportsPlaybackFloat = halSupportsPlaybackFloat,
+        )
+        val supportedBits = pcmTruth.overallSupportedBitDepths()
+        val supportedRates = pcmTruth.overallSupportedSampleRates()
 
-        val supportedRates = buildList {
-            add(SampleRateOption.STOCK)
-            add(SampleRateOption.HZ_44100)
-            add(SampleRateOption.HZ_48000)
-            add(SampleRateOption.HZ_96000)
-            val supports192 = combinedPolicy.contains("192000") || allEnumStrings.contains("KHZ_192", ignoreCase = true) || combinedPolicy.isBlank()
-            if (supports192) add(SampleRateOption.HZ_192000)
-            val supports384 = combinedPolicy.contains("384000") || allEnumStrings.contains("KHZ_384", ignoreCase = true) || combinedPolicy.isBlank()
-            if (supports384) add(SampleRateOption.HZ_384000)
+        val classicLiveSteps = liveStreamMusicMaxSteps?.takeIf { it > 0 }?.let { live ->
+            if (detectedSubStepFactor > 1 && live % detectedSubStepFactor == 0) {
+                live / detectedSubStepFactor
+            } else {
+                live
+            }
         }
+        val initialStockSteps = (classicLiveSteps
+            ?: currentMediaVolStepsProp?.takeIf { it > 0 }
+            ?: TweakConfig.VOLUME_STEPS_MIN).coerceAtLeast(TweakConfig.VOLUME_STEPS_MIN)
+        val (initialStepsStatus, _, initialStepsReason) = VolumeTruthAnalyzer.resolveVolumeStepsTruth(
+            hasVolumeTables = volumeTableXmlSamples.isNotEmpty() || audioPolicyXmlSamples.isNotEmpty(),
+            liveStreamMusicMaxSteps = liveStreamMusicMaxSteps,
+            volumeCurveMaxIndex = maxCurveIndex,
+            propTruth = null,
+            steplessVolumeActive = steplessVolumeActive,
+            isMtk = false,
+            isXiaomi = false,
+            romMaxStepsCap = romMaxStepsCap,
+        )
 
         return AudioCapabilities(
             hasRxVolumeControl = hasRx,
@@ -154,8 +224,7 @@ object AudioCapabilityExtractor {
             micVolumeMin = micSliderMin,
             micVolumeMax = micSliderMax,
             micSafeCap = micSafeCap,
-            stockVolumeSteps = (currentMediaVolStepsProp ?: TweakConfig.VOLUME_STEPS_MIN)
-                .coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX),
+            stockVolumeSteps = initialStockSteps,
             volumeCurveMaxIndex = maxCurveIndex,
             stockHeadsetCurve = headsetCurve,
             stockSpeakerCurve = speakerCurve,
@@ -169,6 +238,20 @@ object AudioCapabilityExtractor {
             installedEffectPackages = installedEffectPackages,
             supportsPrePatchedAcdb = !remoteAcdbArchiveName.isNullOrBlank(),
             remoteAcdbArchiveName = remoteAcdbArchiveName,
+            pcmTruth = pcmTruth,
+            configGraph = configGraph,
+            volumeTruth = VolumeTruthReport(
+                rxScale = rxScale,
+                micScale = micScale,
+                liveStreamMusicMaxSteps = liveStreamMusicMaxSteps,
+                detectedSubStepFactor = detectedSubStepFactor,
+                steplessVolumeActive = steplessVolumeActive,
+                romMaxStepsCap = romMaxStepsCap,
+                romMaxStepsProof = romMaxStepsProof,
+                stepsStatus = initialStepsStatus,
+                stepsReason = initialStepsReason,
+            ),
+            halTruth = halTruth,
         )
     }
 
@@ -182,12 +265,13 @@ object AudioCapabilityExtractor {
         config: TweakConfig,
         hw: DeviceHardwareProfile,
     ): List<TinymixRule> {
+        val primaryCardId = hw.activeAlsaCardId.toIntOrNull() ?: 0
         val ordered = LinkedHashMap<String, String>()
         val controlsByName = hw.alsaControls.associateBy { it.name }
 
         fun pickEnum(ctrl: AlsaControlInfo, vararg preferred: String): String? {
             if (ctrl.type != AlsaControlType.ENUM) return null
-            if (ctrl.enumOptions.isEmpty()) return preferred.firstOrNull()
+            if (ctrl.enumOptions.isEmpty()) return if (ctrl.fromKernelIoctl) null else preferred.firstOrNull()
             for (cand in preferred) {
                 ctrl.enumOptions.firstOrNull { it.equals(cand, ignoreCase = true) }?.let { return it }
             }
@@ -195,6 +279,7 @@ object AudioCapabilityExtractor {
         }
 
         fun setIfValid(ctrl: AlsaControlInfo, value: String) {
+            if (!ctrl.isMutableByUserspace) return
             when (ctrl.type) {
                 AlsaControlType.ENUM -> {
                     val match = pickEnum(ctrl, value) ?: return
@@ -202,7 +287,7 @@ object AudioCapabilityExtractor {
                 }
                 AlsaControlType.INT -> {
                     val v = value.toIntOrNull()
-                    if (v != null && ctrl.minInt != null && ctrl.maxInt != null) {
+                    if (v != null && ctrl.minInt != null && ctrl.maxInt != null && ctrl.maxInt >= ctrl.minInt) {
                         ordered[ctrl.name] = v.coerceIn(ctrl.minInt, ctrl.maxInt).toString()
                     } else {
                         ordered[ctrl.name] = value
@@ -217,13 +302,15 @@ object AudioCapabilityExtractor {
             }
         }
 
-        if (!config.hardwareTinymixTweaks) {
-            return emptyList()
-        }
+        if (config.hardwareTinymixTweaks) {
 
-        // 1. Dynamic Media Volume Gain (strictly from discovered ALSA or XML controls)
+        // 1. Dynamic Media Volume Gain (strictly compatible-scale writable controls)
         config.mediaVolumeGain?.let { vol ->
-            val existingRx = hw.alsaControls.filter { isRxVolumeControl(it.name) }
+            val allowedRx = hw.capabilities.rxVolumeControlNames.mapTo(HashSet()) { it.lowercase() }
+            val existingRx = hw.alsaControls.filter {
+                it.isMutableByUserspace && isRxVolumeControl(it.name) &&
+                    (allowedRx.isEmpty() || it.name.lowercase() in allowedRx)
+            }
             if (existingRx.isNotEmpty()) {
                 existingRx.forEach { setIfValid(it, vol.toString()) }
             } else {
@@ -233,9 +320,13 @@ object AudioCapabilityExtractor {
             }
         }
 
-        // 2. Dynamic Mic Sensitivity Gain (only on MIC controls that exist)
+        // 2. Dynamic Mic Sensitivity Gain (strictly compatible-scale writable controls — never mix TX_DEC with ADC)
         config.micSensitivityGain?.let { mic ->
-            val existingMic = hw.alsaControls.filter { isMicVolumeControl(it.name) }
+            val allowedMic = hw.capabilities.micVolumeControlNames.mapTo(HashSet()) { it.lowercase() }
+            val existingMic = hw.alsaControls.filter {
+                it.isMutableByUserspace && isMicVolumeControl(it.name) &&
+                    (allowedMic.isEmpty() || it.name.lowercase() in allowedMic)
+            }
             if (existingMic.isNotEmpty()) {
                 existingMic.forEach { setIfValid(it, mic.toString()) }
             } else {
@@ -245,15 +336,17 @@ object AudioCapabilityExtractor {
             }
         }
 
-        val targetAlsaFormat = config.bitDepth.alsaFormat
-        val targetMax24Format = config.bitDepth.maxAlsaFormat24
-        val targetMax24Bits = config.bitDepth.maxBitWidth24
-        val targetRate = config.sampleRate.alsaRate
-        val targetMax192 = config.sampleRate.maxRate192
-        val targetMtkRate = config.sampleRate.mtkRate
+        val pcmTruth = hw.capabilities.pcmTruth
+        val wiredBit = config.resolvedBitDepthFor(PcmOutputRoute.WIRED, pcmTruth)
+        val speakerBit = config.resolvedBitDepthFor(PcmOutputRoute.SPEAKER, pcmTruth)
+        val usbBit = config.resolvedBitDepthFor(PcmOutputRoute.USB, pcmTruth)
+        val wiredRate = config.resolvedSampleRateFor(PcmOutputRoute.WIRED, pcmTruth)
+        val speakerRate = config.resolvedSampleRateFor(PcmOutputRoute.SPEAKER, pcmTruth)
+        val usbRate = config.resolvedSampleRateFor(PcmOutputRoute.USB, pcmTruth)
 
-        // 3. Dynamically inspect every real ALSA control on the device
+        // 3. Dynamically inspect every real writable ALSA control on the device
         for (ctrl in hw.alsaControls) {
+            if (!ctrl.isMutableByUserspace) continue
             val name = ctrl.name
             val low = name.lowercase()
 
@@ -301,60 +394,103 @@ object AudioCapabilityExtractor {
                     pickEnum(ctrl, "Enable", "ENABLE", "On")?.let { ordered[name] = it }
                 low == "max98373 dsp enable" -> setIfValid(ctrl, "1")
 
-                // Dynamic Bit-Depth ALSA controls (only when user changed bitDepth != STOCK)
-                targetAlsaFormat != null && (
+                // Dynamic per-route Bit-Depth ALSA controls (grounded in Module 1 pcmTruth)
+                wiredBit.alsaFormat != null && (
                     low == "afe input bit format" ||
-                        Regex("""^(rx_cdc_dma_rx|usb_audio_rx|usb_audio_tx|tx_cdc_dma_tx)[_0-9]*\s+format$""", RegexOption.IGNORE_CASE).matches(name)
+                        Regex("""^rx_cdc_dma_rx[_0-9]*\s+format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, targetAlsaFormat, targetMax24Format ?: targetAlsaFormat)?.let { ordered[name] = it }
+                    pickEnum(ctrl, wiredBit.alsaFormat!!, wiredBit.maxAlsaFormat24 ?: wiredBit.alsaFormat!!)?.let { ordered[name] = it }
                 }
 
-                targetMax24Format != null && (
-                    Regex("""^(wsa_cdc_dma_rx|tert_tdm_rx|tert_mi2s|slim_|va_cdc_dma_tx|display port|ec reference)[_0-9a-z ]*(bit )?format$""", RegexOption.IGNORE_CASE).matches(name)
+                usbBit.alsaFormat != null && (
+                    Regex("""^usb_audio_(rx|tx)[_0-9]*\s+format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, targetMax24Format)?.let { ordered[name] = it }
+                    pickEnum(ctrl, usbBit.alsaFormat!!, usbBit.maxAlsaFormat24 ?: usbBit.alsaFormat!!)?.let { ordered[name] = it }
                 }
 
-                targetMax24Bits != null && low == "asm bit width" -> {
-                    pickEnum(ctrl, targetMax24Bits)?.let { ordered[name] = it }
-                }
-
-                // Dynamic Sample-Rate ALSA controls (only when user changed sampleRate != STOCK)
-                config.sampleRate != SampleRateOption.STOCK && (
-                    Regex("""^(rx_cdc_dma_rx|usb_audio_rx|usb_audio_tx|tx_cdc_dma_tx)[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                wiredBit.maxAlsaFormat24 != null && (
+                    Regex("""^(tx_cdc_dma_tx|va_cdc_dma_tx|display port|ec reference)[_0-9a-z ]*(bit )?format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, targetRate, targetMax192)?.let { ordered[name] = it }
+                    pickEnum(ctrl, wiredBit.maxAlsaFormat24!!)?.let { ordered[name] = it }
                 }
 
-                config.sampleRate != SampleRateOption.STOCK && (
-                    Regex("""^(wsa_cdc_dma_rx|tert_mi2s|va_cdc_dma_tx)[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                speakerBit.maxAlsaFormat24 != null && (
+                    Regex("""^(wsa_cdc_dma_rx|tert_tdm_rx|tert_mi2s|slim_)[_0-9a-z ]*(bit )?format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, targetMax192)?.let { ordered[name] = it }
+                    pickEnum(ctrl, speakerBit.maxAlsaFormat24!!)?.let { ordered[name] = it }
                 }
 
-                config.sampleRate != SampleRateOption.STOCK &&
+                wiredBit.maxBitWidth24 != null && low == "asm bit width" -> {
+                    pickEnum(ctrl, wiredBit.maxBitWidth24!!)?.let { ordered[name] = it }
+                }
+
+                // Dynamic per-route Sample-Rate ALSA controls (grounded in Module 1 pcmTruth)
+                wiredRate != SampleRateOption.STOCK && (
+                    Regex("""^rx_cdc_dma_rx[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                    ) -> {
+                    pickEnum(ctrl, wiredRate.alsaRate, wiredRate.maxRate192)?.let { ordered[name] = it }
+                }
+
+                usbRate != SampleRateOption.STOCK && (
+                    Regex("""^usb_audio_(rx|tx)[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                    ) -> {
+                    pickEnum(ctrl, usbRate.alsaRate, usbRate.maxRate192)?.let { ordered[name] = it }
+                }
+
+                speakerRate != SampleRateOption.STOCK && (
+                    Regex("""^(wsa_cdc_dma_rx|tert_mi2s(?:_rx)?)[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                    ) -> {
+                    pickEnum(ctrl, speakerRate.maxRate192, speakerRate.maxRate96)?.let { ordered[name] = it }
+                }
+
+                wiredRate != SampleRateOption.STOCK && (
+                    Regex("""^(tx_cdc_dma_tx|va_cdc_dma_tx)[_0-9]*\s+samplerate$""", RegexOption.IGNORE_CASE).matches(name)
+                    ) -> {
+                    pickEnum(ctrl, wiredRate.maxRate192)?.let { ordered[name] = it }
+                }
+
+                wiredRate != SampleRateOption.STOCK &&
                     low.contains("samplerate") && ctrl.type == AlsaControlType.INT -> {
-                    setIfValid(ctrl, targetMtkRate)
+                    setIfValid(ctrl, wiredRate.mtkRate)
                 }
             }
         }
 
         // Preserve any TFA98XX ANA Volume if present on device and user enabled hardware tweaks
         controlsByName["TFA98XX ANA Volume"]?.let { tfaCtrl ->
-            if (tfaCtrl.type == AlsaControlType.INT) {
+            if (tfaCtrl.type == AlsaControlType.INT && tfaCtrl.isMutableByUserspace) {
                 val safeAna = (tfaCtrl.currentValue.toIntOrNull() ?: 7).coerceIn(tfaCtrl.minInt ?: 0, tfaCtrl.maxInt ?: 15)
                 ordered[tfaCtrl.name] = safeAna.toString()
             }
         }
+        }
 
-        return ordered.entries.map { TinymixRule(it.key, it.value) }
+        val combined = LinkedHashMap<Pair<Int, String>, String>()
+        for ((name, value) in ordered) {
+            combined[primaryCardId to name] = value
+        }
+
+        // User-pinned ALSA / tinymix manager rules override auto-synthesized rules (multi-card aware)
+        for (rule in config.customTinymixRules) {
+            val ctrlName = rule.control.trim()
+            val ctrlVal = rule.value.trim()
+            if (ctrlName.isEmpty() || ctrlVal.isEmpty()) continue
+            if (rule.cardId == primaryCardId) {
+                val ctrl = controlsByName[ctrlName]
+                if (ctrl != null && ctrl.fromKernelIoctl && !ctrl.isMutableByUserspace) continue
+            }
+            combined[rule.cardId to ctrlName] = ctrlVal
+        }
+
+        return combined.entries.map { TinymixRule(control = it.key.second, value = it.value, cardId = it.key.first) }
     }
 
     fun extractCurvePoints(xml: String, refStartRegex: Regex): List<VolumeCurvePoint> {
-        val m = refStartRegex.find(xml) ?: return emptyList()
-        val endIdx = xml.indexOf("</reference>", m.range.last)
+        val cleaned = AudioPatchFunctions.stripXmlComments(xml)
+        val m = refStartRegex.find(cleaned) ?: return emptyList()
+        val endIdx = cleaned.indexOf("</reference>", m.range.last)
         if (endIdx < 0) return emptyList()
-        val block = xml.substring(m.range.first, endIdx)
+        val block = cleaned.substring(m.range.first, endIdx)
         val pointRegex = Regex("""<point>\s*([0-9]+)\s*,\s*(-?[0-9]+)\s*</point>""")
         return pointRegex.findAll(block)
             .mapNotNull { pm ->
@@ -367,12 +503,12 @@ object AudioCapabilityExtractor {
     }
 
     fun defaultFallbackCurve(maxIndex: Int, isSpeaker: Boolean): List<VolumeCurvePoint> {
-        return if (maxIndex == 160) {
+        return if (maxIndex > 100) {
             listOf(
                 VolumeCurvePoint(0, -6400),
-                VolumeCurvePoint(40, -3800),
-                VolumeCurvePoint(100, -1600),
-                VolumeCurvePoint(160, -200),
+                VolumeCurvePoint((maxIndex * 0.25).toInt(), -3800),
+                VolumeCurvePoint((maxIndex * 0.625).toInt(), -1600),
+                VolumeCurvePoint(maxIndex, -200),
             )
         } else if (isSpeaker) {
             listOf(

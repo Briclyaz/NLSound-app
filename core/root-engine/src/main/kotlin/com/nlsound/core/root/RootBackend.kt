@@ -14,6 +14,7 @@ import com.nlsound.core.audio.TweakConfig
  */
 interface RootBackend {
     val tinymixPath: String
+    val alsaProbePath: String get() = ""
     val overridifyScannerPath: String
 
     // --- Environment & Shell ---
@@ -69,6 +70,14 @@ interface RootBackend {
         previous: DiagnosticsSnapshot,
     ): DiagnosticsSnapshot = collectDiagnostics(emptyList(), activeConfig)
     suspend fun readLiveAlsaControls(): List<AlsaControlInfo>
+    suspend fun readLiveAlsaControls(cardId: Int): List<AlsaControlInfo> = readLiveAlsaControls()
+    suspend fun listAlsaSoundCards(): List<AlsaCardInfo> = emptyList()
+    suspend fun writeLiveAlsaControl(
+        cardId: Int,
+        controlId: Int,
+        controlName: String,
+        value: String,
+    ): AlsaControlWriteResult = AlsaControlWriteResult(ok = false, errorMessage = "Not implemented")
     suspend fun readActiveStreams(): List<ActiveAudioStream>
     suspend fun readBluetoothStatus(): BluetoothAudioStatus
 

@@ -1,8 +1,11 @@
 package com.nlsound.core.root
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import com.nlsound.core.audio.ActiveAudioStream
+import com.nlsound.core.audio.ActiveConfigGraphResolver
 import com.nlsound.core.audio.AlsaControlInfo
 import com.nlsound.core.audio.AmpVendor
 import com.nlsound.core.audio.AudioCapabilityExtractor
@@ -23,6 +26,7 @@ import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
 import com.nlsound.core.audio.TweakComplianceAuditor
 import com.nlsound.core.audio.TweakConfig
+import com.nlsound.core.audio.VolumeTruthAnalyzer
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -49,6 +53,11 @@ class RealRootBackend(
     override val overridifyScannerPath: String by lazy {
         File(context.applicationInfo.nativeLibraryDir, "liboverridify_scan.so").absolutePath
     }
+    private val pcmProbeBinaryPath: String by lazy {
+        File(context.applicationInfo.nativeLibraryDir, "libalsa_pcm_probe.so").absolutePath
+    }
+    @Volatile
+    private var lastDetectedCardId: Int = 0
 
     private fun resolveTinymixBinary(): String {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libtinymix_ext.so")
@@ -221,7 +230,7 @@ class RealRootBackend(
         allowColdPropScan: Boolean,
     ): DeviceHardwareProfile =
         withContext(Dispatchers.IO) {
-            val scanPayload = client.scanHardwareFiles().getOrDefault(PureRootHardwareScanPayload())
+            val scanPayload = client.scanHardwareFiles(pcmProbeBinaryPath).getOrDefault(PureRootHardwareScanPayload())
             val liveProps = readAllLiveProps()
 
             fun prop(key: String): String = liveProps[key].orEmpty()
@@ -277,25 +286,104 @@ class RealRootBackend(
                 model = model,
             )
 
-            val inventory = AudioPathCategorizer.categorize(
+            val rawInventory = AudioPathCategorizer.categorize(
                 paths = scanPayload.discoveredPaths,
                 deviceCodename = device,
                 substreamsSysfs = scanPayload.substreamsSysfs,
                 highPerfSysfs = scanPayload.highPerfSysfs,
             )
 
-            val alsaControls = readLiveAlsaControls()
+            val cardId = scanPayload.soundCards.firstOrNull()?.substringBefore(' ')?.trim()?.ifEmpty { "0" } ?: "0"
+            lastDetectedCardId = cardId.toIntOrNull() ?: 0
+            val alsaControls = scanPayload.kernelAlsaControls.ifEmpty { readLiveAlsaControls() }
+
+            // Build Active Config Graph: pre-read audio policy root & recursive xi:include targets
+            val skuHint = prop("ro.boot.hardware.sku")
+            val existingPaths = scanPayload.discoveredPaths.toMutableSet()
+            val policyXmlByPath = LinkedHashMap<String, String>()
+            val policySeeds = buildList {
+                scanPayload.audioPolicyConfigSource?.let(::add)
+                addAll(rawInventory.audioPolicies)
+            }.distinct()
+            val includeSearchDirs = listOfNotNull(
+                "/odm/etc",
+                "/my_product/etc",
+                skuHint.takeIf { it.isNotBlank() }?.let { "/vendor/etc/audio/sku_${it.lowercase()}" },
+                boardPlatform.takeIf { it.isNotBlank() }?.let { "/vendor/etc/audio/sku_${it.lowercase()}" },
+                "/vendor/etc",
+                "/system/etc",
+            ).distinct()
+            val queue = ArrayDeque<Pair<String, Int>>()
+            policySeeds.forEach { queue.addLast(it to 0) }
+            val visitedPolicies = HashSet<String>()
+            while (queue.isNotEmpty()) {
+                val (p, depth) = queue.removeFirst()
+                if (depth > 4 || !visitedPolicies.add(p)) continue
+                val txt = readText(p) ?: continue
+                existingPaths += p
+                policyXmlByPath[p] = txt
+                for (href in ActiveConfigGraphResolver.extractXiIncludes(txt)) {
+                    val parentDir = p.substringBeforeLast('/', "")
+                    val candidates = if (href.startsWith("/")) {
+                        listOf(href)
+                    } else {
+                        buildList {
+                            if (parentDir.isNotEmpty()) add("$parentDir/$href")
+                            includeSearchDirs.forEach { add("$it/$href") }
+                        }
+                    }
+                    val resolved = candidates.firstOrNull { it in existingPaths || exists(it) } ?: continue
+                    existingPaths += resolved
+                    queue.addLast(resolved to (depth + 1))
+                }
+            }
+
+            // Pre-read mixer & audio_effects candidates once so resolver cross-checks avoid duplicate IPC reads
+            val mixerXmlByPath = LinkedHashMap<String, String>()
+            rawInventory.mixerPaths.take(16).forEach { p ->
+                readText(p)?.let { mixerXmlByPath[p] = it }
+            }
+            val audioEffectsXmlByPath = LinkedHashMap<String, String>()
+            rawInventory.audioEffectsXml.take(16).forEach { p ->
+                readText(p)?.let { audioEffectsXmlByPath[p] = it }
+            }
+            val liveEffectUuids = runCatching {
+                AudioEffect.queryEffects()
+                    ?.flatMap { listOf(it.uuid.toString().lowercase(), it.type.toString().lowercase()) }
+                    ?.toSet()
+                    .orEmpty()
+            }.getOrDefault(emptySet())
+
+            val graphResult = ActiveConfigGraphResolver.resolve(
+                rawInventory = rawInventory,
+                audioPolicyConfigSource = scanPayload.audioPolicyConfigSource,
+                policyXmlByPath = policyXmlByPath,
+                existingPaths = existingPaths,
+                soundCardName = scanPayload.soundCardLongName,
+                boardPlatform = boardPlatform,
+                hardwareSku = skuHint,
+                codecHint = scanPayload.detectedCodecs.firstOrNull().orEmpty(),
+                alsaControls = alsaControls,
+                palReadsOdmEtc = scanPayload.palReadsOdmEtc,
+                mixerXmlByPath = mixerXmlByPath,
+                audioEffectsXmlByPath = audioEffectsXmlByPath,
+                liveEffectUuids = liveEffectUuids,
+            )
+            val inventory = graphResult.activeInventory
+            val configGraph = graphResult.graph
+
             val installedEffects = detectInstalledEffectPackages()
 
             // Read ALL discovered audio configs (capped at 24 per category) so multi-SKU Qualcomm/Xiaomi/OPLUS
             // layouts and usb_audio_policy_configuration.xml are NEVER missed by alphabetical .take(2/3) truncation.
-            val mixerSamples = readConfigTexts(inventory.mixerPaths)
+            val mixerSamples = inventory.mixerPaths.mapNotNull { mixerXmlByPath[it] ?: readText(it) }
             val volSamples = readConfigTexts(inventory.volumeTables, maxFiles = 8)
             val policySamples = readConfigTexts(inventory.audioPolicies)
             val rmSamples = readConfigTexts(inventory.resourceManagers)
             val platformInfoSamples = readConfigTexts(inventory.platformInfos)
             val audioConfigSamples = readConfigTexts(inventory.audioConfigs)
-            val audioEffectsSamples = readConfigTexts(inventory.audioEffectsXml)
+            val backendConfSamples = readConfigTexts(inventory.backendConfs)
+            val audioEffectsSamples = inventory.audioEffectsXml.mapNotNull { audioEffectsXmlByPath[it] ?: readText(it) }
             val audioEffectsConfSamples = readConfigTexts(inventory.audioEffectsConf)
             val ioPolicySamples = readConfigTexts((inventory.ioPolicies + inventory.outputPolicies).distinct())
             val deviceFeatureSamples = readConfigTexts(inventory.deviceFeatures)
@@ -313,15 +401,75 @@ class RealRootBackend(
                 runCatching { configJson.decodeFromString(TweakConfig.serializer(), raw) }.getOrNull()
             } ?: TweakConfig()
 
+            val liveStreamMusicMaxSteps = runCatching {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.takeIf { it > 0 }
+            }.getOrNull()
+            val steplessVolumeActive = prop("ro.oplus.audio.support.stepless_volume").equals("true", ignoreCase = true)
+            val refStreamMaxes = runCatching {
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching emptyList()
+                listOf(
+                    AudioManager.STREAM_RING,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.STREAM_NOTIFICATION,
+                    AudioManager.STREAM_SYSTEM,
+                ).mapNotNull { stream -> runCatching { am.getStreamMaxVolume(stream) }.getOrNull()?.takeIf { it > 0 } }
+            }.getOrDefault(emptyList())
+            val detectedSubStepFactor = VolumeTruthAnalyzer.detectSubStepFactor(
+                streamMusicMax = liveStreamMusicMaxSteps,
+                referenceStreamMaxes = refStreamMaxes,
+                steplessVolumeActive = steplessVolumeActive,
+                currentMediaVolStepsProp = mediaVolStepsProp,
+            )
+
+            // Read pristine stock originals from BaselineStore when present so stockRx/stockMic/curves never drift
+            val baselineStore = BaselineStore()
+            val stockMixerSamples = inventory.mixerPaths.mapNotNull { path ->
+                baselineStore.readPristineOriginalBytes(this@RealRootBackend, path, captureIfMissing = false)
+                    ?.toString(Charsets.UTF_8)
+                    ?: mixerXmlByPath[path]
+                    ?: readText(path)
+            }
+            val stockVolSamples = inventory.volumeTables.take(8).mapNotNull { path ->
+                baselineStore.readPristineOriginalBytes(this@RealRootBackend, path, captureIfMissing = false)
+                    ?.toString(Charsets.UTF_8)
+                    ?: readText(path)
+            }
+
+            val hasFeatureAudioPro = runCatching {
+                context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUDIO_PRO)
+            }.getOrNull()
+            val hasDolbyStack = inventory.hasDolbyFiles ||
+                installedEffects.any {
+                    it.contains("dax", ignoreCase = true) ||
+                        it.contains("dolby", ignoreCase = true) ||
+                        it.contains("dap", ignoreCase = true)
+                } ||
+                liveEffectUuids.any { it.equals("9d4921da-8225-4f29-aefa-39537a04bcaa", ignoreCase = true) }
+            val enrichedHalTruth = scanPayload.halBinaryTruth.copy(
+                hasFeatureAudioPro = hasFeatureAudioPro,
+                hasDolbyStack = hasDolbyStack,
+            )
+
             val capabilities = AudioCapabilityExtractor.extract(
                 alsaControls = alsaControls,
-                mixerXmlSamples = mixerSamples,
-                volumeTableXmlSamples = volSamples,
+                mixerXmlSamples = stockMixerSamples.ifEmpty { mixerSamples },
+                volumeTableXmlSamples = stockVolSamples.ifEmpty { volSamples },
                 audioPolicyXmlSamples = policySamples,
                 resourceManagerXmlSamples = rmSamples,
                 currentMediaVolStepsProp = mediaVolStepsProp,
                 installedEffectPackages = installedEffects,
                 remoteAcdbArchiveName = remoteAcdbArchiveName,
+                backendConfXmlSamples = backendConfSamples,
+                platformInfoXmlSamples = platformInfoSamples,
+                kernelPcmProbes = scanPayload.kernelPcmProbes,
+                usbDacDescriptors = scanPayload.usbDacDescriptors,
+                halSupportsPlaybackFloat = scanPayload.halSupportsPlaybackFloat,
+                configGraph = configGraph,
+                liveStreamMusicMaxSteps = liveStreamMusicMaxSteps,
+                steplessVolumeActive = steplessVolumeActive,
+                detectedSubStepFactor = detectedSubStepFactor,
+                halTruth = enrichedHalTruth,
             )
 
             // Detect real DAC/Codec & SmartPA strictly from kernel sysfs/procfs + ALSA control names + XML configs
@@ -414,7 +562,8 @@ class RealRootBackend(
                 )
             }
 
-            val cardId = scanPayload.soundCards.firstOrNull()?.substringBefore(' ')?.trim()?.ifEmpty { "0" } ?: "0"
+            val cardIdNum = cardId.toIntOrNull() ?: 0
+            lastDetectedCardId = cardIdNum
 
             val isQualcomm = !isMtk && (
                 hardwareProp.equals("qcom", ignoreCase = true) ||
@@ -494,12 +643,78 @@ class RealRootBackend(
                 ),
             )
 
-            profileWithTruth.copy(
-                capabilities = capabilities.copy(
-                    compliance = compliance,
-                    propGroupSupport = propGroupSupport,
+            val (romMaxStepsCap, romMaxStepsProof) = probeRomVolumeStepsCap(propTruth.takeIf { it.isComplete })
+            val (finalStepsStatus, finalStepsPropAlive, finalStepsReason) = VolumeTruthAnalyzer.resolveVolumeStepsTruth(
+                hasVolumeTables = inventory.hasVolumeTables,
+                liveStreamMusicMaxSteps = liveStreamMusicMaxSteps,
+                volumeCurveMaxIndex = capabilities.volumeCurveMaxIndex,
+                propTruth = propTruth.takeIf { it.isComplete },
+                steplessVolumeActive = steplessVolumeActive,
+                isMtk = isMtk,
+                isXiaomi = isXiaomi,
+                romMaxStepsCap = romMaxStepsCap,
+            )
+            val finalCapabilities = capabilities.copy(
+                compliance = compliance,
+                propGroupSupport = propGroupSupport,
+                volumeTruth = capabilities.volumeTruth.copy(
+                    mediaVolStepsPropAlive = finalStepsPropAlive,
+                    romMaxStepsCap = romMaxStepsCap,
+                    romMaxStepsProof = romMaxStepsProof,
+                    stepsStatus = finalStepsStatus,
+                    stepsReason = finalStepsReason,
                 ),
             )
+            profileWithTruth.copy(capabilities = finalCapabilities)
+        }
+
+    private suspend fun probeRomVolumeStepsCap(propTruth: com.nlsound.core.audio.PropTruthReport?): Pair<Int?, String> =
+        withContext(Dispatchers.IO) {
+            val candidates = LinkedHashSet<String>()
+            propTruth?.lookup("ro.config.media_vol_steps")?.hits?.forEach { hit ->
+                val p = hit.binaryPath
+                if (p.endsWith(".jar", ignoreCase = true) || p.endsWith(".apk", ignoreCase = true)) {
+                    candidates += p
+                }
+            }
+            candidates += "/system/framework/oplus-services.jar"
+            candidates += "/system_ext/framework/oplus-services.jar"
+            candidates += "/system_ext/framework/miui-services.jar"
+            candidates += "/system/framework/miui-services.jar"
+            candidates += "/system/framework/services.jar"
+
+            var bestCap: Int? = null
+            var bestProof = ""
+            for (path in candidates) {
+                val cap = runCatching {
+                    val file = java.io.File(path)
+                    if (file.isFile && file.canRead()) {
+                        var fileBest: Int? = null
+                        java.util.zip.ZipFile(file).use { zip ->
+                            val entries = zip.entries()
+                            while (entries.hasMoreElements()) {
+                                val entry = entries.nextElement()
+                                if (!entry.isDirectory && entry.name.endsWith(".dex", ignoreCase = true)) {
+                                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                                    val c = com.nlsound.core.audio.DexVolumeStepsCapProbe.detectMaxStepsCap(bytes)
+                                    if (c != null && (fileBest == null || c < fileBest)) {
+                                        fileBest = c
+                                    }
+                                }
+                            }
+                        }
+                        fileBest
+                    } else {
+                        val raw = readBytes(path) ?: return@runCatching null
+                        com.nlsound.core.audio.DexVolumeStepsCapProbe.detectMaxStepsCapFromJarBytes(raw)
+                    }
+                }.getOrNull()
+                if (cap != null && (bestCap == null || cap < bestCap)) {
+                    bestCap = cap
+                    bestProof = "${java.io.File(path).name}: <= $cap"
+                }
+            }
+            bestCap to bestProof
         }
 
     private suspend fun readConfigTexts(paths: List<String>, maxFiles: Int = 24): List<String> {
@@ -530,12 +745,38 @@ class RealRootBackend(
         }.distinct().sorted()
     }
 
-    override suspend fun readLiveAlsaControls(): List<AlsaControlInfo> {
+    override val alsaProbePath: String
+        get() = pcmProbeBinaryPath
+
+    override suspend fun readLiveAlsaControls(): List<AlsaControlInfo> =
+        readLiveAlsaControls(lastDetectedCardId)
+
+    override suspend fun readLiveAlsaControls(cardId: Int): List<AlsaControlInfo> {
+        val kernel = client.readKernelAlsaControls(pcmProbeBinaryPath, cardId).getOrNull()
+        if (!kernel.isNullOrEmpty()) return kernel
         val tm = shellQuote(tinymixPath)
-        val res = exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null")
+        val res = exec("$tm -D $cardId -t contents 2>/dev/null || $tm -D $cardId contents 2>/dev/null || $tm -t contents 2>/dev/null || $tm contents 2>/dev/null")
         if (res.stdout.isEmpty()) return emptyList()
         return TinymixParser.parseControls(res.stdout)
     }
+
+    override suspend fun listAlsaSoundCards(): List<AlsaCardInfo> =
+        client.listAlsaSoundCards().getOrDefault(emptyList())
+
+    override suspend fun writeLiveAlsaControl(
+        cardId: Int,
+        controlId: Int,
+        controlName: String,
+        value: String,
+    ): AlsaControlWriteResult =
+        client.writeKernelAlsaControl(
+            pcmProbeBin = pcmProbeBinaryPath,
+            fallbackTinymixBin = tinymixPath,
+            cardId = cardId,
+            controlId = controlId,
+            controlName = controlName,
+            value = value,
+        ).getOrElse { AlsaControlWriteResult(ok = false, errorMessage = it.message ?: "IPC write failed") }
 
     override suspend fun readActiveStreams(): List<ActiveAudioStream> {
         val payload = client.readAlsaStreams().getOrDefault(PureRootAlsaStreamsPayload())
@@ -672,13 +913,23 @@ class RealRootBackend(
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,
     ): DiagnosticsSnapshot = withContext(Dispatchers.IO) {
-        val tm = shellQuote(tinymixPath)
-        val rawTinymixLines = exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null").stdout
-        val tinymixReport = TinymixParser.compareTinymixDump(
-            cardId = "0",
-            contentsLines = rawTinymixLines,
+        val liveControls = readLiveAlsaControls()
+        val cardIdStr = lastDetectedCardId.toString()
+        val tinymixReport = TinymixParser.compareControls(
+            cardId = cardIdStr,
+            controls = liveControls,
             expectedRules = expectedRules,
         )
+        val rawSnippet = if (liveControls.isNotEmpty()) {
+            liveControls.take(80).joinToString("\n") { c ->
+                val bounds = if (c.minInt != null && c.maxInt != null) " (${c.minInt}..${c.maxInt})" else ""
+                val rw = if (c.isMutableByUserspace) "rw" else "ro"
+                "${c.id}\t${c.type}\t$rw\t${c.name}\t${c.currentValue}$bounds"
+            }
+        } else {
+            val tm = shellQuote(tinymixPath)
+            exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null").stdout.take(120).joinToString("\n")
+        }
         val telemetry = collectAudioFlingerTelemetry(activeConfig)
         val usbMic = exists(RootPaths.USB_MIC_STATE_FILE)
 
@@ -690,7 +941,7 @@ class RealRootBackend(
             audioFlinger = telemetry.report,
             tinymix = tinymixReport,
             alignmentChecks = telemetry.alignmentChecks,
-            rawTinymixSnippet = rawTinymixLines.take(120).joinToString("\n"),
+            rawTinymixSnippet = rawSnippet,
             usbMicFixActive = usbMic,
         )
     }

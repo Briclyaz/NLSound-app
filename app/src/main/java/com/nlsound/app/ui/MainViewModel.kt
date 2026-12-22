@@ -23,6 +23,7 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.core.audio.AcdbModeOption
+import com.nlsound.core.audio.AlsaControlInfo
 import com.nlsound.core.audio.AudioCapabilityExtractor
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.AuditTransactionDetail
@@ -32,9 +33,11 @@ import com.nlsound.core.audio.EffectsPolicyOption
 import com.nlsound.core.audio.InfographicMath
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.ProfileSerializer
+import com.nlsound.core.audio.TinymixRule
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.root.AcdbDiscoveryResult
+import com.nlsound.core.root.AlsaCardInfo
 import com.nlsound.core.root.DolbyHealthSeverity
 import com.nlsound.core.root.ExecutionResult
 import com.nlsound.core.root.IntegrityRepairResult
@@ -216,6 +219,20 @@ data class AppUiState(
 
     val isRootBlocked: Boolean
         get() = !isInitializing && !rootStatus.isRootGranted
+}
+
+data class TinymixManagerUiState(
+    val isLoading: Boolean = false,
+    val cards: List<AlsaCardInfo> = emptyList(),
+    val selectedCardId: Int = 0,
+    val controls: List<AlsaControlInfo> = emptyList(),
+    val sessionBaselines: Map<String, String> = emptyMap(),
+    val liveModified: Map<String, String> = emptyMap(),
+    val favorites: Set<String> = emptySet(),
+    val writingControlKey: String? = null,
+    val errorMessage: String? = null,
+) {
+    fun keyFor(cardId: Int, controlName: String): String = "$cardId:$controlName"
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -461,6 +478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         allowColdPropScan = false,
                     )
                     _uiState.update { it.copy(hardware = refreshedHw) }
+                    runIntegrityCheck(silent = true)
                     if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
                         schedulePlanRebuild()
                     }
@@ -1187,7 +1205,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     managedPropKeys = manifest.managedProps.keys.toList(),
                     checkOemStock = checkOem,
                 )
-                guard.verify(backend, _uiState.value.activeConfig, probe)
+                guard.verify(
+                    backend = backend,
+                    activeConfig = _uiState.value.activeConfig,
+                    probe = probe,
+                    propTruth = _uiState.value.hardware.propTruth,
+                    dolbyPresentOnDevice = dax.isDolbyPresentOnDevice,
+                    dolbyEffectAttached = dax.env?.health?.audioEffectAttached ?: true,
+                )
             }
             if (!report.hasAlert) {
                 IntegrityNotificationHelper.cancelAlert(app)
@@ -1501,6 +1526,170 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun buildIsolatedTweakTarget(id: TweakInspectId): TweakConfig =
         applyTweakFlag(TweakConfig(), id, true)
+
+    private val _tinymixState = MutableStateFlow(
+        TinymixManagerUiState(
+            favorites = prefs.getStringSet("tinymix_favorites", emptySet())?.toSet().orEmpty(),
+        ),
+    )
+    val tinymixState: StateFlow<TinymixManagerUiState> = _tinymixState.asStateFlow()
+
+    fun openTinymixManager() {
+        val primaryCard = _uiState.value.hardware.activeAlsaCardId.toIntOrNull() ?: 0
+        refreshTinymixControls(cardId = primaryCard)
+    }
+
+    fun selectTinymixCard(cardId: Int) {
+        if (_tinymixState.value.selectedCardId == cardId && _tinymixState.value.controls.isNotEmpty()) return
+        refreshTinymixControls(cardId = cardId)
+    }
+
+    fun refreshTinymixControls(cardId: Int? = null) {
+        val targetCard = cardId ?: _tinymixState.value.selectedCardId
+        _tinymixState.update { it.copy(isLoading = true, selectedCardId = targetCard, errorMessage = null) }
+        viewModelScope.launch {
+            val cards = withContext(Dispatchers.IO) { backend.listAlsaSoundCards() }
+            val resolvedCard = when {
+                cards.any { it.cardId == targetCard } -> targetCard
+                cards.isNotEmpty() -> cards.first().cardId
+                else -> targetCard
+            }
+            val controls = withContext(Dispatchers.IO) { backend.readLiveAlsaControls(resolvedCard) }
+            _tinymixState.update { prev ->
+                val newBaselines = prev.sessionBaselines.toMutableMap()
+                for (c in controls) {
+                    val key = prev.keyFor(resolvedCard, c.name)
+                    if (!newBaselines.containsKey(key)) {
+                        newBaselines[key] = c.currentValue
+                    }
+                }
+                prev.copy(
+                    isLoading = false,
+                    cards = cards,
+                    selectedCardId = resolvedCard,
+                    controls = controls,
+                    sessionBaselines = newBaselines,
+                    errorMessage = if (controls.isEmpty()) "No ALSA controls returned" else null,
+                )
+            }
+        }
+    }
+
+    fun writeTinymixControlLive(control: AlsaControlInfo, newValue: String) {
+        val cardId = _tinymixState.value.selectedCardId
+        val key = _tinymixState.value.keyFor(cardId, control.name)
+        val trimmed = newValue.trim()
+        if (trimmed.isEmpty()) return
+        _tinymixState.update { prev ->
+            val baselines = prev.sessionBaselines.toMutableMap()
+            if (!baselines.containsKey(key)) baselines[key] = control.currentValue
+            prev.copy(writingControlKey = key, sessionBaselines = baselines, errorMessage = null)
+        }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                backend.writeLiveAlsaControl(
+                    cardId = cardId,
+                    controlId = control.id,
+                    controlName = control.name,
+                    value = trimmed,
+                )
+            }
+            if (res.ok) {
+                val verified = res.verifiedValue.ifBlank { trimmed }
+                _tinymixState.update { prev ->
+                    val baseline = prev.sessionBaselines[key]
+                    val newModified = prev.liveModified.toMutableMap()
+                    if (baseline != null && verified == baseline) {
+                        newModified.remove(key)
+                    } else {
+                        newModified[key] = verified
+                    }
+                    prev.copy(
+                        writingControlKey = null,
+                        controls = prev.controls.map {
+                            if (it.id == control.id && it.name == control.name) it.copy(currentValue = verified) else it
+                        },
+                        liveModified = newModified,
+                    )
+                }
+            } else {
+                _tinymixState.update { it.copy(writingControlKey = null, errorMessage = res.errorMessage) }
+                _messages.emit(UiMessage.Raw("${control.name}: ${res.errorMessage}"))
+            }
+        }
+    }
+
+    fun restoreTinymixControlToBaseline(control: AlsaControlInfo) {
+        val cardId = _tinymixState.value.selectedCardId
+        val key = _tinymixState.value.keyFor(cardId, control.name)
+        val baseline = _tinymixState.value.sessionBaselines[key]
+        if (!baseline.isNullOrBlank()) {
+            writeTinymixControlLive(control, baseline)
+        }
+        updateDraft { cfg ->
+            cfg.copy(customTinymixRules = cfg.customTinymixRules.filterNot { it.cardId == cardId && it.control == control.name })
+        }
+    }
+
+    fun toggleTinymixFavorite(controlName: String) {
+        _tinymixState.update { prev ->
+            val updated = prev.favorites.toMutableSet()
+            if (!updated.add(controlName)) updated.remove(controlName)
+            prefs.edit().putStringSet("tinymix_favorites", updated).apply()
+            prev.copy(favorites = updated)
+        }
+    }
+
+    fun togglePinTinymixRule(cardId: Int, controlName: String, value: String) {
+        updateDraft { cfg ->
+            val exists = cfg.customTinymixRules.any { it.cardId == cardId && it.control == controlName && it.value == value }
+            val next = if (exists) {
+                cfg.customTinymixRules.filterNot { it.cardId == cardId && it.control == controlName }
+            } else {
+                cfg.customTinymixRules.filterNot { it.cardId == cardId && it.control == controlName } +
+                    TinymixRule(control = controlName, value = value, cardId = cardId)
+            }
+            cfg.copy(customTinymixRules = next)
+        }
+    }
+
+    fun stageAllLiveTinymixChangesToModule() {
+        val mods = _tinymixState.value.liveModified
+        if (mods.isNotEmpty()) {
+            updateDraft { cfg ->
+                val map = cfg.customTinymixRules.associateBy { it.cardId to it.control }.toMutableMap()
+                for ((key, value) in mods) {
+                    val cardId = key.substringBefore(':').toIntOrNull() ?: continue
+                    val name = key.substringAfter(':')
+                    if (name.isNotBlank() && value.isNotBlank()) {
+                        map[cardId to name] = TinymixRule(control = name, value = value, cardId = cardId)
+                    }
+                }
+                cfg.copy(customTinymixRules = map.values.toList())
+            }
+        }
+        openPlanReviewSheet()
+    }
+
+    fun clearCustomTinymixRules(restoreLive: Boolean = true) {
+        val state = _tinymixState.value
+        if (restoreLive && state.liveModified.isNotEmpty()) {
+            val targets = state.liveModified.keys.toList()
+            viewModelScope.launch {
+                for (key in targets) {
+                    val cardId = key.substringBefore(':').toIntOrNull() ?: continue
+                    val name = key.substringAfter(':')
+                    val baseline = state.sessionBaselines[key] ?: continue
+                    withContext(Dispatchers.IO) {
+                        backend.writeLiveAlsaControl(cardId, -1, name, baseline)
+                    }
+                }
+                refreshTinymixControls(state.selectedCardId)
+                _tinymixState.update { it.copy(liveModified = emptyMap()) }
+            }
+        }
+        updateDraft { it.copy(customTinymixRules = emptyList()) }
+    }
 
     private fun applyTweakFlag(cfg: TweakConfig, id: TweakInspectId, on: Boolean): TweakConfig =
         tweakFlag(id).update(cfg, on)

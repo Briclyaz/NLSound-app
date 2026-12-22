@@ -62,7 +62,15 @@ class IntegrityAlertReceiver : BroadcastReceiver() {
                     managedPropKeys = manifest.managedProps.keys.toList(),
                     checkOemStock = false,
                 )
-                val report = guard.verify(backend, activeCfg, probe)
+                val cachedTruth = runCatching {
+                    backend.scanAudioPropTruth(forceRescan = false, cacheOnly = true)
+                }.getOrNull()
+                val report = guard.verify(
+                    backend = backend,
+                    activeConfig = activeCfg,
+                    probe = probe,
+                    propTruth = cachedTruth,
+                )
                 if (report.hasAlert) {
                     IntegrityNotificationHelper.postTamperAlert(
                         context = appContext,

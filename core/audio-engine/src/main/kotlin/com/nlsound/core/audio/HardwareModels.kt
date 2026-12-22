@@ -62,12 +62,27 @@ data class AlsaControlInfo(
     val minInt: Int? = null,
     val maxInt: Int? = null,
     val enumOptions: List<String> = emptyList(),
-)
+    val isWritable: Boolean = true,
+    val isVolatile: Boolean = false,
+    val isInactive: Boolean = false,
+    val isLocked: Boolean = false,
+    val accessFlags: Int = 0,
+    val valueCount: Int = 1,
+    val fromKernelIoctl: Boolean = false,
+    val tlvMinCentibel: Int? = null,
+    val tlvStepCentibel: Int? = null,
+    val tlvMaxCentibel: Int? = null,
+    val tlvMuteAtMin: Boolean = false,
+) {
+    val isMutableByUserspace: Boolean
+        get() = isWritable && !isInactive && !isLocked
+}
 
 @Serializable
 data class TinymixRule(
     val control: String,
     val value: String,
+    val cardId: Int = 0,
 )
 
 @Serializable
@@ -125,6 +140,10 @@ data class AudioCapabilities(
     val remoteAcdbArchiveName: String? = null,
     val compliance: Map<TweakCheckId, TweakComplianceItem> = emptyMap(),
     val propGroupSupport: Map<PropTweakGroup, PropGroupSupportSummary> = emptyMap(),
+    val pcmTruth: PcmTruthReport = PcmTruthReport(),
+    val configGraph: ActiveConfigGraph = ActiveConfigGraph(),
+    val volumeTruth: VolumeTruthReport = VolumeTruthReport(),
+    val halTruth: HalBinaryTruthReport = HalBinaryTruthReport(),
 )
 
 @Serializable
@@ -217,7 +236,14 @@ data class DeviceHardwareProfile(
     val displayName: String
         get() = marketName.ifBlank { model.ifBlank { deviceCodename } }
 
-    val isVolumeStepsProtected: Boolean get() = isMtk || isXiaomi || !inventory.hasVolumeTables
+    val isVolumeStepsProtected: Boolean
+        get() = if (propTruth != null && propTruth.isComplete) {
+            !inventory.hasVolumeTables || capabilities.volumeTruth.stepsStatus == VolumeStepsSupportStatus.UNAVAILABLE
+        } else {
+            isMtk || isXiaomi || !inventory.hasVolumeTables
+        }
+    val hasInternalSubSteps: Boolean
+        get() = capabilities.volumeTruth.detectedSubStepFactor > 1
     val hasTfa: Boolean get() = ampVendor == AmpVendor.TFA
     val hasCirrus: Boolean get() = ampVendor == AmpVendor.CIRRUS
     val hasTas: Boolean get() = ampVendor == AmpVendor.TAS

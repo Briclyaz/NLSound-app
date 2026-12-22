@@ -93,4 +93,31 @@ class DolbyPropSafetyEvaluatorTest {
             DolbyPropSafetyEvaluator.evaluate(r, effectAttached = true, dolbyPresentOnDevice = false).blockingProps,
         )
     }
+
+    @Test
+    fun `external module origin is annotated with moduleId in formatted detail and findings`() {
+        val r = report(
+            isComplete = true,
+            PropTruthEntry(
+                key = DolbyPropSafetyEvaluator.PROP_MMAP_EXCLUSIVE_POLICY,
+                isAlive = true,
+                liveValue = "3",
+                valueOrigin = PropValueOrigin.EXTERNAL_MODULE,
+                originDetail = "bad_audio_mod",
+            ),
+            PropTruthEntry(
+                key = DolbyPropSafetyEvaluator.PROP_IGNORE_EFFECTS,
+                isAlive = true,
+                liveValue = "true",
+                valueOrigin = PropValueOrigin.EXTERNAL_MODULE,
+                originDetail = "bad_audio_mod",
+            ),
+        )
+        val verdict = DolbyPropSafetyEvaluator.evaluate(r, effectAttached = true, dolbyPresentOnDevice = true)
+        assertEquals(listOf("aaudio.mmap_exclusive_policy=3 [bad_audio_mod]"), verdict.bypassProps)
+        assertEquals(listOf("ro.audio.ignore_effects=true [bad_audio_mod]"), verdict.blockingProps)
+        assertEquals(2, verdict.findings.size)
+        assertEquals(PropValueOrigin.EXTERNAL_MODULE, verdict.findings.first().valueOrigin)
+        assertEquals("bad_audio_mod", verdict.findings.first().originDetail)
+    }
 }

@@ -105,7 +105,7 @@ class UnifiedCompanionModuleManager(
             for (rule in state.tinymixRules) {
                 val qCtrl = shellQuote(rule.control)
                 val valueArgs = rule.value.trim().split(Regex("\\s+")).joinToString(" ") { shellQuote(it) }
-                sb.appendLine("tinymix_ext set $qCtrl $valueArgs 2>/dev/null")
+                sb.appendLine("\"\$MODDIR/bin/alsa_ctl\" --set --card ${rule.cardId} --name $qCtrl $valueArgs 2>/dev/null || tinymix_ext -D ${rule.cardId} set $qCtrl $valueArgs 2>/dev/null || tinymix_ext set $qCtrl $valueArgs 2>/dev/null")
             }
             sb.appendLine()
         }
@@ -186,6 +186,7 @@ class UnifiedCompanionModuleManager(
         removedOverlayPaths: List<String>,
         hotBindMountXml: Boolean,
         cleanStaleOverlays: Boolean = false,
+        obsoleteOverlayPaths: Collection<String> = emptyList(),
     ): Boolean {
         val modDir = RootPaths.COMPANION_DIR
         backend.mkdirs(modDir)
@@ -206,12 +207,20 @@ class UnifiedCompanionModuleManager(
                     "chcon u:object_r:system_file:s0 ${shellQuote(deployedTinymix)} 2>/dev/null || true",
             )
         }
+        val deployedAlsaCtl = "$modDir/bin/alsa_ctl"
+        if (backend.alsaProbePath.startsWith("/") && backend.alsaProbePath != deployedAlsaCtl) {
+            backend.copyFile(backend.alsaProbePath, deployedAlsaCtl)
+            backend.exec(
+                "chmod 0755 ${shellQuote(deployedAlsaCtl)} && chown 0:0 ${shellQuote(deployedAlsaCtl)} && " +
+                    "chcon u:object_r:system_file:s0 ${shellQuote(deployedAlsaCtl)} 2>/dev/null || true",
+            )
+        }
 
         // Preserve any active Dolby XML path managed by DaxTune integration
         val protectedDolbyTarget = backend.readText(RootPaths.DOLBY_TARGET_PATH_FILE)?.trim().orEmpty()
 
-        for (origPath in removedOverlayPaths) {
-            if (origPath == protectedDolbyTarget) continue
+        for (origPath in (removedOverlayPaths + obsoleteOverlayPaths).distinct()) {
+            if (origPath == protectedDolbyTarget || origPath in state.files) continue
             val (relOverlay, _) = AudioPatchFunctions.normalizeOverlayPath(origPath)
             val overlayFull = "$modDir$relOverlay"
             unmountTarget(backend, origPath)

@@ -9,6 +9,7 @@ data class PatchPlan(
     val targetState: SynthesizedState,
     val fileChanges: List<FileChangeRecord>,
     val removedOverlayPaths: List<String>,
+    val obsoleteOverlayPaths: List<String> = emptyList(),
     val propChanges: List<PropChangeRecord>,
     val alsaChanges: List<AlsaChangeRecord>,
     val sysfsChanges: List<SysfsChangeRecord>,
@@ -174,12 +175,17 @@ class PatchPlanner(
                     it.isExtraPartition
             }
 
+        val obsoleteOverlays = hw.capabilities.configGraph.provenObsoletePaths
+            .filterNot { it in nextState.files }
+            .distinct()
+
         PatchPlan(
             previousConfig = previousConfig,
             targetConfig = nextState.config,
             targetState = nextState,
             fileChanges = fileRecords,
             removedOverlayPaths = removedOverlays,
+            obsoleteOverlayPaths = obsoleteOverlays,
             propChanges = propRecords,
             alsaChanges = alsaRecords,
             sysfsChanges = sysfsRecords,

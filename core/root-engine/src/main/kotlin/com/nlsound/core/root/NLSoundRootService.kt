@@ -68,6 +68,7 @@ class NLSoundRootService : RootService() {
     private fun isTelemetryCommand(what: Int): Boolean = when (what) {
         MSG_SCAN_HARDWARE_FILES,
         MSG_READ_ALSA_STREAMS,
+        MSG_READ_ALSA_CONTROLS,
         MSG_DETECT_CONFLICTS,
         MSG_COLLECT_INTEGRITY_PROBE,
         MSG_SCAN_AUDIO_PROP_TRUTH,
@@ -85,7 +86,8 @@ class NLSoundRootService : RootService() {
             // --- Pure-Kotlin Hardware & Diagnostics Commands ---
             MSG_SCAN_HARDWARE_FILES -> {
                 val ipcFile = File(req.getString(KEY_IPC_FILE, ""))
-                val payload = PureKotlinRootOps.scanHardwareFiles()
+                val pcmProbeBin = req.getString(KEY_PCM_PROBE_BIN, null)
+                val payload = PureKotlinRootOps.scanHardwareFiles(pcmProbeBin)
                 ipcFile.parentFile?.mkdirs()
                 ipcFile.writeText(json.encodeToString(PureRootHardwareScanPayload.serializer(), payload))
                 PureKotlinRootOps.makeWorldReadableInAppDir(ipcFile)
@@ -100,6 +102,54 @@ class NLSoundRootService : RootService() {
                 Bundle().apply {
                     putBoolean(KEY_OK, true)
                     putString(KEY_JSON_PAYLOAD, json.encodeToString(PureRootAlsaStreamsPayload.serializer(), payload))
+                }
+            }
+
+            MSG_READ_ALSA_CONTROLS -> {
+                val ipcFile = File(req.getString(KEY_IPC_FILE, ""))
+                val pcmProbeBin = req.getString(KEY_PCM_PROBE_BIN, null)
+                val cardId = req.getInt(KEY_ALSA_CARD_ID, 0)
+                val controls = PureKotlinRootOps.probeKernelAlsaControls(pcmProbeBin, cardId)
+                ipcFile.parentFile?.mkdirs()
+                ipcFile.writeText(
+                    json.encodeToString(
+                        kotlinx.serialization.builtins.ListSerializer(com.nlsound.core.audio.AlsaControlInfo.serializer()),
+                        controls,
+                    ),
+                )
+                PureKotlinRootOps.makeWorldReadableInAppDir(ipcFile)
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_IPC_FILE, ipcFile.absolutePath)
+                }
+            }
+
+            MSG_WRITE_ALSA_CONTROL -> {
+                val pcmProbeBin = req.getString(KEY_PCM_PROBE_BIN, null)
+                val fallbackTinymix = req.getString(KEY_TINYMIX_BIN, null)
+                val cardId = req.getInt(KEY_ALSA_CARD_ID, 0)
+                val controlId = req.getInt(KEY_ALSA_CONTROL_ID, -1)
+                val controlName = req.getString(KEY_ALSA_CONTROL_NAME, "").orEmpty()
+                val value = req.getString(KEY_VALUE, "").orEmpty()
+                val res = PureKotlinRootOps.writeKernelAlsaControl(
+                    probeBinaryPath = pcmProbeBin,
+                    cardId = cardId,
+                    controlId = controlId,
+                    controlName = controlName,
+                    value = value,
+                    fallbackTinymixPath = fallbackTinymix,
+                )
+                Bundle().apply {
+                    putBoolean(KEY_OK, res.ok)
+                    putString(KEY_JSON_PAYLOAD, json.encodeToString(AlsaControlWriteResult.serializer(), res))
+                }
+            }
+
+            MSG_LIST_ALSA_CARDS -> {
+                val cards = PureKotlinRootOps.listAlsaSoundCards()
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_JSON_PAYLOAD, json.encodeToString(kotlinx.serialization.builtins.ListSerializer(AlsaCardInfo.serializer()), cards))
                 }
             }
 
@@ -518,6 +568,9 @@ class NLSoundRootService : RootService() {
         const val MSG_DOLBY_TEE_VERIFY = 209
         const val MSG_DOLBY_SCAN_PROPS = 210
         const val MSG_DOLBY_SET_PROP = 211
+        const val MSG_READ_ALSA_CONTROLS = 212
+        const val MSG_WRITE_ALSA_CONTROL = 213
+        const val MSG_LIST_ALSA_CARDS = 214
 
         // Bundle keys
         const val KEY_OK = "ok"
@@ -593,6 +646,12 @@ class NLSoundRootService : RootService() {
         const val KEY_TARGET_PATHS = "target_paths"
         const val KEY_CHECK_OEM_STOCK = "check_oem_stock"
         const val KEY_SCANNER_BIN = "scanner_bin"
+        const val KEY_PCM_PROBE_BIN = "pcm_probe_bin"
+        const val KEY_ALSA_CARD_ID = "alsa_card_id"
+        const val KEY_ALSA_CONTROL_ID = "alsa_control_id"
+        const val KEY_ALSA_CONTROL_NAME = "alsa_control_name"
+        const val KEY_TINYMIX_BIN = "tinymix_bin"
+        const val KEY_VALUE = "value"
         const val KEY_FORCE_RESCAN = "force_rescan"
         const val KEY_CACHE_ONLY = "cache_only"
     }

@@ -1072,6 +1072,7 @@ private fun OverviewActiveTweaksCard(
             SampleRateOption.HZ_384000 -> add("384 kHz")
             SampleRateOption.STOCK -> Unit
         }
+        if (cfg.hasPerRoutePcmOverrides) add("Per-Output PCM")
         if (cfg.disableLimitersAndDrc) add("DRC Off")
         if (cfg.headphoneHpf4Hz) add("HPF 4 Hz")
         if (cfg.headphoneAnalogHifi) add("Analog Hi-Fi")
@@ -1366,11 +1367,19 @@ private fun OverviewHardwareStackCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+            var showConfigGraph by remember { mutableStateOf(false) }
+            if (showConfigGraph) {
+                ActiveConfigGraphSheet(
+                    graph = hw.capabilities.configGraph,
+                    onDismiss = { showConfigGraph = false },
+                )
+            }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
                 border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                onClick = { showConfigGraph = true },
             ) {
                 Row(
                     modifier = Modifier
@@ -1407,6 +1416,12 @@ private fun OverviewHardwareStackCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
+                        Icon(
+                            imageVector = AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             }

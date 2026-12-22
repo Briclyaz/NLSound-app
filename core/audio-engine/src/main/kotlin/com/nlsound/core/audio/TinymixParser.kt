@@ -8,7 +8,105 @@ package com.nlsound.core.audio
 object TinymixParser {
 
     private val CONTROL_LINE_REGEX = Regex("""^([0-9]+)[ \t]+(INT|BOOL|ENUM|BYTE)""")
-    private val RANGE_REGEX = Regex("""\(range\s*(-?[0-9]+)\s*->\s*(-?[0-9]+)\)""", RegexOption.IGNORE_CASE)
+    private val RANGE_REGEX = Regex("""\((?:ds)?range\s*(-?[0-9]+)\s*->\s*(-?[0-9]+)\)""", RegexOption.IGNORE_CASE)
+
+    private const val ACCESS_WRITE = 1 shl 1
+    private const val ACCESS_VOLATILE = 1 shl 2
+    private const val ACCESS_INACTIVE = 1 shl 8
+    private const val ACCESS_LOCK = 1 shl 9
+
+    /**
+     * Parses 10-column TSV output from `libalsa_pcm_probe.so --ctl`:
+     * `numid\ttype\tcount\taccess_hex\tname\tcurrent_value\tmin\tmax\tenum_options\ttlv`
+     */
+    fun parseKernelCtlTsv(lines: List<String>): List<AlsaControlInfo> {
+        val result = ArrayList<AlsaControlInfo>(lines.size)
+        for (raw in lines) {
+            if (raw.isBlank()) continue
+            val parts = raw.split('\t')
+            if (parts.size < 5) continue
+
+            val id = parts[0].trim().toIntOrNull() ?: -1
+            val typeStr = parts[1].trim().uppercase()
+            val type = when (typeStr) {
+                "INT", "INT64" -> AlsaControlType.INT
+                "BOOL" -> AlsaControlType.BOOL
+                "ENUM" -> AlsaControlType.ENUM
+                "BYTE" -> AlsaControlType.BYTE
+                else -> AlsaControlType.UNKNOWN
+            }
+            val valueCount = parts[2].trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
+            val accessHex = parts[3].trim().removePrefix("0x").removePrefix("0X")
+            val accessFlags = accessHex.toIntOrNull(16) ?: 0
+            val name = parts[4].trim()
+            if (name.isEmpty()) continue
+
+            val rawVal = parts.getOrNull(5)?.trim().orEmpty()
+            val minInt = parts.getOrNull(6)?.trim()?.toLongOrNull()
+                ?.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())?.toInt()
+            val maxInt = parts.getOrNull(7)?.trim()?.toLongOrNull()
+                ?.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())?.toInt()
+            val enumOptions = parts.getOrNull(8)?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.split('|')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+
+            var tlvMin: Int? = null
+            var tlvStep: Int? = null
+            var tlvMax: Int? = null
+            var tlvMute = false
+            val tlvRaw = parts.getOrNull(9)?.trim().orEmpty()
+            if (tlvRaw.isNotEmpty()) {
+                val tp = tlvRaw.split(':')
+                when (tp.getOrNull(0)) {
+                    "SCALE" -> if (tp.size >= 4) {
+                        tlvMin = tp[1].toIntOrNull()
+                        tlvStep = tp[2].toIntOrNull()
+                        tlvMute = tp[3] == "1"
+                    }
+                    "MINMAX" -> if (tp.size >= 4) {
+                        tlvMin = tp[1].toIntOrNull()
+                        tlvMax = tp[2].toIntOrNull()
+                        tlvMute = tp[3] == "1"
+                    }
+                }
+            }
+
+            val currentValue = when (type) {
+                AlsaControlType.BOOL -> when (parseBool(rawVal)) {
+                    1 -> "1"
+                    0 -> "0"
+                    else -> rawVal
+                }
+                AlsaControlType.INT, AlsaControlType.BYTE -> if (rawVal.isEmpty()) "" else normalizeIntList(rawVal)
+                AlsaControlType.ENUM, AlsaControlType.UNKNOWN -> rawVal
+            }
+
+            result += AlsaControlInfo(
+                id = id,
+                name = name,
+                type = type,
+                currentValue = currentValue,
+                minInt = minInt,
+                maxInt = maxInt,
+                enumOptions = enumOptions,
+                isWritable = (accessFlags and ACCESS_WRITE) != 0,
+                isVolatile = (accessFlags and ACCESS_VOLATILE) != 0,
+                isInactive = (accessFlags and ACCESS_INACTIVE) != 0,
+                isLocked = (accessFlags and ACCESS_LOCK) != 0,
+                accessFlags = accessFlags,
+                valueCount = valueCount,
+                fromKernelIoctl = true,
+                tlvMinCentibel = tlvMin,
+                tlvStepCentibel = tlvStep,
+                tlvMaxCentibel = tlvMax,
+                tlvMuteAtMin = tlvMute,
+            )
+        }
+        return result
+    }
 
     fun parseControls(contentsLines: List<String>): List<AlsaControlInfo> {
         val hasDeviceColumnInHeader = contentsLines.any { it.contains("\tdevice\t", ignoreCase = true) }
@@ -132,12 +230,22 @@ object TinymixParser {
         cardId: String,
         contentsLines: List<String>,
         expectedRules: List<TinymixRule>,
+    ): TinymixCheckReport = compareControls(
+        cardId = cardId,
+        controls = parseControls(contentsLines),
+        expectedRules = expectedRules,
+    )
+
+    fun compareControls(
+        cardId: String,
+        controls: List<AlsaControlInfo>,
+        expectedRules: List<TinymixRule>,
     ): TinymixCheckReport {
-        val controls = parseControls(contentsLines).associateBy { it.name }
+        val byName = controls.associateBy { it.name }
         val rows = expectedRules.map { rule ->
             val ctrl = rule.control.trim()
             val expected = rule.value.trim()
-            val found = controls[ctrl]
+            val found = byName[ctrl]
             if (expected.isEmpty()) {
                 TinymixCheckRow(ctrl, expected, "-", TinymixCheckStatus.INVALID)
             } else if (found == null) {
