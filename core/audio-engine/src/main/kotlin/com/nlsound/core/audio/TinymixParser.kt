@@ -80,7 +80,8 @@ object TinymixParser {
                     0 -> "0"
                     else -> rawVal
                 }
-                AlsaControlType.INT, AlsaControlType.BYTE -> if (rawVal.isEmpty()) "" else normalizeIntList(rawVal)
+                AlsaControlType.INT -> if (rawVal.isEmpty()) "" else normalizeIntList(rawVal)
+                AlsaControlType.BYTE -> if (rawVal.isEmpty()) "" else normalizeHexByteList(rawVal)
                 AlsaControlType.ENUM, AlsaControlType.UNKNOWN -> rawVal
             }
 
@@ -272,10 +273,21 @@ object TinymixParser {
                         TinymixCheckRow(ctrl, expected, found.currentValue, status)
                     }
 
-                    AlsaControlType.INT, AlsaControlType.BYTE -> {
+                    AlsaControlType.INT -> {
                         val expNorm = normalizeIntList(expected)
                         val actNorm = normalizeIntList(found.currentValue)
                         val status = if (expNorm == actNorm) {
+                            TinymixCheckStatus.OK
+                        } else {
+                            TinymixCheckStatus.MISMATCH
+                        }
+                        TinymixCheckRow(ctrl, expected, actNorm, status)
+                    }
+
+                    AlsaControlType.BYTE -> {
+                        val expNorm = normalizeHexByteList(expected)
+                        val actNorm = normalizeHexByteList(found.currentValue)
+                        val status = if (expNorm.isNotEmpty() && expNorm == actNorm) {
                             TinymixCheckStatus.OK
                         } else {
                             TinymixCheckStatus.MISMATCH
@@ -333,6 +345,20 @@ object TinymixParser {
         token.equals("on", ignoreCase = true) || token == "1" || token.equals("true", ignoreCase = true) -> 1
         token.equals("off", ignoreCase = true) || token == "0" || token.equals("false", ignoreCase = true) -> 0
         else -> -1
+    }
+
+    fun normalizeHexByteList(raw: String): String {
+        val tokens = raw.trim().split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return ""
+        return tokens.joinToString(" ") { token ->
+            val cleaned = token.removePrefix("0x").removePrefix("0X")
+            val byteVal = cleaned.toIntOrNull(16)
+            if (byteVal != null && byteVal in 0..0xFF) {
+                "%02x".format(byteVal)
+            } else {
+                token.lowercase()
+            }
+        }
     }
 
     fun normalizeIntList(raw: String): String {
