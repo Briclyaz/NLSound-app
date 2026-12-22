@@ -1,5 +1,9 @@
 package com.nlsound.core.root
 
+import com.nlsound.core.audio.AlsaControlInfo
+import com.nlsound.core.audio.HalBinaryTruthReport
+import com.nlsound.core.audio.KernelPcmProbeEntry
+import com.nlsound.core.audio.UsbDacStreamDescriptor
 import kotlinx.serialization.Serializable
 
 enum class RootManagerType {
@@ -201,6 +205,14 @@ data class PureRootHardwareScanPayload(
     val detectedCodecs: List<String> = emptyList(),
     val detectedSmartPas: List<String> = emptyList(),
     val soundCards: List<String> = emptyList(),
+    val kernelPcmProbes: List<KernelPcmProbeEntry> = emptyList(),
+    val usbDacDescriptors: List<UsbDacStreamDescriptor> = emptyList(),
+    val halSupportsPlaybackFloat: Boolean? = null,
+    val palReadsOdmEtc: Boolean? = null,
+    val halBinaryTruth: HalBinaryTruthReport = HalBinaryTruthReport(),
+    val audioPolicyConfigSource: String? = null,
+    val soundCardLongName: String = "",
+    val kernelAlsaControls: List<AlsaControlInfo> = emptyList(),
 )
 
 @Serializable
@@ -218,4 +230,19 @@ data class PureRootAlsaStreamEntry(
 @Serializable
 data class PureRootAlsaStreamsPayload(
     val streams: List<PureRootAlsaStreamEntry> = emptyList(),
+)
+
+@Serializable
+data class AlsaCardInfo(
+    val cardId: Int,
+    val shortName: String,
+    val longName: String = "",
+    val isUsb: Boolean = false,
+)
+
+@Serializable
+data class AlsaControlWriteResult(
+    val ok: Boolean,
+    val verifiedValue: String = "",
+    val errorMessage: String = "",
 )

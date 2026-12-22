@@ -66,6 +66,12 @@ data class TweakConfig(
     val micSensitivityGain: Int? = null,
     val bitDepth: BitDepthOption = BitDepthOption.STOCK,
     val sampleRate: SampleRateOption = SampleRateOption.STOCK,
+    val speakerBitDepth: BitDepthOption? = null,
+    val speakerSampleRate: SampleRateOption? = null,
+    val wiredBitDepth: BitDepthOption? = null,
+    val wiredSampleRate: SampleRateOption? = null,
+    val usbBitDepth: BitDepthOption? = null,
+    val usbSampleRate: SampleRateOption? = null,
     /** Pure DRC / Compander / Hardware Limiter bypass (audio_policy speaker_drc, non-voice mixer DRC/Softclip, MTK BesLoudness). */
     val disableLimitersAndDrc: Boolean = false,
     /** Separate toggle: Android Safe Media Volume (CSD) & AAC decoder DRC system properties. */
@@ -94,6 +100,7 @@ data class TweakConfig(
     /** Legacy & full-bypass policy: DISABLE_ALL strips all system effects including Dolby Atmos. */
     val effectsPolicy: EffectsPolicyOption = EffectsPolicyOption.STOCK,
     val hardwareTinymixTweaks: Boolean = false,
+    val customTinymixRules: List<TinymixRule> = emptyList(),
     val acdbMode: AcdbModeOption = AcdbModeOption.STOCK,
     val usbDacMicFix: Boolean = false,
 ) {
@@ -106,6 +113,29 @@ data class TweakConfig(
     val isDisableAllEffects: Boolean
         get() = effectsPolicy == EffectsPolicyOption.DISABLE_ALL
 
+    val hasPerRoutePcmOverrides: Boolean
+        get() = speakerBitDepth != null || speakerSampleRate != null ||
+            wiredBitDepth != null || wiredSampleRate != null ||
+            usbBitDepth != null || usbSampleRate != null
+
+    fun resolvedBitDepthFor(route: PcmOutputRoute, pcmTruth: PcmTruthReport): BitDepthOption {
+        val override = when (route) {
+            PcmOutputRoute.SPEAKER -> speakerBitDepth
+            PcmOutputRoute.WIRED -> wiredBitDepth
+            PcmOutputRoute.USB -> usbBitDepth
+        }
+        return pcmTruth.effectiveBitDepth(override ?: bitDepth, route)
+    }
+
+    fun resolvedSampleRateFor(route: PcmOutputRoute, pcmTruth: PcmTruthReport): SampleRateOption {
+        val override = when (route) {
+            PcmOutputRoute.SPEAKER -> speakerSampleRate
+            PcmOutputRoute.WIRED -> wiredSampleRate
+            PcmOutputRoute.USB -> usbSampleRate
+        }
+        return pcmTruth.effectiveSampleRate(override ?: sampleRate, route)
+    }
+
     val activeCount: Int
         get() = listOf(
             volumeSteps != null,
@@ -113,6 +143,12 @@ data class TweakConfig(
             micSensitivityGain != null,
             bitDepth != BitDepthOption.STOCK,
             sampleRate != SampleRateOption.STOCK,
+            speakerBitDepth != null,
+            speakerSampleRate != null,
+            wiredBitDepth != null,
+            wiredSampleRate != null,
+            usbBitDepth != null,
+            usbSampleRate != null,
             disableLimitersAndDrc,
             bypassSafeVolumeAndAacDrc,
             disablePalPowerThrottling,
@@ -129,6 +165,7 @@ data class TweakConfig(
             disableOemEffects,
             effectsPolicy != EffectsPolicyOption.STOCK,
             hardwareTinymixTweaks,
+            customTinymixRules.isNotEmpty(),
             acdbMode != AcdbModeOption.STOCK,
             usbDacMicFix,
         ).count { it }
@@ -151,8 +188,12 @@ data class TweakConfig(
             if (!cap.hasMicVolumeControl && hw.inventory.mixerPaths.isEmpty()) null
             else v.coerceIn(cap.micVolumeMin, micMaxAllowed)
         }
+        val maxSteps = maxOf(
+            cap.volumeTruth.effectiveMaxVolumeSteps,
+            cap.stockVolumeSteps.coerceAtMost(VOLUME_STEPS_MAX),
+        ).coerceAtLeast(VOLUME_STEPS_MIN)
         val safeSteps = volumeSteps?.let { s ->
-            if (hw.isVolumeStepsProtected) null else s.coerceIn(VOLUME_STEPS_MIN, VOLUME_STEPS_MAX)
+            if (hw.isVolumeStepsProtected) null else s.coerceIn(VOLUME_STEPS_MIN, maxSteps)
         }
         val safeAcdb = when (acdbMode) {
             AcdbModeOption.PREPATCHED_GITHUB ->
@@ -172,11 +213,63 @@ data class TweakConfig(
             return item == null || item.state != TweakComplianceState.UNAVAILABLE
         }
 
+        fun isPropGroupAlive(group: PropTweakGroup): Boolean {
+            if (hw.propTruth?.isComplete != true) return true
+            val summary = cap.propGroupSupport[group] ?: return true
+            return summary.aliveCount > 0
+        }
+
+        val safeBitDepth = if (bitDepth == BitDepthOption.STOCK || bitDepth in cap.supportedBitDepths) {
+            bitDepth
+        } else {
+            cap.supportedBitDepths.lastOrNull { it != BitDepthOption.STOCK } ?: BitDepthOption.STOCK
+        }
+        val safeSampleRate = if (sampleRate == SampleRateOption.STOCK || sampleRate in cap.supportedSampleRates) {
+            sampleRate
+        } else {
+            val targetHz = sampleRate.hz ?: 0
+            cap.supportedSampleRates
+                .filter { it != SampleRateOption.STOCK && (it.hz ?: 0) < targetHz }
+                .maxByOrNull { it.hz ?: 0 }
+                ?: SampleRateOption.STOCK
+        }
+
+        fun clampRouteBit(opt: BitDepthOption?, route: PcmOutputRoute): BitDepthOption? =
+            opt?.let { cap.pcmTruth.effectiveBitDepth(it, route) }
+
+        fun clampRouteRate(opt: SampleRateOption?, route: PcmOutputRoute): SampleRateOption? =
+            opt?.let { cap.pcmTruth.effectiveSampleRate(it, route) }
+
+        val primaryCardId = hw.activeAlsaCardId.toIntOrNull() ?: 0
+        val primaryControlsByName = hw.alsaControls.associateBy { it.name }
+        val sanitizedCustomRules = LinkedHashMap<Pair<Int, String>, TinymixRule>()
+        for (rule in customTinymixRules) {
+            val ctrlName = rule.control.trim()
+            val ctrlVal = rule.value.trim()
+            if (ctrlName.isEmpty() || ctrlVal.isEmpty()) continue
+            if (rule.cardId == primaryCardId) {
+                val info = primaryControlsByName[ctrlName]
+                if (info != null && info.fromKernelIoctl && !info.isMutableByUserspace) continue
+            }
+            sanitizedCustomRules[rule.cardId to ctrlName] = TinymixRule(ctrlName, ctrlVal, rule.cardId)
+        }
+
         return copy(
             volumeSteps = safeSteps,
             mediaVolumeGain = safeRx,
             micSensitivityGain = safeMic,
+            bitDepth = safeBitDepth,
+            sampleRate = safeSampleRate,
+            speakerBitDepth = clampRouteBit(speakerBitDepth, PcmOutputRoute.SPEAKER),
+            speakerSampleRate = clampRouteRate(speakerSampleRate, PcmOutputRoute.SPEAKER),
+            wiredBitDepth = clampRouteBit(wiredBitDepth, PcmOutputRoute.WIRED),
+            wiredSampleRate = clampRouteRate(wiredSampleRate, PcmOutputRoute.WIRED),
+            usbBitDepth = clampRouteBit(usbBitDepth, PcmOutputRoute.USB),
+            usbSampleRate = clampRouteRate(usbSampleRate, PcmOutputRoute.USB),
             disableLimitersAndDrc = disableLimitersAndDrc && isAvailable(TweakCheckId.DRC_LIMITERS),
+            bypassSafeVolumeAndAacDrc = bypassSafeVolumeAndAacDrc &&
+                isAvailable(TweakCheckId.SAFE_VOLUME_AAC_DRC) &&
+                isPropGroupAlive(PropTweakGroup.SAFE_VOLUME_AAC_DRC),
             disablePalPowerThrottling = disablePalPowerThrottling &&
                 hw.inventory.resourceManagers.isNotEmpty() &&
                 isAvailable(TweakCheckId.PAL_POWER_THROTTLING),
@@ -188,10 +281,30 @@ data class TweakConfig(
             headphoneAnalogHifi = headphoneAnalogHifi &&
                 (cap.hasAnalogHifiSupport || hw.inventory.mixerPaths.isNotEmpty()) &&
                 isAvailable(TweakCheckId.HEADPHONE_ANALOG_HIFI),
-            hifiDirectPathProps = hifiDirectPathProps && isAvailable(TweakCheckId.HIFI_DIRECT_PATH),
+            buildPropEngineTweaks = buildPropEngineTweaks &&
+                isAvailable(TweakCheckId.BUILDPROP_RESAMPLER) &&
+                isPropGroupAlive(PropTweakGroup.RESAMPLER_ENGINE),
+            aaudioMmapLowLatency = aaudioMmapLowLatency &&
+                isAvailable(TweakCheckId.AAUDIO_MMAP) &&
+                isPropGroupAlive(PropTweakGroup.AAUDIO_MMAP),
+            hifiDirectPathProps = hifiDirectPathProps &&
+                isAvailable(TweakCheckId.HIFI_DIRECT_PATH) &&
+                isPropGroupAlive(PropTweakGroup.HIFI_DIRECT_PATH),
+            bluetoothOptimization = bluetoothOptimization &&
+                isAvailable(TweakCheckId.BLUETOOTH_OPTIMIZATION) &&
+                isPropGroupAlive(PropTweakGroup.BLUETOOTH),
             directPcmRouting = directPcmRouting &&
                 hw.inventory.hasDirectPcmPolicies &&
+                cap.halTruth.readsIoPolicyConf &&
                 isAvailable(TweakCheckId.DIRECT_PCM_ROUTING),
+            disableSpatializer = disableSpatializer && isAvailable(TweakCheckId.DISABLE_SPATIALIZER),
+            disableOemEffects = disableOemEffects && isAvailable(TweakCheckId.DISABLE_OEM_EFFECTS),
+            effectsPolicy = if (effectsPolicy == EffectsPolicyOption.DISABLE_ALL && !isAvailable(TweakCheckId.DISABLE_ALL_EFFECTS)) {
+                EffectsPolicyOption.STOCK
+            } else {
+                effectsPolicy
+            },
+            customTinymixRules = sanitizedCustomRules.values.toList(),
             usbDacMicFix = usbDacMicFix && isAvailable(TweakCheckId.USB_DAC_MIC_FIX),
             acdbMode = safeAcdb,
         )
@@ -204,6 +317,12 @@ data class TweakConfig(
         if (micSensitivityGain != other.micSensitivityGain) count++
         if (bitDepth != other.bitDepth) count++
         if (sampleRate != other.sampleRate) count++
+        if (speakerBitDepth != other.speakerBitDepth) count++
+        if (speakerSampleRate != other.speakerSampleRate) count++
+        if (wiredBitDepth != other.wiredBitDepth) count++
+        if (wiredSampleRate != other.wiredSampleRate) count++
+        if (usbBitDepth != other.usbBitDepth) count++
+        if (usbSampleRate != other.usbSampleRate) count++
         if (disableLimitersAndDrc != other.disableLimitersAndDrc) count++
         if (bypassSafeVolumeAndAacDrc != other.bypassSafeVolumeAndAacDrc) count++
         if (disablePalPowerThrottling != other.disablePalPowerThrottling) count++
@@ -220,6 +339,7 @@ data class TweakConfig(
         if (disableOemEffects != other.disableOemEffects) count++
         if (effectsPolicy != other.effectsPolicy) count++
         if (hardwareTinymixTweaks != other.hardwareTinymixTweaks) count++
+        if (customTinymixRules != other.customTinymixRules) count++
         if (acdbMode != other.acdbMode) count++
         if (usbDacMicFix != other.usbDacMicFix) count++
         return count

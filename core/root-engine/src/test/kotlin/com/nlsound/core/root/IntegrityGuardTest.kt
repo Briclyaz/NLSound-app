@@ -161,6 +161,7 @@ class IntegrityGuardTest {
     @Test
     fun idleStateSuppressesAlertsForNonCollidingThirdPartyAudioModules() = runTest {
         val backend = IntegrityTestBackend()
+        backend.writeText("${RootPaths.COMPANION_DIR}/module.prop", "id=nlsound_engine\n")
         val guard = IntegrityGuardEngine()
         val probe = IntegrityProbeSnapshot(
             currentBootId = "boot-1",
@@ -403,5 +404,66 @@ class IntegrityGuardTest {
         assertTrue(rebuiltOverlay.contains("NewOtaControl"))
         assertTrue(rebuiltOverlay.contains("""name="RX_RX0 Digital Volume" value="94""""))
         assertEquals(newRomFp, guard.loadManifest(backend).romFingerprint)
+    }
+
+    @Test
+    fun `verify detects external conflicting module props only when propTruth is complete`() = kotlinx.coroutines.runBlocking {
+        val backend = IntegrityTestBackend()
+        backend.writeText("${RootPaths.COMPANION_DIR}/module.prop", "id=nlsound_engine\n")
+        val guard = IntegrityGuardEngine()
+        val cfg = TweakConfig(disableLimitersAndDrc = true)
+        val manifest = IntegrityManifest(
+            version = 1,
+            commitBootId = "boot-1",
+            romFingerprint = "rom/1",
+            hasActiveSystemTweaks = true,
+        )
+        guard.saveManifest(backend, manifest)
+
+        val probe = IntegrityProbeSnapshot(
+            currentBootId = "boot-1",
+            currentRomFingerprint = "rom/1",
+            activeModules = listOf(
+                IntegrityModuleSummary(
+                    moduleId = "bad_mmap_mod",
+                    name = "Bad MMAP Mod",
+                    overriddenPropKeys = mapOf("aaudio.mmap_exclusive_policy" to "3"),
+                ),
+            ),
+            liveProps = mapOf("aaudio.mmap_exclusive_policy" to "3"),
+        )
+
+        val noTruthReport = guard.verify(backend, cfg, probe, propTruth = null, dolbyPresentOnDevice = true)
+        assertEquals(IntegrityStatus.HEALTHY, noTruthReport.status)
+
+        val incompleteTruth = com.nlsound.core.audio.PropTruthReport(isComplete = false)
+        val incompleteReport = guard.verify(backend, cfg, probe, propTruth = incompleteTruth, dolbyPresentOnDevice = true)
+        assertEquals(IntegrityStatus.HEALTHY, incompleteReport.status)
+
+        val completeTruth = com.nlsound.core.audio.PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "aaudio.mmap_exclusive_policy" to com.nlsound.core.audio.PropTruthEntry(
+                    key = "aaudio.mmap_exclusive_policy",
+                    isAlive = true,
+                    liveValue = "3",
+                    valueOrigin = com.nlsound.core.audio.PropValueOrigin.EXTERNAL_MODULE,
+                    originDetail = "bad_mmap_mod",
+                ),
+            ),
+        )
+        val conflictReport = guard.verify(
+            backend = backend,
+            activeConfig = cfg,
+            probe = probe,
+            propTruth = completeTruth,
+            dolbyPresentOnDevice = true,
+        )
+        assertEquals(IntegrityStatus.TAMPERED, conflictReport.status)
+        assertTrue(conflictReport.affectedPropCount >= 1)
+        assertTrue(conflictReport.culpritModules.any { it.moduleId == "bad_mmap_mod" })
+        val issue = conflictReport.activeIssues.first { it.kind == IntegrityIssueKind.EXTERNAL_CONFLICTING_PROP }
+        assertEquals("aaudio.mmap_exclusive_policy", issue.pathOrKey)
+        assertEquals("bad_mmap_mod", issue.culpritModuleId)
     }
 }

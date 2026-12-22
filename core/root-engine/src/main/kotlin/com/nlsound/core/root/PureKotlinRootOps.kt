@@ -1,6 +1,7 @@
 package com.nlsound.core.root
 
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.os.Process
 import android.system.Os
 import com.nlsound.core.audio.AudioPathCategorizer
@@ -10,6 +11,14 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import com.nlsound.core.audio.AlsaControlInfo
+import com.nlsound.core.audio.HalBinaryTruthCatalog
+import com.nlsound.core.audio.HalBinaryTruthReport
+import com.nlsound.core.audio.KernelPcmProbeEntry
+import com.nlsound.core.audio.PcmTruthAnalyzer
+import com.nlsound.core.audio.TinymixParser
+import com.nlsound.core.audio.UsbDacStreamDescriptor
+import kotlinx.serialization.builtins.ListSerializer
 import java.util.concurrent.TimeUnit
 
 /**
@@ -64,7 +73,7 @@ object PureKotlinRootOps {
 
     // --- Pure-Kotlin Hardware & Config Discovery ---
 
-    fun scanHardwareFiles(): PureRootHardwareScanPayload {
+    fun scanHardwareFiles(pcmProbeBinaryPath: String? = null): PureRootHardwareScanPayload {
         val discovered = LinkedHashSet<String>()
         val visitedDirs = HashSet<String>()
 
@@ -146,6 +155,14 @@ object PureKotlinRootOps {
             }
         }
 
+        val kernelPcmProbes = probeKernelPcmDevices(pcmProbeBinaryPath)
+        val usbDacDescriptors = readUsbDacDescriptors()
+        val halBinaryTruth = probeHalBinaryTruth()
+        val primaryCardId = cards.firstOrNull()?.substringBefore(' ')?.trim()?.toIntOrNull() ?: 0
+        val soundCardLongName = resolveSoundCardLongName(primaryCardId, cards)
+        val audioPolicyConfigSource = readAudioPolicyConfigSource()
+        val kernelAlsaControls = probeKernelAlsaControls(pcmProbeBinaryPath, primaryCardId)
+
         return PureRootHardwareScanPayload(
             discoveredPaths = discovered.sorted(),
             substreamsSysfs = substreams.sorted(),
@@ -153,7 +170,424 @@ object PureKotlinRootOps {
             detectedCodecs = codecs.toList(),
             detectedSmartPas = smartPas.toList(),
             soundCards = cards,
+            kernelPcmProbes = kernelPcmProbes,
+            usbDacDescriptors = usbDacDescriptors,
+            halSupportsPlaybackFloat = halBinaryTruth.halSupportsPlaybackFloat,
+            palReadsOdmEtc = halBinaryTruth.palReadsOdmEtc,
+            halBinaryTruth = halBinaryTruth,
+            audioPolicyConfigSource = audioPolicyConfigSource,
+            soundCardLongName = soundCardLongName,
+            kernelAlsaControls = kernelAlsaControls,
         )
+    }
+
+    fun listAlsaSoundCards(): List<AlsaCardInfo> {
+        val cardsFile = File("/proc/asound/cards")
+        if (!cardsFile.isFile || !cardsFile.canRead()) return emptyList()
+        val headerRegex = Regex("""^\s*(\d+)\s+\[([^\]]+)\]:\s*(.+)$""")
+        val out = mutableListOf<AlsaCardInfo>()
+        runCatching {
+            val lines = cardsFile.readLines()
+            for (i in lines.indices) {
+                val m = headerRegex.matchEntire(lines[i]) ?: continue
+                val id = m.groupValues[1].toIntOrNull() ?: continue
+                val shortName = m.groupValues[2].trim()
+                val longLine = lines.getOrNull(i + 1)?.trim().orEmpty().takeIf { !headerRegex.matches(it) }.orEmpty()
+                val isUsb = File("/proc/asound/card$id/usbid").isFile
+                out += AlsaCardInfo(
+                    cardId = id,
+                    shortName = shortName,
+                    longName = longLine.ifBlank { m.groupValues[3].trim() },
+                    isUsb = isUsb,
+                )
+            }
+        }
+        return out.sortedBy { it.cardId }
+    }
+
+    fun writeKernelAlsaControl(
+        probeBinaryPath: String?,
+        cardId: Int,
+        controlId: Int,
+        controlName: String,
+        value: String,
+        fallbackTinymixPath: String?,
+    ): AlsaControlWriteResult {
+        val trimmedVal = value.trim()
+        if (trimmedVal.isEmpty()) {
+            return AlsaControlWriteResult(ok = false, errorMessage = "Empty value")
+        }
+        val valTokens = trimmedVal.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var lastError = ""
+
+        if (!probeBinaryPath.isNullOrBlank()) {
+            val bin = File(probeBinaryPath)
+            if (bin.isFile) {
+                val cmd = mutableListOf(bin.absolutePath, "--set", "--card", cardId.toString())
+                if (controlId > 0) {
+                    cmd += "--id"
+                    cmd += controlId.toString()
+                } else {
+                    cmd += "--name"
+                    cmd += controlName
+                }
+                cmd += valTokens
+                val probeRes = runCatching {
+                    val proc = ProcessBuilder(cmd).redirectErrorStream(false).start()
+                    val finished = proc.waitFor(3, TimeUnit.SECONDS)
+                    if (!finished) {
+                        proc.destroyForcibly()
+                        return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TIMEOUT")
+                    }
+                    val line = proc.inputStream.bufferedReader().readLines().firstOrNull()?.trim().orEmpty()
+                    if (line.startsWith("OK\t")) {
+                        val parts = line.split('\t')
+                        return@runCatching AlsaControlWriteResult(
+                            ok = true,
+                            verifiedValue = parts.getOrNull(2).orEmpty().ifBlank { trimmedVal },
+                        )
+                    }
+                    val err = line.removePrefix("ERR\t").ifBlank { "EXIT:${proc.exitValue()}" }
+                    AlsaControlWriteResult(ok = false, errorMessage = err)
+                }.getOrElse { AlsaControlWriteResult(ok = false, errorMessage = it.message ?: "PROBE_ERROR") }
+
+                if (probeRes.ok) return probeRes
+                lastError = probeRes.errorMessage
+                if (lastError != "UNSUPPORTED_TYPE" && lastError != "NOT_FOUND" && !lastError.startsWith("OPEN:")) {
+                    return probeRes
+                }
+            }
+        }
+
+        // Fallback to system tinymix
+        val tmBin = fallbackTinymixPath?.takeIf { it.startsWith("/") && File(it).isFile }
+        if (tmBin != null && controlName.isNotBlank()) {
+            return runCatching {
+                val cmd = mutableListOf(tmBin, "-D", cardId.toString(), "set", controlName)
+                cmd += valTokens
+                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                val finished = proc.waitFor(3, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TINYMIX_TIMEOUT")
+                }
+                if (proc.exitValue() == 0) {
+                    AlsaControlWriteResult(ok = true, verifiedValue = trimmedVal)
+                } else {
+                    val out = proc.inputStream.bufferedReader().readText().trim().take(120)
+                    AlsaControlWriteResult(ok = false, errorMessage = out.ifBlank { lastError.ifBlank { "TINYMIX_FAILED" } })
+                }
+            }.getOrElse { AlsaControlWriteResult(ok = false, errorMessage = it.message ?: lastError) }
+        }
+
+        return AlsaControlWriteResult(ok = false, errorMessage = lastError.ifBlank { "NO_ALSA_BACKEND" })
+    }
+
+    fun probeKernelAlsaControls(probeBinaryPath: String?, cardId: Int = 0): List<AlsaControlInfo> {
+        if (probeBinaryPath.isNullOrBlank()) return emptyList()
+        val bin = File(probeBinaryPath)
+        if (!bin.isFile) return emptyList()
+        return runCatching {
+            val proc = ProcessBuilder(bin.absolutePath, "--ctl", "--card", cardId.toString())
+                .redirectErrorStream(false)
+                .start()
+            val finished = proc.waitFor(3, TimeUnit.SECONDS)
+            if (finished && proc.exitValue() == 0) {
+                val lines = proc.inputStream.bufferedReader().readLines()
+                TinymixParser.parseKernelCtlTsv(lines)
+            } else {
+                if (!finished) proc.destroyForcibly()
+                emptyList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun readAudioPolicyConfigSource(): String? {
+        return runCatching {
+            val proc = ProcessBuilder("dumpsys", "media.audio_policy")
+                .redirectErrorStream(false)
+                .start()
+            val finished = proc.waitFor(3, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                return@runCatching null
+            }
+            val text = proc.inputStream.bufferedReader().readText()
+            val match = Regex("""^\s*Config source:\s*(/\S+)""", RegexOption.MULTILINE).find(text)
+            val path = match?.groupValues?.get(1)?.trim() ?: return@runCatching null
+            path.takeIf { File(it).isFile }
+        }.getOrNull()
+    }
+
+    private fun resolveSoundCardLongName(cardId: Int, cards: List<String>): String {
+        val header = cards.firstOrNull { it.startsWith("$cardId ") } ?: cards.firstOrNull().orEmpty()
+        val afterDash = header.substringAfter(" - ", "").trim()
+        if (afterDash.isNotEmpty()) return afterDash
+        val afterColon = header.substringAfter(":", "").trim()
+        if (afterColon.isNotEmpty()) return afterColon
+        return runCatching { File("/proc/asound/card$cardId/id").readText().trim() }.getOrDefault("")
+    }
+
+    private fun probeKernelPcmDevices(probeBinaryPath: String?): List<KernelPcmProbeEntry> {
+        val cacheFile = File(RootPaths.STATE_DIR, "pcm_probe_cache.json")
+        val cacheJson = Json { ignoreUnknownKeys = true }
+        val freshProbes = run {
+            if (!probeBinaryPath.isNullOrBlank()) {
+                val bin = File(probeBinaryPath)
+                if (bin.isFile) {
+                    runCatching {
+                        val proc = ProcessBuilder(bin.absolutePath)
+                            .redirectErrorStream(false)
+                            .start()
+                        val finished = proc.waitFor(3, TimeUnit.SECONDS)
+                        if (finished && proc.exitValue() == 0) {
+                            val lines = proc.inputStream.bufferedReader().readLines()
+                            val parsed = PcmTruthAnalyzer.parseProbeTsv(lines)
+                            if (parsed.isNotEmpty()) return@run parsed
+                        } else if (!finished) {
+                            proc.destroyForcibly()
+                        }
+                    }
+                }
+            }
+            // Fallback to /system/bin/tinypcminfo
+            val pcmFile = File("/proc/asound/pcm")
+            if (!pcmFile.isFile) return@run emptyList()
+            val tinypcminfo = listOf("/system/bin/tinypcminfo", "/vendor/bin/tinypcminfo")
+                .firstOrNull { File(it).isFile } ?: return@run emptyList()
+            val out = mutableListOf<KernelPcmProbeEntry>()
+            val lineRegex = Regex("""^(\d+)-(\d+):\s*([^:]+):""")
+            runCatching {
+                for (line in pcmFile.readLines()) {
+                    if (!line.contains("playback")) continue
+                    val m = lineRegex.find(line) ?: continue
+                    val card = m.groupValues[1].toIntOrNull() ?: continue
+                    val dev = m.groupValues[2].toIntOrNull() ?: continue
+                    val name = m.groupValues[3].trim()
+                    val proc = ProcessBuilder(tinypcminfo, "-D", card.toString(), "-d", dev.toString())
+                        .redirectErrorStream(true)
+                        .start()
+                    if (!proc.waitFor(2, TimeUnit.SECONDS)) {
+                        proc.destroyForcibly()
+                        continue
+                    }
+                    val infoLines = proc.inputStream.bufferedReader().readLines()
+                    out += PcmTruthAnalyzer.parseTinypcminfoFallback(card, dev, name, infoLines)
+                }
+            }
+            out
+        }
+
+        val cachedMap: Map<String, KernelPcmProbeEntry> = runCatching {
+            if (cacheFile.isFile) {
+                cacheJson.decodeFromString(ListSerializer(KernelPcmProbeEntry.serializer()), cacheFile.readText())
+                    .filter { it.isOk }
+                    .associateBy { it.pcmDeviceId }
+            } else {
+                emptyMap()
+            }
+        }.getOrDefault(emptyMap())
+
+        val merged = freshProbes.map { entry ->
+            if (entry.isBusy) cachedMap[entry.pcmDeviceId] ?: entry else entry
+        }
+        val toCache = (cachedMap.values.associateBy { it.pcmDeviceId } +
+            merged.filter { it.isOk }.associateBy { it.pcmDeviceId }).values.toList()
+        if (toCache.isNotEmpty()) {
+            runCatching {
+                cacheFile.parentFile?.mkdirs()
+                cacheFile.writeText(cacheJson.encodeToString(ListSerializer(KernelPcmProbeEntry.serializer()), toCache))
+            }
+        }
+        return merged.ifEmpty { cachedMap.values.toList() }
+    }
+
+    private fun readUsbDacDescriptors(): List<UsbDacStreamDescriptor> {
+        val asound = File("/proc/asound")
+        if (!asound.isDirectory) return emptyList()
+        val cardsText = runCatching { File(asound, "cards").readText() }.getOrDefault("")
+        val cardNames = LinkedHashMap<Int, String>()
+        Regex("""^\s*(\d+)\s+\[[^\]]*]:\s*(.+)$""", RegexOption.MULTILINE).findAll(cardsText).forEach { m ->
+            val id = m.groupValues[1].toIntOrNull() ?: return@forEach
+            cardNames[id] = m.groupValues[2].trim()
+        }
+        val out = mutableListOf<UsbDacStreamDescriptor>()
+        asound.listFiles { f -> f.isDirectory && f.name.startsWith("card") }?.forEach { cardDir ->
+            val cardId = cardDir.name.removePrefix("card").toIntOrNull() ?: return@forEach
+            if (cardId == 0) return@forEach
+            cardDir.listFiles { f -> f.isFile && f.name.startsWith("stream") }?.forEach { streamFile ->
+                val text = runCatching { streamFile.readText() }.getOrNull() ?: return@forEach
+                PcmTruthAnalyzer.parseUsbStreamDescriptors(
+                    cardId = cardId,
+                    cardName = cardNames[cardId].orEmpty().ifBlank { "USB Audio #$cardId" },
+                    streamText = text,
+                )?.let(out::add)
+            }
+        }
+        return out
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class HalBinaryTruthCacheEntry(
+        val schemaVersion: Int = HalBinaryTruthCatalog.SCHEMA_VERSION,
+        val fingerprint: String = "",
+        val filesSignature: String = "",
+        val report: HalBinaryTruthReport = HalBinaryTruthReport(),
+    )
+
+    private fun probeHalBinaryTruth(): HalBinaryTruthReport {
+        val searchDirs = listOf(
+            "/vendor/lib64",
+            "/vendor/lib64/hw",
+            "/vendor/lib",
+            "/vendor/lib/hw",
+            "/odm/lib64",
+            "/odm/lib64/hw",
+            "/odm/lib",
+            "/odm/lib/hw",
+            "/system/lib64",
+            "/system/lib",
+            "/system_ext/lib64",
+        )
+        val minBytes = 4L * 1024L
+        val maxBytes = 16L * 1024L * 1024L
+
+        val targetFiles = LinkedHashMap<String, File>()
+        for (dirPath in searchDirs) {
+            val dir = File(dirPath)
+            if (!dir.isDirectory || !dir.canRead()) continue
+            val inHwDir = dirPath.endsWith("/hw")
+            val files = dir.listFiles() ?: continue
+            for (file in files) {
+                if (!file.isFile || !file.canRead()) continue
+                val len = file.length()
+                if (len < minBytes || len > maxBytes) continue
+                val nameLower = file.name.lowercase()
+                if (!isTargetAudioHalLib(nameLower, inHwDir)) continue
+                val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+                targetFiles.putIfAbsent(canonical, file)
+            }
+        }
+        if (targetFiles.isEmpty()) return HalBinaryTruthReport()
+
+        val sortedFiles = targetFiles.values.sortedBy { it.absolutePath }
+        val fingerprint = Build.FINGERPRINT.orEmpty()
+        val filesSignature = sortedFiles.joinToString("|") { "${it.absolutePath}:${it.length()}:${it.lastModified()}" }
+        val cacheFile = File(RootPaths.STATE_DIR, "hal_binary_truth_cache.json")
+        val cacheJson = Json { ignoreUnknownKeys = true }
+
+        runCatching {
+            if (cacheFile.isFile) {
+                val cached = cacheJson.decodeFromString(HalBinaryTruthCacheEntry.serializer(), cacheFile.readText())
+                if (cached.schemaVersion == HalBinaryTruthCatalog.SCHEMA_VERSION &&
+                    cached.fingerprint == fingerprint &&
+                    cached.filesSignature == filesSignature &&
+                    cached.report.isComplete
+                ) {
+                    return cached.report
+                }
+            }
+        }
+
+        val scannedNames = mutableListOf<String>()
+        val aliveKeys = LinkedHashSet<String>()
+        val remainingKeys = HalBinaryTruthCatalog.PROBE_KEYS.toMutableSet()
+        remainingKeys.remove("PAL_AUDIO_FMT_PCM_FLOAT")
+        remainingKeys.remove("/odm/etc")
+        var palSupportsFloat: Boolean? = null
+        var palReadsOdmEtc: Boolean? = null
+
+        val palFloatBytes = "PAL_AUDIO_FMT_PCM_FLOAT".toByteArray(Charsets.US_ASCII)
+        val odmEtcBytes = "/odm/etc".toByteArray(Charsets.US_ASCII)
+
+        for (file in sortedFiles) {
+            val isPalLib = file.name.lowercase().startsWith("libar-pal")
+            val needKeys = remainingKeys.isNotEmpty()
+            val needPalCheck = isPalLib && (palSupportsFloat != true || palReadsOdmEtc != true)
+            if (!needKeys && !needPalCheck) {
+                scannedNames += file.name
+                continue
+            }
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: continue
+            scannedNames += file.name
+            if (needKeys) {
+                val hits = HalBinaryTruthCatalog.scanBytesForKeys(bytes, remainingKeys)
+                aliveKeys += hits
+                remainingKeys -= hits
+            }
+            if (isPalLib) {
+                if (palSupportsFloat != true) {
+                    palSupportsFloat = indexOfBytes(bytes, palFloatBytes) >= 0
+                }
+                if (palReadsOdmEtc != true) {
+                    palReadsOdmEtc = indexOfBytes(bytes, odmEtcBytes) >= 0
+                }
+                if (palSupportsFloat == true) aliveKeys += "PAL_AUDIO_FMT_PCM_FLOAT"
+                if (palReadsOdmEtc == true) aliveKeys += "/odm/etc"
+            }
+        }
+
+        val uniqueNames = scannedNames.distinct().sorted()
+        val report = HalBinaryTruthReport(
+            isComplete = uniqueNames.isNotEmpty(),
+            architecture = HalBinaryTruthCatalog.classifyArchitecture(uniqueNames),
+            scannedLibraries = uniqueNames,
+            aliveKeys = aliveKeys,
+            halSupportsPlaybackFloat = palSupportsFloat,
+            palReadsOdmEtc = palReadsOdmEtc,
+        )
+        if (report.isComplete) {
+            runCatching {
+                cacheFile.parentFile?.mkdirs()
+                cacheFile.writeText(
+                    cacheJson.encodeToString(
+                        HalBinaryTruthCacheEntry.serializer(),
+                        HalBinaryTruthCacheEntry(
+                            schemaVersion = HalBinaryTruthCatalog.SCHEMA_VERSION,
+                            fingerprint = fingerprint,
+                            filesSignature = filesSignature,
+                            report = report,
+                        ),
+                    ),
+                )
+            }
+        }
+        return report
+    }
+
+    private fun isTargetAudioHalLib(nameLower: String, inHwDir: Boolean): Boolean {
+        if (!nameLower.endsWith(".so")) return false
+        val excluded = listOf(
+            "omx", "c2", "video", "camera", "bt", "bluetooth", "dolby", "dax",
+            "swcodec", "mediaextractor", "stagefright", "mediadrm", "soundtrigger",
+            "spkrprot", "visualizer", "bundle", "reverb", "downmix", "loudness",
+            "dynamics", "haptic", "vibrator", "android.hardware.audio@",
+            "android.hardware.audio.common", "android.hardware.audio.effect",
+            "a2dp", "r_submix",
+        )
+        if (excluded.any { nameLower.contains(it) }) return false
+        val prefixes = listOf(
+            "libar-pal", "libagm", "audio.primary.", "libaudiocorehal",
+            "libaudiopolicymanager", "libaudiopolicycomponents", "libaudiopolicyengine",
+            "libaudioroute", "libaudioparsers", "libaudiocomponentengine",
+            "libaudioparamparser", "libbessound", "libaurisys", "libabox", "libaudiohal",
+        )
+        if (prefixes.any { nameLower.startsWith(it) }) return true
+        return inHwDir && nameLower.contains("audio")
+    }
+
+    private fun indexOfBytes(haystack: ByteArray, needle: ByteArray): Int {
+        if (needle.isEmpty() || haystack.size < needle.size) return -1
+        val last = haystack.size - needle.size
+        val first = needle[0]
+        outer@ for (i in 0..last) {
+            if (haystack[i] != first) continue
+            for (j in 1 until needle.size) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return i
+        }
+        return -1
     }
 
     private fun walkAudioDir(

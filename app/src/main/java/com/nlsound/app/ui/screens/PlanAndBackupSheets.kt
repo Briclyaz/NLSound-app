@@ -977,6 +977,75 @@ private fun collectTweakChangeItems(
             ),
         )
     }
+    val wiredRoute = stringResource(R.string.pcm_route_wired)
+    val speakerRoute = stringResource(R.string.pcm_route_speaker)
+    val usbRoute = stringResource(R.string.pcm_route_usb)
+    if (previous.wiredBitDepth != target.wiredBitDepth) {
+        items.add(
+            TweakChangeItem(
+                title = "$wiredRoute · ${stringResource(R.string.tweak_bit_depth_title)}",
+                beforeLabel = previous.wiredBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.wiredBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Headphones,
+                isNumeric = true,
+            ),
+        )
+    }
+    if (previous.wiredSampleRate != target.wiredSampleRate) {
+        items.add(
+            TweakChangeItem(
+                title = "$wiredRoute · ${stringResource(R.string.tweak_sample_rate_title)}",
+                beforeLabel = previous.wiredSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.wiredSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Headphones,
+                isNumeric = true,
+            ),
+        )
+    }
+    if (previous.speakerBitDepth != target.speakerBitDepth) {
+        items.add(
+            TweakChangeItem(
+                title = "$speakerRoute · ${stringResource(R.string.tweak_bit_depth_title)}",
+                beforeLabel = previous.speakerBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.speakerBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Speaker,
+                isNumeric = true,
+            ),
+        )
+    }
+    if (previous.speakerSampleRate != target.speakerSampleRate) {
+        items.add(
+            TweakChangeItem(
+                title = "$speakerRoute · ${stringResource(R.string.tweak_sample_rate_title)}",
+                beforeLabel = previous.speakerSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.speakerSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Speaker,
+                isNumeric = true,
+            ),
+        )
+    }
+    if (previous.usbBitDepth != target.usbBitDepth) {
+        items.add(
+            TweakChangeItem(
+                title = "$usbRoute · ${stringResource(R.string.tweak_bit_depth_title)}",
+                beforeLabel = previous.usbBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.usbBitDepth?.let { formatBitDepth(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Memory,
+                isNumeric = true,
+            ),
+        )
+    }
+    if (previous.usbSampleRate != target.usbSampleRate) {
+        items.add(
+            TweakChangeItem(
+                title = "$usbRoute · ${stringResource(R.string.tweak_sample_rate_title)}",
+                beforeLabel = previous.usbSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                afterLabel = target.usbSampleRate?.let { formatSampleRate(it, stockLabel) } ?: stockLabel,
+                icon = AppIcons.Memory,
+                isNumeric = true,
+            ),
+        )
+    }
     if (previous.disableLimitersAndDrc != target.disableLimitersAndDrc) {
         items.add(
             TweakChangeItem(
@@ -1137,6 +1206,16 @@ private fun collectTweakChangeItems(
                 beforeLabel = if (previous.hardwareTinymixTweaks) onLabel else offLabel,
                 afterLabel = if (target.hardwareTinymixTweaks) onLabel else offLabel,
                 icon = AppIcons.Memory,
+            ),
+        )
+    }
+    if (previous.customTinymixRules != target.customTinymixRules) {
+        items.add(
+            TweakChangeItem(
+                title = stringResource(R.string.tinymix_mgr_diff_title),
+                beforeLabel = "${previous.customTinymixRules.size}",
+                afterLabel = "${target.customTinymixRules.size}",
+                icon = AppIcons.Tune,
             ),
         )
     }

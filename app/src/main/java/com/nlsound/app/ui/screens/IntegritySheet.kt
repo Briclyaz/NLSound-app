@@ -289,6 +289,7 @@ private fun IntegrityIssueRow(
         IntegrityIssueKind.MODULE_FILE_MISSING -> stringResource(R.string.integrity_kind_mod_missing)
         IntegrityIssueKind.TARGET_FILE_SHADOWED -> stringResource(R.string.integrity_kind_shadowed)
         IntegrityIssueKind.PROP_OVERRIDDEN -> stringResource(R.string.integrity_kind_prop)
+        IntegrityIssueKind.EXTERNAL_CONFLICTING_PROP -> stringResource(R.string.integrity_kind_external_conflict)
         IntegrityIssueKind.AML_ACTIVE -> "AML"
         IntegrityIssueKind.OTA_ROM_CHANGED -> "OTA"
         IntegrityIssueKind.LEGACY_MODULE_ACTIVE -> stringResource(R.string.integrity_kind_legacy)

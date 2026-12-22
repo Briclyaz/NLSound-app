@@ -129,4 +129,45 @@ class OverridifyPropEngineTest {
         assertEquals(listOf("libswdap.so"), byName.getValue("vendor.dolby.dap.param.tee").verifiedBinaries)
         assertEquals(PropVerificationStatus.UNVERIFIED_PLACEBO, byName.getValue("ro.vendor.dolby.dax.support").status)
     }
+
+    @Test
+    fun `computeCacheKey invalidates on apex and external module changes but ignores nlsound_engine`() {
+        val tmpRoot = File.createTempFile("overridify_cache_test", "").apply {
+            delete()
+            mkdirs()
+        }
+        try {
+            val servicesJar = File(tmpRoot, "services.jar").apply { writeText("jar") }
+            val apexRoot = File(tmpRoot, "apex").apply { mkdirs() }
+            val modulesRoot = File(tmpRoot, "modules").apply { mkdirs() }
+
+            val keyBase = OverridifyPropEngine.computeCacheKey("fp", "v1", servicesJar, apexRoot, modulesRoot)
+
+            // Updating nlsound_engine must NOT invalidate cache
+            val selfMod = File(modulesRoot, RootPaths.COMPANION_MODULE_ID).apply {
+                mkdirs()
+                File(this, "module.prop").writeText("id=nlsound_engine")
+                File(this, "vendor/lib64").mkdirs()
+            }
+            assertTrue(selfMod.isDirectory)
+            val keyAfterSelf = OverridifyPropEngine.computeCacheKey("fp", "v1", servicesJar, apexRoot, modulesRoot)
+            assertEquals(keyBase, keyAfterSelf)
+
+            // Adding a versioned APEX dir MUST invalidate cache
+            File(apexRoot, "com.android.btservices@350090000").mkdirs()
+            val keyAfterApex = OverridifyPropEngine.computeCacheKey("fp", "v1", servicesJar, apexRoot, modulesRoot)
+            assertFalse(keyBase == keyAfterApex)
+
+            // Adding an external module with vendor/lib64 MUST invalidate cache
+            File(modulesRoot, "third_party_audio").apply {
+                mkdirs()
+                File(this, "module.prop").writeText("id=third_party_audio")
+                File(this, "vendor/lib64").mkdirs()
+            }
+            val keyAfterExtMod = OverridifyPropEngine.computeCacheKey("fp", "v1", servicesJar, apexRoot, modulesRoot)
+            assertFalse(keyAfterApex == keyAfterExtMod)
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
+    }
 }

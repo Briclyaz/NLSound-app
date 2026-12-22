@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,6 +106,7 @@ import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.BitDepthOption
 import com.nlsound.core.audio.EffectsPolicyOption
 import com.nlsound.core.audio.InfographicMath
+import com.nlsound.core.audio.PcmOutputRoute
 import com.nlsound.core.audio.SampleRateOption
 import com.nlsound.core.audio.TweakCheckId
 import com.nlsound.core.audio.TweakComplianceItem
@@ -147,6 +149,7 @@ fun SystemTuningContent(
     onOpenPlanReview: () -> Unit,
     onCheckRemoteAcdb: () -> Unit,
     onInspectTweak: (TweakInspectId) -> Unit = {},
+    onOpenTinymixManager: () -> Unit = {},
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -669,6 +672,7 @@ fun SystemTuningContent(
                             SoundCategoryId.VOLUME_BALANCE -> {
                                 if (showRxGain) {
                                     item(key = "rx_gain") {
+                                        val rxScale = caps.volumeTruth.rxScale
                                         val rxMax = if (expert) caps.rxVolumeMax else caps.rxSafeCap.coerceAtMost(caps.rxVolumeMax)
                                         val rxEnabled = draft.mediaVolumeGain != null
                                         val rxVal = (draft.mediaVolumeGain ?: caps.stockRxVolume).coerceIn(caps.rxVolumeMin, rxMax)
@@ -688,7 +692,17 @@ fun SystemTuningContent(
                                                     )
                                                     Text(
                                                         text = if (expert) {
-                                                            stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockRxVolume, caps.rxVolumeMin, rxMax)
+                                                            if (rxScale.isDbScaleKnown && rxScale.zeroDbRaw != null) {
+                                                                stringResource(
+                                                                    R.string.tweak_gain_db_meta,
+                                                                    caps.stockRxVolume,
+                                                                    formatSignedDb(rxScale.rawToAbsoluteDb(caps.stockRxVolume) ?: 0f),
+                                                                    rxScale.zeroDbRaw!!,
+                                                                    formatStepDb(rxScale.stepDb!!),
+                                                                )
+                                                            } else {
+                                                                stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockRxVolume, caps.rxVolumeMin, rxMax)
+                                                            }
                                                         } else {
                                                             stringResource(R.string.tweak_friendly_rx_gain_desc)
                                                         },
@@ -706,8 +720,8 @@ fun SystemTuningContent(
                                             if (rxEnabled) {
                                                 Spacer(Modifier.height(12.dp))
                                                 val displayRx = localRx.roundToInt()
-                                                val delta = displayRx - caps.stockRxVolume
-                                                val signStr = if (delta >= 0) "+$delta" else "$delta"
+                                                val aboveZeroWarn = rxScale.isAboveDigitalZero(displayRx) && displayRx > rxScale.stockRaw
+                                                val labelText = formatGainValue(rxScale, displayRx, caps.stockRxVolume, expert)
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text(
                                                         text = stringResource(R.string.label_target_value),
@@ -715,10 +729,10 @@ fun SystemTuningContent(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                     Text(
-                                                        text = if (expert) "$displayRx ($signStr)" else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
+                                                        text = labelText,
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (displayRx > caps.rxSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
+                                                        color = if (displayRx > caps.rxSafeCap || aboveZeroWarn) palette.warn else MaterialTheme.colorScheme.primary,
                                                     )
                                                 }
                                                 ExpressiveSlider(
@@ -730,7 +744,13 @@ fun SystemTuningContent(
                                                     valueRange = caps.rxVolumeMin.toFloat()..rxMax.toFloat(),
                                                     safeCapValue = if (expert) caps.rxSafeCap.toFloat() else null,
                                                 )
-                                                if (!expert && caps.rxVolumeMax > caps.rxSafeCap) {
+                                                if (aboveZeroWarn) {
+                                                    Text(
+                                                        text = stringResource(R.string.tweak_gain_above_zero_db_hint),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.warn,
+                                                    )
+                                                } else if (!expert && caps.rxVolumeMax > caps.rxSafeCap) {
                                                     Text(
                                                         text = stringResource(R.string.tweak_friendly_safe_cap_hint),
                                                         style = MaterialTheme.typography.bodySmall,
@@ -744,6 +764,7 @@ fun SystemTuningContent(
 
                                 if (showMicGain) {
                                     item(key = "mic_gain") {
+                                        val micScale = caps.volumeTruth.micScale
                                         val micMax = if (expert) caps.micVolumeMax else caps.micSafeCap.coerceAtMost(caps.micVolumeMax)
                                         val micEnabled = draft.micSensitivityGain != null
                                         val micVal = (draft.micSensitivityGain ?: caps.stockMicVolume).coerceIn(caps.micVolumeMin, micMax)
@@ -763,7 +784,17 @@ fun SystemTuningContent(
                                                     )
                                                     Text(
                                                         text = if (expert) {
-                                                            stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
+                                                            if (micScale.isDbScaleKnown && micScale.zeroDbRaw != null) {
+                                                                stringResource(
+                                                                    R.string.tweak_gain_db_meta,
+                                                                    caps.stockMicVolume,
+                                                                    formatSignedDb(micScale.rawToAbsoluteDb(caps.stockMicVolume) ?: 0f),
+                                                                    micScale.zeroDbRaw!!,
+                                                                    formatStepDb(micScale.stepDb!!),
+                                                                )
+                                                            } else {
+                                                                stringResource(R.string.tweak_rx_gain_dynamic_meta, caps.stockMicVolume, caps.micVolumeMin, micMax)
+                                                            }
                                                         } else {
                                                             stringResource(R.string.tweak_friendly_mic_gain_desc)
                                                         },
@@ -781,15 +812,15 @@ fun SystemTuningContent(
                                             if (micEnabled) {
                                                 Spacer(Modifier.height(12.dp))
                                                 val displayMic = localMic.roundToInt()
-                                                val delta = displayMic - caps.stockMicVolume
-                                                val signStr = if (delta >= 0) "+$delta" else "$delta"
+                                                val aboveZeroWarn = micScale.isAboveDigitalZero(displayMic) && displayMic > micScale.stockRaw
+                                                val labelText = formatGainValue(micScale, displayMic, caps.stockMicVolume, expert)
                                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text(stringResource(R.string.label_target_value), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     Text(
-                                                        text = if (expert) displayMic.toString() else stringResource(R.string.dsp_bass_enhancer_db_value, signStr),
+                                                        text = labelText,
                                                         style = MaterialTheme.typography.labelLarge.tabularMono(),
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (displayMic > caps.micSafeCap) palette.warn else MaterialTheme.colorScheme.primary,
+                                                        color = if (displayMic > caps.micSafeCap || aboveZeroWarn) palette.warn else MaterialTheme.colorScheme.primary,
                                                     )
                                                 }
                                                 ExpressiveSlider(
@@ -801,6 +832,13 @@ fun SystemTuningContent(
                                                     valueRange = caps.micVolumeMin.toFloat()..micMax.toFloat(),
                                                     safeCapValue = if (expert) caps.micSafeCap.toFloat() else null,
                                                 )
+                                                if (aboveZeroWarn) {
+                                                    Text(
+                                                        text = stringResource(R.string.tweak_gain_above_zero_db_hint),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.warn,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -809,11 +847,31 @@ fun SystemTuningContent(
                                 if (showVolSteps) {
                                     item(key = "vol_steps") {
                                         val volEnabled = draft.volumeSteps != null
-                                        val stepsVal = (draft.volumeSteps ?: 30).coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX)
+                                        val romCap = caps.volumeTruth.romMaxStepsCap
+                                        val sliderMaxSteps = maxOf(
+                                            caps.volumeTruth.effectiveMaxVolumeSteps,
+                                            caps.stockVolumeSteps.coerceAtMost(TweakConfig.VOLUME_STEPS_MAX),
+                                        ).coerceAtLeast(TweakConfig.VOLUME_STEPS_MIN)
+                                        val defaultTargetSteps = 30.coerceIn(TweakConfig.VOLUME_STEPS_MIN, sliderMaxSteps)
+                                        val stepPresets = when {
+                                            sliderMaxSteps >= 60 -> listOf(25, 30, 45, 60)
+                                            sliderMaxSteps >= 30 -> (
+                                                listOf(20, 25, 30) +
+                                                    if (sliderMaxSteps >= 40) listOf(sliderMaxSteps) else emptyList()
+                                                ).distinct()
+                                            else -> listOf(
+                                                TweakConfig.VOLUME_STEPS_MIN,
+                                                (TweakConfig.VOLUME_STEPS_MIN + sliderMaxSteps) / 2,
+                                                sliderMaxSteps,
+                                            ).distinct()
+                                        }
+                                        val stepsVal = (draft.volumeSteps ?: defaultTargetSteps)
+                                            .coerceIn(TweakConfig.VOLUME_STEPS_MIN, sliderMaxSteps)
                                         var localSteps by remember(stepsVal) { mutableFloatStateOf(stepsVal.toFloat()) }
                                         val patchedCurve = remember(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex) {
                                             InfographicMath.computePatchedVolumeCurve(caps.stockHeadsetCurve, caps.volumeCurveMaxIndex, isSpeaker = false)
                                         }
+                                        val subStepFactor = caps.volumeTruth.detectedSubStepFactor
 
                                         BentoCard(modifier = Modifier.fillMaxWidth()) {
                                             Row(
@@ -828,10 +886,10 @@ fun SystemTuningContent(
                                                         fontWeight = FontWeight.Bold,
                                                     )
                                                     Text(
-                                                        text = if (expert) {
-                                                            stringResource(R.string.tweak_volume_steps_stock_meta, caps.stockVolumeSteps)
-                                                        } else {
-                                                            stringResource(R.string.tweak_friendly_vol_steps_desc, caps.stockVolumeSteps)
+                                                        text = when {
+                                                            !expert -> stringResource(R.string.tweak_friendly_vol_steps_desc, caps.stockVolumeSteps)
+                                                            romCap != null -> stringResource(R.string.tweak_volume_steps_stock_cap_meta, caps.stockVolumeSteps, romCap)
+                                                            else -> stringResource(R.string.tweak_volume_steps_stock_meta, caps.stockVolumeSteps)
                                                         },
                                                         style = if (expert) MaterialTheme.typography.labelSmall.tabularMono() else MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -840,7 +898,9 @@ fun SystemTuningContent(
                                                 ExpressiveSwitch(
                                                     checked = volEnabled,
                                                     onCheckedChange = { on ->
-                                                        onUpdateDraft { it.copy(volumeSteps = if (on) 30 else null) }
+                                                        onUpdateDraft {
+                                                            it.copy(volumeSteps = if (on) defaultTargetSteps else null)
+                                                        }
                                                     },
                                                 )
                                             }
@@ -848,10 +908,10 @@ fun SystemTuningContent(
                                                 Spacer(Modifier.height(12.dp))
                                                 val displaySteps = localSteps.roundToInt()
                                                 ExpressiveConnectedToggleGroup(
-                                                    options = listOf("25", "30", "45", "60"),
-                                                    selectedIndex = listOf(25, 30, 45, 60).indexOf(displaySteps),
+                                                    options = stepPresets.map { it.toString() },
+                                                    selectedIndex = stepPresets.indexOf(displaySteps),
                                                     onSelected = { idx ->
-                                                        val chosen = listOf(25, 30, 45, 60)[idx]
+                                                        val chosen = stepPresets[idx]
                                                         localSteps = chosen.toFloat()
                                                         onUpdateDraft { it.copy(volumeSteps = chosen) }
                                                     },
@@ -864,13 +924,29 @@ fun SystemTuningContent(
                                                     onValueChangeFinished = {
                                                         onUpdateDraft { it.copy(volumeSteps = localSteps.roundToInt()) }
                                                     },
-                                                    valueRange = TweakConfig.VOLUME_STEPS_MIN.toFloat()..TweakConfig.VOLUME_STEPS_MAX.toFloat(),
+                                                    valueRange = TweakConfig.VOLUME_STEPS_MIN.toFloat()..sliderMaxSteps.toFloat(),
                                                 )
                                                 Text(
-                                                    text = stringResource(R.string.tweak_volume_steps_selected, displaySteps),
+                                                    text = if (subStepFactor > 1) {
+                                                        stringResource(
+                                                            R.string.tweak_volume_steps_selected_with_fine,
+                                                            displaySteps,
+                                                            displaySteps * subStepFactor,
+                                                        )
+                                                    } else {
+                                                        stringResource(R.string.tweak_volume_steps_selected, displaySteps)
+                                                    },
                                                     style = MaterialTheme.typography.labelMedium.tabularMono(),
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
+                                                if (romCap != null) {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.tweak_volume_steps_rom_cap_hint, romCap),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
                                             }
                                             if (caps.stockHeadsetCurve.isNotEmpty()) {
                                                 Spacer(Modifier.height(12.dp))
@@ -892,16 +968,46 @@ fun SystemTuningContent(
                                         complianceMap[TweakCheckId.DRC_LIMITERS]?.state == TweakComplianceState.ALREADY_DONE
 
                                     BentoCard(modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = stringResource(if (expert) R.string.tweak_bit_depth_title else R.string.tweak_friendly_bit_depth_title),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.tweak_friendly_bit_depth_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        var showPcmProofSheet by remember { mutableStateOf(false) }
+                                        var showPerRouteEditor by rememberSaveable {
+                                            mutableStateOf(draft.hasPerRoutePcmOverrides)
+                                        }
+                                        val pcmTruth = caps.pcmTruth
+
+                                        if (showPcmProofSheet) {
+                                            PcmResolutionProofSheet(
+                                                pcmTruth = pcmTruth,
+                                                onDismiss = { showPcmProofSheet = false },
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(if (expert) R.string.tweak_bit_depth_title else R.string.tweak_friendly_bit_depth_title),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.tweak_friendly_bit_depth_desc),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            androidx.compose.material3.IconButton(
+                                                onClick = { showPcmProofSheet = true },
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.Info,
+                                                    contentDescription = stringResource(R.string.pcm_proof_title),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
                                         Spacer(Modifier.height(10.dp))
                                         val bitsList = caps.supportedBitDepths
                                         ExpressiveConnectedToggleGroup(
@@ -955,6 +1061,308 @@ fun SystemTuningContent(
                                             leadingIcon = AppIcons.GraphicEq,
                                             monoValue = true,
                                         )
+
+                                        // Compact per-output summary ("How it will apply")
+                                        if (pcmTruth.routes.isNotEmpty()) {
+                                            Spacer(Modifier.height(12.dp))
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    text = stringResource(R.string.pcm_route_summary_title),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                listOf(PcmOutputRoute.WIRED, PcmOutputRoute.SPEAKER, PcmOutputRoute.USB).forEach { route ->
+                                                    val rCap = pcmTruth.routes[route] ?: return@forEach
+                                                    val requestedBit = when (route) {
+                                                        PcmOutputRoute.WIRED -> draft.wiredBitDepth
+                                                        PcmOutputRoute.SPEAKER -> draft.speakerBitDepth
+                                                        PcmOutputRoute.USB -> draft.usbBitDepth
+                                                    } ?: draft.bitDepth
+                                                    val requestedRate = when (route) {
+                                                        PcmOutputRoute.WIRED -> draft.wiredSampleRate
+                                                        PcmOutputRoute.SPEAKER -> draft.speakerSampleRate
+                                                        PcmOutputRoute.USB -> draft.usbSampleRate
+                                                    } ?: draft.sampleRate
+                                                    val effBit = if (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null) {
+                                                        pcmTruth.runtimeBitDepthFor(requestedBit, route)
+                                                    } else {
+                                                        draft.resolvedBitDepthFor(route, pcmTruth)
+                                                    }
+                                                    val effRate = if (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null) {
+                                                        pcmTruth.runtimeSampleRateFor(requestedRate, route)
+                                                    } else {
+                                                        draft.resolvedSampleRateFor(route, pcmTruth)
+                                                    }
+                                                    val clampedRate = pcmTruth.isClampedSampleRate(requestedRate, route) ||
+                                                        (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null && effRate != requestedRate && requestedRate != SampleRateOption.STOCK)
+                                                    val clampedBit = pcmTruth.isClampedBitDepth(requestedBit, route) ||
+                                                        (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null && effBit != requestedBit && requestedBit != BitDepthOption.STOCK)
+                                                    val routeLabel = when (route) {
+                                                        PcmOutputRoute.WIRED -> stringResource(R.string.pcm_route_wired)
+                                                        PcmOutputRoute.SPEAKER -> stringResource(R.string.pcm_route_speaker)
+                                                        PcmOutputRoute.USB -> stringResource(R.string.pcm_route_usb)
+                                                    }
+                                                    val routeIcon = when (route) {
+                                                        PcmOutputRoute.WIRED -> AppIcons.Headphones
+                                                        PcmOutputRoute.SPEAKER -> AppIcons.Speaker
+                                                        PcmOutputRoute.USB -> AppIcons.Memory
+                                                    }
+                                                    val effLabel = buildList {
+                                                        if (effBit != BitDepthOption.STOCK) add("${effBit.bitWidth ?: "16"}-bit")
+                                                        if (effRate != SampleRateOption.STOCK) {
+                                                            add(
+                                                                when (effRate) {
+                                                                    SampleRateOption.HZ_44100 -> "44.1 kHz"
+                                                                    SampleRateOption.HZ_48000 -> "48 kHz"
+                                                                    SampleRateOption.HZ_96000 -> "96 kHz"
+                                                                    SampleRateOption.HZ_192000 -> "192 kHz"
+                                                                    SampleRateOption.HZ_384000 -> "384 kHz"
+                                                                    SampleRateOption.STOCK -> ""
+                                                                },
+                                                            )
+                                                        }
+                                                    }.joinToString(" · ").ifBlank { stringResource(R.string.option_stock) }
+
+                                                    val maxRateLabel = when (rCap.maxSampleRate) {
+                                                        SampleRateOption.HZ_44100 -> "44.1 kHz"
+                                                        SampleRateOption.HZ_48000 -> "48 kHz"
+                                                        SampleRateOption.HZ_96000 -> "96 kHz"
+                                                        SampleRateOption.HZ_192000 -> "192 kHz"
+                                                        SampleRateOption.HZ_384000 -> "384 kHz"
+                                                        SampleRateOption.STOCK -> "48 kHz"
+                                                    }
+
+                                                    val subtitleText = when {
+                                                        route == PcmOutputRoute.USB && rCap.connectedDeviceName != null -> {
+                                                            val dacRateStr = when (rCap.connectedMaxSampleRate) {
+                                                                SampleRateOption.HZ_44100 -> "44.1 kHz"
+                                                                SampleRateOption.HZ_48000 -> "48 kHz"
+                                                                SampleRateOption.HZ_96000 -> "96 kHz"
+                                                                SampleRateOption.HZ_192000 -> "192 kHz"
+                                                                SampleRateOption.HZ_384000 -> "384 kHz"
+                                                                else -> "48 kHz"
+                                                            }
+                                                            if (clampedRate || clampedBit) {
+                                                                val limitStr = if (clampedBit) {
+                                                                    "${rCap.connectedMaxBitDepth?.bitWidth ?: "16"}-bit · $dacRateStr"
+                                                                } else {
+                                                                    dacRateStr
+                                                                }
+                                                                stringResource(R.string.pcm_route_dac_limit, limitStr)
+                                                            } else {
+                                                                stringResource(R.string.pcm_route_up_to, dacRateStr)
+                                                            }
+                                                        }
+                                                        route == PcmOutputRoute.USB -> {
+                                                            stringResource(R.string.pcm_route_up_to, maxRateLabel)
+                                                        }
+                                                        clampedRate || clampedBit -> {
+                                                            stringResource(R.string.pcm_route_driver_limit, maxRateLabel)
+                                                        }
+                                                        else -> {
+                                                            stringResource(R.string.pcm_route_up_to, maxRateLabel)
+                                                        }
+                                                    }
+
+                                                    Surface(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = routeIcon,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = routeLabel,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                )
+                                                                Text(
+                                                                    text = subtitleText,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = if (clampedRate || clampedBit) {
+                                                                        palette.warn
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    },
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = effLabel,
+                                                                style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurface,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Expandable per-output customization
+                                            Spacer(Modifier.height(6.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { showPerRouteEditor = !showPerRouteEditor }
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.pcm_route_customize),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                ExpressiveExpandChevron(
+                                                    expanded = showPerRouteEditor,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    size = 18.dp,
+                                                )
+                                            }
+
+                                            AnimatedVisibility(visible = showPerRouteEditor) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    listOf(PcmOutputRoute.WIRED, PcmOutputRoute.SPEAKER, PcmOutputRoute.USB).forEach { route ->
+                                                        val rCap = pcmTruth.routes[route] ?: return@forEach
+                                                        val routeTitle = when (route) {
+                                                            PcmOutputRoute.WIRED -> stringResource(R.string.pcm_route_wired)
+                                                            PcmOutputRoute.SPEAKER -> stringResource(R.string.pcm_route_speaker)
+                                                            PcmOutputRoute.USB -> stringResource(R.string.pcm_route_usb)
+                                                        }
+                                                        val curBit: BitDepthOption? = when (route) {
+                                                            PcmOutputRoute.WIRED -> draft.wiredBitDepth
+                                                            PcmOutputRoute.SPEAKER -> draft.speakerBitDepth
+                                                            PcmOutputRoute.USB -> draft.usbBitDepth
+                                                        }
+                                                        val curRate: SampleRateOption? = when (route) {
+                                                            PcmOutputRoute.WIRED -> draft.wiredSampleRate
+                                                            PcmOutputRoute.SPEAKER -> draft.speakerSampleRate
+                                                            PcmOutputRoute.USB -> draft.usbSampleRate
+                                                        }
+                                                        val autoLabel = stringResource(R.string.pcm_route_auto)
+                                                        val bitChoices: List<BitDepthOption?> = listOf(null) + rCap.supportedBitDepths
+                                                        val rateChoices: List<SampleRateOption?> = listOf(null) + rCap.supportedSampleRates
+
+                                                        Surface(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                                        ) {
+                                                            Column(
+                                                                modifier = Modifier.padding(10.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = routeTitle,
+                                                                    style = MaterialTheme.typography.labelLarge,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                )
+                                                                Row(
+                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                                ) {
+                                                                    Box(modifier = Modifier.weight(1f)) {
+                                                                        ExpressiveDropdownSelector(
+                                                                            options = bitChoices.map { opt ->
+                                                                                ExpressiveDropdownOption(
+                                                                                    value = opt,
+                                                                                    label = when (opt) {
+                                                                                        null -> autoLabel
+                                                                                        BitDepthOption.STOCK -> stringResource(R.string.option_stock)
+                                                                                        BitDepthOption.BIT_16 -> "16-bit"
+                                                                                        BitDepthOption.BIT_24 -> "24-bit"
+                                                                                        BitDepthOption.BIT_32 -> "32-bit"
+                                                                                        BitDepthOption.FLOAT -> "Float"
+                                                                                    },
+                                                                                )
+                                                                            },
+                                                                            selectedValue = curBit,
+                                                                            onSelected = { sel ->
+                                                                                onUpdateDraft { c ->
+                                                                                    when (route) {
+                                                                                        PcmOutputRoute.WIRED -> c.copy(wiredBitDepth = sel)
+                                                                                        PcmOutputRoute.SPEAKER -> c.copy(speakerBitDepth = sel)
+                                                                                        PcmOutputRoute.USB -> c.copy(usbBitDepth = sel)
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            monoValue = true,
+                                                                        )
+                                                                    }
+                                                                    Box(modifier = Modifier.weight(1f)) {
+                                                                        ExpressiveDropdownSelector(
+                                                                            options = rateChoices.map { opt ->
+                                                                                ExpressiveDropdownOption(
+                                                                                    value = opt,
+                                                                                    label = when (opt) {
+                                                                                        null -> autoLabel
+                                                                                        SampleRateOption.STOCK -> stringResource(R.string.option_stock)
+                                                                                        SampleRateOption.HZ_44100 -> "44.1 kHz"
+                                                                                        SampleRateOption.HZ_48000 -> "48 kHz"
+                                                                                        SampleRateOption.HZ_96000 -> "96 kHz"
+                                                                                        SampleRateOption.HZ_192000 -> "192 kHz"
+                                                                                        SampleRateOption.HZ_384000 -> "384 kHz"
+                                                                                    },
+                                                                                )
+                                                                            },
+                                                                            selectedValue = curRate,
+                                                                            onSelected = { sel ->
+                                                                                onUpdateDraft { c ->
+                                                                                    when (route) {
+                                                                                        PcmOutputRoute.WIRED -> c.copy(wiredSampleRate = sel)
+                                                                                        PcmOutputRoute.SPEAKER -> c.copy(speakerSampleRate = sel)
+                                                                                        PcmOutputRoute.USB -> c.copy(usbSampleRate = sel)
+                                                                                    }
+                                                                                }
+                                                                            },
+                                                                            monoValue = true,
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    if (draft.hasPerRoutePcmOverrides) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                onUpdateDraft {
+                                                                    it.copy(
+                                                                        wiredBitDepth = null,
+                                                                        wiredSampleRate = null,
+                                                                        speakerBitDepth = null,
+                                                                        speakerSampleRate = null,
+                                                                        usbBitDepth = null,
+                                                                        usbSampleRate = null,
+                                                                    )
+                                                                }
+                                                            },
+                                                        ) {
+                                                            Text(text = stringResource(R.string.pcm_route_reset_auto))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
 
                                         Spacer(Modifier.height(12.dp))
                                         BitDepthDrcChart(
@@ -1237,6 +1645,45 @@ fun SystemTuningContent(
                                             isAppliedByNlSound = active.hardwareTinymixTweaks,
                                             expertMode = true,
                                         )
+                                    }
+                                }
+                                item(key = "tinymix_manager") {
+                                    BentoCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                haptics.click()
+                                                onOpenTinymixManager()
+                                            },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = stringResource(R.string.tinymix_mgr_entry_title),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.tinymix_mgr_entry_desc,
+                                                        hw.activeAlsaCardId,
+                                                        hw.alsaControls.size,
+                                                        draft.customTinymixRules.size,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = AppIcons.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                                 if (showVendorFeat) {
@@ -1832,5 +2279,33 @@ private fun TweakComplianceIndicator(
                 }
             }
         }
+    }
+}
+
+private fun formatSignedDb(db: Float): String {
+    val formatted = java.util.Locale.US.let { String.format(it, "%.1f", db) }
+    return if (db > 0f) "+$formatted dB" else "$formatted dB"
+}
+
+private fun formatStepDb(stepDb: Float): String =
+    java.util.Locale.US.let { String.format(it, "%.1f", stepDb) }
+
+private fun formatGainValue(
+    scale: com.nlsound.core.audio.GainScaleTruth,
+    raw: Int,
+    stockRaw: Int,
+    expert: Boolean,
+): String {
+    val delta = raw - stockRaw
+    val signRaw = if (delta >= 0) "+$delta" else "$delta"
+    if (!scale.isDbScaleKnown) {
+        return if (expert) "$raw ($signRaw)" else signRaw
+    }
+    val deltaDbStr = formatSignedDb(scale.deltaDbFromStock(raw) ?: 0f)
+    return if (expert) {
+        val absDb = scale.rawToAbsoluteDb(raw)
+        if (absDb != null) "$raw ($deltaDbStr · ${formatSignedDb(absDb)})" else "$raw ($deltaDbStr)"
+    } else {
+        deltaDbStr
     }
 }

@@ -78,9 +78,9 @@ object InfographicMath {
         isSpeaker: Boolean,
     ): List<VolumeCurvePoint> {
         if (stockPoints.isEmpty()) return emptyList()
-        return if (maxIndex == 160) {
+        return if (maxIndex > 100) {
             stockPoints.map { pt ->
-                if (pt.stepIndex == 160 && pt.attenuationMillibels < 0) pt.copy(attenuationMillibels = 0)
+                if (pt.stepIndex == maxIndex && pt.attenuationMillibels < 0) pt.copy(attenuationMillibels = 0)
                 else pt
             }
         } else {

@@ -183,6 +183,7 @@ class TransactionExecutor(
             removedOverlayPaths = plan.removedOverlayPaths,
             hotBindMountXml = hotRestartAudio,
             cleanStaleOverlays = cleanRebuild,
+            obsoleteOverlayPaths = plan.obsoleteOverlayPaths,
         )
         if (!deployed) {
             return ExecutionResult(false, errorMessage = "STAGE_FAILED")
@@ -229,13 +230,17 @@ class TransactionExecutor(
 
         // 7. Live ALSA tinymix controls
         if (resolvedAlsaChanges.isNotEmpty()) {
-            val tm = shellQuote(backend.tinymixPath)
-            val cmds = resolvedAlsaChanges.mapNotNull { ac ->
-                val targetVal = ac.afterValue ?: meta.originalAlsa[ac.control] ?: return@mapNotNull null
-                val valArgs = targetVal.trim().split(Regex("\\s+")).joinToString(" ") { shellQuote(it) }
-                "$tm set ${shellQuote(ac.control)} $valArgs 2>/dev/null || true"
+            val rulesByName = plan.targetState.tinymixRules.associateBy { it.control }
+            for (ac in resolvedAlsaChanges) {
+                val targetVal = ac.afterValue ?: meta.originalAlsa[ac.control] ?: continue
+                val cardId = rulesByName[ac.control]?.cardId ?: 0
+                backend.writeLiveAlsaControl(
+                    cardId = cardId,
+                    controlId = -1,
+                    controlName = ac.control,
+                    value = targetVal,
+                )
             }
-            if (cmds.isNotEmpty()) backend.execLines(cmds)
         }
 
         // 8. Persist active config, Integrity Guard manifest & audit journal

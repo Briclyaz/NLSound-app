@@ -152,9 +152,7 @@ object OverridifyPropEngine {
         }
         val scannerVersion = versionRes.stdout.trim().lineSequence().firstOrNull().orEmpty()
 
-        val servicesJar = File("/system/framework/services.jar")
-        val servicesSig = if (servicesJar.isFile) "${servicesJar.lastModified()}:${servicesJar.length()}" else "0:0"
-        val cacheKey = sha256Short("$buildFingerprint|$scannerVersion|$servicesSig")
+        val cacheKey = computeCacheKey(buildFingerprint, scannerVersion)
 
         val cached: CachedRawScan? = if (!forceRescan && cacheFile.isFile) {
             runCatching {
@@ -567,6 +565,48 @@ object OverridifyPropEngine {
         } catch (t: Throwable) {
             ProcessResult(-1, "", "${t.javaClass.simpleName}: ${t.message}")
         }
+    }
+
+    internal fun computeCacheKey(
+        buildFingerprint: String,
+        scannerVersion: String,
+        servicesJar: File = File("/system/framework/services.jar"),
+        apexRoot: File = File("/apex"),
+        modulesRoot: File = File(RootPaths.MODULES_ROOT),
+    ): String {
+        val servicesSig = if (servicesJar.isFile) "${servicesJar.lastModified()}:${servicesJar.length()}" else "0:0"
+        val apexInfo = File(apexRoot, "apex-info-list.xml")
+        val apexInfoSig = if (apexInfo.isFile) "${apexInfo.lastModified()}:${apexInfo.length()}" else "0:0"
+        val apexDirs = runCatching {
+            apexRoot.list()?.filter { '@' in it }?.sorted()?.joinToString(",").orEmpty()
+        }.getOrDefault("")
+
+        val trackedModuleSubpaths = listOf(
+            "system/lib64", "system/lib", "system/bin", "system/framework",
+            "vendor/lib64", "vendor/lib", "system_ext/lib64", "product/lib64",
+            "system/vendor/lib64", "system/system_ext/lib64", "system/product/lib64",
+            "post-fs-data.sh", "service.sh",
+        )
+        val modulesSig = runCatching {
+            modulesRoot.listFiles { f -> f.isDirectory }
+                ?.sortedBy { it.name }
+                ?.mapNotNull { modDir ->
+                    if (modDir.name == RootPaths.COMPANION_MODULE_ID) return@mapNotNull null
+                    if (File(modDir, "disable").exists() || File(modDir, "remove").exists()) return@mapNotNull null
+                    val matched = trackedModuleSubpaths.mapNotNull { sub ->
+                        val f = File(modDir, sub)
+                        if (f.exists()) "$sub=${f.lastModified()}" else null
+                    }
+                    if (matched.isEmpty()) return@mapNotNull null
+                    val propFile = File(modDir, "module.prop")
+                    val propSig = if (propFile.isFile) "${propFile.lastModified()}:${propFile.length()}" else "0:0"
+                    "${modDir.name}:$propSig:${matched.joinToString(",")}"
+                }
+                ?.joinToString(";")
+                .orEmpty()
+        }.getOrDefault("")
+
+        return sha256Short("$buildFingerprint|$scannerVersion|$servicesSig|$apexInfoSig|$apexDirs|$modulesSig")
     }
 
     private fun sha256Short(input: String): String {

@@ -2,7 +2,10 @@ package com.nlsound.core.root
 
 import com.nlsound.core.audio.AudioPatchFunctions
 import com.nlsound.core.audio.DeviceHardwareProfile
+import com.nlsound.core.audio.DolbyPropSafetyEvaluator
 import com.nlsound.core.audio.PatchPlanner
+import com.nlsound.core.audio.PropTruthReport
+import com.nlsound.core.audio.PropValueOrigin
 import com.nlsound.core.audio.SynthesizedState
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
@@ -273,6 +276,9 @@ class IntegrityGuardEngine(
         activeConfig: TweakConfig,
         probe: IntegrityProbeSnapshot,
         nowMillis: Long = System.currentTimeMillis(),
+        propTruth: PropTruthReport? = null,
+        dolbyPresentOnDevice: Boolean = false,
+        dolbyEffectAttached: Boolean = true,
     ): IntegrityReport {
         val manifest = loadManifest(backend)
         val ignoredEntries = loadIgnoredEntries(backend)
@@ -522,6 +528,47 @@ class IntegrityGuardEngine(
                     culpritModuleId = culprit?.moduleId.orEmpty(),
                     culpritModuleName = culprit?.name.orEmpty(),
                     isDolby = key.contains("dolby", ignoreCase = true) || key.contains("dax", ignoreCase = true),
+                ).withComputedFingerprint()
+            }
+        }
+
+        // 8b. External conflicting props detected via Overridify Ground-Truth binary scan
+        if (propTruth != null && propTruth.isComplete) {
+            val safetyVerdict = DolbyPropSafetyEvaluator.evaluate(
+                propTruth = propTruth,
+                effectAttached = dolbyEffectAttached,
+                dolbyPresentOnDevice = dolbyPresentOnDevice,
+            )
+            for (finding in safetyVerdict.findings) {
+                if (finding.key in manifest.managedProps) continue
+                val culpritModId = if (finding.valueOrigin == PropValueOrigin.EXTERNAL_MODULE && finding.originDetail.isNotBlank()) {
+                    finding.originDetail
+                } else {
+                    probe.activeModules.firstOrNull { mod ->
+                        mod.moduleId != RootPaths.COMPANION_MODULE_ID &&
+                            mod.overriddenPropKeys[finding.key]?.equals(finding.liveValue, ignoreCase = true) == true
+                    }?.moduleId.orEmpty()
+                }
+                if (culpritModId.isBlank() || culpritModId == RootPaths.COMPANION_MODULE_ID) continue
+                culpritIds += culpritModId
+                val expectedHint = when (finding.key) {
+                    DolbyPropSafetyEvaluator.PROP_MMAP_POLICY,
+                    DolbyPropSafetyEvaluator.PROP_MMAP_EXCLUSIVE_POLICY,
+                    -> "<=2 (AUTO)"
+                    DolbyPropSafetyEvaluator.PROP_IGNORE_EFFECTS -> "false"
+                    DolbyPropSafetyEvaluator.PROP_OPLUS_EFFECT_TYPE -> "dolby"
+                    DolbyPropSafetyEvaluator.PROP_VENDOR_DAX_VERSION -> "!=none"
+                    else -> "safe"
+                }
+                rawIssues += IntegrityIssue(
+                    kind = IntegrityIssueKind.EXTERNAL_CONFLICTING_PROP,
+                    pathOrKey = finding.key,
+                    expectedValue = expectedHint,
+                    actualValue = finding.liveValue,
+                    culpritModuleId = culpritModId,
+                    culpritModuleName = moduleById[culpritModId]?.name.orEmpty(),
+                    sourceType = "OVERRIDIFY_PROP_TRUTH",
+                    isDolby = true,
                 ).withComputedFingerprint()
             }
         }

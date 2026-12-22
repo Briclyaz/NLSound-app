@@ -219,4 +219,160 @@ class SystemPropCatalogAndTruthTest {
         )
         assertEquals(TweakComplianceState.ALREADY_DONE, audit.getValue(TweakCheckId.SAFE_VOLUME_AAC_DRC).state)
     }
+
+    @Test
+    fun `auditSpatializer uses propTruth instead of dead liveProps`() {
+        val deadTruth = PropTruthReport(isComplete = true, entries = emptyMap())
+        val deadAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = deadTruth),
+                liveProps = mapOf("ro.audio.spatializer_enabled" to "true"),
+            ),
+        )
+        assertEquals(TweakComplianceState.UNAVAILABLE, deadAudit.getValue(TweakCheckId.DISABLE_SPATIALIZER).state)
+
+        val defaultTrueTruth = PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.audio.spatializer_enabled" to PropTruthEntry(
+                    key = "ro.audio.spatializer_enabled",
+                    isAlive = true,
+                    primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "true",
+                ),
+            ),
+        )
+        val recAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = defaultTrueTruth),
+                liveProps = emptyMap(),
+            ),
+        )
+        assertEquals(TweakComplianceState.RECOMMENDED, recAudit.getValue(TweakCheckId.DISABLE_SPATIALIZER).state)
+
+        val defaultFalseTruth = PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.audio.spatializer_enabled" to PropTruthEntry(
+                    key = "ro.audio.spatializer_enabled",
+                    isAlive = true,
+                    primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "false",
+                ),
+            ),
+        )
+        val doneAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = defaultFalseTruth),
+                liveProps = emptyMap(),
+            ),
+        )
+        assertEquals(TweakComplianceState.ALREADY_DONE, doneAudit.getValue(TweakCheckId.DISABLE_SPATIALIZER).state)
+    }
+
+    @Test
+    fun `auditOemEffects uses propTruth for compiled defaults and ignores dead props`() {
+        val deadTruth = PropTruthReport(isComplete = true, entries = emptyMap())
+        val deadAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = deadTruth),
+                liveProps = mapOf("ro.vendor.audio.sfx.dirac" to "true"),
+            ),
+        )
+        assertEquals(TweakComplianceState.UNAVAILABLE, deadAudit.getValue(TweakCheckId.DISABLE_OEM_EFFECTS).state)
+
+        val aliveTruth = PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.vendor.audio.sfx.dirac" to PropTruthEntry(
+                    key = "ro.vendor.audio.sfx.dirac",
+                    isAlive = true,
+                    primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "true",
+                ),
+            ),
+        )
+        val recAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = aliveTruth),
+                liveProps = emptyMap(),
+            ),
+        )
+        assertEquals(TweakComplianceState.RECOMMENDED, recAudit.getValue(TweakCheckId.DISABLE_OEM_EFFECTS).state)
+    }
+
+    @Test
+    fun `auditDisableAllEffects includes alive DISABLE_ALL_EFFECTS props`() {
+        val cleanXml = listOf("<audio_effects_conf><effects/></audio_effects_conf>")
+        val unsatTruth = PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.vendor.audio.dolby.dax.support" to PropTruthEntry(
+                    key = "ro.vendor.audio.dolby.dax.support",
+                    isAlive = true,
+                    primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "true",
+                ),
+            ),
+        )
+        val partial = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = unsatTruth),
+                audioEffectsXmlSamples = cleanXml,
+            ),
+        )
+        assertEquals(TweakComplianceState.PARTIAL, partial.getValue(TweakCheckId.DISABLE_ALL_EFFECTS).state)
+
+        val satTruth = PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.vendor.audio.dolby.dax.support" to PropTruthEntry(
+                    key = "ro.vendor.audio.dolby.dax.support",
+                    isAlive = true,
+                    primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "false",
+                ),
+            ),
+        )
+        val done = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(propTruth = satTruth),
+                audioEffectsXmlSamples = cleanXml,
+            ),
+        )
+        assertEquals(TweakComplianceState.ALREADY_DONE, done.getValue(TweakCheckId.DISABLE_ALL_EFFECTS).state)
+    }
+
+    @Test
+    fun `auditDrcAndLimiters gates MTK besloudness prop on propTruth`() {
+        val mtkHwNoProp = DeviceHardwareProfile(
+            socPlatform = "mt6989",
+            isMtk = true,
+            propTruth = PropTruthReport(isComplete = true, entries = emptyMap()),
+        )
+        val dead = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = mtkHwNoProp),
+        )
+        assertEquals(TweakComplianceState.UNAVAILABLE, dead.getValue(TweakCheckId.DRC_LIMITERS).state)
+
+        val mtkHwAliveZero = DeviceHardwareProfile(
+            socPlatform = "mt6989",
+            isMtk = true,
+            propTruth = PropTruthReport(
+                isComplete = true,
+                entries = mapOf(
+                    "persist.vendor.audiohal.besloudness_state" to PropTruthEntry(
+                        key = "persist.vendor.audiohal.besloudness_state",
+                        isAlive = true,
+                        primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                        compiledDefault = "0",
+                    ),
+                ),
+            ),
+        )
+        val done = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = mtkHwAliveZero),
+        )
+        assertEquals(TweakComplianceState.ALREADY_DONE, done.getValue(TweakCheckId.DRC_LIMITERS).state)
+    }
 }

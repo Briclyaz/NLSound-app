@@ -71,38 +71,87 @@ class OverlaySynthesizer {
         // Hardware mixer volume (RX)
         config.mediaVolumeGain?.let { level ->
             for (f in inv.mixerPaths) {
-                editText(f) { AudioPatchFunctions.patchMixerMediaVolume(it, level) }
+                editText(f) { AudioPatchFunctions.patchMixerMediaVolume(it, level, hw.capabilities.rxVolumeControlNames) }
             }
         }
 
         // Mic sensitivity (DEC)
         config.micSensitivityGain?.let { level ->
             for (f in inv.mixerPaths) {
-                editText(f) { AudioPatchFunctions.patchMixerMicVolume(it, level) }
+                editText(f) { AudioPatchFunctions.patchMixerMicVolume(it, level, hw.capabilities.micVolumeControlNames) }
             }
         }
 
-        // Bit depth
-        if (config.bitDepth != BitDepthOption.STOCK) {
-            val bitWidth = config.bitDepth.bitWidth!!
+        // Bit depth (per-route ground-truth aware)
+        val pcmTruth = hw.capabilities.pcmTruth
+        val wiredBit = config.resolvedBitDepthFor(PcmOutputRoute.WIRED, pcmTruth)
+        val speakerBit = config.resolvedBitDepthFor(PcmOutputRoute.SPEAKER, pcmTruth)
+        val usbBit = config.resolvedBitDepthFor(PcmOutputRoute.USB, pcmTruth)
+        val hasAnyBitChange = wiredBit != BitDepthOption.STOCK ||
+            speakerBit != BitDepthOption.STOCK ||
+            usbBit != BitDepthOption.STOCK
+
+        val wiredRate = config.resolvedSampleRateFor(PcmOutputRoute.WIRED, pcmTruth)
+        val speakerRate = config.resolvedSampleRateFor(PcmOutputRoute.SPEAKER, pcmTruth)
+        val usbRate = config.resolvedSampleRateFor(PcmOutputRoute.USB, pcmTruth)
+        val hasAnyRateChange = wiredRate != SampleRateOption.STOCK ||
+            speakerRate != SampleRateOption.STOCK ||
+            usbRate != SampleRateOption.STOCK
+
+        if (hasAnyBitChange) {
+            val primaryBit = listOf(wiredBit, usbBit, speakerBit).firstOrNull { it != BitDepthOption.STOCK }!!
+            val bitWidth = primaryBit.bitWidth!!
+            val wiredMaxHz = pcmTruth.route(PcmOutputRoute.WIRED)?.maxSampleRate?.hz ?: 192000
+            val speakerMaxHz = pcmTruth.route(PcmOutputRoute.SPEAKER)?.maxSampleRate?.hz ?: 48000
+            val usbMaxHz = pcmTruth.route(PcmOutputRoute.USB)?.maxSampleRate?.hz ?: 192000
             for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoBitDepth(it, bitWidth) }
-            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerBitDepth(it, config.bitDepth) }
-            for (f in inv.audioPolicies) editText(f) { AudioPatchFunctions.patchAudioPolicyBitDepth(it, config.bitDepth, hw) }
+            for (f in inv.resourceManagers) editText(f) {
+                AudioPatchFunctions.patchResourceManagerBitDepth(it, wiredBit = wiredBit, speakerBit = speakerBit, usbBit = usbBit)
+            }
+            for (f in inv.audioPolicies) editText(f) {
+                AudioPatchFunctions.patchAudioPolicyBitDepth(
+                    xml = it,
+                    wiredBit = wiredBit,
+                    speakerBit = speakerBit,
+                    usbBit = usbBit,
+                    wiredMaxHz = wiredMaxHz,
+                    speakerMaxHz = speakerMaxHz,
+                    usbMaxHz = usbMaxHz,
+                    hw = hw,
+                )
+            }
             for (f in inv.backendConfs) editText(f) { AudioPatchFunctions.patchBackendConfBitDepth(it, bitWidth) }
             for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsBitDepth(it, bitWidth) }
             for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
-                editText(f) { AudioPatchFunctions.patchIoPolicyBitDepth(it, config.bitDepth) }
+                editText(f) { AudioPatchFunctions.patchIoPolicyBitDepth(it, primaryBit) }
             }
         }
 
-        // Sample rate
-        config.sampleRate.hz?.let { hz ->
-            for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoSampleRate(it, hz) }
-            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerSampleRate(it, hz) }
-            for (f in inv.audioPolicies) editText(f) { AudioPatchFunctions.patchAudioPolicySampleRate(it, hz) }
-            for (f in inv.backendConfs) editText(f) { AudioPatchFunctions.patchBackendConfSampleRate(it, hz) }
-            for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
-                editText(f) { AudioPatchFunctions.patchIoPolicySampleRate(it, hz) }
+        // Sample rate (per-route ground-truth aware)
+        if (hasAnyRateChange) {
+            val wiredHz = wiredRate.hz
+            val speakerHz = speakerRate.hz
+            val usbHz = usbRate.hz
+            val mixerHz = listOfNotNull(wiredHz, usbHz, speakerHz).maxOrNull()
+            val primaryHz = mixerHz ?: wiredHz ?: usbHz ?: speakerHz
+            if (primaryHz != null) {
+                for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoSampleRate(it, primaryHz) }
+                for (f in inv.backendConfs) editText(f) { AudioPatchFunctions.patchBackendConfSampleRate(it, primaryHz) }
+                for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
+                    editText(f) { AudioPatchFunctions.patchIoPolicySampleRate(it, primaryHz) }
+                }
+            }
+            for (f in inv.resourceManagers) editText(f) {
+                AudioPatchFunctions.patchResourceManagerSampleRate(it, wiredHz = wiredHz, speakerHz = speakerHz, usbHz = usbHz)
+            }
+            for (f in inv.audioPolicies) editText(f) {
+                AudioPatchFunctions.patchAudioPolicySampleRate(
+                    xml = it,
+                    wiredHz = wiredHz,
+                    speakerHz = speakerHz,
+                    usbHz = usbHz,
+                    mixerHz = mixerHz,
+                )
             }
         }
 
@@ -114,15 +163,16 @@ class OverlaySynthesizer {
         }
 
         // 2. Separate Toggle: PAL / SmartPA Battery & Thermal Power Throttling
+        val halTruth = hw.capabilities.halTruth
         if (config.disablePalPowerThrottling) {
-            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerPowerThrottling(it) }
+            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerPowerThrottling(it, halTruth) }
         }
 
         // 3. Separate Toggle: HAL Hi-Fi, Native 44.1 kHz, Hardware Offload & Kernel Audio Sysfs
         val sysfsWrites = LinkedHashMap<String, String>()
         if (config.enableHalHifiAndOffload) {
-            for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoHifi(it, config) }
-            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerHifiAndOffload(it, config) }
+            for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoHifi(it, config, halTruth) }
+            for (f in inv.resourceManagers) editText(f) { AudioPatchFunctions.patchResourceManagerHifiAndOffload(it, config, halTruth) }
             for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsHifi(it, hw) }
             // Never overlay media_codecs_*audio.xml or microphone_characteristics*.xml:
             // modifying MediaCodec limits or microphone array metadata breaks stock Camera / MediaRecorder.
@@ -135,8 +185,10 @@ class OverlaySynthesizer {
 
         // Vendor Hi-Fi features
         if (config.unlockVendorFeatures) {
-            for (f in inv.deviceFeatures) editText(f) { AudioPatchFunctions.patchVendorDeviceFeatures(it) }
-            for (f in inv.deviceFeaturesNew) editText(f) { AudioPatchFunctions.patchProAudioFeature(it) }
+            for (f in inv.deviceFeatures) editText(f) { AudioPatchFunctions.patchVendorDeviceFeatures(it, hw) }
+            if (halTruth.hasFeatureAudioPro != true) {
+                for (f in inv.deviceFeaturesNew) editText(f) { AudioPatchFunctions.patchProAudioFeature(it) }
+            }
         }
 
         // Strictly Headphone HPF 4Hz (RX* HPF cut off)
@@ -150,7 +202,7 @@ class OverlaySynthesizer {
         }
 
         // Direct PCM routing
-        if (config.directPcmRouting) {
+        if (config.directPcmRouting && halTruth.readsIoPolicyConf) {
             for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
                 editText(f) { AudioPatchFunctions.patchIoPolicyDirectPcm(it) }
             }
@@ -173,11 +225,13 @@ class OverlaySynthesizer {
             }
         }
 
-        // Dynamic ALSA tinymix rules + sync into mixer_paths
+        // Dynamic ALSA tinymix rules + sync primary card rules into mixer_paths
         val tinymixRules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(config, hw)
-        if (tinymixRules.isNotEmpty()) {
+        val primaryCardId = hw.activeAlsaCardId.toIntOrNull() ?: 0
+        val primaryMixerRules = tinymixRules.filter { it.cardId == primaryCardId }
+        if (primaryMixerRules.isNotEmpty()) {
             for (f in inv.mixerPaths) {
-                editText(f) { AudioPatchFunctions.applyTinymixToMixerPaths(it, tinymixRules) }
+                editText(f) { AudioPatchFunctions.applyTinymixToMixerPaths(it, primaryMixerRules) }
             }
         }
 

@@ -40,6 +40,33 @@ class SupportPackBuilder(
         try {
             val files = linkedMapOf<String, String>()
             files["hardware_profile.json"] = json.encodeToString(DeviceHardwareProfile.serializer(), hw)
+            val cg = hw.capabilities.configGraph
+            files["config_graph.txt"] = buildString {
+                appendLine("AudioPolicy Root: ${cg.audioPolicyRoot.ifBlank { "-" }}")
+                appendLine("Sound Card: ${cg.soundCardName.ifBlank { "-" }}")
+                appendLine(
+                    "ALSA Controls: kernelIoctl=${cg.kernelControlProbed} " +
+                        "total=${cg.totalAlsaControls} writable=${cg.writableAlsaControls} skippedRo=${cg.readOnlyOrLockedSkipped}",
+                )
+                cg.domains.forEach { d ->
+                    appendLine()
+                    appendLine("[${d.domain}] proof=${d.proofSource} (${d.proofDetail})")
+                    d.activePaths.forEach { appendLine("  ACTIVE:  $it") }
+                    d.skippedPaths.forEach { appendLine("  SKIPPED: $it") }
+                }
+                val vt = hw.capabilities.volumeTruth
+                appendLine()
+                appendLine("[VOLUME_TRUTH]")
+                appendLine("  RX: ${vt.rxScale.controlName} [${vt.rxScale.minRaw}..${vt.rxScale.maxRaw}] stock=${vt.rxScale.stockRaw} stepDb=${vt.rxScale.stepDb ?: "-"} zeroDb=${vt.rxScale.zeroDbRaw ?: "-"} proof=${vt.rxScale.proofSource}")
+                appendLine("  MIC: ${vt.micScale.controlName} [${vt.micScale.minRaw}..${vt.micScale.maxRaw}] stock=${vt.micScale.stockRaw} stepDb=${vt.micScale.stepDb ?: "-"} zeroDb=${vt.micScale.zeroDbRaw ?: "-"} proof=${vt.micScale.proofSource}")
+                appendLine("  STREAM_MUSIC max=${vt.liveStreamMusicMaxSteps ?: "-"} classicStock=${hw.capabilities.stockVolumeSteps} romCap=${vt.romMaxStepsCap ?: "-"} (${vt.romMaxStepsProof.ifBlank { "none" }}) subStepFactor=${vt.detectedSubStepFactor} stepless=${vt.steplessVolumeActive} propAlive=${vt.mediaVolStepsPropAlive ?: "-"} status=${vt.stepsStatus} (${vt.stepsReason})")
+                val ht = hw.capabilities.halTruth
+                appendLine()
+                appendLine("[HAL_BINARY_TRUTH]")
+                appendLine("  complete=${ht.isComplete} arch=${ht.architecture} libs=${ht.scannedLibraries.size} (${ht.scannedLibraries.joinToString(", ")})")
+                appendLine("  float=${ht.halSupportsPlaybackFloat ?: "-"} palOdmEtc=${ht.palReadsOdmEtc ?: "-"} ioPolicy=${ht.readsIoPolicyConf} audioConfigs=${ht.readsAudioConfigsXml} audioPro=${ht.hasFeatureAudioPro ?: "-"} dolby=${ht.hasDolbyStack ?: "-"}")
+                appendLine("  aliveKeys(${ht.aliveKeys.size}): ${ht.aliveKeys.sorted().joinToString(", ")}")
+            }
 
             if (dolbyEnv != null) {
                 files["dolby_environment.txt"] = buildString {
