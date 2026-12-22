@@ -190,7 +190,7 @@ class Module3VolumeTruthTest {
             steplessVolumeActive = true,
             detectedSubStepFactor = 10,
             romMaxStepsCap = 30,
-            romMaxStepsProof = "oplus-services.jar: <= 30",
+            romMaxStepsProof = "vendor-services.jar: <= 30",
         )
         assertEquals(16, capsClassic.stockVolumeSteps)
         assertEquals(30, capsClassic.volumeTruth.effectiveMaxVolumeSteps)
@@ -374,13 +374,58 @@ class Module3VolumeTruthTest {
         assertEquals(30, DexVolumeStepsCapProbe.detectMaxStepsCap(buildMinimalDex(30)))
         assertNull(DexVolumeStepsCapProbe.detectMaxStepsCap(buildMinimalDex(null)))
 
-        val oplusJar = java.io.File("/system/framework/oplus-services.jar")
-        if (oplusJar.isFile && oplusJar.canRead()) {
-            assertEquals(30, DexVolumeStepsCapProbe.detectMaxStepsCapFromJarBytes(oplusJar.readBytes()))
+        // Synthetic VDEX container embedding DEX bytecode (with valid file_size @ offset 32)
+        val dex30 = buildMinimalDex(30).also { buf ->
+            val sz = buf.size
+            buf[32] = (sz and 0xFF).toByte()
+            buf[33] = ((sz ushr 8) and 0xFF).toByte()
+            buf[34] = ((sz ushr 16) and 0xFF).toByte()
+            buf[35] = ((sz ushr 24) and 0xFF).toByte()
         }
-        val aospJar = java.io.File("/system/framework/services.jar")
-        if (aospJar.isFile && aospJar.canRead()) {
-            assertNull(DexVolumeStepsCapProbe.detectMaxStepsCapFromJarBytes(aospJar.readBytes()))
+        val vdexHeader = "vdex027\u0000".toByteArray(Charsets.US_ASCII) + ByteArray(32)
+        assertEquals(30, DexVolumeStepsCapProbe.detectMaxStepsCapFromVdexBytes(vdexHeader + dex30))
+        assertNull(DexVolumeStepsCapProbe.detectMaxStepsCapFromVdexBytes("vdex027\u0000".toByteArray(Charsets.US_ASCII) + ByteArray(128)))
+
+        // Zero-hardcode SYSTEMSERVERCLASSPATH parsing
+        val parsedCp = DexVolumeStepsCapProbe.parseSystemServerClasspath(
+            listOf(
+                "/system/framework/services.jar",
+                "/system_ext/framework/vendor-ext-svc.jar",
+                "/my_product/framework/oem-audio.jar",
+                "/apex/com.android.media/javalib/service-media-s.jar",
+                "/apex/com.android.art/javalib/service-art.jar",
+                "/apex/com.android.adservices/javalib/service-adservices.jar",
+            ).joinToString(":"),
+        )
+        assertEquals(
+            listOf(
+                "/system/framework/services.jar",
+                "/system_ext/framework/vendor-ext-svc.jar",
+                "/my_product/framework/oem-audio.jar",
+                "/apex/com.android.media/javalib/service-media-s.jar",
+            ),
+            parsedCp,
+        )
+
+        val vdexCandidates = DexVolumeStepsCapProbe.companionVdexPathsForJar("/system/framework/services.jar")
+        assertTrue("/system/framework/oat/arm64/services.vdex" in vdexCandidates)
+        val apexVdexCandidates = DexVolumeStepsCapProbe.companionVdexPathsForJar("/apex/com.android.media/javalib/service-media-s.jar")
+        assertTrue("/system/framework/oat/arm64/apex@com.android.media@javalib@service-media-s.jar@classes.vdex" in apexVdexCandidates)
+
+        // Zero-hardcode live device smoke test via SYSTEMSERVERCLASSPATH
+        val liveJars = DexVolumeStepsCapProbe.parseSystemServerClasspath(System.getenv("SYSTEMSERVERCLASSPATH"))
+        var liveBestCap: Int? = null
+        for (jarPath in liveJars) {
+            val jarFile = java.io.File(jarPath)
+            if (jarFile.isFile && jarFile.canRead()) {
+                val c = DexVolumeStepsCapProbe.detectMaxStepsCapFromJarBytes(jarFile.readBytes())
+                if (c != null && (liveBestCap == null || c < liveBestCap)) {
+                    liveBestCap = c
+                }
+            }
+        }
+        if (liveBestCap != null) {
+            assertTrue("Detected cap $liveBestCap out of expected range", liveBestCap in 20..100)
         }
     }
 }

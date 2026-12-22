@@ -5,10 +5,15 @@ import java.util.zip.ZipInputStream
 
 /**
  * Pure Kotlin DEX bytecode probe that inspects `ro.config.media_vol_steps` usage in Android
- * framework JARs (e.g. `oplus-services.jar`, `miui-services.jar`, `services.jar`) to detect
+ * framework JARs and companion `.vdex` files discovered from `SYSTEMSERVERCLASSPATH` to detect
  * any hard-coded upper bound enforced by the ROM on `SystemProperties.getInt("ro.config.media_vol_steps", -1)`.
  */
 object DexVolumeStepsCapProbe {
+
+    data class JarProbeResult(
+        val cap: Int?,
+        val hadDexEntries: Boolean,
+    )
 
     private val TARGET_PROP = "ro.config.media_vol_steps".toByteArray(Charsets.US_ASCII)
     private val SYS_PROPS_TYPE = "Landroid/os/SystemProperties;".toByteArray(Charsets.US_ASCII)
@@ -18,15 +23,62 @@ object DexVolumeStepsCapProbe {
     private const val MAX_VALID_CAP = 100
 
     /**
-     * Scans all `.dex` entries inside a JAR/APK byte array and returns the smallest valid
-     * upper bound found for `ro.config.media_vol_steps`, or `null` if no upper cap is enforced.
+     * Parses `SYSTEMSERVERCLASSPATH` into candidate `.jar`/`.apk` paths without any vendor names.
+     * Excludes unrelated AOSP mainline APEX JARs while keeping `/apex/com.android.media*`,
+     * vendor APEX modules, and all partition framework JARs (`/system`, `/system_ext`, `/product`, etc.).
      */
-    fun detectMaxStepsCapFromJarBytes(jarBytes: ByteArray): Int? {
+    fun parseSystemServerClasspath(classpath: String?): List<String> {
+        if (classpath.isNullOrBlank()) return emptyList()
+        val out = LinkedHashSet<String>()
+        for (raw in classpath.split(':')) {
+            val entry = raw.trim()
+            if (!entry.startsWith("/")) continue
+            val low = entry.lowercase()
+            if (!low.endsWith(".jar") && !low.endsWith(".apk")) continue
+            if (low.startsWith("/apex/com.android.") && !low.startsWith("/apex/com.android.media")) {
+                continue
+            }
+            out += entry
+        }
+        return out.toList()
+    }
+
+    /**
+     * Returns candidate companion `.vdex` paths for a dexpreopt-stripped framework JAR.
+     */
+    fun companionVdexPathsForJar(jarPath: String): List<String> {
+        if (!jarPath.startsWith("/")) return emptyList()
+        val abis = listOf("arm64", "arm", "x86_64", "x86")
+        val lastSlash = jarPath.lastIndexOf('/')
+        if (lastSlash <= 0 || lastSlash >= jarPath.lastIndex) return emptyList()
+        val dir = jarPath.substring(0, lastSlash)
+        val fileName = jarPath.substring(lastSlash + 1)
+        val stem = fileName.substringBeforeLast('.', fileName)
+        val out = LinkedHashSet<String>()
+        for (abi in abis) {
+            out += "$dir/oat/$abi/$stem.vdex"
+        }
+        if (jarPath.startsWith("/apex/")) {
+            val encoded = jarPath.removePrefix("/").replace('/', '@')
+            for (abi in abis) {
+                out += "/system/framework/oat/$abi/$encoded@classes.vdex"
+            }
+        }
+        return out.toList()
+    }
+
+    /**
+     * Scans all `.dex` entries inside a JAR/APK byte array and reports whether any `.dex`
+     * entries were present alongside the smallest valid upper bound found.
+     */
+    fun probeJarBytes(jarBytes: ByteArray): JarProbeResult {
         var bestCap: Int? = null
+        var hadDex = false
         ZipInputStream(ByteArrayInputStream(jarBytes)).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
                 if (!entry.isDirectory && entry.name.endsWith(".dex", ignoreCase = true)) {
+                    hadDex = true
                     val dexBytes = zis.readBytes()
                     val cap = detectMaxStepsCap(dexBytes)
                     if (cap != null && (bestCap == null || cap < bestCap)) {
@@ -35,6 +87,42 @@ object DexVolumeStepsCapProbe {
                 }
                 zis.closeEntry()
             }
+        }
+        return JarProbeResult(cap = bestCap, hadDexEntries = hadDex)
+    }
+
+    /**
+     * Scans all `.dex` entries inside a JAR/APK byte array and returns the smallest valid
+     * upper bound found for `ro.config.media_vol_steps`, or `null` if no upper cap is enforced.
+     */
+    fun detectMaxStepsCapFromJarBytes(jarBytes: ByteArray): Int? = probeJarBytes(jarBytes).cap
+
+    /**
+     * Scans embedded DEX sections inside a `.vdex` container byte array.
+     */
+    fun detectMaxStepsCapFromVdexBytes(vdexBytes: ByteArray): Int? {
+        if (vdexBytes.size < 112 || indexOfBytes(vdexBytes, TARGET_PROP) < 0) return null
+        var bestCap: Int? = null
+        var pos = 0
+        while (pos + 112 <= vdexBytes.size) {
+            val idx = indexOfDexMagic(vdexBytes, pos)
+            if (idx < 0 || idx + 112 > vdexBytes.size) break
+            val v1 = vdexBytes[idx + 5].toInt() and 0xFF
+            val v2 = vdexBytes[idx + 6].toInt() and 0xFF
+            val nul = vdexBytes[idx + 7].toInt() and 0xFF
+            if (v1 in 0x30..0x39 && v2 in 0x30..0x39 && nul == 0) {
+                val fileSize = readU32(vdexBytes, idx + 32).toLong() and 0xFFFFFFFFL
+                if (fileSize in 112L..(vdexBytes.size - idx).toLong()) {
+                    val slice = vdexBytes.copyOfRange(idx, idx + fileSize.toInt())
+                    val cap = detectMaxStepsCap(slice)
+                    if (cap != null && (bestCap == null || cap < bestCap)) {
+                        bestCap = cap
+                    }
+                    pos = idx + fileSize.toInt()
+                    continue
+                }
+            }
+            pos = idx + 4
         }
         return bestCap
     }
@@ -359,6 +447,23 @@ object DexVolumeStepsCapProbe {
                 var j = 1
                 while (j < needle.size && haystack[i + j] == needle[j]) j++
                 if (j == needle.size) return i
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun indexOfDexMagic(buf: ByteArray, start: Int): Int {
+        val limit = buf.size - 8
+        var i = start
+        while (i <= limit) {
+            if (buf[i] == 0x64.toByte() &&
+                buf[i + 1] == 0x65.toByte() &&
+                buf[i + 2] == 0x78.toByte() &&
+                buf[i + 3] == 0x0A.toByte() &&
+                buf[i + 4] == 0x30.toByte()
+            ) {
+                return i
             }
             i++
         }

@@ -670,48 +670,126 @@ class RealRootBackend(
 
     private suspend fun probeRomVolumeStepsCap(propTruth: com.nlsound.core.audio.PropTruthReport?): Pair<Int?, String> =
         withContext(Dispatchers.IO) {
+            val probe = com.nlsound.core.audio.DexVolumeStepsCapProbe
+            val maxProbeFileBytes = 64L * 1024L * 1024L
             val candidates = LinkedHashSet<String>()
+
+            // Layer 1: Overridify binary hits for ro.config.media_vol_steps
             propTruth?.lookup("ro.config.media_vol_steps")?.hits?.forEach { hit ->
                 val p = hit.binaryPath
-                if (p.endsWith(".jar", ignoreCase = true) || p.endsWith(".apk", ignoreCase = true)) {
+                val low = p.lowercase()
+                if (low.endsWith(".jar") || low.endsWith(".apk") || low.endsWith(".vdex") || low.endsWith(".dex")) {
                     candidates += p
                 }
             }
-            candidates += "/system/framework/oplus-services.jar"
-            candidates += "/system_ext/framework/oplus-services.jar"
-            candidates += "/system_ext/framework/miui-services.jar"
-            candidates += "/system/framework/miui-services.jar"
-            candidates += "/system/framework/services.jar"
+
+            // Layer 2: SYSTEMSERVERCLASSPATH (zero vendor names)
+            var envClasspath = runCatching { System.getenv("SYSTEMSERVERCLASSPATH").orEmpty() }.getOrDefault("")
+            if (envClasspath.isBlank()) {
+                envClasspath = exec(
+                    "PID=\$(pidof system_server 2>/dev/null | awk '{print \$1}'); " +
+                        "[ -n \"\$PID\" ] && tr '\\0' '\\n' < /proc/\$PID/environ 2>/dev/null | " +
+                        "grep -E '^SYSTEMSERVERCLASSPATH=' | head -n 1 | cut -d= -f2-",
+                ).stdout.firstOrNull().orEmpty()
+            }
+            val classpathJars = probe.parseSystemServerClasspath(envClasspath)
+            candidates.addAll(classpathJars)
+
+            // Layer 3: Fallback glob only if SYSTEMSERVERCLASSPATH yielded nothing
+            if (classpathJars.isEmpty()) {
+                val frameworkDirs = listOf(
+                    "/system/framework",
+                    "/system_ext/framework",
+                    "/product/framework",
+                    "/odm/framework",
+                )
+                for (dirPath in frameworkDirs) {
+                    val dir = java.io.File(dirPath)
+                    val entries = if (dir.isDirectory && dir.canRead()) {
+                        dir.listFiles()?.map { it.name }.orEmpty()
+                    } else {
+                        exec("ls -1 '$dirPath' 2>/dev/null").stdout.map { it.trim() }
+                    }
+                    for (name in entries) {
+                        val low = name.lowercase()
+                        if (low.endsWith(".jar") && low.contains("service")) {
+                            candidates += "$dirPath/$name"
+                        }
+                    }
+                }
+            }
+
+            suspend fun readBoundedBytes(path: String): ByteArray? {
+                val file = java.io.File(path)
+                if (file.isFile && file.canRead()) {
+                    if (file.length() > maxProbeFileBytes) return null
+                    return runCatching { file.readBytes() }.getOrNull()
+                }
+                return readBytes(path)?.takeIf { it.size <= maxProbeFileBytes }
+            }
 
             var bestCap: Int? = null
             var bestProof = ""
             for (path in candidates) {
-                val cap = runCatching {
-                    val file = java.io.File(path)
-                    if (file.isFile && file.canRead()) {
-                        var fileBest: Int? = null
-                        java.util.zip.ZipFile(file).use { zip ->
-                            val entries = zip.entries()
-                            while (entries.hasMoreElements()) {
-                                val entry = entries.nextElement()
-                                if (!entry.isDirectory && entry.name.endsWith(".dex", ignoreCase = true)) {
-                                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                                    val c = com.nlsound.core.audio.DexVolumeStepsCapProbe.detectMaxStepsCap(bytes)
-                                    if (c != null && (fileBest == null || c < fileBest)) {
-                                        fileBest = c
+                val low = path.lowercase()
+                val (cap, proofName) = runCatching {
+                    when {
+                        low.endsWith(".dex") -> {
+                            val bytes = readBoundedBytes(path) ?: return@runCatching null to ""
+                            probe.detectMaxStepsCap(bytes) to java.io.File(path).name
+                        }
+                        low.endsWith(".vdex") -> {
+                            val bytes = readBoundedBytes(path) ?: return@runCatching null to ""
+                            probe.detectMaxStepsCapFromVdexBytes(bytes) to java.io.File(path).name
+                        }
+                        else -> {
+                            val file = java.io.File(path)
+                            var fileBest: Int? = null
+                            var hadDex = false
+                            if (file.isFile && file.canRead()) {
+                                java.util.zip.ZipFile(file).use { zip ->
+                                    val entries = zip.entries()
+                                    while (entries.hasMoreElements()) {
+                                        val entry = entries.nextElement()
+                                        if (!entry.isDirectory && entry.name.endsWith(".dex", ignoreCase = true)) {
+                                            hadDex = true
+                                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                                            val c = probe.detectMaxStepsCap(bytes)
+                                            if (c != null && (fileBest == null || c < fileBest)) {
+                                                fileBest = c
+                                            }
+                                        }
                                     }
                                 }
+                            } else {
+                                val raw = readBytes(path)?.takeIf { it.size <= maxProbeFileBytes }
+                                    ?: return@runCatching null to ""
+                                val res = probe.probeJarBytes(raw)
+                                fileBest = res.cap
+                                hadDex = res.hadDexEntries
+                            }
+                            if (fileBest != null || hadDex) {
+                                fileBest to java.io.File(path).name
+                            } else {
+                                var vdexBest: Int? = null
+                                var vdexName = ""
+                                for (vdexPath in probe.companionVdexPathsForJar(path)) {
+                                    val vdexBytes = readBoundedBytes(vdexPath) ?: continue
+                                    val c = probe.detectMaxStepsCapFromVdexBytes(vdexBytes)
+                                    if (c != null) {
+                                        vdexBest = c
+                                        vdexName = java.io.File(vdexPath).name
+                                        break
+                                    }
+                                }
+                                vdexBest to vdexName
                             }
                         }
-                        fileBest
-                    } else {
-                        val raw = readBytes(path) ?: return@runCatching null
-                        com.nlsound.core.audio.DexVolumeStepsCapProbe.detectMaxStepsCapFromJarBytes(raw)
                     }
-                }.getOrNull()
+                }.getOrDefault(null to "")
                 if (cap != null && (bestCap == null || cap < bestCap)) {
                     bestCap = cap
-                    bestProof = "${java.io.File(path).name}: <= $cap"
+                    bestProof = "$proofName: <= $cap"
                 }
             }
             bestCap to bestProof
