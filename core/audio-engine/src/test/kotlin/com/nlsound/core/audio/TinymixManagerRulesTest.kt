@@ -71,4 +71,21 @@ class TinymixManagerRulesTest {
         val rules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(cfg, hw)
         assertEquals(listOf(TinymixRule("RX_HPH_PWR_MODE", "ULP", cardId = 0)), rules)
     }
+
+    @Test
+    fun `parseKernelCtlTsv and verify preserve hex BYTE values`() {
+        val controls = TinymixParser.parseKernelCtlTsv(
+            listOf("153\tBYTE\t4\t0x3\tIIR0 Band1\t00 0a ff 1b\t\t\t\t"),
+        )
+        assertEquals(1, controls.size)
+        assertEquals(AlsaControlType.BYTE, controls[0].type)
+        assertEquals("00 0a ff 1b", controls[0].currentValue)
+
+        val report = TinymixParser.compareControls(
+            cardId = "0",
+            controls = controls,
+            expectedRules = listOf(TinymixRule("IIR0 Band1", "0x00, 0x0A, 0xFF, 0x1B", cardId = 0)),
+        )
+        assertEquals(TinymixCheckStatus.OK, report.rows.single().status)
+    }
 }

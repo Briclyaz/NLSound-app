@@ -312,20 +312,25 @@ static int probe_controls(int card) {
             }
         }
 
-        char val_buf[512];
+        char val_buf[1600];
         val_buf[0] = '\0';
         int can_read = (info.access & SNDRV_CTL_ELEM_ACCESS_READ) != 0;
         if (can_read &&
             (info.type == SNDRV_CTL_ELEM_TYPE_BOOLEAN ||
              info.type == SNDRV_CTL_ELEM_TYPE_INTEGER ||
              info.type == SNDRV_CTL_ELEM_TYPE_INTEGER64 ||
-             info.type == SNDRV_CTL_ELEM_TYPE_ENUMERATED)) {
+             info.type == SNDRV_CTL_ELEM_TYPE_ENUMERATED ||
+             info.type == SNDRV_CTL_ELEM_TYPE_BYTES)) {
             struct snd_ctl_elem_value val;
             memset(&val, 0, sizeof(val));
             val.id = pids[i];
             if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_READ, &val) == 0) {
                 unsigned int nvals = info.count;
-                if (nvals > 16) nvals = 16;
+                if (info.type == SNDRV_CTL_ELEM_TYPE_BYTES) {
+                    if (nvals > 512) nvals = 512;
+                } else if (nvals > 16) {
+                    nvals = 16;
+                }
                 size_t vpos = 0;
                 if (info.type == SNDRV_CTL_ELEM_TYPE_BOOLEAN) {
                     for (unsigned int k = 0; k < nvals; k++) {
@@ -365,6 +370,17 @@ static int probe_controls(int card) {
                     if (sel < enum_count) {
                         strncpy(val_buf, enum_names[sel], sizeof(val_buf) - 1);
                         val_buf[sizeof(val_buf) - 1] = '\0';
+                    }
+                } else if (info.type == SNDRV_CTL_ELEM_TYPE_BYTES) {
+                    for (unsigned int k = 0; k < nvals; k++) {
+                        int n = snprintf(
+                            val_buf + vpos,
+                            sizeof(val_buf) - vpos,
+                            "%s%02x",
+                            k > 0 ? " " : "",
+                            (unsigned int)val.value.bytes.data[k]
+                        );
+                        if (n > 0 && (size_t)n < sizeof(val_buf) - vpos) vpos += (size_t)n;
                     }
                 }
             }
@@ -436,6 +452,52 @@ static int parse_bool_token(const char *s) {
     if (strcmp(s, "0") == 0 || strcasecmp(s, "off") == 0 || strcasecmp(s, "false") == 0) return 0;
     if (strcmp(s, "1") == 0 || strcasecmp(s, "on") == 0 || strcasecmp(s, "true") == 0) return 1;
     return -1;
+}
+
+static int parse_int_expr(const char *tok, long long cur_val, long long min_v, long long max_v, long long *out_val) {
+    if (!tok || !*tok || !out_val) return 0;
+    size_t len = strlen(tok);
+    char tmp[64];
+    if (len >= sizeof(tmp)) return 0;
+
+    if (len >= 3 && tok[len - 2] == '%' && (tok[len - 1] == '+' || tok[len - 1] == '-')) {
+        if (max_v <= min_v) return 0;
+        memcpy(tmp, tok, len - 2);
+        tmp[len - 2] = '\0';
+        char *endp = NULL;
+        long long p = strtoll(tmp, &endp, 10);
+        if (endp == tmp || *endp != '\0' || p < 0 || p > 100) return 0;
+        long long delta = ((max_v - min_v) * p + 50) / 100;
+        *out_val = (tok[len - 1] == '+') ? (cur_val + delta) : (cur_val - delta);
+        return 1;
+    }
+
+    if (len >= 2 && tok[len - 1] == '%') {
+        if (max_v <= min_v) return 0;
+        memcpy(tmp, tok, len - 1);
+        tmp[len - 1] = '\0';
+        char *endp = NULL;
+        long long p = strtoll(tmp, &endp, 10);
+        if (endp == tmp || *endp != '\0' || p < 0 || p > 100) return 0;
+        *out_val = min_v + ((max_v - min_v) * p + 50) / 100;
+        return 1;
+    }
+
+    if (len >= 2 && (tok[len - 1] == '+' || tok[len - 1] == '-')) {
+        memcpy(tmp, tok, len - 1);
+        tmp[len - 1] = '\0';
+        char *endp = NULL;
+        long long d = strtoll(tmp, &endp, 10);
+        if (endp == tmp || *endp != '\0') return 0;
+        *out_val = (tok[len - 1] == '+') ? (cur_val + d) : (cur_val - d);
+        return 1;
+    }
+
+    char *endp = NULL;
+    long long v = strtoll(tok, &endp, 10);
+    if (endp == tok || *endp != '\0') return 0;
+    *out_val = v;
+    return 1;
 }
 
 static int set_control(int card, int target_numid, const char *target_name, int val_argc, char **val_argv) {
@@ -526,12 +588,13 @@ static int set_control(int card, int target_numid, const char *target_name, int 
             char tmp[256];
             strncpy(tmp, val_argv[a], sizeof(tmp) - 1);
             tmp[sizeof(tmp) - 1] = '\0';
-            char *p = strtok(tmp, ", \t");
+            char *saveptr = NULL;
+            char *p = strtok_r(tmp, ", \t", &saveptr);
             while (p && tok_count < 16) {
                 strncpy(tokens[tok_count], p, sizeof(tokens[tok_count]) - 1);
                 tokens[tok_count][sizeof(tokens[tok_count]) - 1] = '\0';
                 tok_count++;
-                p = strtok(NULL, ", \t");
+                p = strtok_r(NULL, ", \t", &saveptr);
             }
         }
         if (tok_count <= 0) {
@@ -550,9 +613,8 @@ static int set_control(int card, int target_numid, const char *target_name, int 
                 }
                 val.value.integer.value[k] = bv;
             } else if (info.type == SNDRV_CTL_ELEM_TYPE_INTEGER) {
-                char *endp = NULL;
-                long long v = strtoll(tok, &endp, 10);
-                if (endp == tok || *endp != '\0') {
+                long long v = 0;
+                if (!parse_int_expr(tok, val.value.integer.value[k], info.value.integer.min, info.value.integer.max, &v)) {
                     printf("ERR\tINVALID_INT\n");
                     close(fd);
                     return 3;
@@ -564,9 +626,8 @@ static int set_control(int card, int target_numid, const char *target_name, int 
                 }
                 val.value.integer.value[k] = (long)v;
             } else {
-                char *endp = NULL;
-                long long v = strtoll(tok, &endp, 10);
-                if (endp == tok || *endp != '\0') {
+                long long v = 0;
+                if (!parse_int_expr(tok, val.value.integer64.value[k], info.value.integer64.min, info.value.integer64.max, &v)) {
                     printf("ERR\tINVALID_INT\n");
                     close(fd);
                     return 3;
@@ -578,6 +639,47 @@ static int set_control(int card, int target_numid, const char *target_name, int 
                 }
                 val.value.integer64.value[k] = v;
             }
+        }
+    } else if (info.type == SNDRV_CTL_ELEM_TYPE_BYTES) {
+        if (info.count == 0 || info.count > 512) {
+            printf("ERR\tTOO_MANY_BYTES\n");
+            close(fd);
+            return 4;
+        }
+        unsigned char parsed[512];
+        unsigned int tok_count = 0;
+        for (int a = 0; a < val_argc; a++) {
+            char tmp[2048];
+            strncpy(tmp, val_argv[a], sizeof(tmp) - 1);
+            tmp[sizeof(tmp) - 1] = '\0';
+            char *saveptr = NULL;
+            char *p = strtok_r(tmp, ", \t", &saveptr);
+            while (p) {
+                if (tok_count >= info.count) {
+                    printf("ERR\tOUT_OF_RANGE\n");
+                    close(fd);
+                    return 3;
+                }
+                const char *s = p;
+                if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+                char *endp = NULL;
+                unsigned long b = strtoul(s, &endp, 16);
+                if (endp == s || *endp != '\0' || b > 0xFFUL) {
+                    printf("ERR\tINVALID_BYTE\n");
+                    close(fd);
+                    return 3;
+                }
+                parsed[tok_count++] = (unsigned char)b;
+                p = strtok_r(NULL, ", \t", &saveptr);
+            }
+        }
+        if (tok_count == 0) {
+            printf("ERR\tNO_VALUE\n");
+            close(fd);
+            return 3;
+        }
+        for (unsigned int k = 0; k < tok_count; k++) {
+            val.value.bytes.data[k] = parsed[k];
         }
     } else if (info.type == SNDRV_CTL_ELEM_TYPE_ENUMERATED) {
         unsigned int items = info.value.enumerated.items;
@@ -636,7 +738,7 @@ static int set_control(int card, int target_numid, const char *target_name, int 
     struct snd_ctl_elem_value rval;
     memset(&rval, 0, sizeof(rval));
     rval.id = info.id;
-    char out_buf[512];
+    char out_buf[1600];
     out_buf[0] = '\0';
     if ((info.access & SNDRV_CTL_ELEM_ACCESS_READ) != 0 &&
         ioctl(fd, SNDRV_CTL_IOCTL_ELEM_READ, &rval) == 0) {
@@ -654,6 +756,12 @@ static int set_control(int card, int target_numid, const char *target_name, int 
         } else if (info.type == SNDRV_CTL_ELEM_TYPE_INTEGER64) {
             for (unsigned int k = 0; k < nvals; k++) {
                 int n = snprintf(out_buf + vpos, sizeof(out_buf) - vpos, "%s%lld", k > 0 ? " " : "", rval.value.integer64.value[k]);
+                if (n > 0 && (size_t)n < sizeof(out_buf) - vpos) vpos += (size_t)n;
+            }
+        } else if (info.type == SNDRV_CTL_ELEM_TYPE_BYTES) {
+            unsigned int nbytes = info.count > 512 ? 512 : info.count;
+            for (unsigned int k = 0; k < nbytes; k++) {
+                int n = snprintf(out_buf + vpos, sizeof(out_buf) - vpos, "%s%02x", k > 0 ? " " : "", (unsigned int)rval.value.bytes.data[k]);
                 if (n > 0 && (size_t)n < sizeof(out_buf) - vpos) vpos += (size_t)n;
             }
         } else if (info.type == SNDRV_CTL_ELEM_TYPE_ENUMERATED) {
