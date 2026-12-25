@@ -200,6 +200,9 @@ object ActiveConfigGraphResolver {
         mixerXmlByPath: Map<String, String> = emptyMap(),
         audioEffectsXmlByPath: Map<String, String> = emptyMap(),
         liveEffectUuids: Set<String> = emptySet(),
+        isAidlEffectHal: Boolean? = null,
+        effectsConfigSearchDirs: List<String> = emptyList(),
+        audioEffectsCanonicalPaths: Map<String, String> = emptyMap(),
     ): ActiveConfigGraphResult {
         val allExisting = (existingPaths + policyXmlByPath.keys).toSet()
         val cardVariants = extractCardVariantTokens(soundCardName)
@@ -320,23 +323,39 @@ object ActiveConfigGraphResolver {
             preserveOverlayPairs = true,
         )
 
-        // 4. AudioEffects XML (live AudioEffect UUID match -> AOSP priority with /my_product/etc above /vendor/etc)
-        val effectsCandidates = listOf(
-            "/odm/etc/audio_effects_config.xml",
-            "/odm/etc/audio_effects.xml",
-            "/my_product/etc/audio_effects_config.xml",
-            "/my_product/etc/audio_effects.xml",
-        ) + skuDirs.flatMap { listOf("$it/audio_effects_config.xml", "$it/audio_effects.xml") } + listOf(
-            "/vendor/etc/audio_effects_config.xml",
-            "/vendor/etc/audio_effects.xml",
-            "/system/etc/audio_effects_config.xml",
-            "/system/etc/audio_effects.xml",
-        )
+        // 4. AudioEffects XML (AIDL/HIDL filter -> symlink dedup -> libeffectsconfig.so search dirs
+        //    -> live AudioEffect UUID precision match -> audio_policy root dir & AOSP priority -> fail-open tie)
+        val provenPolicyDir = policyRoot
+            ?.takeIf { policyProof == ConfigProofSource.DUMPSYS_AUDIO_POLICY }
+            ?.substringBeforeLast('/', "")
+            ?.takeIf { it.isNotEmpty() }
+        val baseEffectsDirs = buildList {
+            if (provenPolicyDir != null) add(provenPolicyDir)
+            add("/my_product/etc")
+            add("/odm/etc/audio")
+            add("/odm/etc")
+            addAll(skuDirs)
+            add("/vendor/etc/audio")
+            add("/vendor/etc")
+            add("/system/etc")
+        }.distinct()
+        val effectFileNames = when (isAidlEffectHal) {
+            true -> listOf("audio_effects_config.xml", "audio_effects.xml")
+            false -> listOf("audio_effects.xml", "audio_effects_config.xml")
+            null -> listOf("audio_effects_config.xml", "audio_effects.xml")
+        }
+        val effectsCandidates = baseEffectsDirs.flatMap { dir ->
+            effectFileNames.map { fname -> "$dir/$fname" }
+        }
         val effectsDomain = resolveAudioEffectsDomain(
             rawEffects = rawInventory.audioEffectsXml,
             effectsCandidates = effectsCandidates,
             audioEffectsXmlByPath = audioEffectsXmlByPath,
             liveEffectUuids = liveEffectUuids,
+            isAidlEffectHal = isAidlEffectHal,
+            effectsConfigSearchDirs = effectsConfigSearchDirs,
+            audioEffectsCanonicalPaths = audioEffectsCanonicalPaths,
+            provenPolicyDir = provenPolicyDir,
         )
 
         val activeInventory = rawInventory.copy(
@@ -364,11 +383,24 @@ object ActiveConfigGraphResolver {
         return ActiveConfigGraphResult(activeInventory = activeInventory, graph = graph)
     }
 
+    private fun isEffectPathSupportedByBinary(path: String, binarySearchDirs: List<String>): Boolean {
+        if (binarySearchDirs.isEmpty()) return true
+        val dir = path.substringBeforeLast('/', "").lowercase()
+        return binarySearchDirs.any { token ->
+            val t = token.lowercase()
+            if (t.endsWith("_")) dir.startsWith(t) else dir == t
+        }
+    }
+
     private fun resolveAudioEffectsDomain(
         rawEffects: List<String>,
         effectsCandidates: List<String>,
         audioEffectsXmlByPath: Map<String, String>,
         liveEffectUuids: Set<String>,
+        isAidlEffectHal: Boolean? = null,
+        effectsConfigSearchDirs: List<String> = emptyList(),
+        audioEffectsCanonicalPaths: Map<String, String> = emptyMap(),
+        provenPolicyDir: String? = null,
     ): ActiveConfigDomainReport {
         if (rawEffects.isEmpty()) {
             return ActiveConfigDomainReport(
@@ -377,34 +409,82 @@ object ActiveConfigGraphResolver {
             )
         }
 
+        // Step 1: Filter by active Effect HAL format (AIDL -> audio_effects_config.xml, HIDL -> audio_effects.xml)
+        val halFiltered = when (isAidlEffectHal) {
+            true -> rawEffects.filter { it.substringAfterLast('/').equals("audio_effects_config.xml", ignoreCase = true) }
+                .ifEmpty { rawEffects }
+            false -> rawEffects.filter { it.substringAfterLast('/').equals("audio_effects.xml", ignoreCase = true) }
+                .ifEmpty { rawEffects }
+            null -> rawEffects
+        }
+
+        // Step 2: Filter to directories actually compiled into libeffectsconfig.so (fail-open if none match)
+        val binSupported = if (effectsConfigSearchDirs.isNotEmpty()) {
+            halFiltered.filter { isEffectPathSupportedByBinary(it, effectsConfigSearchDirs) }
+                .ifEmpty { halFiltered }
+        } else {
+            halFiltered
+        }
+
+        // Step 3: Deduplicate symlinks/bind-mounts pointing to the same canonical file, keeping priority order
+        val priorityRank = effectsCandidates.withIndex().associate { (idx, p) -> p to idx }
+        val orderedPool = binSupported.sortedWith(compareBy({ priorityRank[it] ?: Int.MAX_VALUE }, { it }))
+        val dedupedPool = buildList {
+            val seenCanonical = HashSet<String>()
+            for (path in orderedPool) {
+                val canonical = audioEffectsCanonicalPaths[path]?.let(::normalizePath) ?: path
+                if (seenCanonical.add(canonical)) {
+                    add(path)
+                }
+            }
+        }
+
+        // Step 4: Precision LIVE_KERNEL_MATCH: maximize live UUID hits, minimize dead/extra XML UUIDs
         if (liveEffectUuids.isNotEmpty() && audioEffectsXmlByPath.isNotEmpty()) {
             val liveLower = liveEffectUuids.mapTo(HashSet()) { it.lowercase() }
-            val scores = rawEffects.mapNotNull { path ->
+            data class EffectScore(val path: String, val hits: Int, val extra: Int)
+            val scores = dedupedPool.mapNotNull { path ->
                 val xml = audioEffectsXmlByPath[path] ?: return@mapNotNull null
                 val clean = AudioPatchFunctions.stripXmlComments(xml)
-                val hits = UUID_REGEX.findAll(clean)
+                val xmlUuids = UUID_REGEX.findAll(clean)
                     .map { it.groupValues[1].lowercase() }
-                    .distinct()
-                    .count { it in liveLower }
-                path to hits
+                    .toSet()
+                val hits = xmlUuids.count { it in liveLower }
+                val extra = xmlUuids.size - hits
+                EffectScore(path, hits, extra)
             }
-            val bestScore = scores.maxOfOrNull { it.second } ?: 0
-            if (bestScore > 0) {
-                val topPaths = scores.filter { it.second == bestScore }.map { it.first }
-                val priorityPick = effectsCandidates.firstOrNull { it in topPaths }
-                val chosen = if (priorityPick != null) listOf(priorityPick) else topPaths
+            val bestHits = scores.maxOfOrNull { it.hits } ?: 0
+            if (bestHits > 0) {
+                val topByHits = scores.filter { it.hits == bestHits }
+                val minExtra = topByHits.minOf { it.extra }
+                val tiedWinners = topByHits.filter { it.extra == minExtra }.map { it.path }
+
+                // If one tied winner sits in the exact directory proven by dumpsys audio_policy, pick it;
+                // otherwise fail-open and keep all physically distinct tied winners so patching never misses the active copy.
+                val policyDirPick = if (provenPolicyDir != null && tiedWinners.size > 1) {
+                    tiedWinners.firstOrNull { it.substringBeforeLast('/', "") == provenPolicyDir }
+                } else {
+                    null
+                }
+                val chosen = if (policyDirPick != null) listOf(policyDirPick) else tiedWinners
                 val skipped = rawEffects.filterNot { it in chosen }.sorted()
+                val detail = buildString {
+                    append("$bestHits live UUIDs")
+                    if (minExtra > 0) append(" ($minExtra extra)")
+                    if (chosen.size > 1) append(" · ${chosen.size} tied fail-open")
+                }
                 return ActiveConfigDomainReport(
                     domain = ConfigDomain.AUDIO_EFFECTS,
                     activePaths = chosen.sorted(),
                     skippedPaths = skipped,
                     proofSource = ConfigProofSource.LIVE_KERNEL_MATCH,
-                    proofDetail = "$bestScore live UUIDs",
+                    proofDetail = detail,
                 )
             }
         }
 
-        val chosenEffect = effectsCandidates.firstOrNull { it in rawEffects }
+        // Step 5: Fallback search order (already filtered by AIDL/HIDL, libeffectsconfig.so dirs, and canonical dedup)
+        val chosenEffect = effectsCandidates.firstOrNull { it in dedupedPool } ?: dedupedPool.firstOrNull()
         val finalEffects = if (chosenEffect != null) listOf(chosenEffect) else rawEffects
         val skippedEffects = rawEffects.filterNot { it in finalEffects }.sorted()
         return ActiveConfigDomainReport(

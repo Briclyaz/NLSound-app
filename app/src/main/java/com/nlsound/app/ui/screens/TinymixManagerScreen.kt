@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,7 +35,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.TinymixManagerUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.BentoCard
@@ -361,23 +362,25 @@ fun TinymixManagerScreen(
 
     enumPickerControl?.let { ctrl ->
         val baseline = state.sessionBaselines[state.keyFor(state.selectedCardId, ctrl.name)]
-        ModalBottomSheet(onDismissRequest = { enumPickerControl = null }) {
+        AppAdaptiveBottomSheet(onDismissRequest = { enumPickerControl = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = ctrl.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.height(4.dp))
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height((ctrl.enumOptions.size * 52).coerceAtMost(380).dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(ctrl.enumOptions) { option ->
                         val isSelected = option.equals(ctrl.currentValue, ignoreCase = true)

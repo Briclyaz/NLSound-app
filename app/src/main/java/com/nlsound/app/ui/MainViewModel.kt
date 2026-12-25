@@ -1589,7 +1589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = withContext(Dispatchers.IO) {
                 backend.writeLiveAlsaControl(
                     cardId = cardId,
-                    controlId = control.id,
+                    controlId = if (control.fromKernelIoctl) control.id else -1,
                     controlName = control.name,
                     value = trimmed,
                 )

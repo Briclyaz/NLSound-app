@@ -438,4 +438,147 @@ class Module2ConfigGraphAndCtlTruthTest {
         assertEquals(listOf("/my_product/etc/audio_effects.xml"), heuristic.activeInventory.audioEffectsXml)
         assertTrue(heuristic.graph.provenObsoletePaths.isEmpty())
     }
+
+    @Test
+    fun `audio_effects resolver separates AIDL vs HIDL, binary search dirs, precision extra UUIDs, symlinks, and fail-open ties`() {
+        val u1 = "9d4921da-8225-4f29-aefa-39537a04bcaa"
+        val u2 = "f27317f4-c984-4de6-9a90-545759495bf2"
+        val dead = "11111111-2222-3333-4444-555555555555"
+
+        // 1. HIDL vs AIDL format selection
+        val aidlVsHidlRaw = AudioFileInventory(
+            audioEffectsXml = listOf(
+                "/vendor/etc/audio_effects_config.xml",
+                "/vendor/etc/audio_effects.xml",
+            ),
+        )
+        val hidlRes = ActiveConfigGraphResolver.resolve(
+            rawInventory = aidlVsHidlRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = aidlVsHidlRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "",
+            hardwareSku = "",
+            isAidlEffectHal = false,
+        )
+        assertEquals(listOf("/vendor/etc/audio_effects.xml"), hidlRes.activeInventory.audioEffectsXml)
+
+        val aidlRes = ActiveConfigGraphResolver.resolve(
+            rawInventory = aidlVsHidlRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = aidlVsHidlRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "",
+            hardwareSku = "",
+            isAidlEffectHal = true,
+        )
+        assertEquals(listOf("/vendor/etc/audio_effects_config.xml"), aidlRes.activeInventory.audioEffectsXml)
+
+        // 2. Binary search dirs exclude /odm/etc when libeffectsconfig.so omits it
+        val binDirRaw = AudioFileInventory(
+            audioEffectsXml = listOf(
+                "/odm/etc/audio_effects.xml",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml",
+                "/system/etc/audio_effects.xml",
+            ),
+        )
+        val noOdmEffects = ActiveConfigGraphResolver.resolve(
+            rawInventory = binDirRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = binDirRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "kalama",
+            hardwareSku = "kalama",
+            effectsConfigSearchDirs = listOf("/vendor/etc/audio/sku_", "/vendor/etc", "/system/etc"),
+        )
+        assertEquals(
+            listOf("/vendor/etc/audio/sku_kalama/audio_effects.xml"),
+            noOdmEffects.activeInventory.audioEffectsXml,
+        )
+
+        // 3. LIVE_KERNEL_MATCH breaks equal-hit ties by fewer extra dead UUIDs
+        val precisionRes = ActiveConfigGraphResolver.resolve(
+            rawInventory = binDirRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = binDirRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "kalama",
+            hardwareSku = "kalama",
+            audioEffectsXmlByPath = mapOf(
+                "/odm/etc/audio_effects.xml" to """<c><e uuid="$u1"/><e uuid="$u2"/><e uuid="$dead"/></c>""",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml" to """<c><e uuid="$u1"/><e uuid="$u2"/></c>""",
+            ),
+            liveEffectUuids = setOf(u1, u2),
+        )
+        assertEquals(
+            listOf("/vendor/etc/audio/sku_kalama/audio_effects.xml"),
+            precisionRes.activeInventory.audioEffectsXml,
+        )
+
+        // 4. Symlink dedup collapses identical canonical targets to one path
+        val symlinkRes = ActiveConfigGraphResolver.resolve(
+            rawInventory = binDirRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = binDirRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "kalama",
+            hardwareSku = "kalama",
+            audioEffectsXmlByPath = mapOf(
+                "/odm/etc/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+            ),
+            liveEffectUuids = setOf(u1),
+            audioEffectsCanonicalPaths = mapOf(
+                "/odm/etc/audio_effects.xml" to "/odm/etc/audio_effects.xml",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml" to "/odm/etc/audio_effects.xml",
+            ),
+        )
+        assertEquals(listOf("/odm/etc/audio_effects.xml"), symlinkRes.activeInventory.audioEffectsXml)
+
+        // 5. True tie between physically distinct files fails open (keeps both), unless proven audio_policy dir disambiguates
+        val tieFailOpen = ActiveConfigGraphResolver.resolve(
+            rawInventory = binDirRaw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = emptyMap(),
+            existingPaths = binDirRaw.audioEffectsXml.toSet(),
+            soundCardName = "",
+            boardPlatform = "kalama",
+            hardwareSku = "kalama",
+            audioEffectsXmlByPath = mapOf(
+                "/odm/etc/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+            ),
+            liveEffectUuids = setOf(u1),
+        )
+        assertEquals(
+            listOf("/odm/etc/audio_effects.xml", "/vendor/etc/audio/sku_kalama/audio_effects.xml"),
+            tieFailOpen.activeInventory.audioEffectsXml,
+        )
+
+        val tieResolvedByPolicyDir = ActiveConfigGraphResolver.resolve(
+            rawInventory = binDirRaw.copy(
+                audioPolicies = listOf("/vendor/etc/audio/sku_kalama/audio_policy_configuration.xml"),
+            ),
+            audioPolicyConfigSource = "/vendor/etc/audio/sku_kalama/audio_policy_configuration.xml",
+            policyXmlByPath = mapOf("/vendor/etc/audio/sku_kalama/audio_policy_configuration.xml" to "<audioPolicyConfiguration/>"),
+            existingPaths = (binDirRaw.audioEffectsXml + "/vendor/etc/audio/sku_kalama/audio_policy_configuration.xml").toSet(),
+            soundCardName = "",
+            boardPlatform = "kalama",
+            hardwareSku = "kalama",
+            audioEffectsXmlByPath = mapOf(
+                "/odm/etc/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+                "/vendor/etc/audio/sku_kalama/audio_effects.xml" to """<c><e uuid="$u1"/></c>""",
+            ),
+            liveEffectUuids = setOf(u1),
+        )
+        assertEquals(
+            listOf("/vendor/etc/audio/sku_kalama/audio_effects.xml"),
+            tieResolvedByPolicyDir.activeInventory.audioEffectsXml,
+        )
+    }
 }

@@ -162,6 +162,9 @@ object PureKotlinRootOps {
         val soundCardLongName = resolveSoundCardLongName(primaryCardId, cards)
         val audioPolicyConfigSource = readAudioPolicyConfigSource()
         val kernelAlsaControls = probeKernelAlsaControls(pcmProbeBinaryPath, primaryCardId)
+        val isAidlEffectHal = probeIsAidlEffectHal()
+        val effectsConfigSearchDirs = probeEffectsConfigSearchDirs()
+        val audioEffectsCanonicalPaths = resolveAudioEffectsCanonicalPaths(discovered)
 
         return PureRootHardwareScanPayload(
             discoveredPaths = discovered.sorted(),
@@ -178,6 +181,9 @@ object PureKotlinRootOps {
             audioPolicyConfigSource = audioPolicyConfigSource,
             soundCardLongName = soundCardLongName,
             kernelAlsaControls = kernelAlsaControls,
+            isAidlEffectHal = isAidlEffectHal,
+            effectsConfigSearchDirs = effectsConfigSearchDirs,
+            audioEffectsCanonicalPaths = audioEffectsCanonicalPaths,
         )
     }
 
@@ -205,6 +211,67 @@ object PureKotlinRootOps {
         return out.sortedBy { it.cardId }
     }
 
+    private data class ProcessCaptureResult(
+        val exitCode: Int,
+        val stdout: String,
+    )
+
+    /**
+     * Runs a subprocess while draining stdout (and stderr when not merged) concurrently
+     * so large outputs (>64 KB Linux pipe buffer, e.g. `alsa_ctl --ctl` or `dumpsys media.audio_policy`)
+     * never deadlock on `waitFor`.
+     */
+    private fun runProcessCaptureStdout(
+        cmd: List<String>,
+        timeoutSeconds: Long = 5L,
+        redirectErrorStream: Boolean = false,
+    ): ProcessCaptureResult? {
+        return runCatching {
+            val proc = ProcessBuilder(cmd)
+                .redirectErrorStream(redirectErrorStream)
+                .start()
+            val outBuf = StringBuilder()
+            val outThread = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader().use { reader ->
+                        val chunk = CharArray(8192)
+                        while (true) {
+                            val n = reader.read(chunk)
+                            if (n < 0) break
+                            outBuf.append(chunk, 0, n)
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            val errThread = if (!redirectErrorStream) {
+                Thread {
+                    runCatching {
+                        proc.errorStream.use { stream ->
+                            val buf = ByteArray(4096)
+                            while (stream.read(buf) >= 0) {
+                                // Drain stderr so child never blocks on stderr pipe.
+                            }
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+            } else {
+                null
+            }
+
+            val finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                outThread.join(500)
+                errThread?.join(500)
+                return@runCatching null
+            }
+            outThread.join(1500)
+            errThread?.join(500)
+            ProcessCaptureResult(proc.exitValue(), outBuf.toString())
+        }.getOrNull()
+    }
+
     fun writeKernelAlsaControl(
         probeBinaryPath: String?,
         cardId: Int,
@@ -227,19 +294,16 @@ object PureKotlinRootOps {
                 if (controlId > 0) {
                     cmd += "--id"
                     cmd += controlId.toString()
-                } else {
+                }
+                if (controlName.isNotBlank()) {
                     cmd += "--name"
                     cmd += controlName
                 }
                 cmd += valTokens
                 val probeRes = runCatching {
-                    val proc = ProcessBuilder(cmd).redirectErrorStream(false).start()
-                    val finished = proc.waitFor(3, TimeUnit.SECONDS)
-                    if (!finished) {
-                        proc.destroyForcibly()
-                        return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TIMEOUT")
-                    }
-                    val line = proc.inputStream.bufferedReader().readLines().firstOrNull()?.trim().orEmpty()
+                    val captured = runProcessCaptureStdout(cmd, timeoutSeconds = 5L, redirectErrorStream = false)
+                        ?: return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TIMEOUT")
+                    val line = captured.stdout.lineSequence().firstOrNull()?.trim().orEmpty()
                     if (line.startsWith("OK\t")) {
                         val parts = line.split('\t')
                         return@runCatching AlsaControlWriteResult(
@@ -247,7 +311,7 @@ object PureKotlinRootOps {
                             verifiedValue = parts.getOrNull(2).orEmpty().ifBlank { trimmedVal },
                         )
                     }
-                    val err = line.removePrefix("ERR\t").ifBlank { "EXIT:${proc.exitValue()}" }
+                    val err = line.removePrefix("ERR\t").ifBlank { "EXIT:${captured.exitCode}" }
                     AlsaControlWriteResult(ok = false, errorMessage = err)
                 }.getOrElse { AlsaControlWriteResult(ok = false, errorMessage = it.message ?: "PROBE_ERROR") }
 
@@ -265,16 +329,12 @@ object PureKotlinRootOps {
             return runCatching {
                 val cmd = mutableListOf(tmBin, "-D", cardId.toString(), "set", controlName)
                 cmd += valTokens
-                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                val finished = proc.waitFor(3, TimeUnit.SECONDS)
-                if (!finished) {
-                    proc.destroyForcibly()
-                    return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TINYMIX_TIMEOUT")
-                }
-                if (proc.exitValue() == 0) {
+                val captured = runProcessCaptureStdout(cmd, timeoutSeconds = 5L, redirectErrorStream = true)
+                    ?: return@runCatching AlsaControlWriteResult(ok = false, errorMessage = "TINYMIX_TIMEOUT")
+                if (captured.exitCode == 0) {
                     AlsaControlWriteResult(ok = true, verifiedValue = trimmedVal)
                 } else {
-                    val out = proc.inputStream.bufferedReader().readText().trim().take(120)
+                    val out = captured.stdout.trim().take(120)
                     AlsaControlWriteResult(ok = false, errorMessage = out.ifBlank { lastError.ifBlank { "TINYMIX_FAILED" } })
                 }
             }.getOrElse { AlsaControlWriteResult(ok = false, errorMessage = it.message ?: lastError) }
@@ -287,36 +347,125 @@ object PureKotlinRootOps {
         if (probeBinaryPath.isNullOrBlank()) return emptyList()
         val bin = File(probeBinaryPath)
         if (!bin.isFile) return emptyList()
-        return runCatching {
-            val proc = ProcessBuilder(bin.absolutePath, "--ctl", "--card", cardId.toString())
-                .redirectErrorStream(false)
-                .start()
-            val finished = proc.waitFor(3, TimeUnit.SECONDS)
-            if (finished && proc.exitValue() == 0) {
-                val lines = proc.inputStream.bufferedReader().readLines()
-                TinymixParser.parseKernelCtlTsv(lines)
-            } else {
-                if (!finished) proc.destroyForcibly()
-                emptyList()
-            }
-        }.getOrDefault(emptyList())
+        val captured = runProcessCaptureStdout(
+            cmd = listOf(bin.absolutePath, "--ctl", "--card", cardId.toString()),
+            timeoutSeconds = 8L,
+            redirectErrorStream = false,
+        ) ?: return emptyList()
+        if (captured.exitCode != 0 || captured.stdout.isBlank()) return emptyList()
+        return TinymixParser.parseKernelCtlTsv(captured.stdout.lines())
     }
 
     private fun readAudioPolicyConfigSource(): String? {
-        return runCatching {
-            val proc = ProcessBuilder("dumpsys", "media.audio_policy")
-                .redirectErrorStream(false)
-                .start()
-            val finished = proc.waitFor(3, TimeUnit.SECONDS)
-            if (!finished) {
-                proc.destroyForcibly()
-                return@runCatching null
+        val captured = runProcessCaptureStdout(
+            cmd = listOf("dumpsys", "media.audio_policy"),
+            timeoutSeconds = 5L,
+            redirectErrorStream = false,
+        ) ?: return null
+        val match = Regex("""^\s*Config source:\s*(/\S+)""", RegexOption.MULTILINE).find(captured.stdout)
+        val path = match?.groupValues?.get(1)?.trim() ?: return null
+        return path.takeIf { File(it).isFile }
+    }
+
+    /**
+     * Detects whether Android's live Audio Effect HAL is AIDL (`audio_effects_config.xml`)
+     * or HIDL (`audio_effects.xml`). Returns null when inconclusive (fail-open).
+     */
+    private fun probeIsAidlEffectHal(): Boolean? {
+        val check = runProcessCaptureStdout(
+            cmd = listOf("service", "check", "android.hardware.audio.effect.IFactory/default"),
+            timeoutSeconds = 2L,
+            redirectErrorStream = true,
+        )
+        if (check != null) {
+            val out = check.stdout.lowercase()
+            if (out.contains("found") && !out.contains("not found")) return true
+            if (out.contains("not found")) {
+                val hasHidlEffect = listOf("/vendor/lib64/hw", "/vendor/lib/hw").any { dir ->
+                    File(dir).listFiles()?.any {
+                        val n = it.name.lowercase()
+                        n.startsWith("android.hardware.audio.effect@") && n.endsWith(".so")
+                    } == true
+                }
+                if (hasHidlEffect) return false
             }
-            val text = proc.inputStream.bufferedReader().readText()
-            val match = Regex("""^\s*Config source:\s*(/\S+)""", RegexOption.MULTILINE).find(text)
-            val path = match?.groupValues?.get(1)?.trim() ?: return@runCatching null
-            path.takeIf { File(it).isFile }
-        }.getOrNull()
+        }
+        return null
+    }
+
+    /**
+     * Scans live `libeffectsconfig.so` binaries to prove which config search directories
+     * are actually compiled into this ROM's `audio_get_configuration_paths()`.
+     */
+    private fun probeEffectsConfigSearchDirs(): List<String> {
+        val libs = listOf(
+            "/vendor/lib64/libeffectsconfig.so",
+            "/system/lib64/libeffectsconfig.so",
+            "/vendor/lib/libeffectsconfig.so",
+            "/system/lib/libeffectsconfig.so",
+        ).map(::File).filter { it.isFile && it.canRead() && it.length() in 1024L..(2L * 1024 * 1024) }
+        if (libs.isEmpty()) return emptyList()
+
+        val tokens = listOf(
+            "/my_product/etc",
+            "/odm/etc/audio",
+            "/odm/etc",
+            "/vendor/etc/audio/sku_",
+            "/vendor/etc/audio",
+            "/vendor/etc",
+            "/system/etc",
+        )
+        val found = LinkedHashSet<String>()
+        for (lib in libs) {
+            val bytes = runCatching { lib.readBytes() }.getOrNull() ?: continue
+            for (tok in tokens) {
+                if (tok in found) continue
+                val matched = if (tok.endsWith("_")) {
+                    indexOfBytes(bytes, tok.toByteArray(Charsets.US_ASCII)) >= 0
+                } else {
+                    containsExactPathToken(bytes, tok)
+                }
+                if (matched) found += tok
+            }
+        }
+        return found.toList()
+    }
+
+    private fun containsExactPathToken(haystack: ByteArray, token: String): Boolean {
+        val needle = token.toByteArray(Charsets.US_ASCII)
+        if (needle.isEmpty() || haystack.size < needle.size) return false
+        val first = needle[0]
+        val limit = haystack.size - needle.size
+        var i = 0
+        while (i <= limit) {
+            if (haystack[i] == first) {
+                var j = 1
+                while (j < needle.size && haystack[i + j] == needle[j]) j++
+                if (j == needle.size) {
+                    val nextIdx = i + needle.size
+                    if (nextIdx >= haystack.size) return true
+                    val b = haystack[nextIdx].toInt() and 0xFF
+                    val isPathContinuation = b == '/'.code || b == '_'.code ||
+                        (b in 'a'.code..'z'.code) || (b in 'A'.code..'Z'.code) || (b in '0'.code..'9'.code)
+                    if (!isPathContinuation) return true
+                }
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun resolveAudioEffectsCanonicalPaths(discovered: Collection<String>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (path in discovered) {
+            val name = path.substringAfterLast('/').lowercase()
+            if (!name.startsWith("audio_effects") || !name.endsWith(".xml")) continue
+            val canonical = runCatching { File(path).canonicalPath }.getOrNull() ?: continue
+            if (canonical.isNotBlank()) {
+                out[path] = canonical
+            }
+        }
+        return out
     }
 
     private fun resolveSoundCardLongName(cardId: Int, cards: List<String>): String {
@@ -335,18 +484,14 @@ object PureKotlinRootOps {
             if (!probeBinaryPath.isNullOrBlank()) {
                 val bin = File(probeBinaryPath)
                 if (bin.isFile) {
-                    runCatching {
-                        val proc = ProcessBuilder(bin.absolutePath)
-                            .redirectErrorStream(false)
-                            .start()
-                        val finished = proc.waitFor(3, TimeUnit.SECONDS)
-                        if (finished && proc.exitValue() == 0) {
-                            val lines = proc.inputStream.bufferedReader().readLines()
-                            val parsed = PcmTruthAnalyzer.parseProbeTsv(lines)
-                            if (parsed.isNotEmpty()) return@run parsed
-                        } else if (!finished) {
-                            proc.destroyForcibly()
-                        }
+                    val captured = runProcessCaptureStdout(
+                        cmd = listOf(bin.absolutePath),
+                        timeoutSeconds = 5L,
+                        redirectErrorStream = false,
+                    )
+                    if (captured != null && captured.exitCode == 0) {
+                        val parsed = PcmTruthAnalyzer.parseProbeTsv(captured.stdout.lines())
+                        if (parsed.isNotEmpty()) return@run parsed
                     }
                 }
             }
@@ -364,15 +509,12 @@ object PureKotlinRootOps {
                     val card = m.groupValues[1].toIntOrNull() ?: continue
                     val dev = m.groupValues[2].toIntOrNull() ?: continue
                     val name = m.groupValues[3].trim()
-                    val proc = ProcessBuilder(tinypcminfo, "-D", card.toString(), "-d", dev.toString())
-                        .redirectErrorStream(true)
-                        .start()
-                    if (!proc.waitFor(2, TimeUnit.SECONDS)) {
-                        proc.destroyForcibly()
-                        continue
-                    }
-                    val infoLines = proc.inputStream.bufferedReader().readLines()
-                    out += PcmTruthAnalyzer.parseTinypcminfoFallback(card, dev, name, infoLines)
+                    val captured = runProcessCaptureStdout(
+                        cmd = listOf(tinypcminfo, "-D", card.toString(), "-d", dev.toString()),
+                        timeoutSeconds = 2L,
+                        redirectErrorStream = true,
+                    ) ?: continue
+                    out += PcmTruthAnalyzer.parseTinypcminfoFallback(card, dev, name, captured.stdout.lines())
                 }
             }
             out
