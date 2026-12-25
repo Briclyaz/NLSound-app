@@ -368,6 +368,9 @@ class RealRootBackend(
                 mixerXmlByPath = mixerXmlByPath,
                 audioEffectsXmlByPath = audioEffectsXmlByPath,
                 liveEffectUuids = liveEffectUuids,
+                isAidlEffectHal = scanPayload.isAidlEffectHal,
+                effectsConfigSearchDirs = scanPayload.effectsConfigSearchDirs,
+                audioEffectsCanonicalPaths = scanPayload.audioEffectsCanonicalPaths,
             )
             val inventory = graphResult.activeInventory
             val configGraph = graphResult.graph

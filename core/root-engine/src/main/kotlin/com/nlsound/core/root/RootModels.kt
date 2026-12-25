@@ -213,6 +213,9 @@ data class PureRootHardwareScanPayload(
     val audioPolicyConfigSource: String? = null,
     val soundCardLongName: String = "",
     val kernelAlsaControls: List<AlsaControlInfo> = emptyList(),
+    val isAidlEffectHal: Boolean? = null,
+    val effectsConfigSearchDirs: List<String> = emptyList(),
+    val audioEffectsCanonicalPaths: Map<String, String> = emptyMap(),
 )
 
 @Serializable

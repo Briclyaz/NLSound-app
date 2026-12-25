@@ -513,12 +513,37 @@ static int set_control(int card, int target_numid, const char *target_name, int 
     memset(&info, 0, sizeof(info));
     int found = 0;
 
+    char clean_target[128];
+    clean_target[0] = '\0';
+    if (target_name && target_name[0] != '\0') {
+        const char *ts = target_name;
+        while (*ts == ' ' || *ts == '\t') ts++;
+        strncpy(clean_target, ts, sizeof(clean_target) - 1);
+        clean_target[sizeof(clean_target) - 1] = '\0';
+        sanitize_tsv_field(clean_target);
+        trim_trailing_ws(clean_target);
+    }
+
     if (target_numid > 0) {
         info.id.numid = (unsigned int)target_numid;
         if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) == 0) {
-            found = 1;
+            if (clean_target[0] == '\0') {
+                found = 1;
+            } else {
+                char cname[sizeof(info.id.name) + 1];
+                memcpy(cname, info.id.name, sizeof(info.id.name));
+                cname[sizeof(info.id.name)] = '\0';
+                sanitize_tsv_field(cname);
+                trim_trailing_ws(cname);
+                if (strcasecmp(cname, clean_target) == 0) {
+                    found = 1;
+                } else {
+                    memset(&info, 0, sizeof(info));
+                }
+            }
         }
-    } else if (target_name && target_name[0] != '\0') {
+    }
+    if (!found && clean_target[0] != '\0') {
         struct snd_ctl_elem_list list;
         memset(&list, 0, sizeof(list));
         if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) == 0 && list.count > 0) {
@@ -529,6 +554,8 @@ static int set_control(int card, int target_numid, const char *target_name, int 
                 list.space = count;
                 list.pids = pids;
                 if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) == 0) {
+                    struct snd_ctl_elem_info ci_fallback;
+                    int has_ci_fallback = 0;
                     for (unsigned int i = 0; i < list.used; i++) {
                         struct snd_ctl_elem_info cand;
                         memset(&cand, 0, sizeof(cand));
@@ -537,12 +564,22 @@ static int set_control(int card, int target_numid, const char *target_name, int 
                             char name[sizeof(cand.id.name) + 1];
                             memcpy(name, cand.id.name, sizeof(cand.id.name));
                             name[sizeof(cand.id.name)] = '\0';
-                            if (strcmp(name, target_name) == 0) {
+                            sanitize_tsv_field(name);
+                            trim_trailing_ws(name);
+                            if (strcmp(name, clean_target) == 0) {
                                 info = cand;
                                 found = 1;
                                 break;
                             }
+                            if (!has_ci_fallback && strcasecmp(name, clean_target) == 0) {
+                                ci_fallback = cand;
+                                has_ci_fallback = 1;
+                            }
                         }
+                    }
+                    if (!found && has_ci_fallback) {
+                        info = ci_fallback;
+                        found = 1;
                     }
                 }
                 free(pids);
@@ -695,6 +732,9 @@ static int set_control(int card, int target_numid, const char *target_name, int 
             int n = snprintf(joined + pos, sizeof(joined) - pos, "%s%s", a > 0 ? " " : "", val_argv[a]);
             if (n > 0 && (size_t)n < sizeof(joined) - pos) pos += (size_t)n;
         }
+        trim_trailing_ws(joined);
+        char *jstart = joined;
+        while (*jstart == ' ' || *jstart == '\t') jstart++;
         int sel_idx = -1;
         for (unsigned int e = 0; e < items; e++) {
             struct snd_ctl_elem_info ei;
@@ -702,7 +742,14 @@ static int set_control(int card, int target_numid, const char *target_name, int 
             ei.id = info.id;
             ei.value.enumerated.item = e;
             if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &ei) == 0) {
-                if (strcasecmp(ei.value.enumerated.name, joined) == 0) {
+                char ename[65];
+                memcpy(ename, ei.value.enumerated.name, 64);
+                ename[64] = '\0';
+                sanitize_enum_field(ename);
+                trim_trailing_ws(ename);
+                char *estart = ename;
+                while (*estart == ' ' || *estart == '\t') estart++;
+                if (strcasecmp(estart, jstart) == 0) {
                     sel_idx = (int)e;
                     break;
                 }
@@ -710,8 +757,8 @@ static int set_control(int card, int target_numid, const char *target_name, int 
         }
         if (sel_idx < 0) {
             char *endp = NULL;
-            long idx = strtol(joined, &endp, 10);
-            if (endp != joined && *endp == '\0' && idx >= 0 && (unsigned int)idx < items) {
+            long idx = strtol(jstart, &endp, 10);
+            if (endp != jstart && *endp == '\0' && idx >= 0 && (unsigned int)idx < items) {
                 sel_idx = (int)idx;
             }
         }
