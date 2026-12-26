@@ -25,4 +25,5 @@ Thumbs.db
 *.b64
 keystore.properties
 signing/
+telemetry.properties
 agents.md

@@ -68,6 +68,7 @@ fun SettingsScreen(
     onSetExpertMode: (Boolean) -> Unit,
     onSetDetailedMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
+    onSetTelemetryEnabled: (Boolean) -> Unit = {},
     onSetLanguageTag: (String) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
@@ -302,6 +303,13 @@ fun SettingsScreen(
                             subtitle = stringResource(R.string.settings_integrity_notif_desc),
                             checked = uiState.integrityNotificationsEnabled,
                             onCheckedChange = onSetIntegrityNotifications,
+                        )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_telemetry_title),
+                            subtitle = stringResource(R.string.settings_telemetry_desc),
+                            checked = uiState.telemetryEnabled,
+                            onCheckedChange = onSetTelemetryEnabled,
                         )
                     }
                 }

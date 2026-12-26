@@ -541,6 +541,8 @@
     <string name="tx_trigger_clean_reapply">Clean reapply</string>
     <string name="settings_integrity_notif_title">Integrity Guard alerts</string>
     <string name="settings_integrity_notif_desc">Notify after reboot if a third-party audio module modified NLSound configs or properties.</string>
+    <string name="settings_telemetry_title">Anonymous telemetry</string>
+    <string name="settings_telemetry_desc">Send anonymous usage and device compatibility metrics via Aptabase. No personal data is collected.</string>
     <string name="integrity_notif_channel_name">Config Integrity Guard</string>
     <string name="integrity_notif_channel_desc">Alerts when third-party audio modules modify or override NLSound configurations.</string>
     <string name="integrity_notif_title">NLSound config interference detected</string>
@@ -838,6 +840,22 @@
     <!-- Setup Wizard 2.0 (Phase A: Quick Start, Hardware Check, Disclaimer Gate; Phase B: Audio Wizard) -->
     <string name="wizard_quick_start_subtitle">Pick your language and visual style — hardware discovery runs automatically in the background.</string>
     <string name="wizard_hw_scanning_badge">Scanning…</string>
+
+    <string name="wizard_telemetry_title">Anonymous telemetry</string>
+    <string name="wizard_telemetry_subtitle">Open-source Aptabase · privacy-first analytics</string>
+    <string name="wizard_telemetry_sent_heading">What is sent to the server</string>
+    <string name="wizard_telemetry_item_device_title">Device model, OS &amp; audio hardware</string>
+    <string name="wizard_telemetry_item_device_desc">Phone model, Android version, ROM family, SoC/DAC/amplifier vendor, Dolby Atmos availability, and root manager type.</string>
+    <string name="wizard_telemetry_item_events_title">App usage &amp; operation outcomes</string>
+    <string name="wizard_telemetry_item_events_desc">App launches, opened sections, and success/failure status of tweak installs, rollbacks, integrity checks, and profile import/export.</string>
+    <string name="wizard_telemetry_item_app_title">App build, language &amp; temporary session</string>
+    <string name="wizard_telemetry_item_app_desc">NLSound version, interface language, chosen theme, and a random session ID reset after 1 hour of inactivity.</string>
+    <string name="wizard_telemetry_purpose_heading">Why we collect this</string>
+    <string name="wizard_telemetry_no_pii_badge">Zero PII</string>
+    <string name="wizard_telemetry_purpose_body">Helps us understand which devices, ROMs, and audio chips need compatibility improvements, detect patch or rollback failures faster, and prioritize new features.</string>
+    <string name="wizard_telemetry_never_sent">Never collected: IMEI, serial numbers, accounts, contacts, file paths, audio config contents, logs, or advertising IDs.</string>
+    <string name="wizard_telemetry_checkbox_label">Allow anonymous telemetry collection</string>
+    <string name="wizard_telemetry_checkbox_hint">You can turn this off or on anytime in Settings → Safety.</string>
 
     <string name="wizard_disclaimer_title">Risk &amp; responsibility notice</string>
     <string name="wizard_disclaimer_subtitle">Required once before entering NLSound</string>

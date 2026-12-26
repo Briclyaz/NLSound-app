@@ -1,0 +1,15 @@
+# Copy this file to `telemetry.properties` (gitignored) for local builds,
+# or pass APTABASE_APP_KEY and APTABASE_HOST as environment variables / GitHub Actions secrets.
+#
+# Leave `appKey` empty to keep Aptabase telemetry completely disabled.
+#
+# Aptabase Cloud (EU or US):
+# appKey=A-EU-0000000000
+# host=
+#
+# Aptabase Self-Hosted (https://github.com/aptabase/aptabase):
+# appKey=A-SH-0000000000
+# host=https://analytics.yourdomain.com
+
+appKey=
+host=

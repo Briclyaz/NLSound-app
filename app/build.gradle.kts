@@ -15,10 +15,34 @@ val localKeystoreProps = Properties().apply {
     }
 }
 
+val localTelemetryProps = Properties().apply {
+    listOf("local.properties", "telemetry.properties").forEach { fileName ->
+        val propsFile = rootProject.file(fileName)
+        if (propsFile.isFile) {
+            propsFile.inputStream().use { load(it) }
+        }
+    }
+}
+
 fun resolveSigningValue(envName: String, propName: String): String? {
     return System.getenv(envName)?.takeIf { it.isNotBlank() }
         ?: localKeystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
 }
+
+fun resolveTelemetryValue(envName: String, vararg propNames: String): String {
+    System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    (project.findProperty(envName) as String?)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    for (propName in propNames) {
+        localTelemetryProps.getProperty(propName)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    }
+    return ""
+}
+
+fun escapeBuildConfigString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val aptabaseAppKey = resolveTelemetryValue("APTABASE_APP_KEY", "appKey", "aptabase.appKey")
+val aptabaseHost = resolveTelemetryValue("APTABASE_HOST", "host", "aptabase.host")
 
 val releaseStorePath = resolveSigningValue("SIGNING_KEYSTORE_PATH", "storeFile")
 val releaseStorePassword = resolveSigningValue("SIGNING_KEYSTORE_PASSWORD", "storePassword")
@@ -49,6 +73,9 @@ android {
         versionName = ciVersionName ?: "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "APTABASE_APP_KEY", "\"${escapeBuildConfigString(aptabaseAppKey)}\"")
+        buildConfigField("String", "APTABASE_HOST", "\"${escapeBuildConfigString(aptabaseHost)}\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a")

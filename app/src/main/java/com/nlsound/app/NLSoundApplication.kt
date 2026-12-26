@@ -18,6 +18,7 @@ class NLSoundApplication : Application(), ViewModelStoreOwner {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.telemetry.track("app_started")
     }
 
     companion object {

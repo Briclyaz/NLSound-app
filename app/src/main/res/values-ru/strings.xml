@@ -541,6 +541,8 @@
     <string name="tx_trigger_clean_reapply">Переприменение с нуля</string>
     <string name="settings_integrity_notif_title">Уведомления о целостности</string>
     <string name="settings_integrity_notif_desc">Сообщать после перезагрузки, если сторонний аудио-модуль изменил конфиги или свойства NLSound.</string>
+    <string name="settings_telemetry_title">Анонимная телеметрия</string>
+    <string name="settings_telemetry_desc">Отправлять обезличенную статистику использования и совместимости через Aptabase. Личные данные не собираются.</string>
     <string name="integrity_notif_channel_name">Контроль целостности конфигов</string>
     <string name="integrity_notif_channel_desc">Уведомления при вмешательстве сторонних аудио-модулей в файлы и свойства NLSound.</string>
     <string name="integrity_notif_title">Обнаружено вмешательство в NLSound</string>
@@ -838,6 +840,22 @@
     <!-- Setup Wizard 2.0 (Фаза A: Быстрый старт, Проверка железа, Дисклеймер; Фаза B: Аудио-мастер) -->
     <string name="wizard_quick_start_subtitle">Выберите язык и оформление — проверка железа и конфигов уже идёт в фоне.</string>
     <string name="wizard_hw_scanning_badge">Сканирование…</string>
+
+    <string name="wizard_telemetry_title">Анонимная телеметрия</string>
+    <string name="wizard_telemetry_subtitle">Открытый сервис Aptabase · без персональных данных</string>
+    <string name="wizard_telemetry_sent_heading">Какие данные отправляются на сервер</string>
+    <string name="wizard_telemetry_item_device_title">Модель, ОС и аудиожелезо</string>
+    <string name="wizard_telemetry_item_device_desc">Модель смартфона, версия Android, семейство прошивки (ROM), производитель SoC/ЦАП/усилителя, наличие Dolby Atmos и тип root-менеджера.</string>
+    <string name="wizard_telemetry_item_events_title">События и статус операций</string>
+    <string name="wizard_telemetry_item_events_desc">Запуски приложения, открытые разделы и факт успеха/ошибки применения патчей, откатов, проверок целостности и импорта/экспорта профилей.</string>
+    <string name="wizard_telemetry_item_app_title">Версия приложения, язык и сессия</string>
+    <string name="wizard_telemetry_item_app_desc">Версия сборки NLSound, язык интерфейса, выбранная тема и случайный ID сессии, который сбрасывается через 1 час бездействия.</string>
+    <string name="wizard_telemetry_purpose_heading">Для каких целей это собирается</string>
+    <string name="wizard_telemetry_no_pii_badge">Без личных данных</string>
+    <string name="wizard_telemetry_purpose_body">Помогает понимать, на каких устройствах, прошивках и аудиочипах чаще всего работает NLSound, быстрее находить и чинить ошибки патчей/откатов и развивать нужные функции.</string>
+    <string name="wizard_telemetry_never_sent">Никогда не отправляются: IMEI, серийные номера, аккаунты, контакты, пути и содержимое ваших конфигов, логи и рекламные идентификаторы.</string>
+    <string name="wizard_telemetry_checkbox_label">Отправлять анонимную телеметрию</string>
+    <string name="wizard_telemetry_checkbox_hint">Можно изменить в любой момент в «Настройки → Безопасность».</string>
 
     <string name="wizard_disclaimer_title">Предупреждение о рисках</string>
     <string name="wizard_disclaimer_subtitle">Обязательное подтверждение перед работой с NLSound</string>
