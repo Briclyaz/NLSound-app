@@ -273,6 +273,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        (application as? NLSoundApplication)?.container?.telemetry?.flush()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -688,6 +693,13 @@ private fun NLSoundAppRoot(
         else -> RootGateState.MAIN
     }
 
+    LaunchedEffect(gateState, selectedTab, subRoute) {
+        if (gateState == RootGateState.MAIN) {
+            val screenName = subRoute?.name?.lowercase() ?: selectedTab.id
+            viewModel.trackScreenView(screenName)
+        }
+    }
+
     // System-edge predictive back always targets Overview; disabled on Overview so the
     // platform's back-to-home keeps working.
     PredictiveBackHandler(
@@ -786,6 +798,8 @@ private fun NLSoundAppRoot(
                     onSetLanguageTag = onApplyLanguage,
                     onSetThemeMode = viewModel::setThemeMode,
                     onSetThemePreset = viewModel::setThemePreset,
+                    onSetTelemetrySelection = viewModel::setOnboardingTelemetrySelection,
+                    onConfirmTelemetry = viewModel::confirmOnboardingTelemetry,
                     onRescanHardware = { viewModel.refreshHardwareAndState() },
                     onInspectTweak = viewModel::inspectTweak,
                     onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
@@ -963,6 +977,7 @@ private fun NLSoundAppRoot(
                                                         viewModel.setIntegrityNotificationsEnabled(enabled)
                                                     }
                                                 },
+                                                onSetTelemetryEnabled = viewModel::setTelemetryEnabled,
                                                 onSetLanguageTag = onApplyLanguage,
                                                 onOpenAbout = { subRoute = SubRoute.ABOUT },
                                                 onOpenOnboarding = viewModel::openOnboarding,

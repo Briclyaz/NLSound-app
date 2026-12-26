@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,8 +86,9 @@ import com.nlsound.core.audio.TweakConfig
 
 private const val STAGE_QUICK_START = 0
 private const val STAGE_HARDWARE_GUIDE = 1
-private const val STAGE_DISCLAIMER = 2
-private const val STAGE_PATH_CHOICE = 3
+private const val STAGE_TELEMETRY = 2
+private const val STAGE_DISCLAIMER = 3
+private const val STAGE_PATH_CHOICE = 4
 private const val STAGE_AUDIO_BASE = 100
 private const val STAGE_SUMMARY = 200
 
@@ -95,7 +97,8 @@ private const val STAGE_SUMMARY = 200
  *
  * Supports three entry modes via [AppUiState.onboardingMode]:
  * - [OnboardingLaunchMode.FULL_COLD_START]: Quick Start (Language+Theme) -> Hardware Proof & Guide
- *   -> Mandatory Disclaimer Gate (non-bypassable) -> Path Choice -> Optional 6-step Audio Wizard / 1-tap Smart Hi-Fi.
+ *   -> Anonymous Telemetry Notice & Opt-out -> Mandatory Disclaimer Gate (non-bypassable)
+ *   -> Path Choice -> Optional 6-step Audio Wizard / 1-tap Smart Hi-Fi.
  * - [OnboardingLaunchMode.DISCLAIMER_ONLY]: Upgrading user with onboarding already completed -> single
  *   non-bypassable Disclaimer Gate, then enters MAIN immediately.
  * - [OnboardingLaunchMode.REOPENED_FROM_SETTINGS]: Re-opened after disclaimer acceptance -> Hardware & Guide
@@ -109,6 +112,8 @@ fun OnboardingScreen(
     onSetLanguageTag: (String) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemePreset: (AppThemePreset) -> Unit,
+    onSetTelemetrySelection: (Boolean) -> Unit = {},
+    onConfirmTelemetry: (Boolean) -> Unit = {},
     onRescanHardware: () -> Unit,
     onInspectTweak: (TweakInspectId) -> Unit,
     onCheckRemoteAcdb: () -> Unit,
@@ -151,7 +156,8 @@ fun OnboardingScreen(
         launchMode == OnboardingLaunchMode.DISCLAIMER_ONLY -> null
         current == STAGE_QUICK_START -> null
         current == STAGE_HARDWARE_GUIDE -> if (launchMode == OnboardingLaunchMode.FULL_COLD_START) STAGE_QUICK_START else null
-        current == STAGE_DISCLAIMER -> STAGE_HARDWARE_GUIDE
+        current == STAGE_TELEMETRY -> STAGE_HARDWARE_GUIDE
+        current == STAGE_DISCLAIMER -> if (launchMode == OnboardingLaunchMode.FULL_COLD_START) STAGE_TELEMETRY else STAGE_HARDWARE_GUIDE
         current == STAGE_PATH_CHOICE -> if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS) STAGE_HARDWARE_GUIDE else null
         current >= STAGE_AUDIO_BASE && current < STAGE_SUMMARY -> {
             val idx = current - STAGE_AUDIO_BASE
@@ -181,7 +187,7 @@ fun OnboardingScreen(
             val phaseStages = if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS) {
                 listOf(STAGE_HARDWARE_GUIDE, STAGE_PATH_CHOICE)
             } else {
-                listOf(STAGE_QUICK_START, STAGE_HARDWARE_GUIDE, STAGE_DISCLAIMER, STAGE_PATH_CHOICE)
+                listOf(STAGE_QUICK_START, STAGE_HARDWARE_GUIDE, STAGE_TELEMETRY, STAGE_DISCLAIMER, STAGE_PATH_CHOICE)
             }
             phaseStages.indexOf(stage).coerceAtLeast(0) to phaseStages.size
         }
@@ -290,6 +296,13 @@ fun OnboardingScreen(
                                 onRescanHardware()
                             },
                         )
+                        activeStage == STAGE_TELEMETRY -> OnboardingTelemetryStep(
+                            telemetryEnabled = uiState.telemetryEnabled,
+                            onToggleTelemetry = { enabled ->
+                                haptics.toggle(enabled)
+                                onSetTelemetrySelection(enabled)
+                            },
+                        )
                         activeStage == STAGE_DISCLAIMER -> OnboardingDisclaimerGateStep(
                             expectedPhrase = expectedDisclaimerPhrase,
                             inputState = disclaimerInputState,
@@ -370,6 +383,32 @@ fun OnboardingScreen(
                                 label = stringResource(R.string.onboarding_next),
                                 style = ExpressiveButtonStyle.FILLED,
                                 onClick = {
+                                    stage = when {
+                                        launchMode == OnboardingLaunchMode.FULL_COLD_START -> STAGE_TELEMETRY
+                                        disclaimerAccepted -> STAGE_PATH_CHOICE
+                                        else -> STAGE_DISCLAIMER
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    stage == STAGE_TELEMETRY -> buildList {
+                        if (backTarget != null) {
+                            add(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.action_back),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    weight = 0.62f,
+                                    onClick = { stage = backTarget },
+                                ),
+                            )
+                        }
+                        add(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.onboarding_next),
+                                style = ExpressiveButtonStyle.FILLED,
+                                onClick = {
+                                    onConfirmTelemetry(uiState.telemetryEnabled)
                                     stage = if (disclaimerAccepted) STAGE_PATH_CHOICE else STAGE_DISCLAIMER
                                 },
                             ),
@@ -745,6 +784,195 @@ private fun OnboardingHardwareAndGuideStep(
         }
 
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun OnboardingTelemetryStep(
+    telemetryEnabled: Boolean,
+    onToggleTelemetry: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val toggleInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TonalIconContainer(
+                icon = AppIcons.Shield,
+                containerColor = cs.primaryContainer,
+                contentColor = cs.primary,
+                size = 48.dp,
+                iconSize = 24.dp,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.wizard_telemetry_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = stringResource(R.string.wizard_telemetry_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Card 1: What data is sent
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.wizard_telemetry_sent_heading),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurface,
+                )
+                OnboardingTelemetryRow(
+                    icon = AppIcons.Memory,
+                    title = stringResource(R.string.wizard_telemetry_item_device_title),
+                    description = stringResource(R.string.wizard_telemetry_item_device_desc),
+                )
+                OnboardingTelemetryRow(
+                    icon = AppIcons.Diagnostics,
+                    title = stringResource(R.string.wizard_telemetry_item_events_title),
+                    description = stringResource(R.string.wizard_telemetry_item_events_desc),
+                )
+                OnboardingTelemetryRow(
+                    icon = AppIcons.Info,
+                    title = stringResource(R.string.wizard_telemetry_item_app_title),
+                    description = stringResource(R.string.wizard_telemetry_item_app_desc),
+                )
+            }
+        }
+
+        // Card 2: Purpose + No PII guarantee
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.wizard_telemetry_purpose_heading),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatusBadge(
+                        text = stringResource(R.string.wizard_telemetry_no_pii_badge),
+                        tone = BadgeTone.SUCCESS,
+                        showDot = true,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.wizard_telemetry_purpose_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.wizard_telemetry_never_sent),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
+                )
+            }
+        }
+
+        // Card 3: Opt-out checkbox
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .expressivePressScale(toggleInteraction, pressedScale = ExpressivePressScale.CARD)
+                .clickable(interactionSource = toggleInteraction, indication = null) {
+                    onToggleTelemetry(!telemetryEnabled)
+                },
+            shape = RoundedCornerShape(18.dp),
+            color = if (telemetryEnabled) cs.primaryContainer.copy(alpha = 0.45f) else cs.surfaceContainerHigh,
+            border = BorderStroke(
+                width = if (telemetryEnabled) 1.5.dp else 1.dp,
+                color = if (telemetryEnabled) cs.primary else cs.outlineVariant.copy(alpha = 0.35f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Checkbox(
+                    checked = telemetryEnabled,
+                    onCheckedChange = onToggleTelemetry,
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.wizard_telemetry_checkbox_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.wizard_telemetry_checkbox_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun OnboardingTelemetryRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = cs.primary,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(18.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = cs.onSurface,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
     }
 }
 

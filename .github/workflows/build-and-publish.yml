@@ -97,6 +97,8 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           APP_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
         run: ./gradlew assembleRelease --no-daemon
 
       - name: Verify APK signature & collect checksums

@@ -541,6 +541,8 @@
     <string name="tx_trigger_clean_reapply">从零重新应用</string>
     <string name="settings_integrity_notif_title">完整性守护通知</string>
     <string name="settings_integrity_notif_desc">重启后若检测到第三方音频模块篡改了 NLSound 配置或属性，则发送提醒。</string>
+    <string name="settings_telemetry_title">匿名遥测</string>
+    <string name="settings_telemetry_desc">通过 Aptabase 发送匿名使用情况和设备兼容性指标，不收集任何个人数据。</string>
     <string name="integrity_notif_channel_name">配置完整性守护</string>
     <string name="integrity_notif_channel_desc">当第三方音频模块修改或覆盖 NLSound 配置时发出告警。</string>
     <string name="integrity_notif_title">检测到 NLSound 配置被干预</string>
@@ -838,6 +840,22 @@
     <!-- Setup Wizard 2.0 (Phase A: Quick Start, Hardware Check, Disclaimer Gate; Phase B: Audio Wizard) -->
     <string name="wizard_quick_start_subtitle">选择界面语言与外观配色——硬件与配置扫描已在后台自动运行。</string>
     <string name="wizard_hw_scanning_badge">正在扫描…</string>
+
+    <string name="wizard_telemetry_title">匿名遥测</string>
+    <string name="wizard_telemetry_subtitle">开源 Aptabase · 隐私优先统计</string>
+    <string name="wizard_telemetry_sent_heading">发送到服务器的数据</string>
+    <string name="wizard_telemetry_item_device_title">设备型号、系统与音频硬件</string>
+    <string name="wizard_telemetry_item_device_desc">手机型号、Android 版本、ROM 系列、SoC/DAC/功放厂商、杜比全景声支持情况以及 Root 管理器类型。</string>
+    <string name="wizard_telemetry_item_events_title">应用使用与操作结果</string>
+    <string name="wizard_telemetry_item_events_desc">应用启动、访问的页面，以及补丁应用、回滚、完整性检查和配置导入/导出的成功或失败状态。</string>
+    <string name="wizard_telemetry_item_app_title">应用版本、语言与临时会话</string>
+    <string name="wizard_telemetry_item_app_desc">NLSound 版本号、界面语言、所选主题，以及在无操作 1 小时后自动重置的随机临时会话 ID。</string>
+    <string name="wizard_telemetry_purpose_heading">收集数据的用途</string>
+    <string name="wizard_telemetry_no_pii_badge">无个人数据</string>
+    <string name="wizard_telemetry_purpose_body">帮助我们了解 NLSound 在各类设备、ROM 与音频芯片上的兼容情况，更快定位补丁或回滚异常，并优先开发常用功能。</string>
+    <string name="wizard_telemetry_never_sent">绝不收集：IMEI、序列号、账号、联系人、文件路径、音频配置内容、日志或广告标识符。</string>
+    <string name="wizard_telemetry_checkbox_label">允许收集匿名遥测数据</string>
+    <string name="wizard_telemetry_checkbox_hint">您可随时在「设置 → 安全」中开启或关闭。</string>
 
     <string name="wizard_disclaimer_title">风险与免责声明</string>
     <string name="wizard_disclaimer_subtitle">进入 NLSound 前需完成一次性确认</string>
