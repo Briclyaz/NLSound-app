@@ -83,6 +83,7 @@ class RollbackCoordinator(
             baselineMeta = meta,
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+            sysfsReader = { path -> backend.readText(path) },
         )
         return executor.execute(
             backend = backend,
@@ -116,6 +117,7 @@ class RollbackCoordinator(
             baselineMeta = meta,
             expertMode = true,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+            sysfsReader = { path -> backend.readText(path) },
         )
 
         companionManager.clearAllOverlaysAndDisable(backend)

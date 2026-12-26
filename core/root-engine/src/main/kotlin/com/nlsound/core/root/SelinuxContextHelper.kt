@@ -13,8 +13,17 @@ object SelinuxContextHelper {
     private val VENDOR_PARTITION_PREFIXES = listOf(
         "/vendor", "/system/vendor", "/vendor_dlkm",
         "/odm", "/system/odm", "/odm_dlkm",
-        "/my_product", "/my_stock", "/mi_ext",
     )
+
+    /**
+     * OEM-owned partitions (e.g. `/my_product`, `/my_stock`, `/mi_ext`) discovered from `/`
+     * instead of a hardcoded vendor whitelist — keeps Treble context mapping correct for any
+     * OEM layout without per-vendor maintenance.
+     */
+    private val discoveredVendorPartitionPrefixes: List<String>
+        get() = DevicePartitionDiscovery.discoverFirmwareRoots()
+            .map { it.absolutePath }
+            .filterNot { it in VENDOR_PARTITION_PREFIXES }
 
     val AUDIO_SEPOLICY_RULES: List<String> = listOf(
         "allow hal_audio_default vendor_file file { read open getattr }",
@@ -50,11 +59,12 @@ object SelinuxContextHelper {
      */
     fun fallbackContextForPath(systemPath: String): String {
         val clean = systemPath.replace(Regex("/+"), "/")
+        val prefixes = VENDOR_PARTITION_PREFIXES + discoveredVendorPartitionPrefixes
         return when {
-            VENDOR_PARTITION_PREFIXES.any { clean == "$it/etc" || clean.startsWith("$it/etc/") } ->
+            prefixes.any { clean == "$it/etc" || clean.startsWith("$it/etc/") } ->
                 "u:object_r:vendor_configs_file:s0"
 
-            VENDOR_PARTITION_PREFIXES.any { clean == it || clean.startsWith("$it/") } ->
+            prefixes.any { clean == it || clean.startsWith("$it/") } ->
                 "u:object_r:vendor_file:s0"
 
             else -> "u:object_r:system_file:s0"
@@ -69,8 +79,9 @@ object SelinuxContextHelper {
      * 3. Fall back to a partition-correct context (`vendor_configs_file` / `vendor_file` / `system_file`).
      */
     fun shellFunctions(): String {
-        val etcCase = VENDOR_PARTITION_PREFIXES.joinToString("|") { "$it/etc|$it/etc/*" }
-        val rootCase = VENDOR_PARTITION_PREFIXES.joinToString("|") { "$it|$it/*" }
+        val allPrefixes = VENDOR_PARTITION_PREFIXES + discoveredVendorPartitionPrefixes
+        val etcCase = allPrefixes.joinToString("|") { "$it/etc|$it/etc/*" }
+        val rootCase = allPrefixes.joinToString("|") { "$it|$it/*" }
         return """
             nl_fallback_ctx() {
               case "${'$'}1" in

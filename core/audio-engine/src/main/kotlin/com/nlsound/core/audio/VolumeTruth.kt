@@ -63,8 +63,13 @@ data class VolumeTruthReport(
         get() = hardwareKeySteps ?: liveStreamMusicMaxSteps
 
     val effectiveMaxVolumeSteps: Int
-        get() = (romMaxStepsCap ?: TweakConfig.VOLUME_STEPS_MAX)
-            .coerceIn(TweakConfig.VOLUME_STEPS_MIN, TweakConfig.VOLUME_STEPS_MAX)
+        get() {
+            // Probed ROM cap wins as-is; the constant is only a sanity envelope when nothing
+            // was probed. Never truncate a proven cap (e.g. 160-step ROMs) to 100.
+            val raw = romMaxStepsCap ?: TweakConfig.VOLUME_STEPS_MAX
+            return raw.coerceAtLeast(TweakConfig.VOLUME_STEPS_MIN)
+                .coerceAtMost(TweakConfig.VOLUME_STEPS_MAX)
+        }
 }
 
 /**

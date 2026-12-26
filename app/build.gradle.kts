@@ -100,8 +100,14 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_26
+        val jvmOverride = (project.findProperty("jvmTargetOverride") as String?)?.toIntOrNull()
+        if (jvmOverride != null) {
+            sourceCompatibility = JavaVersion.toVersion(jvmOverride)
+            targetCompatibility = JavaVersion.toVersion(jvmOverride)
+        } else {
+            sourceCompatibility = JavaVersion.VERSION_26
+            targetCompatibility = JavaVersion.VERSION_26
+        }
     }
 
     buildFeatures {
@@ -140,7 +146,8 @@ composeCompiler {
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_26)
+        val jvmOverride = (project.findProperty("jvmTargetOverride") as String?)?.toIntOrNull()
+        jvmTarget.set(if (jvmOverride != null) JvmTarget.fromTarget(jvmOverride.toString()) else JvmTarget.JVM_26)
         freeCompilerArgs.addAll(
             "-Xfull-value-classes",
             "-Xno-param-assertions",

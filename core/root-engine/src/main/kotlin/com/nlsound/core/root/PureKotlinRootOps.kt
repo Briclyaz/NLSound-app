@@ -32,8 +32,10 @@ object PureKotlinRootOps {
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
 
     private val PARTITION_PRIORITY = listOf(
-        "/odm", "/my_product", "/my_stock", "/mi_ext", "/vgc",
-        "/vendor", "/product", "/system_ext", "/system",
+        // Known AOSP partitions sorted by firmware priority; OEM partitions discovered
+        // dynamically by DevicePartitionDiscovery follow in alphabetical order (no OEM
+        // partition names hardcoded here — discovery is the single source of truth).
+        "/odm", "/vendor", "/product", "/system_ext", "/system",
     )
 
     private fun discoverPartitionSubdirs(relativeSubdirs: List<String>): List<String> {
@@ -843,9 +845,17 @@ object PureKotlinRootOps {
     // --- Pure-Kotlin Active ALSA & USB Stream Inspection ---
 
     private val SYSTEM_BINARY_PREFIXES = listOf(
-        "/system/", "/vendor/", "/odm/", "/system_ext/", "/product/",
-        "/apex/", "/sbin/", "/my_product/", "/my_stock/", "/mi_ext/", "/vgc/",
+        "/system/", "/vendor/", "/odm/", "/system_ext/", "/product/", "/apex/", "/sbin/",
     )
+
+    /**
+     * OEM partition mount prefixes (e.g. `/my_stock/`, `/mi_ext/`, `/vgc/`) discovered from `/`
+     * via [DevicePartitionDiscovery] instead of a hardcoded vendor whitelist.
+     */
+    private val oemBinaryPrefixes: List<String>
+        get() = DevicePartitionDiscovery.discoverFirmwareRoots()
+            .map { "${it.absolutePath.trimEnd('/')}/" }
+            .filterNot { it in SYSTEM_BINARY_PREFIXES }
 
     private val SYSTEM_AUDIO_OWNER_TOKENS = listOf(
         "audioserver", "hardware.audio", "audio.service", "vendor.audio",
@@ -871,11 +881,12 @@ object PureKotlinRootOps {
         if (cleanCmd.isEmpty()) return false
         // Zero-hardcode UID rule: system/root/vendor HAL daemons always have appId < 10000
         if (uid != null && (uid % 100_000) < 10_000) return false
+        val binaryPrefixes = SYSTEM_BINARY_PREFIXES + oemBinaryPrefixes
         // System binary path rule (never reject Zygote-forked /system/bin/app_process* user apps)
-        if (SYSTEM_BINARY_PREFIXES.any { cleanCmd.startsWith(it) }) return false
+        if (binaryPrefixes.any { cleanCmd.startsWith(it) }) return false
         if (!exePath.isNullOrBlank() &&
             !exePath.contains("/app_process") &&
-            SYSTEM_BINARY_PREFIXES.any { exePath.startsWith(it) }
+            binaryPrefixes.any { exePath.startsWith(it) }
         ) {
             return false
         }

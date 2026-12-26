@@ -622,6 +622,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 expertMode = st.expertMode,
                 prePatchedAcdbFiles = acdbBytes,
                 stockReader = ::readCachedStockBytes,
+                sysfsReader = { path -> backend.readText(path) },
             )
         }
         _uiState.update { it.copy(pendingPlan = plan, isBuildingPlan = false) }
@@ -1523,6 +1524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     expertMode = true,
                     prePatchedAcdbFiles = emptyMap(),
                     stockReader = ::readCachedStockBytes,
+                    sysfsReader = { path -> backend.readText(path) },
                 )
             }
             _uiState.update { cur ->

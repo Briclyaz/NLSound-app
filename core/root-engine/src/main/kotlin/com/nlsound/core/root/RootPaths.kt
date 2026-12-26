@@ -49,9 +49,17 @@ object RootPaths {
 
     // Shared public/kernel/property contracts
     const val MODULES_PATH_MARKER = "/adb/modules/"
-    const val PUBLIC_DOWNLOADS_DIR = "/sdcard/Download"
-    const val PUBLIC_BACKUP_PRIMARY_ROOT = "/storage/emulated/0/NLSound/backups"
-    const val PUBLIC_BACKUP_FALLBACK_ROOT = "/data/media/0/NLSound/backups"
+
+    /**
+     * User-aware public storage paths. The emulated-storage root depends on the primary user id
+     * (see `UserManager`), so the real path is discovered from the live system — `/proc/mounts`
+     * (`/storage/emulated`) with an AOSP layout fallback — instead of a hardcoded `/…/0` literal.
+     */
+    const val PUBLIC_DOWNLOADS_DIR = "/storage/emulated/Download"
+    const val PUBLIC_BACKUP_PRIMARY_ROOT = "/storage/emulated/NLSound/backups"
+
+    /** Last-resort private fallback for devices without usable emulated storage. */
+    const val PUBLIC_BACKUP_FALLBACK_ROOT = "/data/local/nlsound_backups"
     const val PROC_BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
     const val PROP_BUILD_FINGERPRINT = "ro.build.fingerprint"
 

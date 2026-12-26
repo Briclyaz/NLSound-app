@@ -39,6 +39,7 @@ class OverlaySynthesizer {
         expertMode: Boolean = true,
         readStockBytes: suspend (String) -> ByteArray?,
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
+        readSysfsValue: suspend (String) -> String? = { null },
     ): SynthesizedState {
         val config = rawConfig.sanitizedForHardware(hw, expertMode)
         val inv = hw.inventory
@@ -195,7 +196,13 @@ class OverlaySynthesizer {
             for (f in inv.aurisysConfigs) editText(f) { AudioPatchFunctions.patchAurisysConfigHifi(it) }
             for (f in inv.audioDevices) editText(f) { AudioPatchFunctions.patchAudioDeviceHifi(it) }
             for (f in inv.audioParamOptions) editText(f) { AudioPatchFunctions.patchAudioParamOptionsHifi(it) }
-            for (p in inv.substreamsSysfs) sysfsWrites[p] = "4096"
+            // Never write blind: only bump maximum_substreams above the node's CURRENT value,
+            // so an already-higher bound (or a node whose semantics differ per kernel) is kept.
+            val maxSubstreamsTarget = 4096
+            for (p in inv.substreamsSysfs) {
+                val current = readSysfsValue(p)?.trim()?.toIntOrNull()
+                if (current == null || current < maxSubstreamsTarget) sysfsWrites[p] = maxSubstreamsTarget.toString()
+            }
             for (p in inv.highPerfSysfs) sysfsWrites[p] = "1"
         }
 

@@ -346,7 +346,14 @@ data class TweakConfig(
     }
 
     companion object {
+        /**
+         * Absolute sanity bounds for the media volume slider — a UI/safety envelope, NOT a device
+         * capability. The real per-device upper bound comes from probed truth
+         * (`VolumeTruthReport.effectiveMaxVolumeSteps` / `romMaxStepsCap`) and must never be
+         * truncated by this constant: ROMs with extended scales (e.g. 160 steps) keep their
+         * probed cap via `maxOf` in [sanitizedForHardware].
+         */
         const val VOLUME_STEPS_MIN = 15
-        const val VOLUME_STEPS_MAX = 100
+        const val VOLUME_STEPS_MAX = 500
     }
 }
