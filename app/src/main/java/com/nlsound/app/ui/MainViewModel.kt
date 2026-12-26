@@ -828,6 +828,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "clean_rebuild" to cleanRebuild,
                 "change_count" to plan.totalChanges,
             ),
+            immediate = true,
         )
         _uiState.update { cur ->
             val nextFlow = if (trackApplyFlow) {
@@ -1023,6 +1024,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "action" to telemetryAction,
                     "success" to res.success,
                 ),
+                immediate = true,
             )
             if (res.success) {
                 refreshHardwareAndState()
@@ -1187,7 +1189,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rebootDevice() {
-        viewModelScope.launch { container.companionManager.rebootDevice(backend) }
+        viewModelScope.launch {
+            container.telemetry.flushAndAwait(1_500L)
+            container.companionManager.rebootDevice(backend)
+        }
     }
 
     fun exportSupportPack(onReady: (File) -> Unit) {
@@ -1376,6 +1381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "success" to result.success,
                     "requires_reboot" to result.requiresReboot,
                 ),
+                immediate = true,
             )
             if (result.success) {
                 IntegrityNotificationHelper.cancelAlert(app)
@@ -1461,7 +1467,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.telemetry.setEnabled(enabled)
         _uiState.update { it.copy(telemetryEnabled = enabled) }
         if (enabled && !hasTrackedInitialSession) {
-            container.telemetry.track("app_started")
+            container.telemetry.track("app_started", immediate = true)
             val st = _uiState.value
             trackEnvironmentBootstrapped(
                 status = st.rootStatus,
@@ -1480,6 +1486,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "root_granted" to false,
                     "root_manager" to status.managerType.name.lowercase(),
                 ),
+                immediate = true,
             )
         } else {
             container.telemetry.track(
@@ -1498,6 +1505,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "has_dolby" to dax.isDolbyPresentOnDevice,
                     "companion_installed" to status.companionModuleInstalled,
                 ),
+                immediate = true,
             )
         }
     }
@@ -1594,6 +1602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "applied_draft" to (applyDraft != null),
                 "open_plan_sheet" to openPlanSheet,
             ),
+            immediate = true,
         )
         if (applyDraft != null) {
             _uiState.update {
