@@ -99,7 +99,14 @@ jobs:
           APP_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
           APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          if [ -n "$APTABASE_APP_KEY" ]; then
+            KEY_PREFIX=$(printf '%s' "$APTABASE_APP_KEY" | cut -d'-' -f1-2)
+            echo "Aptabase telemetry: configured (prefix=${KEY_PREFIX}, len=${#APTABASE_APP_KEY})"
+          else
+            echo "::warning::APTABASE_APP_KEY secret is empty — telemetry will be disabled in this APK."
+          fi
+          ./gradlew assembleRelease --no-daemon
 
       - name: Verify APK signature & collect checksums
         id: apk

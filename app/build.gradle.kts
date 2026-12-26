@@ -30,8 +30,8 @@ fun resolveSigningValue(envName: String, propName: String): String? {
 }
 
 fun resolveTelemetryValue(envName: String, vararg propNames: String): String {
-    System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    (project.findProperty(envName) as String?)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    providers.environmentVariable(envName).orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    providers.gradleProperty(envName).orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     for (propName in propNames) {
         localTelemetryProps.getProperty(propName)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     }

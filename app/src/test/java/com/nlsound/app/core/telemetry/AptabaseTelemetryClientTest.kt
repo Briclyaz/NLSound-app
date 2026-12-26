@@ -201,4 +201,27 @@ class AptabaseTelemetryClientTest {
         client.flushSuspending()
         assertEquals(listOf(25, 5), deliveredCounts)
     }
+
+    @Test
+    fun flushAndAwait_deliversQueuedEventImmediatelyBeforeShutdown() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val delivered = mutableListOf<String>()
+        val client = AptabaseTelemetryClient(
+            config = AptabaseConfig("A-EU-1234567890"),
+            environment = testEnvironment,
+            transport = { _, _, body ->
+                delivered += body
+                true
+            },
+            dispatcher = dispatcher,
+            flushDebounceMs = 60_000L,
+        )
+
+        client.track("tweaks_applied", mapOf("success" to true))
+        client.flushAndAwait(1_500L)
+
+        assertEquals(1, delivered.size)
+        val arr = Json.parseToJsonElement(delivered.single()).jsonArray
+        assertEquals("tweaks_applied", arr[0].jsonObject["eventName"]!!.jsonPrimitive.content)
+    }
 }

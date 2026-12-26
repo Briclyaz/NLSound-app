@@ -60,11 +60,9 @@ class HttpUrlConnectionAptabaseTransport(
                 } catch (_: Throwable) {
                     ""
                 }
-                if (isDebug) {
-                    try {
-                        Log.w(TAG, "Aptabase rejected batch (HTTP $code): ${errBody.take(256)}")
-                    } catch (_: Throwable) {
-                    }
+                try {
+                    Log.w(TAG, "Aptabase rejected batch (HTTP $code): ${errBody.take(256)}")
+                } catch (_: Throwable) {
                 }
                 false
             }

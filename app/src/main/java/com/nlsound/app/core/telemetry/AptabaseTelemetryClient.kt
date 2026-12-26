@@ -1,5 +1,6 @@
 package com.nlsound.app.core.telemetry
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,7 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.security.SecureRandom
 import java.time.Instant
@@ -24,8 +26,13 @@ interface TelemetryTracker {
     val isEnabled: Boolean
 
     fun setEnabled(enabled: Boolean)
-    fun track(eventName: String, props: Map<String, Any?> = emptyMap())
+    fun track(eventName: String, props: Map<String, Any?> = emptyMap(), immediate: Boolean = false)
     fun flush()
+    suspend fun flushAndAwait(timeoutMs: Long = DEFAULT_AWAIT_FLUSH_TIMEOUT_MS)
+
+    companion object {
+        const val DEFAULT_AWAIT_FLUSH_TIMEOUT_MS = 1_500L
+    }
 }
 
 /**
@@ -48,6 +55,7 @@ class AptabaseTelemetryClient(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { encodeDefaults = true }
+    private val batchSerializer = ListSerializer(AptabaseEventPayload.serializer())
     private val random = SecureRandom()
 
     private val enabledFlag = AtomicBoolean(initialEnabled)
@@ -76,7 +84,7 @@ class AptabaseTelemetryClient(
         }
     }
 
-    override fun track(eventName: String, props: Map<String, Any?>) {
+    override fun track(eventName: String, props: Map<String, Any?>, immediate: Boolean) {
         if (!config.isConfigured || !enabledFlag.get()) return
         val cleanName = eventName.trim().take(MAX_EVENT_NAME_LENGTH)
         if (cleanName.isEmpty()) return
@@ -99,7 +107,7 @@ class AptabaseTelemetryClient(
                 queue.removeFirst()
             }
             queue.addLast(payload)
-            queue.size >= AUTO_FLUSH_THRESHOLD
+            immediate || queue.size >= AUTO_FLUSH_THRESHOLD
         }
 
         if (shouldFlushImmediately) {
@@ -116,6 +124,17 @@ class AptabaseTelemetryClient(
             scheduledFlushJob = null
         }
         scope.launch {
+            flushSuspending()
+        }
+    }
+
+    override suspend fun flushAndAwait(timeoutMs: Long) {
+        if (!config.isConfigured || !enabledFlag.get()) return
+        synchronized(queueLock) {
+            scheduledFlushJob?.cancel()
+            scheduledFlushJob = null
+        }
+        withTimeoutOrNull(timeoutMs) {
             flushSuspending()
         }
     }
@@ -140,7 +159,15 @@ class AptabaseTelemetryClient(
                 }
                 if (batch.isEmpty()) break
 
-                val body = runCatching { json.encodeToString(batch) }.getOrNull() ?: continue
+                val body = try {
+                    json.encodeToString(batchSerializer, batch)
+                } catch (t: Throwable) {
+                    try {
+                        Log.w(TAG, "Aptabase batch serialization failed: ${t.javaClass.simpleName}: ${t.message}")
+                    } catch (_: Throwable) {
+                    }
+                    continue
+                }
                 val delivered = runCatching {
                     transport.sendBatch(endpoint, config.normalizedAppKey, body)
                 }.getOrDefault(false)
@@ -187,6 +214,7 @@ class AptabaseTelemetryClient(
     }
 
     companion object {
+        private const val TAG = "AptabaseTelemetry"
         const val MAX_BATCH_SIZE = 25
         const val MAX_QUEUE_SIZE = 100
         const val AUTO_FLUSH_THRESHOLD = 10
