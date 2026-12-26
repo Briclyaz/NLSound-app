@@ -787,7 +787,12 @@ private fun NLSoundAppRoot(
                     onSetThemeMode = viewModel::setThemeMode,
                     onSetThemePreset = viewModel::setThemePreset,
                     onRescanHardware = { viewModel.refreshHardwareAndState() },
-                    onFinish = viewModel::completeOnboarding,
+                    onInspectTweak = viewModel::inspectTweak,
+                    onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
+                    onAcceptDisclaimer = viewModel::acceptDisclaimer,
+                    onFinish = { draft, openPlan ->
+                        viewModel.completeOnboarding(applyDraft = draft, openPlanSheet = openPlan)
+                    },
                 )
 
                 RootGateState.MAIN -> {
@@ -948,6 +953,7 @@ private fun NLSoundAppRoot(
                                                 onSetThemePreset = viewModel::setThemePreset,
                                                 onSetHapticsEnabled = viewModel::setHapticsEnabled,
                                                 onSetExpertMode = viewModel::setExpertMode,
+                                                onSetDetailedMode = viewModel::setDetailedMode,
                                                 onSetIntegrityNotifications = { enabled ->
                                                     if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                                         !IntegrityNotificationHelper.hasNotificationPermission(context)
@@ -1318,16 +1324,7 @@ private fun NLSoundAppRoot(
                             },
                             onRebootNow = viewModel::rebootAfterApply,
                             expertMode = uiState.expertMode,
-                        )
-                    }
-
-                    // Per-Tweak System Change Inspector Sheet
-                    uiState.inspectedTweak?.let { inspected ->
-                        TweakInspectorSheet(
-                            state = inspected,
-                            hasDolby = showDolbyTab,
-                            onToggleTweak = { viewModel.toggleInspectedTweak(inspected.tweakId) },
-                            onDismiss = viewModel::closeTweakInspector,
+                            detailedMode = uiState.detailedMode,
                         )
                     }
 
@@ -1344,6 +1341,17 @@ private fun NLSoundAppRoot(
                     }
                 }
             }
+        }
+
+        // Per-Tweak System Change Inspector Sheet (shared across MAIN and Setup Wizard 2.0)
+        uiState.inspectedTweak?.let { inspected ->
+            TweakInspectorSheet(
+                state = inspected,
+                hasDolby = showDolbyTab,
+                detailedMode = uiState.detailedMode,
+                onToggleTweak = { viewModel.toggleInspectedTweak(inspected.tweakId) },
+                onDismiss = viewModel::closeTweakInspector,
+            )
         }
     }
 }

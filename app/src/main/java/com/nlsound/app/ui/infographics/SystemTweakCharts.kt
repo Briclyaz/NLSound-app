@@ -46,11 +46,15 @@ import com.nlsound.core.audio.AudioFileInventory
 import com.nlsound.core.audio.BitDepthOption
 import com.nlsound.core.audio.InfographicMath
 import com.nlsound.core.audio.VolumeCurvePoint
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.roundToInt
 
 /**
  * Infographic Suite #3A: Live Volume Curve Chart plotting actual `volume_tables.xml` attenuation
- * points (Stock dashed vs Patched solid curve).
+ * points (Stock dashed vs Patched solid curve) plus live step-quantization staircase reacting to
+ * the user's selected volume step count.
  */
 @Composable
 fun VolumeCurveChart(
@@ -58,12 +62,42 @@ fun VolumeCurveChart(
     patchedPoints: List<VolumeCurvePoint>,
     maxIndex: Int,
     isPatchedActive: Boolean,
+    stockSteps: Int = 15,
+    selectedSteps: Int = stockSteps,
     modifier: Modifier = Modifier,
 ) {
     if (stockPoints.isEmpty()) return
     val accent = MaterialTheme.colorScheme.primary
-    val stockColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+    val stockColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+
+    val sortedStock = remember(stockPoints) { stockPoints.sortedBy { it.stepIndex } }
+    val sortedPatched = remember(patchedPoints) { patchedPoints.sortedBy { it.stepIndex } }
+    val effectiveCurveMax = remember(sortedStock, sortedPatched, maxIndex) {
+        val stockMax = sortedStock.maxOfOrNull { it.stepIndex } ?: maxIndex
+        val patchMax = sortedPatched.maxOfOrNull { it.stepIndex } ?: stockMax
+        maxOf(stockMax, patchMax, 1)
+    }
+    val activeCurve = if (isPatchedActive && sortedPatched.size >= 2) sortedPatched else sortedStock
+    val activeSteps = (if (isPatchedActive) selectedSteps else stockSteps).coerceAtLeast(1)
+    val animatedSteps by animateFloatAsState(
+        targetValue = activeSteps.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "volStepCount",
+    )
+
+    val minCurveDb = activeCurve.minOf { it.attenuationDb }
+    val maxCurveDb = activeCurve.maxOf { it.attenuationDb }
+    val avgDbPerStep = abs(maxCurveDb - minCurveDb) / activeSteps.coerceAtLeast(1)
+
+    fun formatDbShort(v: Float): String {
+        val rounded = (v * 10f).roundToInt() / 10f
+        return if (abs(rounded - rounded.roundToInt()) < 0.05f) {
+            "${rounded.roundToInt()}"
+        } else {
+            String.format(Locale.US, "%.1f", rounded)
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -97,10 +131,11 @@ fun VolumeCurveChart(
 
             val stockPath = remember { Path() }
             val pPath = remember { Path() }
+            val stepPath = remember { Path() }
             val fillPath = remember { Path() }
             val stockDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) }
             val patchFillBrush = remember(accent) {
-                Brush.verticalGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent))
+                Brush.verticalGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent))
             }
             val patchReveal by animateFloatAsState(
                 targetValue = if (isPatchedActive) 1f else 0f,
@@ -113,13 +148,22 @@ fun VolumeCurveChart(
                 val padY = 10.dp.toPx()
                 val plotW = (size.width - padX * 2).coerceAtLeast(1f)
                 val plotH = (size.height - padY * 2).coerceAtLeast(1f)
-                val minDb = -70f
+                val lowestDb = minOf(
+                    sortedStock.minOf { it.attenuationDb },
+                    sortedPatched.minOfOrNull { it.attenuationDb } ?: 0f,
+                    -60f,
+                )
+                val minDb = (lowestDb - 6f).coerceAtMost(-64f)
                 val maxDb = 0f
 
+                fun mapFractionDb(xf: Float, db: Float): Offset {
+                    val yf = ((db - minDb) / (maxDb - minDb)).coerceIn(0f, 1f)
+                    return Offset(padX + xf.coerceIn(0f, 1f) * plotW, padY + (1f - yf) * plotH)
+                }
+
                 fun mapPt(pt: VolumeCurvePoint): Offset {
-                    val xf = (pt.stepIndex.toFloat() / maxIndex.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val yf = ((pt.attenuationDb - minDb) / (maxDb - minDb)).coerceIn(0f, 1f)
-                    return Offset(padX + xf * plotW, padY + (1f - yf) * plotH)
+                    val xf = (pt.stepIndex.toFloat() / effectiveCurveMax.toFloat()).coerceIn(0f, 1f)
+                    return mapFractionDb(xf, pt.attenuationDb)
                 }
 
                 // Grid lines (-60, -40, -20, 0 dB)
@@ -128,9 +172,34 @@ fun VolumeCurveChart(
                     drawLine(gridColor, Offset(padX, y), Offset(padX + plotW, y), strokeWidth = 1.dp.toPx())
                 }
 
+                // Live discrete step-quantization staircase along the active curve
+                val stepCount = animatedSteps.roundToInt().coerceIn(5, 80)
+                val stepLineColor = if (isPatchedActive) accent.copy(alpha = 0.42f) else stockColor.copy(alpha = 0.45f)
+                val stepTickColor = if (isPatchedActive) accent.copy(alpha = 0.85f) else stockColor.copy(alpha = 0.75f)
+                stepPath.reset()
+                var prevOffset: Offset? = null
+                for (k in 0..stepCount) {
+                    val xf = k.toFloat() / stepCount.toFloat()
+                    val db = InfographicMath.interpolateVolumeDb(activeCurve, xf)
+                    val cur = mapFractionDb(xf, db)
+                    if (prevOffset == null) {
+                        stepPath.moveTo(cur.x, cur.y)
+                    } else {
+                        // Horizontal hold then vertical step up (shows real discrete volume detents)
+                        stepPath.lineTo(cur.x, prevOffset.y)
+                        stepPath.lineTo(cur.x, cur.y)
+                    }
+                    prevOffset = cur
+                }
+                drawPath(
+                    path = stepPath,
+                    color = stepLineColor,
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+
                 // Stock curve (dashed)
                 stockPath.reset()
-                stockPoints.forEachIndexed { i, pt ->
+                sortedStock.forEachIndexed { i, pt ->
                     val p = mapPt(pt)
                     if (i == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
                 }
@@ -145,10 +214,10 @@ fun VolumeCurveChart(
                 )
 
                 // Patched curve (solid + soft gradient with spring reveal)
-                if (patchReveal > 0.02f && patchedPoints.size >= 2) {
+                if (patchReveal > 0.02f && sortedPatched.size >= 2) {
                     pPath.reset()
                     fillPath.reset()
-                    patchedPoints.forEachIndexed { i, pt ->
+                    sortedPatched.forEachIndexed { i, pt ->
                         val p = mapPt(pt)
                         if (i == 0) {
                             pPath.moveTo(p.x, p.y)
@@ -158,7 +227,7 @@ fun VolumeCurveChart(
                             pPath.lineTo(p.x, p.y)
                             fillPath.lineTo(p.x, p.y)
                         }
-                        if (i == patchedPoints.lastIndex) {
+                        if (i == sortedPatched.lastIndex) {
                             fillPath.lineTo(p.x, padY + plotH)
                             fillPath.close()
                         }
@@ -167,18 +236,40 @@ fun VolumeCurveChart(
                     drawPath(
                         path = pPath,
                         color = accent.copy(alpha = patchReveal),
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
                     )
-                    patchedPoints.forEach { pt ->
-                        drawCircle(color = accent.copy(alpha = patchReveal), radius = 3.5.dp.toPx() * patchReveal, center = mapPt(pt))
-                    }
+                }
+
+                // Discrete step dots along the active curve so dragging the slider visibly updates density
+                val dotRadius = if (stepCount > 40) 1.7.dp.toPx() else 2.2.dp.toPx()
+                for (k in 0..stepCount) {
+                    val xf = k.toFloat() / stepCount.toFloat()
+                    val db = InfographicMath.interpolateVolumeDb(activeCurve, xf)
+                    drawCircle(
+                        color = stepTickColor,
+                        radius = dotRadius,
+                        center = mapFractionDb(xf, db),
+                    )
                 }
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("0", style = MaterialTheme.typography.labelSmall.tabularMono(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("-64 dB → 0 dB", style = MaterialTheme.typography.labelSmall.tabularMono(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$maxIndex", style = MaterialTheme.typography.labelSmall.tabularMono(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = stringResource(
+                        R.string.chart_volume_db_per_step,
+                        formatDbShort(minCurveDb),
+                        formatDbShort(maxCurveDb),
+                        String.format(Locale.US, "%.1f", avgDbPerStep),
+                    ),
+                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                    color = if (isPatchedActive) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = activeSteps.toString(),
+                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

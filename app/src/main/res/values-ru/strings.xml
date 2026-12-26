@@ -108,6 +108,7 @@
     <string name="chart_volume_curve_title">Линейность шагов громкости</string>
     <string name="chart_legend_stock_only">Стоковая кривая</string>
     <string name="chart_legend_stock_vs_patched">Сток (пунктир) и NLSound</string>
+    <string name="chart_volume_db_per_step">%1$s → %2$s dB · ~%3$s dB/шаг</string>
     <string name="chart_hpf_title">АЧХ фильтра высоких частот (ФВЧ)</string>
     <string name="chart_dynamic_range_title">Разрядность и динамический диапазон</string>
     <string name="chart_drc_bypassed_hint">DRC отключён — сохранён полный динамический запас</string>
@@ -404,6 +405,8 @@
     <string name="settings_haptics_title">Тактильный отклик</string>
     <string name="settings_haptics_desc">Мягкие отсечки при движении ползунков и нажатии кнопок.</string>
     <string name="settings_safety_title">Безопасность и расширенные функции</string>
+    <string name="settings_detailed_mode_title">Подробный режим</string>
+    <string name="settings_detailed_mode_desc">Показывать неиспользуемые в прошивке свойства, пункты «Выполнено в прошивке» и прогресс применения в карточках и мастере настройки.</string>
     <string name="settings_expert_title">Режим эксперта</string>
     <string name="settings_expert_desc">Снимает безопасные лимиты усиления RX/TX, открывает Регулятор Dolby, сырой XML и редактор системных свойств.</string>
     <string name="settings_expert_desc_no_dolby">Снимает программные лимиты усиления RX/TX и открывает расширенные параметры диагностики.</string>
@@ -702,6 +705,9 @@
     <string name="tinymix_mgr_pending_count">Изменений ALSA: %1$d</string>
     <string name="tinymix_mgr_save_hint">Запишется в service.sh и mixer_paths.xml</string>
     <string name="tinymix_mgr_save_module">Сохранить в модуль</string>
+    <string name="tinymix_mgr_pending_hal_badge">Модуль / HAL</string>
+    <string name="tinymix_mgr_deferred_note">Ядро отклонило live-запись (%1$s) — поставлено в очередь модуля (перезапуск Audio HAL).</string>
+    <string name="tinymix_mgr_deferred_toast">%1$s: добавлено в модуль (%2$s)</string>
     <string name="tweak_friendly_drc_title">Живая динамика без сжатия</string>
     <string name="tweak_friendly_drc_desc">Убирает жёсткое сжатие громкости — музыка звучит объёмнее</string>
     <string name="tweak_friendly_safe_vol_title">Снять ограничение громкости</string>
@@ -810,7 +816,7 @@
     <string name="onboarding_ready_title">Всё готово</string>
     <string name="onboarding_ready_subtitle">Железо проверено, можно безопасно приступать к настройке звука.</string>
     <string name="settings_onboarding_title">Мастер настройки</string>
-    <string name="settings_onboarding_subtitle">Повторно открыть выбор языка, проверку железа и темы</string>
+    <string name="settings_onboarding_subtitle">Повторно открыть проверку железа и пошаговый мастер настройки звука</string>
     <string name="lang_subtitle_ru">Русский</string>
     <string name="lang_subtitle_en">Английский</string>
     <string name="lang_subtitle_zh">Китайский (упр.)</string>
@@ -828,4 +834,66 @@
     <string name="pipeline_verdict_direct_alsa">Прямой ALSA</string>
     <string name="pipeline_stage_direct_alsa">ALSA (в обход AudioFlinger)</string>
     <string name="diag_af_bypassed_direct_alsa">AudioFlinger не задействован — активен прямой вывод ALSA</string>
+
+    <!-- Setup Wizard 2.0 (Фаза A: Быстрый старт, Проверка железа, Дисклеймер; Фаза B: Аудио-мастер) -->
+    <string name="wizard_quick_start_subtitle">Выберите язык и оформление — проверка железа и конфигов уже идёт в фоне.</string>
+    <string name="wizard_hw_scanning_badge">Сканирование…</string>
+
+    <string name="wizard_disclaimer_title">Предупреждение о рисках</string>
+    <string name="wizard_disclaimer_subtitle">Обязательное подтверждение перед работой с NLSound</string>
+    <string name="wizard_disclaimer_body">NLSound изменяет системные аудиоконфиги, аппаратные контролы ALSA и параметры усилителя/DSP с root-правами. Все действия вы выполняете исключительно на свой страх и риск. Разработчики не несут ответственности за повреждённые динамики, усилители, слух или устройство. Используйте безопасные лимиты и делайте резервные копии.</string>
+    <string name="wizard_disclaimer_phrase">Понятно</string>
+    <string name="wizard_disclaimer_prompt">Введите «%1$s» ниже, чтобы продолжить</string>
+    <string name="wizard_disclaimer_input_label">Контрольное слово</string>
+    <string name="wizard_disclaimer_accept">Подтвердить и продолжить</string>
+    <string name="wizard_disclaimer_required_hint">Этот шаг безопасности нельзя пропустить.</string>
+
+    <string name="wizard_path_title">Выберите способ настройки</string>
+    <string name="wizard_path_subtitle">Неподдерживаемые и уже активные в прошивке пункты автоматически скрываются по доказательной базе железа.</string>
+    <string name="wizard_path_guided_title">Пошаговая настройка (NLSound 2.0)</string>
+    <string name="wizard_path_guided_desc">Последовательный проход по %1$d применимым разделам под ваш телефон — наглядно и без лишних флагов.</string>
+    <string name="wizard_path_smart_title">Умный Hi-Fi в 1 тап</string>
+    <string name="wizard_path_smart_desc">Автоматически собирает безопасный профиль с учётом Dolby (%1$d проверенных пунктов) и открывает сводку.</string>
+    <string name="wizard_path_skip_title">Пропустить и открыть на стоке</string>
+    <string name="wizard_path_skip_desc">Войти в приложение без изменения системных настроек звука.</string>
+    <string name="wizard_reopen_close">Закрыть мастер</string>
+
+    <string name="wizard_step_counter">Шаг %1$d из %2$d</string>
+    <string name="wizard_step_volume_title">Громкость и усиление</string>
+    <string name="wizard_step_volume_subtitle">Настройка шагов громкости и уровней RX/микрофона в доказанных безопасных границах.</string>
+    <string name="wizard_step_pcm_title">Разрешение звука PCM</string>
+    <string name="wizard_step_pcm_subtitle">Разрядность и частота автоматически ограничены реальным потолком драйвера ядра (HW_REFINE).</string>
+    <string name="wizard_step_effects_title">Тракт эффектов и Dolby Atmos</string>
+    <string name="wizard_step_effects_subtitle">Выберите понятную схему обработки звука вместо десятка разрозненных переключателей.</string>
+    <string name="wizard_step_limiters_title">Ограничения и Hi-Fi HAL</string>
+    <string name="wizard_step_limiters_subtitle">Показаны только пункты, которые реально работают и ещё не применены в вашей прошивке.</string>
+    <string name="wizard_step_engine_title">Движок, Bluetooth и Direct PCM</string>
+    <string name="wizard_step_engine_subtitle">Группы системных свойств, подтверждённые Overridify как живые в бинарях вашей прошивки.</string>
+    <string name="wizard_step_hardware_title">Железный уровень: ALSA и ACDB</string>
+    <string name="wizard_step_hardware_subtitle">Низкоуровневые контролы микшера, акустические калибровки и настройки USB-ЦАП.</string>
+
+    <string name="wizard_scheme_stock_title">Оставить сток</string>
+    <string name="wizard_scheme_stock_desc">Не трогать системный Spatializer, OEM-эффекты и обработку Dolby Atmos.</string>
+    <string name="wizard_scheme_clean_dolby_title">Чистый тракт + Dolby Atmos</string>
+    <string name="wizard_scheme_clean_dolby_desc">Убирает Spatializer и мешающие OEM DSP, сохраняя Dolby Atmos и блокируя конфликты обхода DSP.</string>
+    <string name="wizard_scheme_clean_title">Чистый аудиотракт</string>
+    <string name="wizard_scheme_clean_desc">Отключает Android Spatializer и сторонние OEM DSP для более чистого звучания.</string>
+    <string name="wizard_scheme_pure_title">Pure Direct (без эффектов)</string>
+    <string name="wizard_scheme_pure_desc">Полностью отключает системные аудиоэффекты (включая Dolby Atmos) ради прямого тракта.</string>
+    <string name="wizard_badge_recommended">Рекомендуется</string>
+    <string name="wizard_badge_safe">Безопасно</string>
+    <string name="wizard_badge_caution">Осторожно</string>
+    <string name="wizard_alsa_rules_preview">Готово %1$d проверенных ALSA-правил для этого устройства</string>
+
+    <string name="wizard_summary_title">Ваш план настройки</string>
+    <string name="wizard_summary_subtitle">Проверьте выбранные изменения перед открытием полного предпросмотра транзакции с авто-бэкапом Golden Stock.</string>
+    <string name="wizard_summary_no_changes">Изменения не выбраны — NLSound откроется на текущей стоковой конфигурации.</string>
+    <string name="wizard_summary_backup_note">Автоматический бэкап Golden Stock и Bootloop Guard защитят все изменяемые файлы.</string>
+    <string name="wizard_summary_skipped_header">Пропущено автоматически (%1$d)</string>
+    <string name="wizard_skip_reason_already">Уже активно в прошивке</string>
+    <string name="wizard_skip_reason_unsupported">Не поддерживается железом/HAL</string>
+    <string name="wizard_skip_reason_dolby">Скрыто для защиты Dolby Atmos</string>
+    <string name="wizard_action_apply_plan">Проверить и применить</string>
+    <string name="wizard_action_save_draft">Сохранить в черновик</string>
+    <string name="wizard_action_open_app">Открыть NLSound</string>
 </resources>

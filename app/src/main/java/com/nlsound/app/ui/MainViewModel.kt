@@ -24,6 +24,7 @@ import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.core.audio.AcdbModeOption
 import com.nlsound.core.audio.AlsaControlInfo
+import com.nlsound.core.audio.AlsaControlType
 import com.nlsound.core.audio.AudioCapabilityExtractor
 import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.AuditTransactionDetail
@@ -33,6 +34,7 @@ import com.nlsound.core.audio.EffectsPolicyOption
 import com.nlsound.core.audio.InfographicMath
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.ProfileSerializer
+import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
@@ -179,10 +181,21 @@ data class TweakInspectionState(
     val plan: PatchPlan? = null,
 )
 
+enum class OnboardingLaunchMode {
+    /** Cold start on clean install: Phase A (Quick Start -> Hardware+Guide -> Disclaimer) -> Phase B (Audio Wizard). */
+    FULL_COLD_START,
+    /** Existing user upgrading to an APK with a newer disclaimer version: show Disclaimer Gate once, then MAIN. */
+    DISCLAIMER_ONLY,
+    /** Reopened from Settings after disclaimer acceptance: jump straight to Guide + Audio Wizard without re-typing disclaimer. */
+    REOPENED_FROM_SETTINGS,
+}
+
 data class AppUiState(
     val isInitializing: Boolean = true,
     val splashStage: SplashStage = SplashStage.CHECKING_ROOT,
     val showOnboarding: Boolean = false,
+    val onboardingMode: OnboardingLaunchMode = OnboardingLaunchMode.FULL_COLD_START,
+    val disclaimerAcceptedVersion: Int = 0,
     val isScanningHardware: Boolean = false,
     val isApplying: Boolean = false,
     val isBuildingPlan: Boolean = false,
@@ -208,6 +221,7 @@ data class AppUiState(
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val hapticsEnabled: Boolean = true,
     val expertMode: Boolean = false,
+    val detailedMode: Boolean = false,
     val languageTag: String = "en",
     val overviewCards: List<OverviewCardId> = DEFAULT_OVERVIEW_CARDS,
     val isScanningPropTruth: Boolean = false,
@@ -228,6 +242,8 @@ data class TinymixManagerUiState(
     val controls: List<AlsaControlInfo> = emptyList(),
     val sessionBaselines: Map<String, String> = emptyMap(),
     val liveModified: Map<String, String> = emptyMap(),
+    val deferredModuleEdits: Map<String, String> = emptyMap(),
+    val deferredReasons: Map<String, String> = emptyMap(),
     val favorites: Set<String> = emptySet(),
     val writingControlKey: String? = null,
     val errorMessage: String? = null,
@@ -299,6 +315,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onModuleMutated = { refreshManifestAfterDolbyMutation() },
     ).apply {
         setExpertMode(_uiState.value.expertMode)
+        setDetailedMode(_uiState.value.detailedMode)
     }
 
     init {
@@ -334,12 +351,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val savedCards = parseOverviewCards(prefs.getString("overview_cards", null))
         val onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
+        val disclaimerVersion = prefs.getInt("disclaimer_accepted_version", 0)
+        val needsDisclaimer = disclaimerVersion < CURRENT_DISCLAIMER_VERSION
+        val launchMode = when {
+            !onboardingCompleted -> OnboardingLaunchMode.FULL_COLD_START
+            needsDisclaimer -> OnboardingLaunchMode.DISCLAIMER_ONLY
+            else -> OnboardingLaunchMode.REOPENED_FROM_SETTINGS
+        }
         return AppUiState(
-            showOnboarding = !onboardingCompleted,
+            showOnboarding = !onboardingCompleted || needsDisclaimer,
+            onboardingMode = launchMode,
+            disclaimerAcceptedVersion = disclaimerVersion,
             themeMode = theme,
             themePreset = preset,
             hapticsEnabled = prefs.getBoolean("haptics_enabled", true),
             expertMode = prefs.getBoolean("expert_mode", false),
+            detailedMode = prefs.getBoolean("detailed_mode", false),
             integrityNotificationsEnabled = prefs.getBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, true),
             languageTag = resolvedLang,
             overviewCards = savedCards,
@@ -1388,6 +1415,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         schedulePlanRebuild()
     }
 
+    fun setDetailedMode(enabled: Boolean) {
+        prefs.edit().putBoolean("detailed_mode", enabled).apply()
+        dax.setDetailedMode(enabled)
+        _uiState.update { it.copy(detailedMode = enabled) }
+    }
+
     fun setLanguageTag(tag: String) {
         val resolved = resolveAppLanguageTag(tag)
         prefs.edit().putString("language_tag", resolved).apply()
@@ -1405,13 +1438,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(overviewCards = DEFAULT_OVERVIEW_CARDS) }
     }
 
-    fun completeOnboarding() {
+    fun acceptDisclaimer() {
+        prefs.edit()
+            .putInt("disclaimer_accepted_version", CURRENT_DISCLAIMER_VERSION)
+            .putBoolean("onboarding_completed", true)
+            .apply()
+        _uiState.update { st ->
+            st.copy(
+                disclaimerAcceptedVersion = CURRENT_DISCLAIMER_VERSION,
+                showOnboarding = if (st.onboardingMode == OnboardingLaunchMode.DISCLAIMER_ONLY) false else st.showOnboarding,
+            )
+        }
+    }
+
+    fun completeOnboarding(
+        applyDraft: TweakConfig? = null,
+        openPlanSheet: Boolean = false,
+    ) {
+        if (_uiState.value.disclaimerAcceptedVersion < CURRENT_DISCLAIMER_VERSION) {
+            // Mandatory safety gate: never enter MAIN before versioned disclaimer acceptance.
+            return
+        }
         prefs.edit().putBoolean("onboarding_completed", true).apply()
-        _uiState.update { it.copy(showOnboarding = false) }
+        if (applyDraft != null) {
+            _uiState.update {
+                it.copy(
+                    draftConfig = applyDraft,
+                    showOnboarding = false,
+                    onboardingMode = OnboardingLaunchMode.REOPENED_FROM_SETTINGS,
+                )
+            }
+            schedulePlanRebuild()
+            if (openPlanSheet) {
+                openPlanReviewSheet()
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    showOnboarding = false,
+                    onboardingMode = OnboardingLaunchMode.REOPENED_FROM_SETTINGS,
+                )
+            }
+        }
     }
 
     fun openOnboarding() {
-        _uiState.update { it.copy(showOnboarding = true) }
+        _uiState.update { st ->
+            st.copy(
+                showOnboarding = true,
+                onboardingMode = if (st.disclaimerAcceptedVersion < CURRENT_DISCLAIMER_VERSION) {
+                    OnboardingLaunchMode.DISCLAIMER_ONLY
+                } else {
+                    OnboardingLaunchMode.REOPENED_FROM_SETTINGS
+                },
+            )
+        }
     }
 
     fun inspectTweak(tweakId: TweakInspectId) {
@@ -1555,23 +1636,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else -> targetCard
             }
             val controls = withContext(Dispatchers.IO) { backend.readLiveAlsaControls(resolvedCard) }
+            val persistedAlsaStock = withContext(Dispatchers.IO) {
+                container.baselineStore.loadMeta(backend).originalAlsa
+            }
             _tinymixState.update { prev ->
                 val newBaselines = prev.sessionBaselines.toMutableMap()
                 for (c in controls) {
                     val key = prev.keyFor(resolvedCard, c.name)
-                    if (!newBaselines.containsKey(key)) {
-                        newBaselines[key] = c.currentValue
+                    val goldenStock = persistedAlsaStock[c.name]?.takeIf { it.isNotBlank() }
+                    when {
+                        goldenStock != null -> newBaselines[key] = goldenStock
+                        !newBaselines.containsKey(key) -> newBaselines[key] = c.currentValue
                     }
                 }
+                val remainingDeferred = prev.deferredModuleEdits.filterNot { (k, v) ->
+                    val ctrl = controls.firstOrNull { prev.keyFor(resolvedCard, it.name) == k }
+                    ctrl != null && alsaValuesEquivalent(ctrl.type, ctrl.currentValue, v)
+                }
+                val remainingReasons = prev.deferredReasons.filterKeys { it in remainingDeferred }
                 prev.copy(
                     isLoading = false,
                     cards = cards,
                     selectedCardId = resolvedCard,
                     controls = controls,
                     sessionBaselines = newBaselines,
+                    deferredModuleEdits = remainingDeferred,
+                    deferredReasons = remainingReasons,
                     errorMessage = if (controls.isEmpty()) "No ALSA controls returned" else null,
                 )
             }
+        }
+    }
+
+    private fun alsaValuesEquivalent(type: AlsaControlType, actual: String, expected: String): Boolean {
+        val a = actual.trim()
+        val e = expected.trim()
+        if (a.equals(e, ignoreCase = true)) return true
+        return when (type) {
+            AlsaControlType.BOOL -> {
+                val ab = TinymixParser.parseBool(a)
+                val eb = TinymixParser.parseBool(e)
+                ab != null && eb != null && ab == eb
+            }
+            AlsaControlType.INT -> {
+                val al = a.split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
+                val el = e.split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
+                al.isNotEmpty() && el.isNotEmpty() &&
+                    (al == el || (el.size == 1 && al.all { it == el[0] }))
+            }
+            else -> false
         }
     }
 
@@ -1580,12 +1693,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val key = _tinymixState.value.keyFor(cardId, control.name)
         val trimmed = newValue.trim()
         if (trimmed.isEmpty()) return
+        val preWriteStock = _tinymixState.value.sessionBaselines[key] ?: control.currentValue
         _tinymixState.update { prev ->
             val baselines = prev.sessionBaselines.toMutableMap()
-            if (!baselines.containsKey(key)) baselines[key] = control.currentValue
+            if (!baselines.containsKey(key)) baselines[key] = preWriteStock
             prev.copy(writingControlKey = key, sessionBaselines = baselines, errorMessage = null)
         }
         viewModelScope.launch {
+            // Persist Golden Stock ALSA baseline BEFORE the first write so reboots never mistake
+            // a user-applied value for factory stock.
+            val goldenBaseline = withContext(Dispatchers.IO) {
+                container.baselineStore.ensureAlsaBaseline(backend, control.name, preWriteStock)
+            }
             val res = withContext(Dispatchers.IO) {
                 backend.writeLiveAlsaControl(
                     cardId = cardId,
@@ -1594,27 +1713,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     value = trimmed,
                 )
             }
+            val effectiveBaseline = goldenBaseline.ifBlank { preWriteStock }
+            val matchesStock = alsaValuesEquivalent(control.type, trimmed, effectiveBaseline)
+
             if (res.ok) {
                 val verified = res.verifiedValue.ifBlank { trimmed }
+                val appliedLive = alsaValuesEquivalent(control.type, verified, trimmed)
                 _tinymixState.update { prev ->
-                    val baseline = prev.sessionBaselines[key]
+                    val newBaselines = prev.sessionBaselines.toMutableMap()
+                    newBaselines[key] = effectiveBaseline
                     val newModified = prev.liveModified.toMutableMap()
-                    if (baseline != null && verified == baseline) {
-                        newModified.remove(key)
+                    val newDeferred = prev.deferredModuleEdits.toMutableMap()
+                    val newReasons = prev.deferredReasons.toMutableMap()
+                    if (appliedLive) {
+                        newDeferred.remove(key)
+                        newReasons.remove(key)
+                        if (alsaValuesEquivalent(control.type, verified, effectiveBaseline)) {
+                            newModified.remove(key)
+                        } else {
+                            newModified[key] = verified
+                        }
                     } else {
-                        newModified[key] = verified
+                        // Driver accepted ioctl without changing live readback (takes effect on HAL restart/boot).
+                        newModified.remove(key)
+                        if (matchesStock) {
+                            newDeferred.remove(key)
+                            newReasons.remove(key)
+                        } else {
+                            newDeferred[key] = trimmed
+                            newReasons[key] = "HAL_RESTART"
+                        }
                     }
                     prev.copy(
                         writingControlKey = null,
                         controls = prev.controls.map {
                             if (it.id == control.id && it.name == control.name) it.copy(currentValue = verified) else it
                         },
+                        sessionBaselines = newBaselines,
                         liveModified = newModified,
+                        deferredModuleEdits = newDeferred,
+                        deferredReasons = newReasons,
+                    )
+                }
+                if (!appliedLive && !matchesStock) {
+                    _messages.emit(
+                        UiMessage.Raw(
+                            app.getString(R.string.tinymix_mgr_deferred_toast, control.name, "HAL_RESTART"),
+                        ),
                     )
                 }
             } else {
-                _tinymixState.update { it.copy(writingControlKey = null, errorMessage = res.errorMessage) }
-                _messages.emit(UiMessage.Raw("${control.name}: ${res.errorMessage}"))
+                // Kernel rejected live ioctl (e.g. EINVAL=22 when DSP/SmartPA is idle, or EBUSY=16).
+                // Never soft-lock the user: queue the chosen value for module/HAL apply instead!
+                _tinymixState.update { prev ->
+                    val newBaselines = prev.sessionBaselines.toMutableMap()
+                    newBaselines[key] = effectiveBaseline
+                    val newModified = prev.liveModified.toMutableMap()
+                    val newDeferred = prev.deferredModuleEdits.toMutableMap()
+                    val newReasons = prev.deferredReasons.toMutableMap()
+                    newModified.remove(key)
+                    if (matchesStock) {
+                        newDeferred.remove(key)
+                        newReasons.remove(key)
+                    } else {
+                        newDeferred[key] = trimmed
+                        newReasons[key] = res.errorMessage
+                    }
+                    prev.copy(
+                        writingControlKey = null,
+                        sessionBaselines = newBaselines,
+                        liveModified = newModified,
+                        deferredModuleEdits = newDeferred,
+                        deferredReasons = newReasons,
+                        errorMessage = null,
+                    )
+                }
+                if (!matchesStock) {
+                    _messages.emit(
+                        UiMessage.Raw(
+                            app.getString(R.string.tinymix_mgr_deferred_toast, control.name, res.errorMessage),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -1623,11 +1803,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cardId = _tinymixState.value.selectedCardId
         val key = _tinymixState.value.keyFor(cardId, control.name)
         val baseline = _tinymixState.value.sessionBaselines[key]
-        if (!baseline.isNullOrBlank()) {
-            writeTinymixControlLive(control, baseline)
+        _tinymixState.update { prev ->
+            prev.copy(
+                deferredModuleEdits = prev.deferredModuleEdits - key,
+                deferredReasons = prev.deferredReasons - key,
+                liveModified = prev.liveModified - key,
+            )
         }
         updateDraft { cfg ->
             cfg.copy(customTinymixRules = cfg.customTinymixRules.filterNot { it.cardId == cardId && it.control == control.name })
+        }
+        if (!baseline.isNullOrBlank() && !alsaValuesEquivalent(control.type, control.currentValue, baseline)) {
+            writeTinymixControlLive(control, baseline)
         }
     }
 
@@ -1654,7 +1841,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stageAllLiveTinymixChangesToModule() {
-        val mods = _tinymixState.value.liveModified
+        val st = _tinymixState.value
+        val mods = st.liveModified + st.deferredModuleEdits
         if (mods.isNotEmpty()) {
             updateDraft { cfg ->
                 val map = cfg.customTinymixRules.associateBy { it.cardId to it.control }.toMutableMap()
@@ -1673,6 +1861,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearCustomTinymixRules(restoreLive: Boolean = true) {
         val state = _tinymixState.value
+        _tinymixState.update {
+            it.copy(
+                deferredModuleEdits = emptyMap(),
+                deferredReasons = emptyMap(),
+            )
+        }
         if (restoreLive && state.liveModified.isNotEmpty()) {
             val targets = state.liveModified.keys.toList()
             viewModelScope.launch {
@@ -1708,5 +1902,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dax.release()
         backend.release()
         super.onCleared()
+    }
+
+    companion object {
+        const val CURRENT_DISCLAIMER_VERSION = 1
     }
 }

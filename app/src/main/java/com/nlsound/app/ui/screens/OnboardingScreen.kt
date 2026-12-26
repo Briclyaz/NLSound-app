@@ -1,39 +1,45 @@
 package com.nlsound.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.MainViewModel
+import com.nlsound.app.ui.OnboardingLaunchMode
+import com.nlsound.app.ui.TweakInspectId
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
@@ -57,25 +65,42 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
-import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.NLMonogramLogo
-import com.nlsound.app.ui.components.StatusPill
+import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.ThemeStudioCard
 import com.nlsound.app.ui.components.TonalIconContainer
-import com.nlsound.app.ui.components.expressiveBrandMonogramShape
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
+import com.nlsound.app.ui.components.expressive.StatusBadge
 import com.nlsound.app.ui.components.expressive.expressivePressScale
+import com.nlsound.app.ui.components.expressiveBrandMonogramShape
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
-import com.nlsound.app.ui.components.themePresetTitleRes
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.app.ui.theme.LocalStatusPalette
-import com.nlsound.app.ui.theme.tabularMono
+import com.nlsound.core.audio.OnboardingWizardPlanner
+import com.nlsound.core.audio.PcmOutputRoute
+import com.nlsound.core.audio.TweakConfig
 
-private const val ONBOARDING_STEP_COUNT = 4
+private const val STAGE_QUICK_START = 0
+private const val STAGE_HARDWARE_GUIDE = 1
+private const val STAGE_DISCLAIMER = 2
+private const val STAGE_PATH_CHOICE = 3
+private const val STAGE_AUDIO_BASE = 100
+private const val STAGE_SUMMARY = 200
 
+/**
+ * Setup Wizard 2.0 (merged v2.1 cold-start Disclaimer Gate + Onboarding 2.0 Audio Wizard).
+ *
+ * Supports three entry modes via [AppUiState.onboardingMode]:
+ * - [OnboardingLaunchMode.FULL_COLD_START]: Quick Start (Language+Theme) -> Hardware Proof & Guide
+ *   -> Mandatory Disclaimer Gate (non-bypassable) -> Path Choice -> Optional 6-step Audio Wizard / 1-tap Smart Hi-Fi.
+ * - [OnboardingLaunchMode.DISCLAIMER_ONLY]: Upgrading user with onboarding already completed -> single
+ *   non-bypassable Disclaimer Gate, then enters MAIN immediately.
+ * - [OnboardingLaunchMode.REOPENED_FROM_SETTINGS]: Re-opened after disclaimer acceptance -> Hardware & Guide
+ *   and Path Choice without forcing disclaimer re-entry.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnboardingScreen(
@@ -85,12 +110,84 @@ fun OnboardingScreen(
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetThemePreset: (AppThemePreset) -> Unit,
     onRescanHardware: () -> Unit,
-    onFinish: () -> Unit,
+    onInspectTweak: (TweakInspectId) -> Unit,
+    onCheckRemoteAcdb: () -> Unit,
+    onAcceptDisclaimer: () -> Unit,
+    onFinish: (applyDraft: TweakConfig?, openPlanSheet: Boolean) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    val launchMode = uiState.onboardingMode
+    val disclaimerAccepted = uiState.disclaimerAcceptedVersion >= MainViewModel.CURRENT_DISCLAIMER_VERSION
+
+    val initialStage = when (launchMode) {
+        OnboardingLaunchMode.DISCLAIMER_ONLY -> STAGE_DISCLAIMER
+        OnboardingLaunchMode.REOPENED_FROM_SETTINGS -> STAGE_HARDWARE_GUIDE
+        OnboardingLaunchMode.FULL_COLD_START -> STAGE_QUICK_START
+    }
+
+    var stage by rememberSaveable(launchMode) { mutableIntStateOf(initialStage) }
+    var wizardDraft by remember { mutableStateOf(uiState.draftConfig) }
+    var enteredViaSmartHifi by rememberSaveable { mutableStateOf(false) }
+
+    val wizardPlan = remember(uiState.hardware, isDolbyDetected, wizardDraft) {
+        OnboardingWizardPlanner.analyze(
+            hw = uiState.hardware,
+            isDolbyDetected = isDolbyDetected,
+            currentDraft = wizardDraft,
+        )
+    }
+    val audioSteps = wizardPlan.visibleSteps
+
+    val expectedDisclaimerPhrase = stringResource(R.string.wizard_disclaimer_phrase)
+    val disclaimerInputState = rememberTextFieldState()
+    val disclaimerValid = OnboardingWizardPlanner.isDisclaimerPhraseValid(
+        input = disclaimerInputState.text.toString(),
+        expectedPhrase = expectedDisclaimerPhrase,
+    )
+
+    fun previousStageFor(current: Int): Int? = when {
+        launchMode == OnboardingLaunchMode.DISCLAIMER_ONLY -> null
+        current == STAGE_QUICK_START -> null
+        current == STAGE_HARDWARE_GUIDE -> if (launchMode == OnboardingLaunchMode.FULL_COLD_START) STAGE_QUICK_START else null
+        current == STAGE_DISCLAIMER -> STAGE_HARDWARE_GUIDE
+        current == STAGE_PATH_CHOICE -> if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS) STAGE_HARDWARE_GUIDE else null
+        current >= STAGE_AUDIO_BASE && current < STAGE_SUMMARY -> {
+            val idx = current - STAGE_AUDIO_BASE
+            if (idx > 0) STAGE_AUDIO_BASE + idx - 1 else STAGE_PATH_CHOICE
+        }
+        current == STAGE_SUMMARY -> {
+            if (enteredViaSmartHifi || audioSteps.isEmpty()) STAGE_PATH_CHOICE
+            else STAGE_AUDIO_BASE + (audioSteps.size - 1)
+        }
+        else -> null
+    }
+
+    val backTarget = previousStageFor(stage)
+
+    // Block system back on mandatory non-bypassable stages (Disclaimer Gate / Cold Start root)
+    BackHandler(enabled = backTarget == null) {
+        if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS && disclaimerAccepted) {
+            onFinish(null, false)
+        }
+        // Otherwise intentionally consume back so Disclaimer Gate / mandatory cold-start cannot be bypassed into MAIN.
+    }
+
+    // Progress bar calculation
+    val (progressIndex, progressTotal) = when {
+        launchMode == OnboardingLaunchMode.DISCLAIMER_ONLY -> 0 to 1
+        stage < STAGE_AUDIO_BASE -> {
+            val phaseStages = if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS) {
+                listOf(STAGE_HARDWARE_GUIDE, STAGE_PATH_CHOICE)
+            } else {
+                listOf(STAGE_QUICK_START, STAGE_HARDWARE_GUIDE, STAGE_DISCLAIMER, STAGE_PATH_CHOICE)
+            }
+            phaseStages.indexOf(stage).coerceAtLeast(0) to phaseStages.size
+        }
+        stage == STAGE_SUMMARY -> audioSteps.size to (audioSteps.size + 1)
+        else -> (stage - STAGE_AUDIO_BASE).coerceIn(0, audioSteps.size) to (audioSteps.size + 1)
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -102,9 +199,10 @@ fun OnboardingScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                // Top step progress pills + Skip
+                // Top progress pills + optional close button (ONLY when reopened from Settings after consent)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -115,8 +213,8 @@ fun OnboardingScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        for (idx in 0 until ONBOARDING_STEP_COUNT) {
-                            val active = idx <= step
+                        for (idx in 0 until progressTotal.coerceAtLeast(1)) {
+                            val active = idx <= progressIndex
                             val barColor by animateColorAsState(
                                 targetValue = if (active) {
                                     MaterialTheme.colorScheme.primary
@@ -128,7 +226,7 @@ fun OnboardingScreen(
                             )
                             Box(
                                 modifier = Modifier
-                                    .weight(if (idx == step) 1.6f else 1f)
+                                    .weight(if (idx == progressIndex) 1.6f else 1f)
                                     .height(5.dp)
                                     .clip(CircleShape)
                                     .background(barColor),
@@ -136,18 +234,18 @@ fun OnboardingScreen(
                         }
                     }
 
-                    if (step < ONBOARDING_STEP_COUNT - 1) {
-                        val skipInteraction = remember { MutableInteractionSource() }
+                    if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS && disclaimerAccepted) {
+                        val closeInteraction = remember { MutableInteractionSource() }
                         TextButton(
                             onClick = {
                                 haptics.click()
-                                onFinish()
+                                onFinish(null, false)
                             },
-                            interactionSource = skipInteraction,
-                            modifier = Modifier.expressivePressScale(skipInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                            interactionSource = closeInteraction,
+                            modifier = Modifier.expressivePressScale(closeInteraction, pressedScale = ExpressivePressScale.COMPACT),
                         ) {
                             Text(
-                                text = stringResource(R.string.onboarding_skip),
+                                text = stringResource(R.string.wizard_reopen_close),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -159,26 +257,32 @@ fun OnboardingScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Main step content
+                // Main animated step container with predictive back between internal steps
                 PredictiveBackDrillHost(
-                    current = step,
-                    canGoBack = step > 0,
-                    backTarget = (step - 1).coerceAtLeast(0),
-                    onBackCommit = { step = (step - 1).coerceAtLeast(0) },
+                    current = stage,
+                    canGoBack = backTarget != null,
+                    backTarget = backTarget ?: stage,
+                    onBackCommit = {
+                        backTarget?.let { stage = it }
+                    },
                     isForward = { from, to -> to >= from },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                ) { activeStep ->
-                    when (activeStep) {
-                        0 -> OnboardingWelcomeLanguageStep(
+                ) { activeStage ->
+                    when {
+                        activeStage == STAGE_QUICK_START -> OnboardingQuickStartStep(
                             currentLanguageTag = uiState.languageTag,
+                            themeMode = uiState.themeMode,
+                            themePreset = uiState.themePreset,
                             onSelectLanguage = { tag ->
                                 haptics.click()
                                 onSetLanguageTag(tag)
                             },
+                            onSetThemeMode = onSetThemeMode,
+                            onSetThemePreset = onSetThemePreset,
                         )
-                        1 -> OnboardingHardwareCheckStep(
+                        activeStage == STAGE_HARDWARE_GUIDE -> OnboardingHardwareAndGuideStep(
                             uiState = uiState,
                             isDolbyDetected = isDolbyDetected,
                             onRescan = {
@@ -186,82 +290,216 @@ fun OnboardingScreen(
                                 onRescanHardware()
                             },
                         )
-                        2 -> OnboardingAppearanceStep(
-                            themeMode = uiState.themeMode,
-                            themePreset = uiState.themePreset,
-                            onSetThemeMode = onSetThemeMode,
-                            onSetThemePreset = onSetThemePreset,
+                        activeStage == STAGE_DISCLAIMER -> OnboardingDisclaimerGateStep(
+                            expectedPhrase = expectedDisclaimerPhrase,
+                            inputState = disclaimerInputState,
+                            isValid = disclaimerValid,
                         )
-                        else -> OnboardingReadyStep(
-                            uiState = uiState,
-                            isDolbyDetected = isDolbyDetected,
+                        activeStage == STAGE_PATH_CHOICE -> OnboardingPathChoiceStep(
+                            audioStepCount = audioSteps.size,
+                            smartHifiChangeCount = OnboardingWizardPlanner
+                                .summarizeChangedItems(uiState.activeConfig, wizardPlan.smartHifiConfig).size,
+                            onStartGuided = {
+                                haptics.click()
+                                enteredViaSmartHifi = false
+                                wizardDraft = uiState.activeConfig
+                                stage = if (audioSteps.isNotEmpty()) STAGE_AUDIO_BASE else STAGE_SUMMARY
+                            },
+                            onStartSmartHifi = {
+                                haptics.click()
+                                enteredViaSmartHifi = true
+                                wizardDraft = wizardPlan.smartHifiConfig
+                                stage = STAGE_SUMMARY
+                            },
+                            onSkipToStock = {
+                                haptics.click()
+                                onFinish(null, false)
+                            },
                         )
+                        activeStage == STAGE_SUMMARY -> WizardSummaryStep(
+                            baseConfig = uiState.activeConfig,
+                            draft = wizardDraft,
+                            plan = wizardPlan,
+                            detailedMode = uiState.detailedMode,
+                        )
+                        activeStage >= STAGE_AUDIO_BASE -> {
+                            val idx = (activeStage - STAGE_AUDIO_BASE).coerceIn(0, (audioSteps.size - 1).coerceAtLeast(0))
+                            val stepId = audioSteps.getOrNull(idx)
+                            if (stepId != null) {
+                                WizardAudioStepContent(
+                                    stepId = stepId,
+                                    stepIndex = idx,
+                                    totalSteps = audioSteps.size,
+                                    uiState = uiState,
+                                    isDolbyDetected = isDolbyDetected,
+                                    draft = wizardDraft,
+                                    plan = wizardPlan,
+                                    onInspectTweak = onInspectTweak,
+                                    onCheckRemoteAcdb = onCheckRemoteAcdb,
+                                    onUpdateDraft = { transform -> wizardDraft = transform(wizardDraft) },
+                                )
+                            }
+                        }
                     }
                 }
 
                 Spacer(Modifier.height(14.dp))
 
-                // Bottom navigation action group
-                val actions = if (step == 0) {
-                    listOf(
+                // Bottom action buttons per stage
+                val bottomActions: List<ExpressiveActionItem> = when {
+                    stage == STAGE_QUICK_START -> listOf(
                         ExpressiveActionItem(
                             label = stringResource(R.string.onboarding_next),
                             style = ExpressiveButtonStyle.FILLED,
-                            onClick = { step = 1 },
+                            onClick = { stage = STAGE_HARDWARE_GUIDE },
                         ),
                     )
-                } else if (step < ONBOARDING_STEP_COUNT - 1) {
-                    listOf(
-                        ExpressiveActionItem(
-                            label = stringResource(R.string.action_back),
-                            style = ExpressiveButtonStyle.TONAL,
-                            weight = 0.62f,
-                            onClick = { step -= 1 },
-                        ),
-                        ExpressiveActionItem(
-                            label = stringResource(R.string.onboarding_next),
-                            style = ExpressiveButtonStyle.FILLED,
-                            onClick = { step += 1 },
-                        ),
-                    )
-                } else {
-                    listOf(
-                        ExpressiveActionItem(
-                            label = stringResource(R.string.action_back),
-                            style = ExpressiveButtonStyle.TONAL,
-                            weight = 0.58f,
-                            onClick = { step -= 1 },
-                        ),
-                        ExpressiveActionItem(
-                            label = stringResource(R.string.onboarding_finish),
-                            style = ExpressiveButtonStyle.FILLED,
-                            onClick = onFinish,
-                        ),
-                    )
+                    stage == STAGE_HARDWARE_GUIDE -> buildList {
+                        if (backTarget != null) {
+                            add(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.action_back),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    weight = 0.62f,
+                                    onClick = { stage = backTarget },
+                                ),
+                            )
+                        }
+                        add(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.onboarding_next),
+                                style = ExpressiveButtonStyle.FILLED,
+                                onClick = {
+                                    stage = if (disclaimerAccepted) STAGE_PATH_CHOICE else STAGE_DISCLAIMER
+                                },
+                            ),
+                        )
+                    }
+                    stage == STAGE_DISCLAIMER -> buildList {
+                        if (backTarget != null) {
+                            add(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.action_back),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    weight = 0.56f,
+                                    onClick = { stage = backTarget },
+                                ),
+                            )
+                        }
+                        add(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.wizard_disclaimer_accept),
+                                style = ExpressiveButtonStyle.FILLED,
+                                enabled = disclaimerValid,
+                                onClick = {
+                                    onAcceptDisclaimer()
+                                    if (launchMode != OnboardingLaunchMode.DISCLAIMER_ONLY) {
+                                        stage = STAGE_PATH_CHOICE
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    stage == STAGE_PATH_CHOICE -> buildList {
+                        if (backTarget != null) {
+                            add(
+                                ExpressiveActionItem(
+                                    label = stringResource(R.string.action_back),
+                                    style = ExpressiveButtonStyle.TONAL,
+                                    onClick = { stage = backTarget },
+                                ),
+                            )
+                        }
+                    }
+                    stage == STAGE_SUMMARY -> {
+                        val hasChanges = OnboardingWizardPlanner
+                            .summarizeChangedItems(uiState.activeConfig, wizardDraft).isNotEmpty()
+                        buildList {
+                            if (backTarget != null) {
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.action_back),
+                                        style = ExpressiveButtonStyle.TONAL,
+                                        weight = 0.48f,
+                                        onClick = { stage = backTarget },
+                                    ),
+                                )
+                            }
+                            if (hasChanges) {
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.wizard_action_save_draft),
+                                        style = ExpressiveButtonStyle.TONAL,
+                                        weight = 0.72f,
+                                        onClick = { onFinish(wizardDraft, false) },
+                                    ),
+                                )
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.wizard_action_apply_plan),
+                                        style = ExpressiveButtonStyle.FILLED,
+                                        onClick = { onFinish(wizardDraft, true) },
+                                    ),
+                                )
+                            } else {
+                                add(
+                                    ExpressiveActionItem(
+                                        label = stringResource(R.string.wizard_action_open_app),
+                                        style = ExpressiveButtonStyle.FILLED,
+                                        onClick = { onFinish(null, false) },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    stage >= STAGE_AUDIO_BASE -> {
+                        val idx = stage - STAGE_AUDIO_BASE
+                        val isLastAudio = idx >= audioSteps.size - 1
+                        listOf(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.action_back),
+                                style = ExpressiveButtonStyle.TONAL,
+                                weight = 0.62f,
+                                onClick = { backTarget?.let { stage = it } },
+                            ),
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.onboarding_next),
+                                style = ExpressiveButtonStyle.FILLED,
+                                onClick = {
+                                    stage = if (isLastAudio) STAGE_SUMMARY else STAGE_AUDIO_BASE + idx + 1
+                                },
+                            ),
+                        )
+                    }
+                    else -> emptyList()
                 }
 
-                ExpressiveActionButtonGroup(
-                    items = actions,
-                    height = 50.dp,
-                )
+                if (bottomActions.isNotEmpty()) {
+                    ExpressiveActionButtonGroup(
+                        items = bottomActions,
+                        height = 50.dp,
+                    )
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OnboardingWelcomeLanguageStep(
+private fun OnboardingQuickStartStep(
     currentLanguageTag: String,
+    themeMode: AppThemeMode,
+    themePreset: AppThemePreset,
     onSelectLanguage: (String) -> Unit,
+    onSetThemeMode: (AppThemeMode) -> Unit,
+    onSetThemePreset: (AppThemePreset) -> Unit,
 ) {
-    val animationsEnabled = rememberSystemAnimationsEnabled()
-    val motion = MaterialTheme.motionScheme
+    val cs = MaterialTheme.colorScheme
     val languages = remember {
         listOf(
-            Triple("ru", "Русский", "Интерфейс на русском языке"),
-            Triple("en", "English", "English interface"),
-            Triple("zh-CN", "中文", "简体中文界面"),
+            "ru" to "Русский",
+            "en" to "English",
+            "zh-CN" to "简体中文",
         )
     }
 
@@ -270,159 +508,254 @@ private fun OnboardingWelcomeLanguageStep(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
 
-        // Signature NL brand seal (Cookie9Sided reserved for brand mark)
         Box(
-            modifier = Modifier.size(92.dp),
+            modifier = Modifier.size(84.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(expressiveBrandMonogramShape())
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(cs.primaryContainer),
             )
             NLMonogramLogo(
-                size = 62.dp,
+                size = 56.dp,
                 showBadgeBackground = false,
-                monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                accentColor = MaterialTheme.colorScheme.primary,
+                monogramColor = cs.onPrimaryContainer,
+                accentColor = cs.primary,
             )
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = stringResource(R.string.onboarding_welcome_title),
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = stringResource(R.string.onboarding_welcome_subtitle),
+                text = stringResource(R.string.wizard_quick_start_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = cs.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        // Compact language selector (zero code chips like RU/EN/ZH)
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.onboarding_choose_language),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 4.dp),
             )
-
-            languages.forEach { (tag, title, subtitle) ->
-                val selected = currentLanguageTag.equals(tag, ignoreCase = true)
-                val bgColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                    animationSpec = if (animationsEnabled) motion.fastEffectsSpec<Color>() else snap<Color>(),
-                    label = "onbLangBg_$tag",
-                )
-                val langInteraction = remember(tag) { MutableInteractionSource() }
-                Card(
-                    onClick = { onSelectLanguage(tag) },
-                    interactionSource = langInteraction,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(containerColor = bgColor),
-                    border = if (selected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .expressivePressScale(langInteraction, pressedScale = ExpressivePressScale.CARD),
-                ) {
-                    Row(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                languages.forEach { (tag, label) ->
+                    val selected = currentLanguageTag.equals(tag, ignoreCase = true) ||
+                        (tag == "zh-CN" && currentLanguageTag.startsWith("zh", ignoreCase = true))
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .weight(1f)
+                            .expressivePressScale(interaction, pressedScale = ExpressivePressScale.COMPACT)
+                            .clickable(interactionSource = interaction, indication = null) {
+                                onSelectLanguage(tag)
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) cs.primaryContainer else cs.surfaceContainerHigh,
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.25f),
+                        ),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = tag.substringBefore("-").uppercase(),
-                                    style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = AppIcons.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
             }
         }
+
+        // Theme & palette on the same Quick Start screen
+        ThemeStudioCard(
+            themeMode = themeMode,
+            themePreset = themePreset,
+            onSetThemeMode = onSetThemeMode,
+            onSetThemePreset = onSetThemePreset,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(8.dp))
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingHardwareCheckStep(
+private fun OnboardingHardwareAndGuideStep(
     uiState: AppUiState,
     isDolbyDetected: Boolean,
     onRescan: () -> Unit,
 ) {
-    val palette = LocalStatusPalette.current
+    val cs = MaterialTheme.colorScheme
     val hw = uiState.hardware
-    val deviceTitle = hw.marketName.ifBlank { hw.model }.ifBlank { hw.deviceCodename }
-    val codecLabel = hw.codecChip?.let { "${it.vendorName} ${it.chipModel}".trim() }
-        ?.takeIf { it.isNotBlank() }
-        ?: hw.codecVendor.name
-    val ampLabel = hw.ampChip?.let { "${it.vendorName} ${it.chipModel}".trim() }
-        ?.takeIf { it.isNotBlank() }
-        ?: stringResource(R.string.onboarding_hw_integrated)
-    val configCount = hw.inventory.mixerPaths.size +
-        hw.inventory.audioPolicies.size +
-        hw.inventory.audioEffectsXml.size +
-        hw.inventory.resourceManagers.size
+    val caps = hw.capabilities
+    val wiredCap = caps.pcmTruth.route(PcmOutputRoute.WIRED)
+    val speakerCap = caps.pcmTruth.route(PcmOutputRoute.SPEAKER)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.onboarding_hw_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = stringResource(R.string.onboarding_hw_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            if (uiState.isScanningHardware) {
+                ExpressiveLoadingIndicator(modifier = Modifier.size(28.dp))
+            } else {
+                IconButton(onClick = onRescan) {
+                    Icon(AppIcons.Refresh, contentDescription = null)
+                }
+            }
+        }
+
+        // Proven Hardware Bento Summary (generous internal breathing room)
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = hw.marketName.ifBlank { hw.model }.ifBlank { hw.deviceCodename },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusBadge(
+                        text = stringResource(
+                            if (uiState.isScanningHardware) R.string.wizard_hw_scanning_badge else R.string.onboarding_hw_verified,
+                        ),
+                        tone = if (uiState.isScanningHardware) BadgeTone.INFO else BadgeTone.SUCCESS,
+                        showDot = true,
+                    )
+                }
+
+                OnboardingSpecRow(
+                    icon = AppIcons.Memory,
+                    label = stringResource(R.string.onboarding_hw_codec),
+                    value = hw.codecChip?.chipModel?.ifBlank { null } ?: hw.socPlatform.ifBlank { "—" },
+                )
+                OnboardingSpecRow(
+                    icon = AppIcons.Speaker,
+                    label = stringResource(R.string.onboarding_hw_amp),
+                    value = hw.ampChip?.chipModel?.ifBlank { null } ?: stringResource(R.string.onboarding_hw_integrated),
+                )
+                OnboardingSpecRow(
+                    icon = AppIcons.SurroundSound,
+                    label = "Dolby Atmos",
+                    value = stringResource(if (isDolbyDetected) R.string.onboarding_hw_dolby_yes else R.string.onboarding_hw_dolby_no),
+                )
+                OnboardingSpecRow(
+                    icon = AppIcons.FileCode,
+                    label = stringResource(R.string.onboarding_hw_configs),
+                    value = stringResource(
+                        R.string.onboarding_hw_configs_val,
+                        (hw.inventory.totalDiscoveredFiles - hw.inventory.acdbFiles.size).coerceAtLeast(0),
+                        hw.inventory.acdbFiles.size,
+                    ),
+                )
+                OnboardingSpecRow(
+                    icon = AppIcons.Shield,
+                    label = stringResource(R.string.onboarding_hw_root),
+                    value = buildString {
+                        append(uiState.rootStatus.managerType.name)
+                        if (uiState.rootStatus.managerVersion.isNotBlank()) {
+                            append(" ")
+                            append(uiState.rootStatus.managerVersion)
+                        }
+                    },
+                )
+
+                if (wiredCap != null || speakerCap != null) {
+                    Spacer(Modifier.height(2.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        wiredCap?.let { cap ->
+                            StatusBadge(
+                                text = "DAC: ${formatBitDepthLabel(cap.maxBitDepth)} / ${formatSampleRateLabel(cap.maxSampleRate)}",
+                                tone = BadgeTone.SUCCESS,
+                            )
+                        }
+                        speakerCap?.let { cap ->
+                            StatusBadge(
+                                text = "SPK: ${formatBitDepthLabel(cap.maxBitDepth)} / ${formatSampleRateLabel(cap.maxSampleRate)}",
+                                tone = BadgeTone.INFO,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun OnboardingDisclaimerGateStep(
+    expectedPhrase: String,
+    inputState: androidx.compose.foundation.text.input.TextFieldState,
+    isValid: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    val palette = LocalStatusPalette.current
 
     Column(
         modifier = Modifier
@@ -430,120 +763,136 @@ private fun OnboardingHardwareCheckStep(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(R.string.onboarding_hw_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-                text = stringResource(R.string.onboarding_hw_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        BentoCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        TonalIconContainer(
-                            icon = AppIcons.Memory,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            size = 42.dp,
-                            iconSize = 20.dp,
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = deviceTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = listOf(hw.socPlatform, hw.deviceCodename)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.labelMedium.tabularMono(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    if (uiState.isScanningHardware) {
-                        ExpressiveLoadingIndicator(size = 26.dp, contained = false)
-                    } else {
-                        StatusPill(
-                            text = stringResource(R.string.onboarding_hw_verified),
-                            color = palette.ok,
-                            containerColor = palette.okContainer,
-                            leadingIcon = AppIcons.Check,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(6.dp))
-
-                OnboardingSpecRow(
-                    icon = AppIcons.GraphicEq,
-                    label = stringResource(R.string.onboarding_hw_codec),
-                    value = codecLabel,
+            TonalIconContainer(
+                icon = AppIcons.Warning,
+                containerColor = palette.errorContainer,
+                contentColor = palette.error,
+                size = 48.dp,
+                iconSize = 24.dp,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.wizard_disclaimer_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
                 )
-                OnboardingSpecRow(
-                    icon = AppIcons.Speaker,
-                    label = stringResource(R.string.onboarding_hw_amp),
-                    value = ampLabel,
-                )
-                OnboardingSpecRow(
-                    icon = AppIcons.SurroundSound,
-                    label = stringResource(R.string.nav_dolby),
-                    value = stringResource(
-                        if (isDolbyDetected) R.string.onboarding_hw_dolby_yes
-                        else R.string.onboarding_hw_dolby_no,
-                    ),
-                )
-                OnboardingSpecRow(
-                    icon = AppIcons.Layers,
-                    label = stringResource(R.string.onboarding_hw_configs),
-                    value = stringResource(
-                        R.string.onboarding_hw_configs_val,
-                        configCount,
-                        hw.inventory.acdbFiles.size,
-                    ),
-                )
-                OnboardingSpecRow(
-                    icon = AppIcons.Shield,
-                    label = stringResource(R.string.onboarding_hw_root),
-                    value = listOf(uiState.rootStatus.managerType.name, uiState.rootStatus.managerVersion)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" "),
+                Text(
+                    text = stringResource(R.string.wizard_disclaimer_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
                 )
             }
         }
 
-        ExpressiveActionButtonGroup(
-            items = listOf(
-                ExpressiveActionItem(
-                    label = stringResource(R.string.action_rescan),
-                    style = ExpressiveButtonStyle.TONAL,
-                    enabled = !uiState.isScanningHardware,
-                    onClick = onRescan,
-                ),
-            ),
-            height = 44.dp,
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = palette.errorContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, palette.error.copy(alpha = 0.4f)),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.wizard_disclaimer_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.wizard_disclaimer_required_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.error,
+                )
+            }
+        }
+
+        BentoCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.wizard_disclaimer_prompt, expectedPhrase),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                state = inputState,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = { Text(stringResource(R.string.wizard_disclaimer_input_label)) },
+                placeholder = { Text(expectedPhrase) },
+                trailingIcon = if (isValid) {
+                    {
+                        Icon(
+                            imageVector = AppIcons.Check,
+                            contentDescription = null,
+                            tint = palette.ok,
+                        )
+                    }
+                } else {
+                    null
+                },
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnboardingPathChoiceStep(
+    audioStepCount: Int,
+    smartHifiChangeCount: Int,
+    onStartGuided: () -> Unit,
+    onStartSmartHifi: () -> Unit,
+    onSkipToStock: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(R.string.wizard_path_title),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = stringResource(R.string.wizard_path_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant,
+            )
+        }
+
+        WizardSelectableCard(
+            title = stringResource(R.string.wizard_path_guided_title),
+            subtitle = stringResource(R.string.wizard_path_guided_desc, audioStepCount.coerceAtLeast(1)),
+            selected = true,
+            badgeText = stringResource(R.string.wizard_badge_recommended),
+            badgeTone = BadgeTone.SUCCESS,
+            onClick = onStartGuided,
+        )
+
+        WizardSelectableCard(
+            title = stringResource(R.string.wizard_path_smart_title),
+            subtitle = stringResource(R.string.wizard_path_smart_desc, smartHifiChangeCount),
+            selected = false,
+            badgeText = stringResource(R.string.wizard_badge_safe),
+            badgeTone = BadgeTone.INFO,
+            onClick = onStartSmartHifi,
+        )
+
+        WizardSelectableCard(
+            title = stringResource(R.string.wizard_path_skip_title),
+            subtitle = stringResource(R.string.wizard_path_skip_desc),
+            selected = false,
+            onClick = onSkipToStock,
         )
     }
 }
@@ -554,6 +903,7 @@ private fun OnboardingSpecRow(
     label: String,
     value: String,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -562,193 +912,22 @@ private fun OnboardingSpecRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = cs.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = cs.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge.tabularMono(),
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = cs.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun OnboardingAppearanceStep(
-    themeMode: AppThemeMode,
-    themePreset: AppThemePreset,
-    onSetThemeMode: (AppThemeMode) -> Unit,
-    onSetThemePreset: (AppThemePreset) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = stringResource(R.string.onboarding_theme_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-                text = stringResource(R.string.onboarding_theme_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        ThemeStudioCard(
-            themeMode = themeMode,
-            themePreset = themePreset,
-            onSetThemeMode = onSetThemeMode,
-            onSetThemePreset = onSetThemePreset,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun OnboardingReadyStep(
-    uiState: AppUiState,
-    isDolbyDetected: Boolean,
-) {
-    val palette = LocalStatusPalette.current
-    val animationsEnabled = rememberSystemAnimationsEnabled()
-    val motion = MaterialTheme.motionScheme
-    val emblemScale = remember { Animatable(if (animationsEnabled) 0.55f else 1f) }
-
-    LaunchedEffect(Unit) {
-        if (animationsEnabled) {
-            emblemScale.animateTo(
-                targetValue = 1f,
-                animationSpec = motion.defaultSpatialSpec<Float>(),
-            )
-        }
-    }
-
-    val langDisplay = when {
-        uiState.languageTag.equals("ru", ignoreCase = true) -> "Русский"
-        uiState.languageTag.equals("zh-CN", ignoreCase = true) -> "中文"
-        else -> "English"
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Spacer(Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier
-                .size(92.dp)
-                .graphicsLayer {
-                    scaleX = emblemScale.value
-                    scaleY = emblemScale.value
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(palette.okContainer.copy(alpha = 0.5f)),
-            )
-            Surface(
-                shape = CircleShape,
-                color = palette.okContainer,
-                modifier = Modifier.size(68.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = AppIcons.Check,
-                        contentDescription = null,
-                        tint = palette.ok,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-            }
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.onboarding_ready_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = stringResource(R.string.onboarding_ready_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-
-        BentoCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OnboardingSpecRow(
-                    icon = AppIcons.Language,
-                    label = stringResource(R.string.settings_language_label),
-                    value = langDisplay,
-                )
-                OnboardingSpecRow(
-                    icon = AppIcons.Palette,
-                    label = stringResource(R.string.settings_theme_studio_title),
-                    value = stringResource(themePresetTitleRes(uiState.themePreset)),
-                )
-                OnboardingSpecRow(
-                    icon = AppIcons.SurroundSound,
-                    label = stringResource(R.string.nav_dolby),
-                    value = stringResource(
-                        if (isDolbyDetected) R.string.onboarding_hw_dolby_yes
-                        else R.string.onboarding_hw_dolby_no,
-                    ),
-                )
-            }
-        }
-
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = palette.okContainer.copy(alpha = 0.7f),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = AppIcons.Shield,
-                    contentDescription = null,
-                    tint = palette.ok,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = stringResource(R.string.plan_auto_backup_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
     }
 }

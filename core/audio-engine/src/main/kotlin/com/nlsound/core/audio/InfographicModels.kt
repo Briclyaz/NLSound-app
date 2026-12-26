@@ -71,6 +71,10 @@ object InfographicMath {
 
     /**
      * Computes simulated patched volume curve from stock points when Volume Steps tweak is active.
+     *
+     * Uses the curve's own max index (not the global media table's max index) so a 1..100 headset
+     * curve on a 160-step OPLUS ROM still receives its real 1..100 patch overrides instead of
+     * silently returning an identical copy of stock.
      */
     fun computePatchedVolumeCurve(
         stockPoints: List<VolumeCurvePoint>,
@@ -78,9 +82,10 @@ object InfographicMath {
         isSpeaker: Boolean,
     ): List<VolumeCurvePoint> {
         if (stockPoints.isEmpty()) return emptyList()
-        return if (maxIndex > 100) {
+        val curveMax = stockPoints.maxOf { it.stepIndex }.coerceAtLeast(1)
+        return if (curveMax > 100) {
             stockPoints.map { pt ->
-                if (pt.stepIndex == maxIndex && pt.attenuationMillibels < 0) pt.copy(attenuationMillibels = 0)
+                if (pt.stepIndex == curveMax && pt.attenuationMillibels < 0) pt.copy(attenuationMillibels = 0)
                 else pt
             }
         } else {
@@ -93,6 +98,33 @@ object InfographicMath {
                 overrides[pt.stepIndex]?.let { pt.copy(attenuationMillibels = it) } ?: pt
             }
         }
+    }
+
+    /**
+     * Piecewise-linear interpolation of attenuation in dB at normalized position [fraction] in `[0, 1]`
+     * along a sorted [VolumeCurvePoint] curve (normalized by the curve's own max step index).
+     */
+    fun interpolateVolumeDb(
+        points: List<VolumeCurvePoint>,
+        fraction: Float,
+    ): Float {
+        if (points.isEmpty()) return 0f
+        val sorted = points.sortedBy { it.stepIndex }
+        if (sorted.size == 1) return sorted.first().attenuationDb
+        val maxIdx = sorted.last().stepIndex.coerceAtLeast(1).toFloat()
+        val x = fraction.coerceIn(0f, 1f) * maxIdx
+        if (x <= sorted.first().stepIndex) return sorted.first().attenuationDb
+        if (x >= sorted.last().stepIndex) return sorted.last().attenuationDb
+        for (i in 0 until sorted.lastIndex) {
+            val a = sorted[i]
+            val b = sorted[i + 1]
+            if (x <= b.stepIndex) {
+                val span = (b.stepIndex - a.stepIndex).coerceAtLeast(1).toFloat()
+                val t = ((x - a.stepIndex) / span).coerceIn(0f, 1f)
+                return a.attenuationDb + (b.attenuationDb - a.attenuationDb) * t
+            }
+        }
+        return sorted.last().attenuationDb
     }
 
     fun buildAudioPipeline(

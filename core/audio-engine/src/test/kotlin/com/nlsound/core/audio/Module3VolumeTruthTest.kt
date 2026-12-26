@@ -169,6 +169,19 @@ class Module3VolumeTruthTest {
 
         val sim = InfographicMath.computePatchedVolumeCurve(pts, maxIndex = 160, isSpeaker = false)
         assertEquals(0, sim.last().attenuationMillibels)
+
+        // A 1..100 headset curve on a 160-step OPLUS ROM must still get its real 1..100 patch overrides
+        val headset100 = listOf(
+            VolumeCurvePoint(1, -4950),
+            VolumeCurvePoint(33, -3350),
+            VolumeCurvePoint(66, -1700),
+            VolumeCurvePoint(100, 0),
+        )
+        val patched100 = InfographicMath.computePatchedVolumeCurve(headset100, maxIndex = 160, isSpeaker = false)
+        assertEquals(listOf(-6400, -3800, -1800, 0), patched100.map { it.attenuationMillibels })
+        assertEquals(-64f, InfographicMath.interpolateVolumeDb(patched100, 0f), 0.05f)
+        assertEquals(0f, InfographicMath.interpolateVolumeDb(patched100, 1f), 0.05f)
+        assertTrue(InfographicMath.interpolateVolumeDb(patched100, 0.5f) in -38f..-18f)
     }
 
     @Test

@@ -66,6 +66,7 @@ fun SettingsScreen(
     onSetThemePreset: (AppThemePreset) -> Unit,
     onSetHapticsEnabled: (Boolean) -> Unit,
     onSetExpertMode: (Boolean) -> Unit,
+    onSetDetailedMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
     onSetLanguageTag: (String) -> Unit,
     onOpenAbout: () -> Unit,
@@ -274,6 +275,13 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_safety_title))
                     SettingsGroupCard {
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_detailed_mode_title),
+                            subtitle = stringResource(R.string.settings_detailed_mode_desc),
+                            checked = uiState.detailedMode,
+                            onCheckedChange = onSetDetailedMode,
+                        )
+                        SettingsGroupDivider()
                         SettingsSwitchRow(
                             title = stringResource(R.string.settings_expert_title),
                             subtitle = stringResource(
