@@ -307,8 +307,36 @@ object AudioPatchFunctions {
     }
 
     /**
+     * Applies [transform] only to top-level `<out-device>` XML lines, leaving all nested
+     * `<usecase>...</usecase>` blocks (such as `PAL_STREAM_ULTRASOUND`, `PAL_STREAM_VOICE_CALL`,
+     * `PAL_STREAM_VOIP_RX`, `PAL_STREAM_HAPTICS`) completely untouched.
+     */
+    private fun transformOutDeviceHeaderOnly(block: String, transform: (String) -> String): String {
+        val out = mutableListOf<String>()
+        var usecaseDepth = 0
+        for (line in block.lines()) {
+            val trimmed = line.trim()
+            if (Regex("""<usecase(?:\s|>)""").containsMatchIn(trimmed) && !trimmed.contains("</usecase>")) {
+                usecaseDepth++
+                out.add(line)
+                continue
+            }
+            if (usecaseDepth > 0) {
+                out.add(line)
+                if (trimmed.contains("</usecase>")) {
+                    usecaseDepth = (usecaseDepth - 1).coerceAtLeast(0)
+                }
+                continue
+            }
+            out.add(transform(line))
+        }
+        return out.joinToString("\n")
+    }
+
+    /**
      * Dynamically patches PAL out-device bit depth based purely on XML nodes present in resourcemanager*.xml
      * (no hardcoded device codenames).
+     * Never patches `PAL_DEVICE_NONE`, `PAL_DEVICE_OUT_PROXY`, `<upd_rx_*>`, or nested `<usecase>` blocks.
      */
     fun patchResourceManagerBitDepth(xml: String, bit: BitDepthOption): String =
         patchResourceManagerBitDepth(xml, wiredBit = bit, speakerBit = bit, usbBit = bit)
@@ -324,27 +352,33 @@ object AudioPatchFunctions {
             Regex("""<out-device>"""),
             Regex("""</out-device>"""),
         ) { block ->
-            val isWiredOrProxy = Regex("""<id>(PAL_DEVICE_NONE|PAL_DEVICE_OUT_PROXY|PAL_DEVICE_OUT_WIRED_HEADSET|PAL_DEVICE_OUT_WIRED_HEADPHONE)</id>""")
+            val isWired = Regex("""<id>(PAL_DEVICE_OUT_WIRED_HEADSET|PAL_DEVICE_OUT_WIRED_HEADPHONE)</id>""")
                 .containsMatchIn(block)
             val isUsb = Regex("""<id>(PAL_DEVICE_OUT_USB_DEVICE|PAL_DEVICE_OUT_USB_HEADSET)</id>""")
                 .containsMatchIn(block)
             val isSpeakerWithBitFmt = block.contains("<id>PAL_DEVICE_OUT_SPEAKER</id>") &&
                 block.contains("<supported_bit_format>")
             when {
-                isWiredOrProxy && wiredBit != BitDepthOption.STOCK -> {
+                isWired && wiredBit != BitDepthOption.STOCK -> {
                     val bw = wiredBit.bitWidth ?: return@transformLineRangeBlocks block
-                    block.replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
+                    transformOutDeviceHeaderOnly(block) { line ->
+                        line.replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
+                    }
                 }
                 isUsb && usbBit != BitDepthOption.STOCK -> {
                     val bw = usbBit.bitWidth ?: return@transformLineRangeBlocks block
-                    block.replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
+                    transformOutDeviceHeaderOnly(block) { line ->
+                        line.replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
+                    }
                 }
                 isSpeakerWithBitFmt && speakerBit != BitDepthOption.STOCK -> {
                     val bw = speakerBit.bitWidth ?: return@transformLineRangeBlocks block
                     val fmt = speakerBit.palFormat ?: return@transformLineRangeBlocks block
-                    block
-                        .replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
-                        .replace(Regex("""<supported_bit_format>[^<]*"""), "<supported_bit_format>$fmt")
+                    transformOutDeviceHeaderOnly(block) { line ->
+                        line
+                            .replace(Regex("""<bit_width>(16|24|32)</bit_width>"""), "<bit_width>$bw</bit_width>")
+                            .replace(Regex("""<supported_bit_format>[^<]*"""), "<supported_bit_format>$fmt")
+                    }
                 }
                 else -> block
             }
@@ -364,27 +398,25 @@ object AudioPatchFunctions {
 
         for (line in lines) {
             if (!patched && hifiRegex.containsMatchIn(line)) {
-                val indent = line.takeWhile { it == ' ' || it == '\t' }
+                val isSelfClosing = Regex("""/>\s*$""").containsMatchIn(line)
+                // Preserve self-closing dynamic `<mixPort name="hifi_playback" role="source" />` untouched:
+                // Android dynamically populates its profiles from attached USB DAC descriptors; adding bare
+                // AUDIO_OUTPUT_FLAG_DIRECT on an empty dynamic port breaks USB/AudioFlinger initialization.
+                if (isSelfClosing) {
+                    outLines.add(line)
+                    patched = true
+                    continue
+                }
                 var modified = line
                 if (!modified.contains("AUDIO_OUTPUT_FLAG_DIRECT")) {
                     modified = when {
                         modified.contains("flags=\"") ->
                             modified.replaceFirst("flags=\"", "flags=\"AUDIO_OUTPUT_FLAG_DIRECT ")
-                        Regex("""/>\s*$""").containsMatchIn(modified) ->
-                            modified.replace(Regex("""\s*/>\s*$"""), """ flags="AUDIO_OUTPUT_FLAG_DIRECT"/>""")
                         else ->
                             modified.replace(Regex("""\s*>\s*$"""), """ flags="AUDIO_OUTPUT_FLAG_DIRECT">""")
                     }
                 }
-                if (bit == BitDepthOption.BIT_24 && Regex("""/>\s*$""").containsMatchIn(modified)) {
-                    val opened = modified.replace(Regex("""\s*/>\s*$"""), ">")
-                    outLines.add(opened)
-                    outLines.add("""$indent    <profile name="" format="AUDIO_FORMAT_DEFAULT" samplingRates="" channelMasks=""/>""")
-                    outLines.add("""$indent    <profile name="" format="AUDIO_FORMAT_PCM_8_24_BIT" samplingRates="44100 48000 88200 96000 176400 192000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>""")
-                    outLines.add("$indent</mixPort>")
-                } else {
-                    outLines.add(modified)
-                }
+                outLines.add(modified)
                 patched = true
             } else {
                 outLines.add(line)
@@ -408,6 +440,25 @@ object AudioPatchFunctions {
             hw = hw,
         )
 
+    /**
+     * Detects the schema-mandated list delimiter for `audio_policy_configuration.xml`.
+     * - Schema `version="7.0"`+ (Android 12+ V7 XSD): space (`" "`) — commas make `libaudiopolicyconfig`
+     *   reject the token, leaving `samplingRates` empty and crashing `audioserver` with
+     *   `AudioFlinger: Error frame size was 0`.
+     * - Schema `version="1.0"` (legacy): comma (`","`).
+     * - For synthetic XML fragments without `version`, infers from existing multi-value attributes.
+     */
+    internal fun audioPolicyListDelimiter(xml: String): String {
+        val verMatch = Regex("""<audioPolicyConfiguration\b[^>]*\bversion="([0-9]+)(?:\.[0-9]+)?"""").find(xml)
+        val major = verMatch?.groupValues?.get(1)?.toIntOrNull()
+        if (major != null) {
+            return if (major >= 7) " " else ","
+        }
+        val hasSpaceList = Regex("""(?:samplingRates|channelMasks)="[^"]+\s+[^"]+"""").containsMatchIn(xml)
+        val hasCommaList = Regex("""(?:samplingRates|channelMasks)="[^"]+,[^"]+"""").containsMatchIn(xml)
+        return if (hasSpaceList && !hasCommaList) " " else ","
+    }
+
     fun patchAudioPolicyBitDepth(
         xml: String,
         wiredBit: BitDepthOption,
@@ -420,10 +471,12 @@ object AudioPatchFunctions {
     ): String {
         val primaryBit = listOf(wiredBit, usbBit, speakerBit).firstOrNull { it != BitDepthOption.STOCK } ?: return xml
         val out = patchHifiPlaybackPolicy(xml, primaryBit)
+        val listSep = audioPolicyListDelimiter(out)
 
+        // Always list 48000 first so AudioPolicyManager's default initial rate matches Android/HAL 48 kHz baseline.
         fun ratesForMax(maxHz: Int): String {
-            val std = listOf(44100, 48000, 88200, 96000, 176400, 192000)
-            return std.filter { it <= maxHz.coerceAtLeast(48000) }.joinToString(",")
+            val std = listOf(48000, 44100, 88200, 96000, 176400, 192000)
+            return std.filter { it <= maxHz.coerceAtLeast(48000) }.joinToString(listSep)
         }
 
         fun profilesFor(bit: BitDepthOption, maxHz: Int): List<String> {
@@ -488,10 +541,10 @@ object AudioPatchFunctions {
                 tagEndIdx++
                 tagBuilder.append(' ').append(lines[tagEndIdx].trim())
             }
-            for (k in i..tagEndIdx) result.add(lines[k])
             val openTagText = tagBuilder.toString()
             val isSelfClosing = openTagText.trimEnd().endsWith("/>")
             if (isSelfClosing) {
+                for (k in i..tagEndIdx) result.add(lines[k])
                 i = tagEndIdx + 1
                 continue
             }
@@ -501,6 +554,11 @@ object AudioPatchFunctions {
                 targetMixPorts.any { mport ->
                     Regex("""\bname="$mport"""").containsMatchIn(openTagText)
                 }
+
+            val isPrimaryFastMix = isTargetMix && (
+                Regex("""\bname="primary output"""").containsMatchIn(openTagText) &&
+                    (openTagText.contains("AUDIO_OUTPUT_FLAG_PRIMARY") || openTagText.contains("AUDIO_OUTPUT_FLAG_FAST"))
+                )
 
             val devRoute: PcmOutputRoute? = when {
                 isTargetMix || !isDevOpen -> null
@@ -517,19 +575,25 @@ object AudioPatchFunctions {
                     PcmOutputRoute.USB -> usbBit to usbMaxHz
                     null -> primaryBit to maxOf(wiredMaxHz, usbMaxHz)
                 }
-                if (bit != BitDepthOption.STOCK) {
-                    val apcFormat = bit.apcFormat
-                    val profilesToInsert = profilesFor(bit, maxHz)
-                    if (apcFormat != null && profilesToInsert.isNotEmpty()) {
-                        val checkFormat = if (bit == BitDepthOption.BIT_24) "AUDIO_FORMAT_PCM_24_BIT_PACKED" else apcFormat
-                        val closeTag = if (isTargetMix) "</mixPort>" else "</devicePort>"
-                        val blockEnd = ((tagEndIdx + 1)..lines.lastIndex).firstOrNull { lines[it].contains(closeTag) }
-                            ?: minOf(lines.lastIndex, tagEndIdx + 15)
-                        // Filter out commented lines inside the port block
-                        val activeBlockLines = mutableListOf<String>()
-                        var bComment = false
-                        if (tagEndIdx + 1 <= blockEnd) {
-                            for (bIdx in (tagEndIdx + 1)..blockEnd) {
+                val closeTag = if (isTargetMix) "</mixPort>" else "</devicePort>"
+                val blockEnd = ((tagEndIdx + 1)..lines.lastIndex).firstOrNull { lines[it].contains(closeTag) }
+                if (blockEnd != null) {
+                    // Emit opening tag + full existing body FIRST so the stock OEM default profile ALWAYS
+                    // remains profile #1 (AudioPolicyManager opens primary/deep_buffer with profile #1 at boot;
+                    // prepending PCM_32_BIT before stock causes QTI PAL HAL mHalFrameSize==0 SIGABRT bootloops).
+                    for (k in i until blockEnd) result.add(lines[k])
+
+                    val skipPrimaryFast32 = isPrimaryFastMix &&
+                        (bit == BitDepthOption.BIT_32 || bit == BitDepthOption.FLOAT)
+                    if (!skipPrimaryFast32 && bit != BitDepthOption.STOCK) {
+                        val apcFormat = bit.apcFormat
+                        val effectiveMaxHz = if (isPrimaryFastMix) speakerMaxHz else maxHz
+                        val profilesToInsert = profilesFor(bit, effectiveMaxHz)
+                        if (apcFormat != null && profilesToInsert.isNotEmpty()) {
+                            val checkFormat = if (bit == BitDepthOption.BIT_24) "AUDIO_FORMAT_PCM_24_BIT_PACKED" else apcFormat
+                            val activeBlockLines = mutableListOf<String>()
+                            var bComment = false
+                            for (bIdx in (tagEndIdx + 1) until blockEnd) {
                                 val bl = lines[bIdx]
                                 val bt = bl.trim()
                                 if (bComment) {
@@ -542,17 +606,21 @@ object AudioPatchFunctions {
                                 }
                                 activeBlockLines.add(bl)
                             }
-                        }
-                        val hasExplicitPcmProfile = activeBlockLines.any {
-                            (it.contains("<profile") || it.contains("format=")) && it.contains("AUDIO_FORMAT_PCM_")
-                        }
-                        val alreadyHasFormat = activeBlockLines.any { it.contains(checkFormat) }
-                        if (hasExplicitPcmProfile && !alreadyHasFormat) {
-                            result.addAll(profilesToInsert)
+                            val hasExplicitPcmProfile = activeBlockLines.any {
+                                (it.contains("<profile") || it.contains("format=")) && it.contains("AUDIO_FORMAT_PCM_")
+                            }
+                            val alreadyHasFormat = activeBlockLines.any { it.contains(checkFormat) }
+                            if (hasExplicitPcmProfile && !alreadyHasFormat) {
+                                result.addAll(profilesToInsert)
+                            }
                         }
                     }
+                    result.add(lines[blockEnd])
+                    i = blockEnd + 1
+                    continue
                 }
             }
+            for (k in i..tagEndIdx) result.add(lines[k])
             i = tagEndIdx + 1
         }
         val candidate = result.joinToString("\n")
@@ -563,6 +631,48 @@ object AudioPatchFunctions {
         return xml.lines().joinToString("\n") { line ->
             if (line.contains("<device")) line.replace(Regex("""bits="[0-9]*""""), """bits="$bitWidth"""")
             else line
+        }
+    }
+
+    fun patchBackendConfBitDepth(
+        xml: String,
+        wiredBit: BitDepthOption,
+        speakerBit: BitDepthOption,
+        usbBit: BitDepthOption,
+        hw: DeviceHardwareProfile,
+    ): String {
+        val devNameRegex = Regex("""\bname="([^"]+)"""")
+        val pcmTruth = hw.capabilities.pcmTruth
+        return xml.lines().joinToString("\n") { line ->
+            if (!line.contains("<device")) return@joinToString line
+            val beName = devNameRegex.find(line)?.groupValues?.get(1)?.trim().orEmpty()
+            if (beName.isEmpty()) return@joinToString line
+
+            val routeEntry = pcmTruth.routes.values.firstOrNull {
+                it.mappedBackendName.equals(beName, ignoreCase = true)
+            }
+            val probe = pcmTruth.rawProbes.firstOrNull { p ->
+                p.isOk && (
+                    p.pcmName.startsWith(beName, ignoreCase = true) ||
+                        p.pcmName.contains(beName, ignoreCase = true)
+                    )
+            }
+            val chosenBit = when (routeEntry?.route) {
+                PcmOutputRoute.SPEAKER -> speakerBit
+                PcmOutputRoute.WIRED -> wiredBit
+                PcmOutputRoute.USB -> usbBit
+                null -> if (probe != null) listOf(wiredBit, usbBit, speakerBit).firstOrNull { it != BitDepthOption.STOCK } else null
+            } ?: return@joinToString line
+            if (chosenBit == BitDepthOption.STOCK) return@joinToString line
+
+            var targetBits = chosenBit.bitWidth?.toIntOrNull() ?: return@joinToString line
+            if (probe != null && probe.bitsMax in 16..32) {
+                targetBits = targetBits.coerceAtMost(probe.bitsMax)
+            }
+            routeEntry?.maxBitDepth?.bitWidth?.toIntOrNull()?.let { routeMax ->
+                targetBits = targetBits.coerceAtMost(routeMax)
+            }
+            line.replace(Regex("""bits="[0-9]*""""), """bits="$targetBits"""")
         }
     }
 
@@ -609,7 +719,7 @@ object AudioPatchFunctions {
             Regex("""</out-device>"""),
         ) { block ->
             val targetHz = when {
-                Regex("""<id>(PAL_DEVICE_NONE|PAL_DEVICE_OUT_PROXY|PAL_DEVICE_OUT_WIRED_HEADSET|PAL_DEVICE_OUT_WIRED_HEADPHONE)</id>""")
+                Regex("""<id>(PAL_DEVICE_OUT_WIRED_HEADSET|PAL_DEVICE_OUT_WIRED_HEADPHONE)</id>""")
                     .containsMatchIn(block) -> wiredHz
                 block.contains("<id>PAL_DEVICE_OUT_SPEAKER</id>") -> speakerHz
                 Regex("""<id>(PAL_DEVICE_OUT_USB_DEVICE|PAL_DEVICE_OUT_USB_HEADSET)</id>""")
@@ -619,16 +729,18 @@ object AudioPatchFunctions {
             if (targetHz == null) {
                 block
             } else {
-                block.replace(
-                    Regex("""<samplerate>(44100|48000|96000|192000|384000)</samplerate>"""),
-                    "<samplerate>$targetHz</samplerate>",
-                )
+                transformOutDeviceHeaderOnly(block) { line ->
+                    line.replace(
+                        Regex("""<samplerate>(44100|48000|96000|192000|384000)</samplerate>"""),
+                        "<samplerate>$targetHz</samplerate>",
+                    )
+                }
             }
         }
     }
 
     private val EXCLUDED_POLICY_RATE_PORT_REGEX = Regex(
-        """voice|voip|incall|haptic|spatial|bt_sco|telephony""",
+        """voice|voip|incall|haptic|spatial|bt_sco|telephony|compressed_offload""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -648,17 +760,29 @@ object AudioPatchFunctions {
         usbHz: Int?,
         mixerHz: Int?,
     ): String {
+        val docSep = audioPolicyListDelimiter(xml)
         val samplingAttrRegex = Regex("""samplingRates="([^"]*)"""")
-        fun appendRate(line: String, hz: Int?): String {
-            if (hz == null || hz <= 48000 || !line.contains("samplingRates=\"")) return line
-            val rateStr = hz.toString()
+        val formatAttrRegex = Regex("""\bformat="([^"]*)"""")
+        fun appendRate(line: String, hz: Int?, ensure48kBaseline: Boolean): String {
+            if (!line.contains("samplingRates=\"")) return line
+            val wantAppend = hz != null && hz > 48000
+            if (!wantAppend && !ensure48kBaseline) return line
+            val rateStr = hz?.toString()
             return samplingAttrRegex.replace(line) { m ->
                 val current = m.groupValues[1]
                 if (current.isBlank()) m.value
                 else {
-                    val sep = if (current.contains(',')) "," else if (current.contains(' ')) " " else ","
-                    val tokens = current.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
-                    if (rateStr in tokens) m.value else """samplingRates="$current$sep$rateStr""""
+                    val tokens = current.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                    var changed = (docSep == " " && current.contains(','))
+                    if (ensure48kBaseline && "48000" !in tokens) {
+                        tokens.add(0, "48000")
+                        changed = true
+                    }
+                    if (wantAppend && rateStr != null && rateStr !in tokens) {
+                        tokens.add(rateStr)
+                        changed = true
+                    }
+                    if (!changed) m.value else """samplingRates="${tokens.joinToString(docSep)}""""
                 }
             }
         }
@@ -668,7 +792,9 @@ object AudioPatchFunctions {
         val out = ArrayList<String>(lines.size)
         var activeBlockEndTag: String? = null
         var activeTargetHz: Int? = null
+        var activeNeeds48kBaseline = false
         var inProfileTag = false
+        var profileIsPcm = true
         var inComment = false
         var i = 0
 
@@ -690,15 +816,33 @@ object AudioPatchFunctions {
             }
 
             if (activeBlockEndTag != null) {
-                if (Regex("""<profile(?:\s|$)""").containsMatchIn(line)) inProfileTag = true
-                out.add(if (inProfileTag) appendRate(line, activeTargetHz) else line)
+                if (Regex("""<profile(?:\s|$)""").containsMatchIn(line)) {
+                    inProfileTag = true
+                    val fmt = formatAttrRegex.find(line)?.groupValues?.get(1)
+                    profileIsPcm = fmt == null || fmt.startsWith("AUDIO_FORMAT_PCM_")
+                } else if (inProfileTag) {
+                    val fmt = formatAttrRegex.find(line)?.groupValues?.get(1)
+                    if (fmt != null) {
+                        profileIsPcm = fmt.startsWith("AUDIO_FORMAT_PCM_")
+                    }
+                }
+                out.add(
+                    if (inProfileTag && profileIsPcm) {
+                        appendRate(line, activeTargetHz, activeNeeds48kBaseline)
+                    } else {
+                        line
+                    },
+                )
                 if (inProfileTag && (line.contains("/>") || line.contains("</profile>"))) {
                     inProfileTag = false
+                    profileIsPcm = true
                 }
                 if (line.contains(activeBlockEndTag)) {
                     activeBlockEndTag = null
                     activeTargetHz = null
+                    activeNeeds48kBaseline = false
                     inProfileTag = false
+                    profileIsPcm = true
                 }
                 i++
                 continue
@@ -716,16 +860,22 @@ object AudioPatchFunctions {
                 val isSink = openTagText.contains("""role="sink"""")
                 val name = Regex("""\bname="([^"]*)"""").find(openTagText)?.groupValues?.get(1).orEmpty()
                 val excluded = isSink || EXCLUDED_POLICY_RATE_PORT_REGEX.containsMatchIn(name)
+                val isPrimaryFast = name.equals("primary output", true) &&
+                    (openTagText.contains("AUDIO_OUTPUT_FLAG_PRIMARY") || openTagText.contains("AUDIO_OUTPUT_FLAG_FAST"))
                 val targetHz = when {
                     excluded -> null
+                    isPrimaryFast -> speakerHz
                     name.equals("direct_pcm", true) || name.equals("hifi_playback", true) || name.equals("raw", true) -> directMaxHz
-                    name.equals("primary output", true) || name.equals("deep_buffer", true) || name.equals("compressed_offload", true) -> mixerHz
+                    name.equals("primary output", true) || name.equals("deep_buffer", true) -> mixerHz
                     else -> null
                 }
+                val needs48k = !excluded && (name.equals("primary output", true) || name.equals("deep_buffer", true))
                 if (!isSelfClosing) {
                     activeBlockEndTag = "</mixPort>"
                     activeTargetHz = targetHz
+                    activeNeeds48kBaseline = needs48k
                     inProfileTag = false
+                    profileIsPcm = true
                 }
                 for (k in i..tagEndIdx) out.add(lines[k])
                 i = tagEndIdx + 1
@@ -751,7 +901,9 @@ object AudioPatchFunctions {
                 if (!isSelfClosing) {
                     activeBlockEndTag = "</devicePort>"
                     activeTargetHz = targetHz
+                    activeNeeds48kBaseline = type == "AUDIO_DEVICE_OUT_SPEAKER"
                     inProfileTag = false
+                    profileIsPcm = true
                 }
                 for (k in i..tagEndIdx) out.add(lines[k])
                 i = tagEndIdx + 1
@@ -769,6 +921,52 @@ object AudioPatchFunctions {
         return xml.lines().joinToString("\n") { line ->
             if (line.contains("<device")) line.replace(Regex("""rate="[0-9]*""""), """rate="$rateHz"""")
             else line
+        }
+    }
+
+    /**
+     * Hardware-grounded `backend_conf.xml` rate patcher:
+     * - Resolves each `<device name="...">` against [PcmTruthReport] routes and `kernelPcmProbes`.
+     * - Strictly clamps to hardware `rateMax` (e.g. `TDM-LPAIF-RX-SECONDARY` stays `48000`, never `384000`).
+     * - Unrecognized backends without kernel proof are left untouched (fail-closed).
+     */
+    fun patchBackendConfSampleRate(
+        xml: String,
+        wiredHz: Int?,
+        speakerHz: Int?,
+        usbHz: Int?,
+        hw: DeviceHardwareProfile,
+    ): String {
+        val devNameRegex = Regex("""\bname="([^"]+)"""")
+        val pcmTruth = hw.capabilities.pcmTruth
+        return xml.lines().joinToString("\n") { line ->
+            if (!line.contains("<device")) return@joinToString line
+            val beName = devNameRegex.find(line)?.groupValues?.get(1)?.trim().orEmpty()
+            if (beName.isEmpty()) return@joinToString line
+
+            val routeEntry = pcmTruth.routes.values.firstOrNull {
+                it.mappedBackendName.equals(beName, ignoreCase = true)
+            }
+            val probe = pcmTruth.rawProbes.firstOrNull { p ->
+                p.isOk && (
+                    p.pcmName.startsWith(beName, ignoreCase = true) ||
+                        p.pcmName.contains(beName, ignoreCase = true)
+                    )
+            }
+            var targetHz = when (routeEntry?.route) {
+                PcmOutputRoute.SPEAKER -> speakerHz
+                PcmOutputRoute.WIRED -> wiredHz
+                PcmOutputRoute.USB -> usbHz
+                null -> if (probe != null) listOfNotNull(wiredHz, usbHz, speakerHz).maxOrNull() else null
+            } ?: return@joinToString line
+
+            if (probe != null && probe.rateMax >= 8000) {
+                targetHz = targetHz.coerceAtMost(probe.rateMax)
+            }
+            routeEntry?.maxSampleRate?.hz?.let { routeMax ->
+                targetHz = targetHz.coerceAtMost(routeMax)
+            }
+            line.replace(Regex("""rate="[0-9]*""""), """rate="$targetHz"""")
         }
     }
 

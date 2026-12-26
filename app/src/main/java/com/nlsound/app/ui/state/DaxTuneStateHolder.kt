@@ -122,8 +122,10 @@ class DaxTuneStateHolder(
     var quickToggleIds by mutableStateOf(loadQuickToggleIds())
         private set
 
-    // Synced with unified NLSound Expert Mode
+    // Synced with unified NLSound Expert & Detailed Modes
     var expertModeUnlocked by mutableStateOf(false)
+        private set
+    var detailedModeEnabled by mutableStateOf(false)
         private set
 
     // Live State
@@ -346,6 +348,10 @@ class DaxTuneStateHolder(
 
     fun setExpertMode(enabled: Boolean) {
         expertModeUnlocked = enabled
+    }
+
+    fun setDetailedMode(enabled: Boolean) {
+        detailedModeEnabled = enabled
     }
 
     fun updateAutoFollowRoute(enabled: Boolean) {

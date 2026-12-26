@@ -95,10 +95,10 @@ internal fun DolbyDspSubScreen(controller: DaxTuneStateHolder) {
     var linkOptimizerChannels by rememberSaveable { mutableStateOf(false) }
     var editRightChannel by rememberSaveable { mutableStateOf(false) }
 
-    // REGULATOR only exists when expert mode is unlocked. If expert mode is
-    // turned off while REGULATOR is selected, fall back to EQ for display but
+    // REGULATOR and PROPS only exist when expert mode is unlocked. If expert mode is
+    // turned off while either is selected, fall back to EQ for display but
     // keep the saved [section] untouched so re-enabling expert mode restores it.
-    val active = if (section == TunerSection.REGULATOR && !controller.expertModeUnlocked) {
+    val active = if ((section == TunerSection.REGULATOR || section == TunerSection.PROPS) && !controller.expertModeUnlocked) {
         TunerSection.EQ
     } else {
         section
@@ -271,8 +271,8 @@ private fun TunerPanel(
         add(TunerSection.DYNAMICS to R.string.dsp_cat_dynamics)
         if (controller.expertModeUnlocked) {
             add(TunerSection.REGULATOR to R.string.dax_cat_regulator)
+            add(TunerSection.PROPS to R.string.dsp_cat_props)
         }
-        add(TunerSection.PROPS to R.string.dsp_cat_props)
     }
 
     val chipsContent: @Composable ColumnScope.() -> Unit = {

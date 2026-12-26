@@ -102,6 +102,7 @@ fun PlanReviewSheet(
     onConfirmApply: (hotRestartAudio: Boolean) -> Unit,
     onRebootNow: () -> Unit,
     expertMode: Boolean = false,
+    detailedMode: Boolean = false,
 ) {
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
@@ -135,6 +136,7 @@ fun PlanReviewSheet(
                 ApplyFlowPhase.REVIEW -> ApplyReviewPhase(
                     plan = flow.plan,
                     expertMode = expertMode,
+                    detailedMode = detailedMode,
                     hotRestartAudio = hotRestartAudio,
                     onHotRestartChange = { hotRestartAudio = it },
                     onDiscard = onDiscard,
@@ -161,6 +163,7 @@ fun PlanReviewSheet(
 private fun ApplyReviewPhase(
     plan: PatchPlan,
     expertMode: Boolean,
+    detailedMode: Boolean,
     hotRestartAudio: Boolean,
     onHotRestartChange: (Boolean) -> Unit,
     onDiscard: () -> Unit,
@@ -387,7 +390,7 @@ private fun ApplyReviewPhase(
                     )
                 }
 
-                val hasInactiveProps = plan.targetState.propDecisions.any {
+                val hasInactiveProps = detailedMode && plan.targetState.propDecisions.any {
                     it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
                 }
                 if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
@@ -395,6 +398,7 @@ private fun ApplyReviewPhase(
                         PlanPropChangesCard(
                             plan = plan,
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            showInactiveProps = detailedMode,
                         )
                     }
                 }

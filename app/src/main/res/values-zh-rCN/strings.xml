@@ -108,6 +108,7 @@
     <string name="chart_volume_curve_title">音量步进线性度</string>
     <string name="chart_legend_stock_only">原厂曲线</string>
     <string name="chart_legend_stock_vs_patched">原厂（虚线）与 NLSound</string>
+    <string name="chart_volume_db_per_step">%1$s → %2$s dB · ~%3$s dB/级</string>
     <string name="chart_hpf_title">高通滤波器频率响应（HPF）</string>
     <string name="chart_dynamic_range_title">位深与理论动态范围上限</string>
     <string name="chart_drc_bypassed_hint">DRC 已关闭 — 完整保留动态余量</string>
@@ -404,6 +405,8 @@
     <string name="settings_haptics_title">触感反馈</string>
     <string name="settings_haptics_desc">拖动滑块、切换开关和执行操作时的细腻振动反馈。</string>
     <string name="settings_safety_title">安全与高级功能</string>
+    <string name="settings_detailed_mode_title">详细模式</string>
+    <string name="settings_detailed_mode_desc">在调音界面和设置向导中显示固件未使用的属性、“固件已就绪”项以及卡片内的应用进度。</string>
     <string name="settings_expert_title">专家模式</string>
     <string name="settings_expert_desc">解锁 RX/TX 增益安全上限、杜比扬声器保护器、原始 XML 视图及 ELF 属性编辑。</string>
     <string name="settings_expert_desc_no_dolby">解锁 RX/TX 增益安全上限与扩展诊断视图。</string>
@@ -702,6 +705,9 @@
     <string name="tinymix_mgr_pending_count">%1$d 项 ALSA 变更</string>
     <string name="tinymix_mgr_save_hint">将写入 service.sh 与 mixer_paths.xml</string>
     <string name="tinymix_mgr_save_module">保存到模块</string>
+    <string name="tinymix_mgr_pending_hal_badge">模块 / HAL</string>
+    <string name="tinymix_mgr_deferred_note">内核拒绝实时写入 (%1$s) — 已加入模块队列（重启 Audio HAL 后生效）。</string>
+    <string name="tinymix_mgr_deferred_toast">%1$s：已加入模块队列 (%2$s)</string>
     <string name="tweak_friendly_drc_title">自然动态范围</string>
     <string name="tweak_friendly_drc_desc">关闭强力动态压缩，让音乐更有层次和张力</string>
     <string name="tweak_friendly_safe_vol_title">解除安全音量限制</string>
@@ -803,8 +809,8 @@
     <string name="onboarding_theme_subtitle">挑选您喜欢的 Material 3 调色板与深浅色模式。</string>
     <string name="onboarding_ready_title">准备就绪</string>
     <string name="onboarding_ready_subtitle">硬件扫描已完成，您现在可以安全地调校系统音效。</string>
-    <string name="settings_onboarding_title">首次设置向导</string>
-    <string name="settings_onboarding_subtitle">重新打开语言、硬件检测与主题配色向导</string>
+    <string name="settings_onboarding_title">设置向导</string>
+    <string name="settings_onboarding_subtitle">重新打开硬件检测与分步音频设置向导</string>
     <string name="settings_predictive_back">预测性返回</string>
     <string name="settings_predictive_back_style">动画风格</string>
     <string name="predictive_back_style_coloros">ColorOS</string>
@@ -828,4 +834,66 @@
     <string name="pipeline_verdict_direct_alsa">ALSA 直通</string>
     <string name="pipeline_stage_direct_alsa">ALSA 直通（绕过 AudioFlinger）</string>
     <string name="diag_af_bypassed_direct_alsa">已绕过 AudioFlinger — 当前为 ALSA 直通输出</string>
+
+    <!-- Setup Wizard 2.0 (Phase A: Quick Start, Hardware Check, Disclaimer Gate; Phase B: Audio Wizard) -->
+    <string name="wizard_quick_start_subtitle">选择界面语言与外观配色——硬件与配置扫描已在后台自动运行。</string>
+    <string name="wizard_hw_scanning_badge">正在扫描…</string>
+
+    <string name="wizard_disclaimer_title">风险与免责声明</string>
+    <string name="wizard_disclaimer_subtitle">进入 NLSound 前需完成一次性确认</string>
+    <string name="wizard_disclaimer_body">NLSound 将使用 Root 权限修改系统音频配置、ALSA 硬件控制与功放/DSP 参数。所有操作均由您自行承担风险，开发者不对扬声器、功放、听力或设备损坏承担任何责任。请优先使用安全上限并做好数据备份。</string>
+    <string name="wizard_disclaimer_phrase">我明白</string>
+    <string name="wizard_disclaimer_prompt">请在下方输入“%1$s”以继续</string>
+    <string name="wizard_disclaimer_input_label">确认口令</string>
+    <string name="wizard_disclaimer_accept">确认并继续</string>
+    <string name="wizard_disclaimer_required_hint">此安全确认步骤不可跳过。</string>
+
+    <string name="wizard_path_title">选择启动方式</string>
+    <string name="wizard_path_subtitle">根据您的真实硬件扫描结果，不支持或 ROM 已启用的条目将自动隐藏。</string>
+    <string name="wizard_path_guided_title">分步设置 (NLSound 2.0)</string>
+    <string name="wizard_path_guided_desc">按 %1$d 个适配当前设备的音频分类逐步配置，清晰直观、无冗余开关。</string>
+    <string name="wizard_path_smart_title">一键智能 Hi-Fi</string>
+    <string name="wizard_path_smart_desc">自动生成兼容杜比的安全高保真方案（%1$d 项已验证优化）并进入方案摘要。</string>
+    <string name="wizard_path_skip_title">跳过调音，保持原厂进入</string>
+    <string name="wizard_path_skip_desc">暂不修改任何系统音频设置，直接打开应用主界面。</string>
+    <string name="wizard_reopen_close">关闭向导</string>
+
+    <string name="wizard_step_counter">第 %1$d / %2$d 步</string>
+    <string name="wizard_step_volume_title">音量与增益</string>
+    <string name="wizard_step_volume_subtitle">在经过验证的安全硬件范围内调整音量步进与 RX / 麦克风电平。</string>
+    <string name="wizard_step_pcm_title">PCM 音频分辨率</string>
+    <string name="wizard_step_pcm_subtitle">位深与采样率已按内核驱动 HW_REFINE 实际能力自动限幅。</string>
+    <string name="wizard_step_effects_title">音效链路与杜比全景声</string>
+    <string name="wizard_step_effects_subtitle">选择一套清晰的信号链路策略，无需在多个分散开关间反复权衡。</string>
+    <string name="wizard_step_limiters_title">解除限制与 Hi-Fi HAL</string>
+    <string name="wizard_step_limiters_subtitle">此处仅显示当前设备支持且尚未在 ROM 中生效的优化项。</string>
+    <string name="wizard_step_engine_title">音频引擎、蓝牙与 Direct PCM</string>
+    <string name="wizard_step_engine_subtitle">仅展示经 Overridify 验证在当前系统二进制中真实生效的属性组。</string>
+    <string name="wizard_step_hardware_title">硬件层：ALSA 与 ACDB</string>
+    <string name="wizard_step_hardware_subtitle">底层混音器控制规则、声学校准及 USB DAC 选项。</string>
+
+    <string name="wizard_scheme_stock_title">保持原厂音效</string>
+    <string name="wizard_scheme_stock_desc">不修改系统空间音频、OEM DSP 或杜比全景声处理。</string>
+    <string name="wizard_scheme_clean_dolby_title">纯净链路 + 杜比全景声</string>
+    <string name="wizard_scheme_clean_dolby_desc">移除空间音频与冲突的 OEM DSP，保留杜比全景声并屏蔽 DSP 旁路冲突。</string>
+    <string name="wizard_scheme_clean_title">纯净音频链路</string>
+    <string name="wizard_scheme_clean_desc">关闭 Android 空间音频与第三方 OEM DSP，获得更纯净的声音输出。</string>
+    <string name="wizard_scheme_pure_title">Pure Direct（关闭全部音效）</string>
+    <string name="wizard_scheme_pure_desc">禁用全部系统音效（含杜比全景声），启用无额外处理的直通链路。</string>
+    <string name="wizard_badge_recommended">推荐</string>
+    <string name="wizard_badge_safe">安全</string>
+    <string name="wizard_badge_caution">注意</string>
+    <string name="wizard_alsa_rules_preview">已为当前设备生成 %1$d 条经验证的 ALSA 规则</string>
+
+    <string name="wizard_summary_title">您的调音方案</string>
+    <string name="wizard_summary_subtitle">确认已选改动后，将打开包含 Golden Stock 自动备份的完整事务预览。</string>
+    <string name="wizard_summary_no_changes">未选择任何改动——NLSound 将保持当前原厂配置打开。</string>
+    <string name="wizard_summary_backup_note">Golden Stock 自动备份与防卡米保护将为所有修改文件兜底。</string>
+    <string name="wizard_summary_skipped_header">已自动跳过 (%1$d)</string>
+    <string name="wizard_skip_reason_already">ROM 已生效</string>
+    <string name="wizard_skip_reason_unsupported">当前硬件 / HAL 不支持</string>
+    <string name="wizard_skip_reason_dolby">为保护杜比全景声已隐藏</string>
+    <string name="wizard_action_apply_plan">预览并应用方案</string>
+    <string name="wizard_action_save_draft">保存到草稿</string>
+    <string name="wizard_action_open_app">打开 NLSound</string>
 </resources>

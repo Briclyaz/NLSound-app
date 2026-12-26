@@ -120,7 +120,7 @@ fun TinymixManagerScreen(
         customRules.filter { it.cardId == state.selectedCardId }.associateBy { it.control }
     }
 
-    val filteredControls = remember(state.controls, searchQuery, activeFilter, showReadOnly, state.liveModified, state.favorites, pinnedMap, state.selectedCardId) {
+    val filteredControls = remember(state.controls, searchQuery, activeFilter, showReadOnly, state.liveModified, state.deferredModuleEdits, state.favorites, pinnedMap, state.selectedCardId) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
         state.controls.filter { ctrl ->
             val isReadableOnly = !ctrl.isMutableByUserspace || ctrl.type == AlsaControlType.BYTE || ctrl.type == AlsaControlType.UNKNOWN
@@ -129,10 +129,12 @@ fun TinymixManagerScreen(
                 return@filter false
             }
             val key = state.keyFor(state.selectedCardId, ctrl.name)
+            val baseline = state.sessionBaselines[key]
+            val isDeviatedFromStock = baseline != null && !ctrl.currentValue.equals(baseline, ignoreCase = true)
             val low = ctrl.name.lowercase(Locale.ROOT)
             when (activeFilter) {
                 TinymixFilter.ALL -> true
-                TinymixFilter.MODIFIED -> key in state.liveModified || ctrl.name in pinnedMap
+                TinymixFilter.MODIFIED -> key in state.liveModified || key in state.deferredModuleEdits || ctrl.name in pinnedMap || isDeviatedFromStock
                 TinymixFilter.FAVORITES -> ctrl.name in state.favorites
                 TinymixFilter.VOLUME -> low.contains("volume") || low.contains("gain") || low.contains("boost")
                 TinymixFilter.DAC_AMP -> low.contains("hph") || low.contains("dac") || low.contains("rx_rx") || low.contains("tfa") || low.contains("tas") || low.contains("cs35") || low.contains("aw88") || low.contains("wsa")
@@ -142,8 +144,8 @@ fun TinymixManagerScreen(
         }
     }
 
-    val hasPendingModuleSave = state.liveModified.isNotEmpty() || customRules != activeCustomRules
-    val pendingBadgeCount = (state.liveModified.keys + customRules.map { state.keyFor(it.cardId, it.control) }).toSet().size
+    val hasPendingModuleSave = state.liveModified.isNotEmpty() || state.deferredModuleEdits.isNotEmpty() || customRules != activeCustomRules
+    val pendingBadgeCount = (state.liveModified.keys + state.deferredModuleEdits.keys + customRules.map { state.keyFor(it.cardId, it.control) }).toSet().size
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -166,7 +168,7 @@ fun TinymixManagerScreen(
                     }
                 },
                 actions = {
-                    if (state.liveModified.isNotEmpty() || customRules.isNotEmpty()) {
+                    if (state.liveModified.isNotEmpty() || state.deferredModuleEdits.isNotEmpty() || customRules.isNotEmpty()) {
                         TextButton(onClick = {
                             haptics.click()
                             onClearAll()
@@ -335,14 +337,21 @@ fun TinymixManagerScreen(
                                 val key = state.keyFor(state.selectedCardId, ctrl.name)
                                 val baseline = state.sessionBaselines[key]
                                 val isLiveModified = key in state.liveModified
+                                val deferredValue = state.deferredModuleEdits[key]
+                                val deferredReason = state.deferredReasons[key]
                                 val pinnedRule = pinnedMap[ctrl.name]
+                                val displayValue = deferredValue
+                                    ?: if (!isLiveModified && pinnedRule != null) pinnedRule.value else ctrl.currentValue
                                 val isFavorite = ctrl.name in state.favorites
                                 val isWriting = state.writingControlKey == key
 
                                 TinymixControlCard(
                                     control = ctrl,
+                                    displayValue = displayValue,
                                     baselineValue = baseline,
                                     isLiveModified = isLiveModified,
+                                    deferredValue = deferredValue,
+                                    deferredReason = deferredReason,
                                     pinnedRule = pinnedRule,
                                     isFavorite = isFavorite,
                                     isWriting = isWriting,
@@ -350,7 +359,7 @@ fun TinymixManagerScreen(
                                     onOpenEnumPicker = { enumPickerControl = ctrl },
                                     onRestore = { onRestoreControl(ctrl) },
                                     onToggleFavorite = { onToggleFavorite(ctrl.name) },
-                                    onTogglePin = { onTogglePinRule(state.selectedCardId, ctrl.name, ctrl.currentValue) },
+                                    onTogglePin = { onTogglePinRule(state.selectedCardId, ctrl.name, displayValue) },
                                 )
                             }
                         }
@@ -361,7 +370,11 @@ fun TinymixManagerScreen(
     }
 
     enumPickerControl?.let { ctrl ->
-        val baseline = state.sessionBaselines[state.keyFor(state.selectedCardId, ctrl.name)]
+        val key = state.keyFor(state.selectedCardId, ctrl.name)
+        val baseline = state.sessionBaselines[key]
+        val deferredValue = state.deferredModuleEdits[key]
+        val pinnedValue = pinnedMap[ctrl.name]?.value
+        val currentSelection = deferredValue ?: pinnedValue ?: ctrl.currentValue
         AppAdaptiveBottomSheet(onDismissRequest = { enumPickerControl = null }) {
             Column(
                 modifier = Modifier
@@ -383,7 +396,7 @@ fun TinymixManagerScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(ctrl.enumOptions) { option ->
-                        val isSelected = option.equals(ctrl.currentValue, ignoreCase = true)
+                        val isSelected = option.equals(currentSelection, ignoreCase = true)
                         val isStock = baseline != null && option.equals(baseline, ignoreCase = true)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -393,7 +406,11 @@ fun TinymixManagerScreen(
                                 .clickable {
                                     haptics.click()
                                     enumPickerControl = null
-                                    if (!isSelected) onWriteControl(ctrl, option)
+                                    if (!isSelected) {
+                                        onWriteControl(ctrl, option)
+                                    } else if (deferredValue != null && isStock) {
+                                        onRestoreControl(ctrl)
+                                    }
                                 },
                         ) {
                             Row(
@@ -429,8 +446,11 @@ fun TinymixManagerScreen(
 @Composable
 private fun TinymixControlCard(
     control: AlsaControlInfo,
+    displayValue: String,
     baselineValue: String?,
     isLiveModified: Boolean,
+    deferredValue: String?,
+    deferredReason: String?,
     pinnedRule: TinymixRule?,
     isFavorite: Boolean,
     isWriting: Boolean,
@@ -485,7 +505,13 @@ private fun TinymixControlCard(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
-                    if (pinnedRule != null) {
+                    if (deferredValue != null) {
+                        StatusBadge(
+                            text = stringResource(R.string.tinymix_mgr_pending_hal_badge),
+                            tone = BadgeTone.INFO,
+                            showDot = true,
+                        )
+                    } else if (pinnedRule != null) {
                         StatusBadge(
                             text = stringResource(R.string.tinymix_mgr_pinned_badge),
                             tone = BadgeTone.SUCCESS,
@@ -526,7 +552,7 @@ private fun TinymixControlCard(
                 )
             }
             control.type == AlsaControlType.BOOL -> {
-                val boolVals = control.currentValue.split(',', ' ').mapNotNull {
+                val boolVals = displayValue.split(',', ' ').mapNotNull {
                     when (val b = TinymixParser.parseBool(it)) {
                         1 -> true
                         0 -> false
@@ -593,7 +619,7 @@ private fun TinymixControlCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = control.currentValue.ifBlank { "—" },
+                            text = displayValue.ifBlank { "—" },
                             style = DaxTextStyles.monoLabelSmall,
                             color = cs.onSurface,
                             modifier = Modifier.weight(1f),
@@ -612,7 +638,7 @@ private fun TinymixControlCard(
                 val rawMax = control.maxInt
                 val hasSliderRange = rawMin != null && rawMax != null && rawMax > rawMin &&
                     (rawMax.toLong() - rawMin.toLong()) <= 100_000L
-                val values = control.currentValue.trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
+                val values = displayValue.trim().split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
 
                 if (hasSliderRange) {
                     val min = rawMin
@@ -681,7 +707,7 @@ private fun TinymixControlCard(
                             valueRange = min.toFloat()..max.toFloat().coerceAtLeast(min.toFloat() + 1f),
                         )
                         Text(
-                            text = "$min .. $max" + if (values.size > 1) " · ${values.size} ch (${control.currentValue})" else "",
+                            text = "$min .. $max" + if (values.size > 1) " · ${values.size} ch ($displayValue)" else "",
                             style = MaterialTheme.typography.labelSmall.tabularMono(),
                             color = cs.onSurfaceVariant,
                         )
@@ -696,7 +722,7 @@ private fun TinymixControlCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = control.currentValue.ifBlank { "—" },
+                                text = displayValue.ifBlank { "—" },
                                 style = DaxTextStyles.monoLabelSmall,
                                 color = cs.onSurface,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -742,7 +768,16 @@ private fun TinymixControlCard(
             }
         }
 
-        if (writable && (isLiveModified || pinnedRule != null)) {
+        val isDeviatedFromStock = baselineValue != null && !displayValue.equals(baselineValue, ignoreCase = true)
+        if (deferredValue != null && !deferredReason.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.tinymix_mgr_deferred_note, deferredReason),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+        if (writable && (isLiveModified || deferredValue != null || pinnedRule != null || isDeviatedFromStock)) {
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -750,7 +785,7 @@ private fun TinymixControlCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (baselineValue != null) "$baselineValue → ${control.currentValue}" else control.currentValue,
+                    text = if (baselineValue != null) "$baselineValue → $displayValue" else displayValue,
                     style = DaxTextStyles.monoLabelSmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1,

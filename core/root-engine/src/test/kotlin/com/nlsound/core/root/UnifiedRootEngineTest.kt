@@ -600,4 +600,21 @@ class UnifiedRootEngineTest {
         assertEquals("96000", nested.rateHz)
         assertEquals("2", nested.channels)
     }
+
+    @Test
+    fun ensureAlsaBaselineIsWriteOnceAndSurvivesReboots() = runTest {
+        val backend = FakeRootBackend()
+        val store = BaselineStore()
+
+        // First edit captures factory stock "0" before user sets "1"
+        val first = store.ensureAlsaBaseline(backend, "TAS25XX_ALGO_BYPASS", "FALSE")
+        assertEquals("FALSE", first)
+
+        // Subsequent edits or post-reboot scans with live value "TRUE" must NEVER overwrite stock
+        val afterReboot = store.ensureAlsaBaseline(backend, "TAS25XX_ALGO_BYPASS", "TRUE")
+        assertEquals("FALSE", afterReboot)
+
+        val reloaded = store.loadMeta(backend)
+        assertEquals("FALSE", reloaded.originalAlsa["TAS25XX_ALGO_BYPASS"])
+    }
 }

@@ -146,10 +146,182 @@ class PcmTruthAnalyzerTest {
             usbHz = 384000,
             mixerHz = 384000,
         )
-        assertTrue(withRate.contains("""samplingRates="96000,384000""""))
-        assertTrue(withRate.contains("""samplingRates="44100,48000,88200,96000,176400,192000,384000""""))
+        // Stock profile stays FIRST and recovers 48000 baseline; appended 32-bit profile lists 48000 first
+        assertTrue(withRate.contains("""samplingRates="48000,96000,384000""""))
+        assertTrue(withRate.contains("""samplingRates="48000,44100,88200,96000,176400,192000,384000""""))
+        assertTrue(
+            "Stock profile must stay before appended 32-bit profile in deep_buffer",
+            withRate.indexOf("""samplingRates="48000,96000,384000"""") <
+                withRate.indexOf("AUDIO_FORMAT_PCM_32_BIT"),
+        )
         assertTrue(withRate.contains("<!--\n            <profile name=\"\" format=\"AUDIO_FORMAT_PCM_24_BIT_PACKED\"\n                     samplingRates=\"96000\""))
         assertTrue(XmlBalanceValidator.validate(withRate).isValid)
+    }
+
+    @Test
+    fun `bootloop guards preserve primary fast profile, compressed offload, dynamic hifi_playback, backend_conf TDM cap, and PAL usecases`() {
+        val probes = PcmTruthAnalyzer.parseProbeTsv(
+            listOf(
+                "0\t0\tCODEC_DMA-LPAIF_RXTX-RX-0 multicodec-0\tOK\t8000\t384000\t16\t32\t384\tS16_LE,S24_LE,S24_3LE,S32_LE\t44100,48000,88200,96000,176400,192000,352800,384000",
+                "0\t17\tTDM-LPAIF-RX-SECONDARY multicodec-17\tOK\t8000\t48000\t16\t32\t384\tS16_LE,S24_LE,S32_LE\t44100,48000",
+            ),
+        )
+        val rmXml = """
+            <resource_manager_info>
+                <out-device>
+                    <id>PAL_DEVICE_NONE</id>
+                    <samplerate>48000</samplerate>
+                    <bit_width>16</bit_width>
+                </out-device>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_PROXY</id>
+                    <samplerate>48000</samplerate>
+                    <bit_width>16</bit_width>
+                </out-device>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_SPEAKER</id>
+                    <back_end_name>TDM-LPAIF-RX-SECONDARY</back_end_name>
+                    <samplerate>48000</samplerate>
+                    <bit_width>32</bit_width>
+                    <supported_bit_format>PAL_AUDIO_FMT_PCM_S32_LE</supported_bit_format>
+                    <usecase>
+                        <name>PAL_STREAM_ULTRASOUND</name>
+                        <samplerate>96000</samplerate>
+                    </usecase>
+                </out-device>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_WIRED_HEADPHONE</id>
+                    <back_end_name>CODEC_DMA-LPAIF_RXTX-RX-0</back_end_name>
+                    <bit_width>24</bit_width>
+                    <samplerate>48000</samplerate>
+                    <usecase>
+                        <name>PAL_STREAM_VOICE_CALL</name>
+                        <samplerate>48000</samplerate>
+                        <bit_width>16</bit_width>
+                    </usecase>
+                    <usecase>
+                        <name>PAL_STREAM_VOIP_RX</name>
+                        <samplerate>48000</samplerate>
+                        <bit_width>16</bit_width>
+                    </usecase>
+                </out-device>
+            </resource_manager_info>
+        """.trimIndent()
+        val pcmTruth = PcmTruthAnalyzer.analyze(
+            kernelPcmProbes = probes,
+            resourceManagerXmlSamples = listOf(rmXml),
+        )
+        val hw = DeviceHardwareProfile(
+            capabilities = AudioCapabilities(pcmTruth = pcmTruth),
+        )
+
+        // 1. audio_policy_configuration.xml V7.0 guards (space-delimited samplingRates — ZERO commas!)
+        val policyXml = """
+            <audioPolicyConfiguration version="7.0" xmlns:xi="http://www.w3.org/2001/XInclude">
+                <mixPorts>
+                    <mixPort name="primary output" role="source" flags="AUDIO_OUTPUT_FLAG_FAST AUDIO_OUTPUT_FLAG_PRIMARY">
+                        <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED" samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                    </mixPort>
+                    <mixPort name="deep_buffer" role="source" flags="AUDIO_OUTPUT_FLAG_DEEP_BUFFER">
+                        <profile name="" format="AUDIO_FORMAT_PCM_24_BIT_PACKED" samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                    </mixPort>
+                    <mixPort name="hifi_playback" role="source" />
+                    <mixPort name="compressed_offload" role="source" flags="AUDIO_OUTPUT_FLAG_DIRECT AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD">
+                        <profile name="" format="AUDIO_FORMAT_MP3" samplingRates="44100 48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                        <profile name="" format="AUDIO_FORMAT_AAC_LC" samplingRates="44100 48000 96000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                    </mixPort>
+                </mixPorts>
+                <devicePorts>
+                    <devicePort tagName="Speaker" role="sink" type="AUDIO_DEVICE_OUT_SPEAKER">
+                        <profile name="" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                    </devicePort>
+                </devicePorts>
+            </audioPolicyConfiguration>
+        """.trimIndent()
+
+        val withBits = AudioPatchFunctions.patchAudioPolicyBitDepth(
+            xml = policyXml,
+            wiredBit = BitDepthOption.BIT_32,
+            speakerBit = BitDepthOption.BIT_32,
+            usbBit = BitDepthOption.BIT_32,
+            wiredMaxHz = 384000,
+            speakerMaxHz = 48000,
+            usbMaxHz = 384000,
+            hw = hw,
+        )
+        val patchedPolicy = AudioPatchFunctions.patchAudioPolicySampleRate(
+            xml = withBits,
+            wiredHz = 384000,
+            speakerHz = 48000,
+            usbHz = 384000,
+            mixerHz = 384000,
+        )
+        val primaryBlock = patchedPolicy.substringAfter("""name="primary output"""").substringBefore("</mixPort>")
+        val deepBlock = patchedPolicy.substringAfter("""name="deep_buffer"""").substringBefore("</mixPort>")
+        val offloadBlock = patchedPolicy.substringAfter("""name="compressed_offload"""").substringBefore("</mixPort>")
+        val speakerBlock = patchedPolicy.substringAfter("""type="AUDIO_DEVICE_OUT_SPEAKER"""").substringBefore("</devicePort>")
+
+        assertFalse("V7.0 audio_policy_configuration.xml must NEVER contain commas in samplingRates", Regex("""samplingRates="[^"]*,[^"]*"""").containsMatchIn(patchedPolicy))
+        assertFalse("PRIMARY|FAST must not get PCM_32_BIT profile", primaryBlock.contains("AUDIO_FORMAT_PCM_32_BIT"))
+        assertFalse("PRIMARY|FAST must stay at speakerMaxHz 48000", primaryBlock.contains("384000"))
+        assertTrue("deep_buffer uses space delimiter in V7.0", deepBlock.contains("""samplingRates="48000 384000""""))
+        assertTrue("deep_buffer keeps stock profile first", deepBlock.indexOf("AUDIO_FORMAT_PCM_24_BIT_PACKED") < deepBlock.indexOf("AUDIO_FORMAT_PCM_32_BIT"))
+        assertTrue("Speaker keeps stock profile first", speakerBlock.indexOf("AUDIO_FORMAT_PCM_16_BIT") < speakerBlock.indexOf("AUDIO_FORMAT_PCM_32_BIT"))
+        assertFalse("Speaker must stay <= 48000", speakerBlock.contains("384000"))
+        assertTrue("Dynamic self-closing hifi_playback stays untouched", patchedPolicy.contains("""<mixPort name="hifi_playback" role="source" />"""))
+        assertFalse("compressed_offload MP3/AAC must not receive 384000", offloadBlock.contains("384000"))
+
+        // 2. backend_conf.xml guards
+        val backendConf = """
+            <config>
+                <device name="TDM-LPAIF-RX-SECONDARY" rate="48000" ch="4" bits="32" />
+                <device name="CODEC_DMA-LPAIF_RXTX-RX-0" rate="48000" ch="2" bits="24" />
+                <device name="UNKNOWN-TDM-SMARTPA" rate="48000" ch="2" bits="24" />
+            </config>
+        """.trimIndent()
+        val patchedBackend = AudioPatchFunctions.patchBackendConfSampleRate(
+            xml = AudioPatchFunctions.patchBackendConfBitDepth(
+                xml = backendConf,
+                wiredBit = BitDepthOption.BIT_32,
+                speakerBit = BitDepthOption.BIT_32,
+                usbBit = BitDepthOption.BIT_32,
+                hw = hw,
+            ),
+            wiredHz = 384000,
+            speakerHz = 48000,
+            usbHz = 384000,
+            hw = hw,
+        )
+        assertTrue(patchedBackend.contains("""name="TDM-LPAIF-RX-SECONDARY" rate="48000" ch="4" bits="32""""))
+        assertTrue(patchedBackend.contains("""name="CODEC_DMA-LPAIF_RXTX-RX-0" rate="384000" ch="2" bits="32""""))
+        assertTrue(patchedBackend.contains("""name="UNKNOWN-TDM-SMARTPA" rate="48000" ch="2" bits="24""""))
+
+        // 3. resourcemanager.xml guards (PAL_DEVICE_NONE, PAL_DEVICE_OUT_PROXY, nested <usecase>)
+        val patchedRm = AudioPatchFunctions.patchResourceManagerSampleRate(
+            xml = AudioPatchFunctions.patchResourceManagerBitDepth(
+                xml = rmXml,
+                wiredBit = BitDepthOption.BIT_32,
+                speakerBit = BitDepthOption.BIT_32,
+                usbBit = BitDepthOption.BIT_32,
+            ),
+            wiredHz = 384000,
+            speakerHz = 48000,
+            usbHz = 384000,
+        )
+        val noneBlock = patchedRm.substringAfter("<id>PAL_DEVICE_NONE</id>").substringBefore("</out-device>")
+        val proxyBlock = patchedRm.substringAfter("<id>PAL_DEVICE_OUT_PROXY</id>").substringBefore("</out-device>")
+        val speakerRmBlock = patchedRm.substringAfter("<id>PAL_DEVICE_OUT_SPEAKER</id>").substringBefore("</out-device>")
+        val wiredRmBlock = patchedRm.substringAfter("<id>PAL_DEVICE_OUT_WIRED_HEADPHONE</id>").substringBefore("</out-device>")
+        val voiceUsecase = wiredRmBlock.substringAfter("PAL_STREAM_VOICE_CALL").substringBefore("</usecase>")
+        val voipUsecase = wiredRmBlock.substringAfter("PAL_STREAM_VOIP_RX").substringBefore("</usecase>")
+
+        assertTrue(noneBlock.contains("<samplerate>48000</samplerate>") && noneBlock.contains("<bit_width>16</bit_width>"))
+        assertTrue(proxyBlock.contains("<samplerate>48000</samplerate>") && proxyBlock.contains("<bit_width>16</bit_width>"))
+        assertTrue("Ultrasound usecase must stay 96000", speakerRmBlock.substringAfter("PAL_STREAM_ULTRASOUND").contains("<samplerate>96000</samplerate>"))
+        assertTrue("Wired header updated to 32-bit / 384kHz", wiredRmBlock.substringBefore("<usecase>").contains("<bit_width>32</bit_width>"))
+        assertTrue("Wired header updated to 384kHz", wiredRmBlock.substringBefore("<usecase>").contains("<samplerate>384000</samplerate>"))
+        assertTrue("Voice call usecase protected", voiceUsecase.contains("<samplerate>48000</samplerate>") && voiceUsecase.contains("<bit_width>16</bit_width>"))
+        assertTrue("VoIP usecase protected", voipUsecase.contains("<samplerate>48000</samplerate>") && voipUsecase.contains("<bit_width>16</bit_width>"))
     }
 
     @Test

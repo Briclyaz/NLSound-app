@@ -67,10 +67,16 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
     var showInactive by rememberSaveable { mutableStateOf(false) }
     var editingPropName by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val showDetailed = dax.detailedModeEnabled
     val allProps = dax.dolbyProps
     val activeProps = allProps.filter { it.status != PropVerificationStatus.UNVERIFIED_PLACEBO }
-    val inactiveProps = allProps.filter { it.status == PropVerificationStatus.UNVERIFIED_PLACEBO }
-    val displayed = if (showInactive) inactiveProps else activeProps
+    val inactiveProps = if (showDetailed) {
+        allProps.filter { it.status == PropVerificationStatus.UNVERIFIED_PLACEBO }
+    } else {
+        emptyList()
+    }
+    val effectiveShowInactive = showDetailed && showInactive
+    val displayed = if (effectiveShowInactive) inactiveProps else activeProps
 
     val haptics = rememberAppHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -98,19 +104,21 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            ExpressiveConnectedToggleGroup(
-                options = listOf(
-                    stringResource(R.string.dax_props_verified_count, activeProps.size),
-                    stringResource(R.string.dax_props_inactive_count, inactiveProps.size),
-                ),
-                selectedIndex = if (showInactive) 1 else 0,
-                onSelected = { idx -> showInactive = idx == 1 },
-                height = 40.dp,
-            )
+            if (showDetailed) {
+                Spacer(Modifier.height(12.dp))
+                ExpressiveConnectedToggleGroup(
+                    options = listOf(
+                        stringResource(R.string.dax_props_verified_count, activeProps.size),
+                        stringResource(R.string.dax_props_inactive_count, inactiveProps.size),
+                    ),
+                    selectedIndex = if (effectiveShowInactive) 1 else 0,
+                    onSelected = { idx -> showInactive = idx == 1 },
+                    height = 40.dp,
+                )
+            }
         }
 
-        if (showInactive && displayed.isNotEmpty()) {
+        if (effectiveShowInactive && displayed.isNotEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,

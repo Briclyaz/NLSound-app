@@ -248,13 +248,13 @@ class UnifiedCompanionModuleManager(
         // Every patched audio config is bind-mounted individually from `$modDir/extra_partitions/...`.
         backend.deleteRecursive("$modDir/system")
 
-        // Heal any legacy camera/codec-impacting overlays (media_codecs*audio.xml, microphone_characteristics*.xml):
-        // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder recovers cleanly.
+        // Heal any legacy camera/codec/FTM overlays (media_codecs*audio.xml, microphone_characteristics*.xml, ftm_mixer_paths*.xml):
+        // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder/FTM recovers cleanly.
         backend.exec(
             """
             for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")}; do
               if [ -d "${'$'}_root" ]; then
-                find "${'$'}_root" -type f \( -name 'media_codecs_*audio.xml' -o -name 'microphone_characteristics*.xml' \) 2>/dev/null | while IFS= read -r _f; do
+                find "${'$'}_root" -type f \( -name 'media_codecs_*audio.xml' -o -name 'microphone_characteristics*.xml' -o -name 'ftm_mixer_paths*.xml' \) 2>/dev/null | while IFS= read -r _f; do
                   _rel="${'$'}{_f#${'$'}_root}"
                   if [ -n "${'$'}_rel" ]; then
                     nsenter -t 1 -m umount -l "${'$'}_rel" 2>/dev/null || umount -l "${'$'}_rel" 2>/dev/null || true
@@ -273,6 +273,7 @@ class UnifiedCompanionModuleManager(
             val lowerName = lowerPath.substringAfterLast('/')
             if (lowerPath.contains("/etc/permissions/")) continue
             if (lowerName.startsWith("microphone_characteristics")) continue
+            if (lowerName.startsWith("ftm_mixer_paths")) continue
             if (lowerName.startsWith("media_codecs") && lowerName != "media_codecs_dolby_audio.xml") continue
 
             val dst = "$modDir${file.overlayRelPath}"

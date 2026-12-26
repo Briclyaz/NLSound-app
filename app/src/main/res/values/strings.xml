@@ -108,6 +108,7 @@
     <string name="chart_volume_curve_title">Volume step linearity</string>
     <string name="chart_legend_stock_only">Stock curve</string>
     <string name="chart_legend_stock_vs_patched">Stock (dashed) vs NLSound</string>
+    <string name="chart_volume_db_per_step">%1$s → %2$s dB · ~%3$s dB/step</string>
     <string name="chart_hpf_title">High-pass filter response (HPF)</string>
     <string name="chart_dynamic_range_title">Bit-depth &amp; dynamic range ceiling</string>
     <string name="chart_drc_bypassed_hint">DRC bypassed — full dynamic headroom preserved</string>
@@ -404,6 +405,8 @@
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_desc">Subtle tactile detents on sliders, toggles, and expressive actions.</string>
     <string name="settings_safety_title">Safety &amp; Advanced</string>
+    <string name="settings_detailed_mode_title">Detailed mode</string>
+    <string name="settings_detailed_mode_desc">Show unused firmware properties, "Already in firmware" items, and per-card compliance progress in tuning screens and the setup wizard.</string>
     <string name="settings_expert_title">Expert Mode</string>
     <string name="settings_expert_desc">Unlock hardware-limit gain sliders, Dolby Speaker Regulator, raw XML dump, and ELF prop editing.</string>
     <string name="settings_expert_desc_no_dolby">Unlock hardware-limit RX/TX gain sliders and raw diagnostic inspection.</string>
@@ -702,6 +705,9 @@
     <string name="tinymix_mgr_pending_count">%1$d ALSA changes</string>
     <string name="tinymix_mgr_save_hint">Saved to service.sh and mixer_paths.xml</string>
     <string name="tinymix_mgr_save_module">Save to module</string>
+    <string name="tinymix_mgr_pending_hal_badge">Module / HAL</string>
+    <string name="tinymix_mgr_deferred_note">Live write rejected by kernel (%1$s) — queued for module / Audio HAL restart.</string>
+    <string name="tinymix_mgr_deferred_toast">%1$s: queued for module (%2$s)</string>
     <string name="tweak_friendly_drc_title">Natural dynamics</string>
     <string name="tweak_friendly_drc_desc">Disables aggressive compression so music breathes naturally</string>
     <string name="tweak_friendly_safe_vol_title">Remove volume ceiling</string>
@@ -810,7 +816,7 @@
     <string name="onboarding_ready_title">All set</string>
     <string name="onboarding_ready_subtitle">Your device is scanned and ready for safe audio tuning.</string>
     <string name="settings_onboarding_title">Setup wizard</string>
-    <string name="settings_onboarding_subtitle">Re-run first-time language, hardware, and theme setup</string>
+    <string name="settings_onboarding_subtitle">Re-open hardware check and step-by-step audio setup wizard</string>
     <string name="lang_subtitle_ru">Russian</string>
     <string name="lang_subtitle_en">English</string>
     <string name="lang_subtitle_zh">Simplified Chinese</string>
@@ -828,4 +834,66 @@
     <string name="pipeline_verdict_direct_alsa">Direct ALSA</string>
     <string name="pipeline_stage_direct_alsa">ALSA Direct (AudioFlinger bypassed)</string>
     <string name="diag_af_bypassed_direct_alsa">AudioFlinger bypassed — direct ALSA output active</string>
+
+    <!-- Setup Wizard 2.0 (Phase A: Quick Start, Hardware Check, Disclaimer Gate; Phase B: Audio Wizard) -->
+    <string name="wizard_quick_start_subtitle">Pick your language and visual style — hardware discovery runs automatically in the background.</string>
+    <string name="wizard_hw_scanning_badge">Scanning…</string>
+
+    <string name="wizard_disclaimer_title">Risk &amp; responsibility notice</string>
+    <string name="wizard_disclaimer_subtitle">Required once before entering NLSound</string>
+    <string name="wizard_disclaimer_body">NLSound modifies root-level system audio configs, ALSA hardware controls, and amplifier/DSP parameters. All changes are performed strictly at your own risk. Developers accept no liability for damaged speakers, amplifiers, hearing, or devices. Use safe defaults and back up your data before experimenting.</string>
+    <string name="wizard_disclaimer_phrase">I understand</string>
+    <string name="wizard_disclaimer_prompt">Type \"%1$s\" below to continue</string>
+    <string name="wizard_disclaimer_input_label">Confirmation phrase</string>
+    <string name="wizard_disclaimer_accept">Confirm &amp; continue</string>
+    <string name="wizard_disclaimer_required_hint">This safety check cannot be skipped.</string>
+
+    <string name="wizard_path_title">Choose how to start</string>
+    <string name="wizard_path_subtitle">Unsupported and already-active ROM tweaks are skipped automatically based on your hardware proof.</string>
+    <string name="wizard_path_guided_title">Step-by-step setup (NLSound 2.0)</string>
+    <string name="wizard_path_guided_desc">Walk through %1$d proven categories tailored to your device — clear controls, zero clutter.</string>
+    <string name="wizard_path_smart_title">Smart Hi-Fi in 1 tap</string>
+    <string name="wizard_path_smart_desc">Builds a safe, Dolby-aware Hi-Fi plan (%1$d proven changes) and opens the summary for review.</string>
+    <string name="wizard_path_skip_title">Skip tuning &amp; open on stock</string>
+    <string name="wizard_path_skip_desc">Enter the app without modifying any system audio settings yet.</string>
+    <string name="wizard_reopen_close">Close wizard</string>
+
+    <string name="wizard_step_counter">Step %1$d of %2$d</string>
+    <string name="wizard_step_volume_title">Volume &amp; gain</string>
+    <string name="wizard_step_volume_subtitle">Fine-tune volume steps and codec RX/MIC levels within proven safe hardware bounds.</string>
+    <string name="wizard_step_pcm_title">PCM audio resolution</string>
+    <string name="wizard_step_pcm_subtitle">Bit depth and sample rate automatically bounded by kernel driver HW_REFINE capabilities.</string>
+    <string name="wizard_step_effects_title">Audio path &amp; Dolby Atmos</string>
+    <string name="wizard_step_effects_subtitle">Choose one clear signal-chain policy instead of juggling individual effect toggles.</string>
+    <string name="wizard_step_limiters_title">Limiters &amp; Hi-Fi HAL</string>
+    <string name="wizard_step_limiters_subtitle">Only tweaks verified as applicable and not yet active in your ROM are shown here.</string>
+    <string name="wizard_step_engine_title">Engine, Bluetooth &amp; Direct PCM</string>
+    <string name="wizard_step_engine_subtitle">System property groups proven alive by Overridify in your live ROM binaries.</string>
+    <string name="wizard_step_hardware_title">Hardware ALSA &amp; ACDB</string>
+    <string name="wizard_step_hardware_subtitle">Low-level mixer controls, acoustic calibrations, and USB DAC options.</string>
+
+    <string name="wizard_scheme_stock_title">Keep stock effects</string>
+    <string name="wizard_scheme_stock_desc">Do not modify system Spatializer, OEM DSP, or Dolby Atmos processing.</string>
+    <string name="wizard_scheme_clean_dolby_title">Clean path + Dolby Atmos</string>
+    <string name="wizard_scheme_clean_dolby_desc">Removes Spatializer &amp; conflicting OEM DSP while keeping Dolby Atmos intact and blocking DSP-bypass conflicts.</string>
+    <string name="wizard_scheme_clean_title">Clean audio path</string>
+    <string name="wizard_scheme_clean_desc">Removes Android Spatializer and third-party OEM DSP bloat for a cleaner signal path.</string>
+    <string name="wizard_scheme_pure_title">Pure Direct (disable all effects)</string>
+    <string name="wizard_scheme_pure_desc">Strips all system audio effects (including Dolby Atmos) for an unprocessed direct chain.</string>
+    <string name="wizard_badge_recommended">Recommended</string>
+    <string name="wizard_badge_safe">Safe</string>
+    <string name="wizard_badge_caution">Caution</string>
+    <string name="wizard_alsa_rules_preview">%1$d proven ALSA control rules ready for this device</string>
+
+    <string name="wizard_summary_title">Your audio plan</string>
+    <string name="wizard_summary_subtitle">Review selected changes before opening the full transaction preview with automatic Golden Stock backup.</string>
+    <string name="wizard_summary_no_changes">No changes selected — NLSound will open on your current stock configuration.</string>
+    <string name="wizard_summary_backup_note">Automatic Golden Stock backup and Bootloop Guard will protect all modified files.</string>
+    <string name="wizard_summary_skipped_header">Skipped automatically (%1$d)</string>
+    <string name="wizard_skip_reason_already">Already active in ROM</string>
+    <string name="wizard_skip_reason_unsupported">Not supported by device hardware/HAL</string>
+    <string name="wizard_skip_reason_dolby">Hidden to protect Dolby Atmos</string>
+    <string name="wizard_action_apply_plan">Review &amp; apply plan</string>
+    <string name="wizard_action_save_draft">Save to draft</string>
+    <string name="wizard_action_open_app">Open NLSound</string>
 </resources>

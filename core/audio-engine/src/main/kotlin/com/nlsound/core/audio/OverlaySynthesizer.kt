@@ -120,7 +120,15 @@ class OverlaySynthesizer {
                     hw = hw,
                 )
             }
-            for (f in inv.backendConfs) editText(f) { AudioPatchFunctions.patchBackendConfBitDepth(it, bitWidth) }
+            for (f in inv.backendConfs) editText(f) {
+                AudioPatchFunctions.patchBackendConfBitDepth(
+                    xml = it,
+                    wiredBit = wiredBit,
+                    speakerBit = speakerBit,
+                    usbBit = usbBit,
+                    hw = hw,
+                )
+            }
             for (f in inv.audioConfigs) editText(f) { AudioPatchFunctions.patchAudioConfigsBitDepth(it, bitWidth) }
             for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
                 editText(f) { AudioPatchFunctions.patchIoPolicyBitDepth(it, primaryBit) }
@@ -136,10 +144,18 @@ class OverlaySynthesizer {
             val primaryHz = mixerHz ?: wiredHz ?: usbHz ?: speakerHz
             if (primaryHz != null) {
                 for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoSampleRate(it, primaryHz) }
-                for (f in inv.backendConfs) editText(f) { AudioPatchFunctions.patchBackendConfSampleRate(it, primaryHz) }
                 for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
                     editText(f) { AudioPatchFunctions.patchIoPolicySampleRate(it, primaryHz) }
                 }
+            }
+            for (f in inv.backendConfs) editText(f) {
+                AudioPatchFunctions.patchBackendConfSampleRate(
+                    xml = it,
+                    wiredHz = wiredHz,
+                    speakerHz = speakerHz,
+                    usbHz = usbHz,
+                    hw = hw,
+                )
             }
             for (f in inv.resourceManagers) editText(f) {
                 AudioPatchFunctions.patchResourceManagerSampleRate(it, wiredHz = wiredHz, speakerHz = speakerHz, usbHz = usbHz)

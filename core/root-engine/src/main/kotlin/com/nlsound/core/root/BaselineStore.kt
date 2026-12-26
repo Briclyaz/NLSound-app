@@ -90,6 +90,26 @@ class BaselineStore(
         return current
     }
 
+    /**
+     * Persists the pristine stock ALSA value before the very first live or module edit
+     * (strictly write-once per control name) so reboots never overwrite stock with a user tweak.
+     */
+    suspend fun ensureAlsaBaseline(
+        backend: RootBackend,
+        controlName: String,
+        stockValue: String,
+    ): String {
+        val cleanName = controlName.trim()
+        val cleanVal = stockValue.trim()
+        if (cleanName.isEmpty() || cleanVal.isEmpty()) return cleanVal
+        val meta = loadMeta(backend)
+        val existing = meta.originalAlsa[cleanName]?.takeIf { it.isNotBlank() }
+        if (existing != null) return existing
+        meta.originalAlsa[cleanName] = cleanVal
+        saveMeta(backend, meta)
+        return cleanVal
+    }
+
     suspend fun isPackageCurrentlyEnabled(backend: RootBackend, pkg: String): Boolean {
         val res = backend.exec("pm list packages -e ${shellQuote(pkg)} 2>/dev/null")
         return res.stdout.any { it.trim() == "package:$pkg" }

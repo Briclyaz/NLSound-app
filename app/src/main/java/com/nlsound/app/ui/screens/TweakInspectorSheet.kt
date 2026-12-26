@@ -45,6 +45,7 @@ import com.nlsound.app.ui.theme.LocalStatusPalette
 fun TweakInspectorSheet(
     state: TweakInspectionState,
     hasDolby: Boolean,
+    detailedMode: Boolean = false,
     onToggleTweak: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -179,7 +180,7 @@ fun TweakInspectorSheet(
                         .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val hasInactiveProps = plan.targetState.propDecisions.any {
+                    val hasInactiveProps = detailedMode && plan.targetState.propDecisions.any {
                         it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
                     }
                     if (totalChanges == 0 && !hasInactiveProps) {
@@ -221,6 +222,7 @@ fun TweakInspectorSheet(
                             PlanPropChangesCard(
                                 plan = plan,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                showInactiveProps = detailedMode,
                             )
                         }
                     }

@@ -193,10 +193,15 @@ internal fun PlanFileChangeGroupCard(
 internal fun PlanPropChangesCard(
     plan: PatchPlan,
     containerColor: Color,
+    showInactiveProps: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val inactiveDecisions = plan.targetState.propDecisions.filter {
-        it.status == PropResolutionStatus.SKIP_DEAD_PLACEBO
+    val inactiveDecisions = if (showInactiveProps) {
+        plan.targetState.propDecisions.filter {
+            it.status == PropResolutionStatus.SKIP_DEAD_PLACEBO
+        }
+    } else {
+        emptyList()
     }
     if (plan.propChanges.isEmpty() && inactiveDecisions.isEmpty()) return
 
