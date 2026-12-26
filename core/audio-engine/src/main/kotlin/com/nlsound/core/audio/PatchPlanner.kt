@@ -35,9 +35,10 @@ class PatchPlanner(
         expertMode: Boolean = true,
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
         stockReader: suspend (String) -> ByteArray?,
+        sysfsReader: suspend (String) -> String? = { null },
     ): PatchPlan = withContext(Dispatchers.Default) {
         val prevState = synthesizer.synthesize(previousConfig, hw, expertMode, stockReader)
-        val nextState = synthesizer.synthesize(targetConfig, hw, expertMode, stockReader, prePatchedAcdbFiles)
+        val nextState = synthesizer.synthesize(targetConfig, hw, expertMode, stockReader, prePatchedAcdbFiles, sysfsReader)
 
         val fileRecords = mutableListOf<FileChangeRecord>()
         val removedOverlays = mutableListOf<String>()

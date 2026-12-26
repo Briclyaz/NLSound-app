@@ -25,6 +25,7 @@ import org.junit.Test
 private class FakeRootBackend(
     private val blockPrimaryStorage: Boolean = false,
     private val corruptBackupWrites: Boolean = false,
+    private val emulatedStorageMounted: Boolean = false,
 ) : RootBackend {
     override val tinymixPath: String = "/system/bin/tinymix"
     override val overridifyScannerPath: String = "/nonexistent/liboverridify_scan.so"
@@ -57,6 +58,15 @@ private class FakeRootBackend(
 
     override suspend fun execLines(commands: List<String>): ShellExecResult = ShellExecResult(0, emptyList(), emptyList())
     override suspend fun getProp(key: String): String = props[key].orEmpty()
+
+    override suspend fun readText(path: String): String? = when (path) {
+        "/proc/mounts" -> if (emulatedStorageMounted) {
+            "tmpfs /storage/emulated tmpfs rw,seclabel,gid=1023 0 0\n"
+        } else {
+            "tmpfs /tmp tmpfs rw 0 0\n"
+        }
+        else -> super.readText(path)
+    }
     override suspend fun setPersistProp(key: String, value: String): Boolean {
         props[key] = value
         return true
@@ -148,7 +158,7 @@ class UnifiedRootEngineTest {
 
     @Test
     fun publicBackupManagerWritesImmutableStockAndVerifiesSha256() = runTest {
-        val backend = FakeRootBackend()
+        val backend = FakeRootBackend(emulatedStorageMounted = true)
         val stockMixer = "<mixer><ctl name=\"RX_RX0 Digital Volume\" value=\"84\"/></mixer>".toByteArray()
         backend.files["/vendor/etc/mixer_paths.xml"] = stockMixer
 
@@ -164,7 +174,8 @@ class UnifiedRootEngineTest {
         assertEquals(1, res1.copiedStockCount)
         assertEquals(1, res1.copiedSnapshotCount)
 
-        val stockDst = "/storage/emulated/0/NLSound/backups/stock/vendor/etc/mixer_paths.xml"
+        // Root is resolved from the live /proc/mounts emulated-storage mount, not a hardcoded user id
+        val stockDst = "/storage/emulated/NLSound/backups/stock/vendor/etc/mixer_paths.xml"
         assertArrayEquals(stockMixer, backend.files[stockDst])
 
         // Modify live file and run backup again: stock must remain untouched
@@ -184,7 +195,7 @@ class UnifiedRootEngineTest {
 
     @Test
     fun publicBackupManagerAbortsOnSha256MismatchAndSupportsDataMediaFallback() = runTest {
-        val corruptBackend = FakeRootBackend(corruptBackupWrites = true)
+        val corruptBackend = FakeRootBackend(corruptBackupWrites = true, emulatedStorageMounted = true)
         corruptBackend.files["/vendor/etc/mixer_paths.xml"] = "<mixer/>".toByteArray()
         val corruptRes = PublicBackupManager().backupFilesBeforeApply(corruptBackend, listOf("/vendor/etc/mixer_paths.xml"), "test_device", "corrupt")
         assertFalse(corruptRes.success)
@@ -195,12 +206,12 @@ class UnifiedRootEngineTest {
         fallbackBackend.files["/vendor/etc/audio_policy_configuration.xml"] = xml
         val fbRes = PublicBackupManager().backupFilesBeforeApply(fallbackBackend, listOf("/vendor/etc/audio_policy_configuration.xml"), "test_device", "fallback")
         assertTrue(fbRes.success)
-        assertArrayEquals(xml, fallbackBackend.files["/data/media/0/NLSound/backups/stock/vendor/etc/audio_policy_configuration.xml"])
+        assertArrayEquals(xml, fallbackBackend.files["/data/local/nlsound_backups/stock/vendor/etc/audio_policy_configuration.xml"])
     }
 
     @Test
     fun findUnbackedStockFilesSkipsPromptOnceVerifiedAndRechecksNewOrCorruptedFiles() = runTest {
-        val backend = FakeRootBackend()
+        val backend = FakeRootBackend(emulatedStorageMounted = true)
         val mixerPath = "/vendor/etc/mixer_paths.xml"
         val policyPath = "/vendor/etc/audio_policy_configuration.xml"
         backend.files[mixerPath] = "<mixer/>".toByteArray()
@@ -222,7 +233,7 @@ class UnifiedRootEngineTest {
         assertEquals(listOf(policyPath), mgr.findUnbackedStockFiles(backend, listOf(mixerPath, policyPath)))
 
         // If the backed-up stock file on storage is corrupted or removed, it is flagged again
-        backend.files["/storage/emulated/0/NLSound/backups/stock/vendor/etc/mixer_paths.xml"] = "<corrupt/>".toByteArray()
+        backend.files["/storage/emulated/NLSound/backups/stock/vendor/etc/mixer_paths.xml"] = "<corrupt/>".toByteArray()
         assertEquals(listOf(mixerPath), mgr.findUnbackedStockFiles(backend, listOf(mixerPath)))
     }
 

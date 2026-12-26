@@ -7,6 +7,15 @@ package com.nlsound.core.audio
  */
 object AudioCapabilityExtractor {
 
+    /**
+     * Named gain policy envelope (dB) applied around the stock baseline when building the
+     * RX/MIC slider bounds. These are tuning-policy constants, not hardware values: the real
+     * hardware bounds always come from the control's own min/max.
+     */
+    internal const val VOLUME_POLICY_MIN_DB = -18f
+    internal const val VOLUME_POLICY_MAX_DB = 24f
+    internal const val VOLUME_POLICY_SAFE_DB = 12f
+
     private val EXCLUDED_CTRL_TOKENS = listOf(
         "voice", "handset", "earpiece", "rcv", "incall", "call", "sidetone", "bt", "sco",
     )
@@ -96,13 +105,27 @@ object AudioCapabilityExtractor {
         val xmlRxStock = xmlRxMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
         val discoveredRxNames = (rxControls.map { it.name } + xmlRxMatches.map { it.groupValues[1] }).distinct()
         val hasRx = discoveredRxNames.isNotEmpty()
-        val rxMinRaw = rxControl?.minInt ?: 0
-        val rxMaxRaw = rxControl?.maxInt ?: 124
-        val stockRx = (xmlRxStock ?: rxControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(rxMinRaw, rxMaxRaw)
+        // Never invent hardware bounds: when the control does not report min/max, the scale is
+        // unknown. A synthetic LPASS-shaped range (0..124, 0 dB = 84) would fabricate a hardware
+        // ceiling that the patcher then trusts. minInt defaults to the observed XML/live value.
+        val rxMinRaw = rxControl?.minInt ?: minOf(
+            xmlRxStock ?: Int.MAX_VALUE,
+            rxControl?.currentValue?.toIntOrNull() ?: Int.MAX_VALUE,
+        ).takeIf { it != Int.MAX_VALUE } ?: 0
+        val rxMaxRaw = rxControl?.maxInt ?: maxOf(
+            rxMinRaw,
+            xmlRxStock ?: 0,
+            rxControl?.currentValue?.toIntOrNull() ?: 0,
+        )
+        val stockRx = (xmlRxStock ?: rxControl?.currentValue?.toIntOrNull() ?: rxMinRaw).coerceIn(rxMinRaw, rxMaxRaw)
         val rxScale = VolumeTruthAnalyzer.resolveGainScale(rxControl, discoveredRxNames, stockRx)
-        val rxMinDelta = rxScale.stepDb?.let { (-18f / it).toInt() } ?: -18
-        val rxMaxDelta = rxScale.stepDb?.let { (24f / it).toInt() } ?: 24
-        val rxSafeDelta = rxScale.stepDb?.let { (12f / it).toInt() } ?: 12
+        // dB policy deltas are named tuning constants, not hardware values. When the control
+        // does not prove a dB step, fall back to 1 raw step == 1 policy dB so a slider delta
+        // is still expressed consistently (the scale stays honestly RAW_STEPS_ONLY).
+        val rxPolicyDelta = rxScale.stepDb ?: 1f
+        val rxMinDelta = (VOLUME_POLICY_MIN_DB / rxPolicyDelta).toInt()
+        val rxMaxDelta = (VOLUME_POLICY_MAX_DB / rxPolicyDelta).toInt()
+        val rxSafeDelta = (VOLUME_POLICY_SAFE_DB / rxPolicyDelta).toInt()
         val rxSliderMin = (stockRx + rxMinDelta).coerceAtLeast(rxMinRaw)
         val rxSliderMax = (stockRx + rxMaxDelta).coerceAtMost(rxMaxRaw)
         val rxSafeCap = (stockRx + rxSafeDelta).coerceIn(rxSliderMin, rxSliderMax)
@@ -126,13 +149,22 @@ object AudioCapabilityExtractor {
         val xmlMicStock = xmlMicMatches.firstOrNull()?.groupValues?.get(2)?.toIntOrNull()
         val discoveredMicNames = (micControls.map { it.name } + xmlMicMatches.map { it.groupValues[1] }).distinct()
         val hasMic = discoveredMicNames.isNotEmpty()
-        val micMinRaw = micControl?.minInt ?: 0
-        val micMaxRaw = micControl?.maxInt ?: 124
-        val stockMic = (xmlMicStock ?: micControl?.currentValue?.toIntOrNull() ?: 84).coerceIn(micMinRaw, micMaxRaw)
+        // Same unknown-scale policy as RX: never fabricate a 0..124 LPASS-shaped range.
+        val micMinRaw = micControl?.minInt ?: minOf(
+            xmlMicStock ?: Int.MAX_VALUE,
+            micControl?.currentValue?.toIntOrNull() ?: Int.MAX_VALUE,
+        ).takeIf { it != Int.MAX_VALUE } ?: 0
+        val micMaxRaw = micControl?.maxInt ?: maxOf(
+            micMinRaw,
+            xmlMicStock ?: 0,
+            micControl?.currentValue?.toIntOrNull() ?: 0,
+        )
+        val stockMic = (xmlMicStock ?: micControl?.currentValue?.toIntOrNull() ?: micMinRaw).coerceIn(micMinRaw, micMaxRaw)
         val micScale = VolumeTruthAnalyzer.resolveGainScale(micControl, discoveredMicNames, stockMic)
-        val micMinDelta = micScale.stepDb?.let { (-18f / it).toInt() } ?: -18
-        val micMaxDelta = micScale.stepDb?.let { (24f / it).toInt() } ?: 24
-        val micSafeDelta = micScale.stepDb?.let { (12f / it).toInt() } ?: 12
+        val micPolicyDelta = micScale.stepDb ?: 1f
+        val micMinDelta = (VOLUME_POLICY_MIN_DB / micPolicyDelta).toInt()
+        val micMaxDelta = (VOLUME_POLICY_MAX_DB / micPolicyDelta).toInt()
+        val micSafeDelta = (VOLUME_POLICY_SAFE_DB / micPolicyDelta).toInt()
         val micSliderMin = (stockMic + micMinDelta).coerceAtLeast(micMinRaw)
         val micSliderMax = (stockMic + micMaxDelta).coerceAtMost(micMaxRaw)
         val micSafeCap = (stockMic + micSafeDelta).coerceIn(micSliderMin, micSliderMax)

@@ -130,7 +130,11 @@ class SupportPackBuilder(
                 }
             }
 
-            val publicDst = "${RootPaths.PUBLIC_DOWNLOADS_DIR}/$fileName"
+            val publicDst = PublicStoragePaths.underRoot(
+                PublicStoragePaths.discoverEmulatedStorageRoot(backend)
+                    ?: RootPaths.PUBLIC_DOWNLOADS_DIR,
+                fileName,
+            )
             backend.writeBytes(publicDst, localArchive.readBytes(), "0664")
 
             BuildResult(

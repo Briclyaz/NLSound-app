@@ -57,20 +57,37 @@ class PublicBackupManager(
         private const val FALLBACK_ROOT = RootPaths.PUBLIC_BACKUP_FALLBACK_ROOT
     }
 
+    /**
+     * Product-relative backup layout under the public root. The concrete root (including the
+     * device's real emulated-storage user path) is resolved per device by [resolveRoot]; no user
+     * id is hardcoded anywhere in this class.
+     */
+    private val backupRelativePath = "NLSound/backups"
+
+    /**
+     * Resolves the concrete public backup root once per device: discovered from `/proc/mounts`
+     * when emulated storage is mounted, otherwise the private fallback root.
+     */
+    private suspend fun resolveRoot(backend: RootBackend): String {
+        val discovered = PublicStoragePaths.discoverEmulatedStorageRoot(backend)
+        if (discovered != null) return PublicStoragePaths.underRoot(discovered, backupRelativePath)
+        return if (PublicStoragePaths.isEmulatedStorageMounted(backend)) PRIMARY_ROOT else FALLBACK_ROOT
+    }
+
     suspend fun inspectStatus(backend: RootBackend): PublicBackupStatus {
         val dolbyGolden = backend.exists(RootPaths.DOLBY_GOLDEN_META_FILE)
-        val root = resolveExistingRoot(backend)
-            ?: return PublicBackupStatus(dolbyGoldenExists = dolbyGolden)
-        val stockManifest = readManifest(backend, "$root/stock/manifest.json")
-        val stockPaths = stockManifest?.files?.map { it.systemPath }?.toSet().orEmpty()
-        val snapCount = backend.listDir("$root/snapshots").size
-        return PublicBackupStatus(
-            displayRootPath = DISPLAY_ROOT_PATH,
-            stockFileCount = stockPaths.size,
-            snapshotCount = snapCount,
-            backedUpStockPaths = stockPaths,
-            dolbyGoldenExists = dolbyGolden,
-        )
+        val root = resolveExistingRoot(backend) ?: resolveRoot(backend)
+        return PublicBackupStatus(displayRootPath = root).let { status ->
+            val stockManifest = readManifest(backend, "$root/stock/manifest.json")
+            val stockPaths = stockManifest?.files?.map { it.systemPath }?.toSet().orEmpty()
+            val snapCount = if (backend.isDirectory("$root/snapshots")) backend.listDir("$root/snapshots").size else 0
+            status.copy(
+                stockFileCount = stockPaths.size,
+                snapshotCount = snapCount,
+                backedUpStockPaths = stockPaths,
+                dolbyGoldenExists = dolbyGolden,
+            )
+        }
     }
 
     /**
@@ -225,8 +242,8 @@ class PublicBackupManager(
 
         return PublicBackupResult(
             success = true,
-            resolvedRootPath = DISPLAY_ROOT_PATH,
-            snapshotDirPath = "$DISPLAY_ROOT_PATH/snapshots/$tsFolder",
+            resolvedRootPath = root,
+            snapshotDirPath = "$root/snapshots/$tsFolder",
             copiedStockCount = newStockCopied,
             copiedSnapshotCount = snapshotCopied,
         )
@@ -260,8 +277,19 @@ class PublicBackupManager(
         else -> null
     }
 
+    /**
+     * Probes candidate roots with a write/read round-trip; the first writable candidate wins.
+     * Candidates are derived from the live emulated-storage mount (never a hardcoded user id);
+     * the private fallback is used only when emulated storage cannot be proven on this device.
+     */
     private suspend fun resolveWritableRoot(backend: RootBackend): String? {
-        for (candidate in listOf(PRIMARY_ROOT, FALLBACK_ROOT)) {
+        val discoveredRoot = PublicStoragePaths.discoverEmulatedStorageRoot(backend)
+        val candidates = buildList {
+            if (discoveredRoot != null) add(PublicStoragePaths.underRoot(discoveredRoot, backupRelativePath))
+            if (PublicStoragePaths.isEmulatedStorageMounted(backend)) add(PRIMARY_ROOT)
+            add(FALLBACK_ROOT)
+        }
+        for (candidate in candidates.distinct()) {
             if (!backend.mkdirs(candidate)) continue
             val probePath = "$candidate/.nlsound_probe"
             val probeBytes = "ok".toByteArray(Charsets.UTF_8)

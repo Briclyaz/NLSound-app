@@ -11,9 +11,23 @@ plugins {
 }
 
 subprojects {
+    // Local override for running unit tests on older JDKs (e.g. -PjvmTargetOverride=21)
+    val jvmTargetOverride = (findProperty("jvmTargetOverride") as String?)?.toIntOrNull()
+
+    tasks.withType<JavaCompile>().configureEach {
+        if (jvmTargetOverride != null) {
+            sourceCompatibility = jvmTargetOverride.toString()
+            targetCompatibility = jvmTargetOverride.toString()
+        }
+    }
+
     tasks.withType<KotlinCompile>().configureEach {
         compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_26)
+            // Allow overriding the JVM target for local test runs on older JDKs
+            // (project default is JVM 26); e.g. -PjvmTargetOverride=21
+            jvmTarget.set(JvmTarget.valueOf(
+                jvmTargetOverride?.let { "JVM_$it" } ?: "JVM_26"
+            ))
             freeCompilerArgs.addAll(
                 "-Xfull-value-classes",
                 "-Xno-param-assertions",

@@ -683,6 +683,7 @@ class IntegrityGuardEngine(
             baselineMeta = meta,
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+            sysfsReader = { path -> backend.readText(path) },
         )
 
         val execRes = executor.execute(
@@ -792,6 +793,7 @@ class IntegrityGuardEngine(
             baselineMeta = meta,
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = true, meta = meta) },
+            sysfsReader = { path -> backend.readText(path) },
         )
 
         val execRes = executor.execute(

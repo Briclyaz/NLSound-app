@@ -18,8 +18,14 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_26
+        val jvmOverride = (project.findProperty("jvmTargetOverride") as String?)?.toIntOrNull()
+        if (jvmOverride != null) {
+            sourceCompatibility = JavaVersion.toVersion(jvmOverride)
+            targetCompatibility = JavaVersion.toVersion(jvmOverride)
+        } else {
+            sourceCompatibility = JavaVersion.VERSION_26
+            targetCompatibility = JavaVersion.VERSION_26
+        }
     }
 }
 

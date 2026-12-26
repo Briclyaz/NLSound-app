@@ -20,7 +20,14 @@ object DexVolumeStepsCapProbe {
     private val GET_INT_NAME = "getInt".toByteArray(Charsets.US_ASCII)
 
     private const val MIN_VALID_CAP = 20
-    private const val MAX_VALID_CAP = 100
+
+    /**
+     * Sanity ceiling for DEX-detected `ro.config.media_vol_steps` caps. This only filters
+     * obviously bogus bytecode constants; it is NOT a device capability bound. Must stay in
+     * sync with [TweakConfig.VOLUME_STEPS_MAX] so legitimate extended-scale ROMs (e.g. 160)
+     * are not silently rejected.
+     */
+    private const val MAX_VALID_CAP = TweakConfig.VOLUME_STEPS_MAX
 
     /**
      * Parses `SYSTEMSERVERCLASSPATH` into candidate `.jar`/`.apk` paths without any vendor names.
