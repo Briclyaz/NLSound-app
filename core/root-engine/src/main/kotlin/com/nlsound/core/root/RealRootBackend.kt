@@ -56,6 +56,9 @@ class RealRootBackend(
     private val pcmProbeBinaryPath: String by lazy {
         File(context.applicationInfo.nativeLibraryDir, "libalsa_pcm_probe.so").absolutePath
     }
+    override val acdbProbePath: String by lazy {
+        File(context.applicationInfo.nativeLibraryDir, "libacdb_probe.so").absolutePath
+    }
     @Volatile
     private var lastDetectedCardId: Int = 0
 
@@ -354,6 +357,15 @@ class RealRootBackend(
                     .orEmpty()
             }.getOrDefault(emptySet())
 
+            val calfileProps = buildList {
+                for (prefix in listOf("ro.vendor.audio.calfile", "persist.vendor.audio.calfile", "persist.sys.audio.calfile")) {
+                    for (idx in 0..12) {
+                        val v = prop("$prefix$idx").trim()
+                        if (v.isNotEmpty()) add(v)
+                    }
+                }
+            }.distinct()
+
             val graphResult = ActiveConfigGraphResolver.resolve(
                 rawInventory = rawInventory,
                 audioPolicyConfigSource = scanPayload.audioPolicyConfigSource,
@@ -371,6 +383,10 @@ class RealRootBackend(
                 isAidlEffectHal = scanPayload.isAidlEffectHal,
                 effectsConfigSearchDirs = scanPayload.effectsConfigSearchDirs,
                 audioEffectsCanonicalPaths = scanPayload.audioEffectsCanonicalPaths,
+                liveHalOpenAcdbPaths = scanPayload.liveHalOpenAcdbPaths,
+                calfileProps = calfileProps,
+                deviceCodename = device,
+                hwPlatform = scanPayload.hwPlatform.ifBlank { prop("ro.boot.hwc") },
             )
             val inventory = graphResult.activeInventory
             val configGraph = graphResult.graph
@@ -1089,6 +1105,30 @@ class RealRootBackend(
         appVersionName: String,
         appVersionCode: Int,
     ): Result<String> = client.setDolbyProperty(key, value, persistToModule, appVersionName, appVersionCode)
+
+    override suspend fun verifyAcdbFile(
+        acdbFilePath: String,
+        structuralOnly: Boolean,
+        requireVendorLib: Boolean,
+    ): com.nlsound.core.audio.acdb.AcdbVerificationReport =
+        client.verifyAcdbFile(acdbProbePath, acdbFilePath, structuralOnly, requireVendorLib).getOrElse { err ->
+            com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                ok = false,
+                error = err.message ?: "IPC verifyAcdbFile failed",
+            )
+        }
+
+    override suspend fun verifyAcdbBytes(
+        acdbBytes: ByteArray,
+        structuralOnly: Boolean,
+        requireVendorLib: Boolean,
+    ): com.nlsound.core.audio.acdb.AcdbVerificationReport =
+        client.verifyAcdbBytes(acdbProbePath, acdbBytes, structuralOnly, requireVendorLib).getOrElse { err ->
+            com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                ok = false,
+                error = err.message ?: "IPC verifyAcdbBytes failed",
+            )
+        }
 
     override fun release() {
         client.release()

@@ -160,6 +160,7 @@ private fun ConfigDomainCard(domain: ActiveConfigDomainReport) {
         ConfigDomain.RESOURCE_MANAGER -> stringResource(R.string.cfg_graph_domain_rm)
         ConfigDomain.MIXER_PATHS -> stringResource(R.string.cfg_graph_domain_mixer)
         ConfigDomain.AUDIO_EFFECTS -> stringResource(R.string.cfg_graph_domain_effects)
+        ConfigDomain.ACDB_CALIBRATION -> stringResource(R.string.cfg_graph_domain_acdb)
     }
 
     val (proofLabel, proofFg, proofBg) = when (domain.proofSource) {
@@ -170,6 +171,16 @@ private fun ConfigDomainCard(domain: ActiveConfigDomainReport) {
         )
         ConfigProofSource.XI_INCLUDE_GRAPH -> Triple(
             stringResource(R.string.cfg_graph_proof_xi_include),
+            palette.ok,
+            palette.okContainer,
+        )
+        ConfigProofSource.LIVE_HAL_OPEN_FD -> Triple(
+            stringResource(R.string.cfg_graph_proof_live_hal_fd),
+            palette.ok,
+            palette.okContainer,
+        )
+        ConfigProofSource.CALFILE_SYSTEM_PROP -> Triple(
+            stringResource(R.string.cfg_graph_proof_calfile_prop),
             palette.ok,
             palette.okContainer,
         )

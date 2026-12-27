@@ -150,7 +150,7 @@ object InfographicMath {
         val isDirectAlsaBypass = hwStream != null && (hwStream.isDirectBypass || !afStreaming)
         val hasDolbyStack = dolbyPresentOnDevice || dolbyDetected || af.hasDolbyEffect
 
-        if (isDirectAlsaBypass && hwStream != null) {
+        if (hwStream != null && (hwStream.isDirectBypass || !afStreaming)) {
             val halRate = hwStream.sampleRate.takeIf { it != "-" }?.let { formatRateString(it) } ?: "—"
             val halFmt = hwStream.format.takeIf { it != "-" } ?: "—"
             val directApp = hwStream.ownerApp.ifBlank {

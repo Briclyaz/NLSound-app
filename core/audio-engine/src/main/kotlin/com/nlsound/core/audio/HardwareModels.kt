@@ -169,6 +169,7 @@ data class AudioFileInventory(
     val audioParamOptions: List<String> = emptyList(),
     val backendConfs: List<String> = emptyList(),
     val acdbFiles: List<String> = emptyList(),
+    val kvManagerXmls: List<String> = emptyList(),
     val tfaContainers: List<String> = emptyList(),
     val substreamsSysfs: List<String> = emptyList(),
     val highPerfSysfs: List<String> = emptyList(),
@@ -179,7 +180,7 @@ data class AudioFileInventory(
                 mediaCodecs + dolbyCodecs + ioPolicies + outputPolicies + resourceManagers +
                 dolbyDax + mixerPaths + platformInfos + audioEffectsConf + audioEffectsXml +
                 micCharacteristics + audioDevices + aurisysConfigs + audioParamOptions +
-                backendConfs + acdbFiles + tfaContainers
+                backendConfs + acdbFiles + kvManagerXmls + tfaContainers
             ).toSet().size
 
     val hasVendorFeatures: Boolean
@@ -199,6 +200,9 @@ data class AudioFileInventory(
 
     val hasLegacyAcdbFiles: Boolean
         get() = acdbFiles.any { AudioPathCategorizer.LEGACY_ACDB_REGEX.matches(it) }
+
+    val hasTunableAcdbFiles: Boolean
+        get() = acdbFiles.any { it.endsWith(".acdb", ignoreCase = true) }
 }
 
 @Serializable

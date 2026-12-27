@@ -19,7 +19,13 @@ import com.nlsound.app.NLSoundApplication
 import com.nlsound.app.R
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.app.service.IntegrityNotificationHelper
+import com.nlsound.app.ui.state.AcdbGraphInspectorUiState
+import com.nlsound.app.ui.state.AcdbInspectorBrowseMode
+import com.nlsound.app.ui.state.AcdbLiveVerifyStatus
+import com.nlsound.app.ui.state.AcdbLiveVerifySummary
+import com.nlsound.app.ui.state.AcdbTunerUiState
 import com.nlsound.app.ui.state.DaxTuneStateHolder
+import com.nlsound.app.ui.state.PublicAcdbRecipeFileEntry
 import com.nlsound.app.ui.theme.AppThemeMode
 import com.nlsound.app.ui.theme.AppThemePreset
 import com.nlsound.core.audio.AcdbModeOption
@@ -38,6 +44,27 @@ import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.TinymixRule
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
+import com.nlsound.core.audio.acdb.AcdbContainerParser
+import com.nlsound.core.audio.acdb.AcdbExternalDictionary
+import com.nlsound.core.audio.acdb.AcdbTractCategory
+import com.nlsound.core.audio.acdb.AudioReachCalDomain
+import com.nlsound.core.audio.acdb.LegacyCalTable
+import com.nlsound.core.audio.acdb.LegacyPlatformDictionary
+import com.nlsound.core.audio.acdb.inspector.AcdbGraphInspector
+import com.nlsound.core.audio.acdb.inspector.AcdbInspectorLegacyDeviceNode
+import com.nlsound.core.audio.acdb.inspector.AcdbInspectorParamNode
+import com.nlsound.core.audio.acdb.inspector.AcdbInspectorSubgraphNode
+import com.nlsound.core.audio.acdb.inspector.AudioReachCloneCandidate
+import com.nlsound.core.audio.acdb.inspector.LegacyCloneCandidate
+import com.nlsound.core.audio.acdb.recipe.AcdbChannelScope
+import com.nlsound.core.audio.acdb.recipe.AcdbPatchRecipe
+import com.nlsound.core.audio.acdb.recipe.AcdbRecipeApplyOutcome
+import com.nlsound.core.audio.acdb.recipe.AcdbRecipeEngine
+import com.nlsound.core.audio.acdb.recipe.AcdbRecipeOperation
+import com.nlsound.core.audio.acdb.tuner.AcdbTractTunerDraft
+import com.nlsound.core.audio.acdb.tuner.AcdbTunerDraftBundle
+import com.nlsound.core.audio.acdb.tuner.AcdbTunerInspector
+import com.nlsound.core.audio.acdb.tuner.AcdbTunerRecipeCodec
 import com.nlsound.core.root.AcdbDiscoveryResult
 import com.nlsound.core.root.AlsaCardInfo
 import com.nlsound.core.root.DolbyHealthSeverity
@@ -328,7 +355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(history = details) }
             }
         }
-        runCatching {
+        val _ = runCatching {
             audioManager?.registerAudioPlaybackCallback(playbackCallback, mainHandler)
             audioManager?.registerAudioDeviceCallback(deviceCallback, mainHandler)
         }
@@ -1821,7 +1848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AlsaControlType.BOOL -> {
                 val ab = TinymixParser.parseBool(a)
                 val eb = TinymixParser.parseBool(e)
-                ab != null && eb != null && ab == eb
+                ab == eb
             }
             AlsaControlType.INT -> {
                 val al = a.split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }
@@ -2030,6 +2057,820 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateDraft { it.copy(customTinymixRules = emptyList()) }
     }
 
+    // ========================================================================
+    // Stage 5: Friendly ACDB Visual Tuner state & stock inspection
+    // ========================================================================
+
+    private val _acdbTunerState = MutableStateFlow(AcdbTunerUiState())
+    val acdbTunerState: StateFlow<AcdbTunerUiState> = _acdbTunerState.asStateFlow()
+
+    private var acdbTunerLoadJob: Job? = null
+    private var cachedAcdbWorkspaceKey: List<String>? = null
+
+    fun openAcdbTuner(forceReload: Boolean = false) {
+        val st = _uiState.value
+        val inv = st.hardware.inventory
+        val tunablePaths = inv.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }
+        val currentBundle = AcdbTunerRecipeCodec.fromRecipe(st.draftConfig.acdbRecipe)
+
+        val existingWs = _acdbTunerState.value.workspace
+        if (!forceReload && existingWs != null && cachedAcdbWorkspaceKey == tunablePaths) {
+            _acdbTunerState.update { cur ->
+                val tract = if (existingWs.tracts[cur.selectedTract]?.hasAnyDsp == true) {
+                    cur.selectedTract
+                } else {
+                    existingWs.defaultTract
+                }
+                cur.copy(
+                    isLoading = false,
+                    selectedTract = tract,
+                    draftBundle = currentBundle,
+                    errorMessage = null,
+                )
+            }
+            return
+        }
+
+        acdbTunerLoadJob?.cancel()
+        _acdbTunerState.update {
+            it.copy(
+                isLoading = true,
+                draftBundle = currentBundle,
+                errorMessage = null,
+            )
+        }
+
+        acdbTunerLoadJob = viewModelScope.launch {
+            try {
+                if (tunablePaths.isEmpty()) {
+                    _acdbTunerState.update {
+                        it.copy(isLoading = false, workspace = null, errorMessage = null)
+                    }
+                    return@launch
+                }
+
+                val kvhTexts = mutableListOf<String>()
+                val usecaseKvTexts = mutableListOf<String>()
+                for (kvPath in inv.kvManagerXmls) {
+                    val txt = readCachedStockBytes(kvPath)?.toString(Charsets.UTF_8) ?: continue
+                    if (kvPath.contains("usecase", ignoreCase = true)) {
+                        usecaseKvTexts += txt
+                    } else {
+                        kvhTexts += txt
+                    }
+                }
+                val platformTexts = inv.platformInfos.mapNotNull { p ->
+                    readCachedStockBytes(p)?.toString(Charsets.UTF_8)
+                }
+                val stockFiles = LinkedHashMap<String, ByteArray>()
+                for (acdbPath in tunablePaths) {
+                    val bytes = readCachedStockBytes(acdbPath) ?: continue
+                    stockFiles[acdbPath] = bytes
+                }
+
+                val workspace = withContext(Dispatchers.Default) {
+                    val arDict = AcdbContainerParser.buildAudioReachDictionary(
+                        kvh2XmlTexts = kvhTexts,
+                        usecaseKvXmlTexts = usecaseKvTexts,
+                    )
+                    val legDict = AcdbContainerParser.buildLegacyDictionary(platformTexts)
+                    AcdbTunerInspector.inspectFiles(
+                        stockFiles = stockFiles,
+                        audioReachDictionary = arDict,
+                        legacyDictionary = legDict,
+                    )
+                }
+
+                cachedAcdbWorkspaceKey = tunablePaths
+                _acdbTunerState.update { cur ->
+                    val tract = if (workspace.tracts[cur.selectedTract]?.hasAnyDsp == true) {
+                        cur.selectedTract
+                    } else {
+                        workspace.defaultTract
+                    }
+                    val hasGlobal = workspace.globalResampler != null ||
+                        workspace.sharedStreamPp?.let { it.hasDeepBufferControls || it.hasOffloadEffects } == true
+                    cur.copy(
+                        isLoading = false,
+                        workspace = workspace,
+                        selectedTract = tract,
+                        isGlobalTabSelected = cur.isGlobalTabSelected && hasGlobal,
+                        selectedMbdrcBandIndex = 0,
+                        selectedEqBandIndex = currentBundle.tractDraft(tract).eqBands.indices.firstOrNull(),
+                        selectedSharedEqBandIndex = currentBundle.sharedStreamDraft.eqBands.indices.firstOrNull(),
+                        draftBundle = currentBundle,
+                        errorMessage = workspace.warnings.firstOrNull(),
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                _acdbTunerState.update {
+                    it.copy(isLoading = false, errorMessage = t.message ?: t.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    fun selectAcdbTunerTract(tract: AcdbTractCategory) {
+        _acdbTunerState.update { cur ->
+            val eqCount = cur.draftBundle.tractDraft(tract).eqBands.size
+            cur.copy(
+                selectedTract = tract,
+                isGlobalTabSelected = false,
+                selectedMbdrcBandIndex = 0,
+                selectedEqBandIndex = if (eqCount > 0) 0 else null,
+            )
+        }
+    }
+
+    fun selectAcdbTunerGlobalTab() {
+        _acdbTunerState.update { cur ->
+            cur.copy(isGlobalTabSelected = true)
+        }
+    }
+
+    fun selectAcdbTunerChannel(scope: AcdbChannelScope) {
+        updateAcdbTractDraft { it.copy(channelScope = scope) }
+    }
+
+    fun selectAcdbMbdrcBand(bandIndex: Int) {
+        _acdbTunerState.update { it.copy(selectedMbdrcBandIndex = bandIndex.coerceAtLeast(0)) }
+    }
+
+    fun selectAcdbEqBand(bandIndex: Int?) {
+        _acdbTunerState.update { it.copy(selectedEqBandIndex = bandIndex) }
+    }
+
+    fun selectAcdbSharedEqBand(bandIndex: Int?) {
+        _acdbTunerState.update { it.copy(selectedSharedEqBandIndex = bandIndex) }
+    }
+
+    fun updateAcdbTractDraft(update: (AcdbTractTunerDraft) -> AcdbTractTunerDraft) {
+        var nextBundle: AcdbTunerDraftBundle? = null
+        _acdbTunerState.update { cur ->
+            val updated = cur.draftBundle.withTract(cur.selectedTract, update)
+            nextBundle = updated
+            val eqSize = updated.tractDraft(cur.selectedTract).eqBands.size
+            val nextSelEq = cur.selectedEqBandIndex?.takeIf { it in 0 until eqSize }
+                ?: if (eqSize > 0) 0 else null
+            cur.copy(draftBundle = updated, selectedEqBandIndex = nextSelEq)
+        }
+        nextBundle?.let(::commitAcdbBundleToDraft)
+    }
+
+    fun updateAcdbSharedStreamDraft(
+        update: (com.nlsound.core.audio.acdb.tuner.AcdbSharedStreamPpDraft) -> com.nlsound.core.audio.acdb.tuner.AcdbSharedStreamPpDraft,
+    ) {
+        var nextBundle: AcdbTunerDraftBundle? = null
+        _acdbTunerState.update { cur ->
+            val updated = cur.draftBundle.withSharedStreamDraft(update)
+            nextBundle = updated
+            val eqSize = updated.sharedStreamDraft.eqBands.size
+            val nextSelShared = cur.selectedSharedEqBandIndex?.takeIf { it in 0 until eqSize }
+                ?: if (eqSize > 0) 0 else null
+            cur.copy(draftBundle = updated, selectedSharedEqBandIndex = nextSelShared)
+        }
+        nextBundle?.let(::commitAcdbBundleToDraft)
+    }
+
+    fun selectAcdbGlobalResamplerPreset(
+        preset: com.nlsound.core.audio.acdb.tuner.AcdbGlobalResamplerPreset?,
+    ) {
+        var nextBundle: AcdbTunerDraftBundle? = null
+        _acdbTunerState.update { cur ->
+            val updated = cur.draftBundle.withGlobalResamplerPreset(preset)
+            nextBundle = updated
+            cur.copy(draftBundle = updated)
+        }
+        nextBundle?.let(::commitAcdbBundleToDraft)
+    }
+
+    fun selectAcdbOemCloneProfile(option: com.nlsound.core.audio.acdb.tuner.AcdbOemCloneProfileOption?) {
+        var nextBundle: AcdbTunerDraftBundle? = null
+        _acdbTunerState.update { cur ->
+            val updated = cur.draftBundle.withOemCloneProfile(cur.selectedTract, option)
+            nextBundle = updated
+            cur.copy(draftBundle = updated)
+        }
+        nextBundle?.let(::commitAcdbBundleToDraft)
+    }
+
+    fun resetAcdbTunerTract() {
+        var nextBundle: AcdbTunerDraftBundle? = null
+        _acdbTunerState.update { cur ->
+            if (cur.isGlobalTabSelected) {
+                val updated = cur.draftBundle
+                    .withGlobalResamplerPreset(null)
+                    .withSharedStreamDraft { com.nlsound.core.audio.acdb.tuner.AcdbSharedStreamPpDraft() }
+                nextBundle = updated
+                cur.copy(draftBundle = updated, selectedSharedEqBandIndex = null)
+            } else {
+                val updated = cur.draftBundle
+                    .withTract(cur.selectedTract) { AcdbTractTunerDraft(tract = cur.selectedTract) }
+                    .withOemCloneProfile(cur.selectedTract, null)
+                nextBundle = updated
+                cur.copy(draftBundle = updated, selectedEqBandIndex = null)
+            }
+        }
+        nextBundle?.let(::commitAcdbBundleToDraft)
+    }
+
+    fun resetAcdbTunerAll() {
+        val preserved = _acdbTunerState.value.draftBundle.preservedExtraOperations
+            .filterNot { it.id.startsWith(AcdbTunerRecipeCodec.OEM_CLONE_ID_PREFIX) }
+        val cleared = AcdbTunerDraftBundle(preservedExtraOperations = preserved)
+        _acdbTunerState.update {
+            it.copy(
+                draftBundle = cleared,
+                selectedEqBandIndex = null,
+                selectedSharedEqBandIndex = null,
+            )
+        }
+        commitAcdbBundleToDraft(cleared)
+    }
+
+    private fun commitAcdbBundleToDraft(bundle: AcdbTunerDraftBundle) {
+        val hw = _uiState.value.hardware
+        val hint = "${hw.deviceCodename}/${hw.socPlatform}".trim('/')
+        if (bundle.hasAnyEdits) {
+            val recipe = AcdbTunerRecipeCodec.toRecipe(
+                bundle = bundle,
+                targetDeviceHint = hint,
+            )
+            updateDraft {
+                it.copy(
+                    acdbMode = AcdbModeOption.DECLARATIVE_RECIPE,
+                    acdbRecipe = recipe,
+                )
+            }
+        } else {
+            val disabledOnlyRecipe = if (bundle.preservedExtraOperations.isNotEmpty()) {
+                AcdbPatchRecipe(
+                    name = bundle.recipeName,
+                    targetDeviceHint = hint,
+                    operations = bundle.preservedExtraOperations,
+                )
+            } else {
+                null
+            }
+            updateDraft { cur ->
+                if (cur.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE) {
+                    cur.copy(acdbMode = AcdbModeOption.STOCK, acdbRecipe = disabledOnlyRecipe)
+                } else {
+                    cur.copy(acdbRecipe = disabledOnlyRecipe)
+                }
+            }
+        }
+        if (_acdbInspectorState.value.workspace != null) {
+            verifyCurrentAcdbRecipeLive(debounceMs = 250L)
+        }
+    }
+
+    // ========================================================================
+    // Stage 6: Full Expert ACDB Graph Inspector, Recipe Store & Live libar-acdb.so Verify
+    // ========================================================================
+
+    private val _acdbInspectorState = MutableStateFlow(AcdbGraphInspectorUiState())
+    val acdbInspectorState: StateFlow<AcdbGraphInspectorUiState> = _acdbInspectorState.asStateFlow()
+
+    private var acdbInspectorLoadJob: Job? = null
+    private var acdbLiveVerifyJob: Job? = null
+    private var cachedAcdbInspectorKey: List<String>? = null
+
+    private data class LoadedAcdbStockEnvironment(
+        val stockFiles: LinkedHashMap<String, ByteArray>,
+        val audioReachDict: AcdbExternalDictionary,
+        val legacyDict: LegacyPlatformDictionary,
+    )
+
+    private suspend fun loadAcdbStockEnvironment(tunablePaths: List<String>): LoadedAcdbStockEnvironment {
+        val inv = _uiState.value.hardware.inventory
+        val kvhTexts = mutableListOf<String>()
+        val usecaseKvTexts = mutableListOf<String>()
+        for (kvPath in inv.kvManagerXmls) {
+            val txt = readCachedStockBytes(kvPath)?.toString(Charsets.UTF_8) ?: continue
+            if (kvPath.contains("usecase", ignoreCase = true)) {
+                usecaseKvTexts += txt
+            } else {
+                kvhTexts += txt
+            }
+        }
+        val platformTexts = inv.platformInfos.mapNotNull { p ->
+            readCachedStockBytes(p)?.toString(Charsets.UTF_8)
+        }
+        val stockFiles = LinkedHashMap<String, ByteArray>()
+        for (acdbPath in tunablePaths) {
+            val bytes = readCachedStockBytes(acdbPath) ?: continue
+            stockFiles[acdbPath] = bytes
+        }
+        val (arDict, legDict) = withContext(Dispatchers.Default) {
+            val ar = AcdbContainerParser.buildAudioReachDictionary(
+                kvh2XmlTexts = kvhTexts,
+                usecaseKvXmlTexts = usecaseKvTexts,
+            )
+            val leg = AcdbContainerParser.buildLegacyDictionary(platformTexts)
+            ar to leg
+        }
+        return LoadedAcdbStockEnvironment(stockFiles, arDict, legDict)
+    }
+
+    fun openAcdbGraphInspector(forceReload: Boolean = false) {
+        val st = _uiState.value
+        val tunablePaths = st.hardware.inventory.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }
+
+        val existingWs = _acdbInspectorState.value.workspace
+        if (!forceReload && existingWs != null && cachedAcdbInspectorKey == tunablePaths) {
+            refreshAcdbRecipeStoreLists()
+            verifyCurrentAcdbRecipeLive(debounceMs = 0L)
+            return
+        }
+
+        acdbInspectorLoadJob?.cancel()
+        _acdbInspectorState.update {
+            it.copy(isLoading = true, errorMessage = null)
+        }
+
+        acdbInspectorLoadJob = viewModelScope.launch {
+            try {
+                if (tunablePaths.isEmpty()) {
+                    _acdbInspectorState.update {
+                        it.copy(isLoading = false, workspace = null, errorMessage = null)
+                    }
+                    return@launch
+                }
+
+                val env = loadAcdbStockEnvironment(tunablePaths)
+                val workspace = withContext(Dispatchers.Default) {
+                    AcdbGraphInspector.inspectFiles(
+                        stockFiles = env.stockFiles,
+                        audioReachDictionary = env.audioReachDict,
+                        legacyDictionary = env.legacyDict,
+                    )
+                }
+
+                cachedAcdbInspectorKey = tunablePaths
+                _acdbInspectorState.update { cur ->
+                    val defaultMode = if (workspace.legacyDevices.isNotEmpty() && workspace.graphs.isEmpty()) {
+                        AcdbInspectorBrowseMode.DEVICES
+                    } else if (cur.browseMode == AcdbInspectorBrowseMode.DEVICES) {
+                        AcdbInspectorBrowseMode.GRAPHS
+                    } else {
+                        cur.browseMode
+                    }
+                    cur.copy(
+                        isLoading = false,
+                        workspace = workspace,
+                        browseMode = defaultMode,
+                        errorMessage = workspace.warnings.firstOrNull(),
+                    )
+                }
+                refreshAcdbRecipeStoreLists()
+                verifyCurrentAcdbRecipeLive(debounceMs = 0L)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                _acdbInspectorState.update {
+                    it.copy(isLoading = false, errorMessage = t.message ?: t.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    fun setAcdbInspectorBrowseMode(mode: AcdbInspectorBrowseMode) {
+        _acdbInspectorState.update { it.copy(browseMode = mode) }
+    }
+
+    fun setAcdbInspectorSearchQuery(query: String) {
+        _acdbInspectorState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setAcdbInspectorTractFilter(tract: AcdbTractCategory?) {
+        _acdbInspectorState.update { it.copy(selectedTract = tract) }
+    }
+
+    fun setAcdbInspectorDomainFilter(domain: AudioReachCalDomain?) {
+        _acdbInspectorState.update { it.copy(selectedCalDomain = domain) }
+    }
+
+    fun setAcdbInspectorLegacyTableFilter(table: LegacyCalTable?) {
+        _acdbInspectorState.update { it.copy(selectedLegacyTable = table) }
+    }
+
+    fun setAcdbInspectorVendorOnly(vendorOnly: Boolean) {
+        _acdbInspectorState.update { it.copy(vendorCustomOnly = vendorOnly) }
+    }
+
+    private fun currentAcdbDeviceHint(): String {
+        val hw = _uiState.value.hardware
+        return "${hw.deviceCodename}/${hw.socPlatform}".trim('/')
+    }
+
+    private fun commitWholeAcdbRecipe(recipe: AcdbPatchRecipe?) {
+        val cleanRecipe = recipe?.takeIf { it.operations.isNotEmpty() }
+        val hydratedBundle = AcdbTunerRecipeCodec.fromRecipe(cleanRecipe)
+        _acdbTunerState.update { cur ->
+            val eqSize = hydratedBundle.tractDraft(cur.selectedTract).eqBands.size
+            val nextSelEq = cur.selectedEqBandIndex?.takeIf { it in 0 until eqSize }
+                ?: if (eqSize > 0) 0 else null
+            cur.copy(draftBundle = hydratedBundle, selectedEqBandIndex = nextSelEq)
+        }
+        if (cleanRecipe != null && cleanRecipe.hasActiveOperations) {
+            updateDraft {
+                it.copy(
+                    acdbMode = AcdbModeOption.DECLARATIVE_RECIPE,
+                    acdbRecipe = cleanRecipe,
+                )
+            }
+        } else {
+            updateDraft { cur ->
+                val nextMode = if (cur.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE) {
+                    AcdbModeOption.STOCK
+                } else {
+                    cur.acdbMode
+                }
+                cur.copy(acdbMode = nextMode, acdbRecipe = cleanRecipe)
+            }
+        }
+        verifyCurrentAcdbRecipeLive(debounceMs = 250L)
+    }
+
+    fun toggleInspectorModuleEnable(
+        param: AcdbInspectorParamNode,
+        enabled: Boolean,
+        exactKeyOrRateScope: Boolean = true,
+    ) {
+        val next = AcdbGraphInspector.toggleModuleEnableInRecipe(
+            recipe = _uiState.value.draftConfig.acdbRecipe,
+            param = param,
+            enabled = enabled,
+            exactKeyOrRateScope = exactKeyOrRateScope,
+            targetDeviceHint = currentAcdbDeviceHint(),
+        )
+        commitWholeAcdbRecipe(next)
+    }
+
+    fun applyInspectorTypedBlobPatch(
+        param: AcdbInspectorParamNode,
+        patch: AcdbRecipeOperation.TypedBlobPatch,
+        exactKeyOrRateScope: Boolean = true,
+    ) {
+        val next = AcdbGraphInspector.upsertTypedBlobPatchInRecipe(
+            recipe = _uiState.value.draftConfig.acdbRecipe,
+            param = param,
+            patch = patch,
+            exactKeyOrRateScope = exactKeyOrRateScope,
+            targetDeviceHint = currentAcdbDeviceHint(),
+        )
+        commitWholeAcdbRecipe(next)
+    }
+
+    fun removeInspectorTypedBlobPatch(param: AcdbInspectorParamNode) {
+        val next = AcdbGraphInspector.removeTypedBlobPatchForParam(
+            recipe = _uiState.value.draftConfig.acdbRecipe,
+            param = param,
+        )
+        commitWholeAcdbRecipe(next)
+    }
+
+    fun applyInspectorAudioReachClone(
+        sourceSubgraph: AcdbInspectorSubgraphNode,
+        candidate: AudioReachCloneCandidate,
+        selectedParamIdsFilter: Set<UInt>,
+        domain: AudioReachCalDomain,
+        matchSampleRateFromCkv: Boolean,
+    ) {
+        val next = AcdbGraphInspector.appendAudioReachCloneToRecipe(
+            recipe = _uiState.value.draftConfig.acdbRecipe,
+            sourceSubgraph = sourceSubgraph,
+            candidate = candidate,
+            selectedParamIdsFilter = selectedParamIdsFilter,
+            domain = domain,
+            matchSampleRateFromCkv = matchSampleRateFromCkv,
+            targetDeviceHint = currentAcdbDeviceHint(),
+        )
+        commitWholeAcdbRecipe(next)
+        _messages.tryEmit(UiMessage.Res(R.string.acdb_insp_msg_clone_added))
+    }
+
+    fun applyInspectorLegacyClone(
+        sourceDevice: AcdbInspectorLegacyDeviceNode,
+        candidate: LegacyCloneCandidate,
+        selectedModuleIdsFilter: Set<UInt>,
+        tableFilter: LegacyCalTable?,
+    ) {
+        val next = AcdbGraphInspector.appendLegacyCloneToRecipe(
+            recipe = _uiState.value.draftConfig.acdbRecipe,
+            sourceDevice = sourceDevice,
+            candidate = candidate,
+            selectedModuleIdsFilter = selectedModuleIdsFilter,
+            tableFilter = tableFilter,
+            targetDeviceHint = currentAcdbDeviceHint(),
+        )
+        commitWholeAcdbRecipe(next)
+        _messages.tryEmit(UiMessage.Res(R.string.acdb_insp_msg_clone_added))
+    }
+
+    fun setInspectorRecipeOperationEnabled(opEntryKey: String, enabled: Boolean) {
+        val cur = _uiState.value.draftConfig.acdbRecipe ?: return
+        commitWholeAcdbRecipe(AcdbGraphInspector.setOperationEnabled(cur, opEntryKey, enabled))
+    }
+
+    fun removeInspectorRecipeOperation(opEntryKey: String) {
+        val cur = _uiState.value.draftConfig.acdbRecipe ?: return
+        commitWholeAcdbRecipe(AcdbGraphInspector.removeOperation(cur, opEntryKey))
+    }
+
+    fun clearAllAcdbRecipeOperations() {
+        commitWholeAcdbRecipe(null)
+    }
+
+    fun refreshAcdbRecipeStoreLists() {
+        viewModelScope.launch {
+            val saved = runCatching {
+                container.acdbRecipeStore.listSavedRecipes(backend)
+            }.getOrDefault(emptyList())
+
+            val publicFiles = runCatching {
+                val found = LinkedHashMap<String, PublicAcdbRecipeFileEntry>()
+                for (dir in container.acdbRecipeStore.resolveCandidatePublicDirs(backend)) {
+                    if (!backend.isDirectory(dir)) continue
+                    for (name in backend.listDir(dir)) {
+                        if (name.endsWith(".json", ignoreCase = true) && name !in found) {
+                            found[name] = PublicAcdbRecipeFileEntry(
+                                fileName = name,
+                                fullPath = "$dir/$name",
+                            )
+                        }
+                    }
+                }
+                found.values.sortedBy { it.fileName }
+            }.getOrDefault(emptyList())
+
+            _acdbInspectorState.update {
+                it.copy(savedRecipes = saved, publicRecipeFiles = publicFiles)
+            }
+        }
+    }
+
+    fun saveCurrentAcdbRecipeNamed(rawName: String) {
+        val cur = _uiState.value.draftConfig.acdbRecipe
+        if (cur == null || cur.operations.isEmpty()) return
+        val cleanName = rawName.trim().ifBlank { cur.name.ifBlank { "ACDB Custom" } }
+        val named = cur.copy(
+            name = cleanName,
+            targetDeviceHint = cur.targetDeviceHint.ifBlank { currentAcdbDeviceHint() },
+            createdAtEpochMs = System.currentTimeMillis(),
+        )
+        viewModelScope.launch {
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
+            val ok = runCatching {
+                container.acdbRecipeStore.saveNamedRecipe(backend, cleanName, named)
+            }.getOrDefault(false)
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }
+            if (ok) {
+                commitWholeAcdbRecipe(named)
+                refreshAcdbRecipeStoreLists()
+                _messages.tryEmit(UiMessage.Res(R.string.acdb_insp_msg_recipe_saved, listOf(cleanName)))
+            } else {
+                _messages.tryEmit(UiMessage.Res(R.string.msg_action_failed))
+            }
+        }
+    }
+
+    fun loadSavedAcdbRecipe(slug: String) {
+        viewModelScope.launch {
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
+            val res = container.acdbRecipeStore.loadNamedRecipe(backend, slug)
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }
+            res.onSuccess { loaded ->
+                commitWholeAcdbRecipe(loaded)
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        R.string.acdb_insp_msg_recipe_loaded,
+                        listOf(loaded.name.ifBlank { slug }),
+                    ),
+                )
+            }.onFailure { err ->
+                _messages.tryEmit(UiMessage.Raw(err.message ?: "Failed to load ACDB recipe"))
+            }
+        }
+    }
+
+    fun deleteSavedAcdbRecipe(slug: String) {
+        viewModelScope.launch {
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
+            container.acdbRecipeStore.deleteNamedRecipe(backend, slug)
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }
+            refreshAcdbRecipeStoreLists()
+        }
+    }
+
+    fun exportCurrentAcdbRecipeToPublic(preferredName: String = "") {
+        val cur = _uiState.value.draftConfig.acdbRecipe
+        if (cur == null || cur.operations.isEmpty()) return
+        val toExport = if (preferredName.isNotBlank() && cur.name.isBlank()) {
+            cur.copy(name = preferredName.trim())
+        } else {
+            cur
+        }
+        viewModelScope.launch {
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
+            val res = container.acdbRecipeStore.exportRecipeToPublicStorage(
+                backend = backend,
+                recipe = toExport,
+                preferredFileName = preferredName,
+            )
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }
+            res.onSuccess { dstPath ->
+                refreshAcdbRecipeStoreLists()
+                _messages.tryEmit(UiMessage.Res(R.string.acdb_insp_msg_recipe_exported, listOf(dstPath)))
+            }.onFailure { err ->
+                _messages.tryEmit(UiMessage.Raw(err.message ?: "Export failed"))
+            }
+        }
+    }
+
+    fun importAcdbRecipeFromPublicPath(fullPath: String) {
+        viewModelScope.launch {
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
+            val res = container.acdbRecipeStore.importRecipeFromFile(backend, fullPath)
+            _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }
+            res.onSuccess { imported ->
+                commitWholeAcdbRecipe(imported)
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        R.string.acdb_insp_msg_recipe_imported,
+                        listOf(imported.name.ifBlank { fullPath.substringAfterLast('/') }),
+                    ),
+                )
+            }.onFailure { err ->
+                _messages.tryEmit(UiMessage.Raw(err.message ?: "Import failed"))
+            }
+        }
+    }
+
+    fun importAcdbRecipeFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                }.getOrNull()
+            }
+            val parsed = raw?.let { runCatching { AcdbPatchRecipe.fromJson(it) }.getOrNull() }
+            if (parsed != null) {
+                commitWholeAcdbRecipe(parsed)
+                _messages.tryEmit(
+                    UiMessage.Res(
+                        R.string.acdb_insp_msg_recipe_imported,
+                        listOf(parsed.name.ifBlank { "JSON" }),
+                    ),
+                )
+            } else {
+                _messages.tryEmit(UiMessage.Res(R.string.msg_profile_invalid))
+            }
+        }
+    }
+
+    fun verifyCurrentAcdbRecipeLive(debounceMs: Long = 0L) {
+        acdbLiveVerifyJob?.cancel()
+        acdbLiveVerifyJob = viewModelScope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            val st = _uiState.value
+            val tunablePaths = st.hardware.inventory.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }
+            if (tunablePaths.isEmpty()) {
+                _acdbInspectorState.update {
+                    it.copy(liveVerify = AcdbLiveVerifySummary(status = AcdbLiveVerifyStatus.IDLE))
+                }
+                return@launch
+            }
+
+            _acdbInspectorState.update { cur ->
+                cur.copy(liveVerify = cur.liveVerify.copy(status = AcdbLiveVerifyStatus.VERIFYING))
+            }
+
+            try {
+                val recipe = _uiState.value.draftConfig.acdbRecipe
+                val env = loadAcdbStockEnvironment(tunablePaths)
+                var checkedFiles = 0
+                var modifiedFiles = 0
+                var anyVendorAvailable = false
+                var anyVendorVerified = false
+                var graphsOk = 0
+                var graphsTotal = 0
+                var calOk = 0
+                var calTotal = 0
+                var poolRefs = 0
+                var firstFailure: String? = null
+                var lastNote = ""
+
+                for ((path, stockBytes) in env.stockFiles) {
+                    val bytesToVerify: ByteArray = if (recipe != null && recipe.hasActiveOperations) {
+                        val outcome = withContext(Dispatchers.Default) {
+                            AcdbRecipeEngine.applyToBytes(
+                                stockBytes = stockBytes,
+                                recipe = recipe,
+                                sourcePath = path,
+                                audioReachDictionary = env.audioReachDict,
+                                legacyDictionary = env.legacyDict,
+                            )
+                        }
+                        when (outcome) {
+                            is AcdbRecipeApplyOutcome.Applied -> {
+                                if (outcome.modified) modifiedFiles++
+                                outcome.patchedBytes
+                            }
+                            is AcdbRecipeApplyOutcome.SkippedUnsupportedSidecar -> continue
+                            is AcdbRecipeApplyOutcome.Failed -> {
+                                firstFailure = "${path.substringAfterLast('/')}: ${outcome.error}"
+                                break
+                            }
+                        }
+                    } else {
+                        // Skip non-calibration sidecar files (e.g. adsp_avs_config.acdb) during idle check too
+                        val probeParse = withContext(Dispatchers.Default) {
+                            AcdbContainerParser.parse(
+                                bytes = stockBytes,
+                                sourcePath = path,
+                                audioReachDictionary = env.audioReachDict,
+                                legacyDictionary = env.legacyDict,
+                            )
+                        }
+                        if (probeParse is com.nlsound.core.audio.acdb.AcdbParseResult.UnsupportedFormat) {
+                            continue
+                        }
+                        stockBytes
+                    }
+
+                    val report = backend.verifyAcdbBytes(bytesToVerify)
+                    checkedFiles++
+                    if (report.vendorLibAvailable) anyVendorAvailable = true
+                    if (report.vendorLibVerified) anyVendorVerified = true
+                    graphsOk += report.ioctlGraphsSucceeded
+                    graphsTotal += report.ioctlGraphsQueried
+                    calOk += report.ioctlCalSucceeded
+                    calTotal += report.ioctlCalQueried
+                    poolRefs += report.checkedPoolRefs
+                    if (report.vendorLoadNote.isNotBlank()) lastNote = report.vendorLoadNote
+                    if (!report.ok) {
+                        firstFailure = "${path.substringAfterLast('/')}: ${report.error.ifBlank { report.vendorLoadNote }}"
+                        break
+                    }
+                }
+
+                val summary = if (firstFailure != null) {
+                    AcdbLiveVerifySummary(
+                        status = AcdbLiveVerifyStatus.FAILED,
+                        checkedFileCount = checkedFiles,
+                        modifiedFileCount = modifiedFiles,
+                        vendorLibAvailable = anyVendorAvailable,
+                        vendorLibVerified = false,
+                        ioctlGraphsSucceeded = graphsOk,
+                        ioctlGraphsQueried = graphsTotal,
+                        ioctlCalSucceeded = calOk,
+                        ioctlCalQueried = calTotal,
+                        checkedPoolRefs = poolRefs,
+                        detailMessage = firstFailure,
+                    )
+                } else if (anyVendorVerified) {
+                    AcdbLiveVerifySummary(
+                        status = AcdbLiveVerifyStatus.VERIFIED_VENDOR_LIB,
+                        checkedFileCount = checkedFiles,
+                        modifiedFileCount = modifiedFiles,
+                        vendorLibAvailable = true,
+                        vendorLibVerified = true,
+                        ioctlGraphsSucceeded = graphsOk,
+                        ioctlGraphsQueried = graphsTotal,
+                        ioctlCalSucceeded = calOk,
+                        ioctlCalQueried = calTotal,
+                        checkedPoolRefs = poolRefs,
+                        detailMessage = lastNote,
+                    )
+                } else {
+                    AcdbLiveVerifySummary(
+                        status = AcdbLiveVerifyStatus.VERIFIED_STRUCTURAL,
+                        checkedFileCount = checkedFiles,
+                        modifiedFileCount = modifiedFiles,
+                        vendorLibAvailable = anyVendorAvailable,
+                        vendorLibVerified = false,
+                        checkedPoolRefs = poolRefs,
+                        detailMessage = lastNote,
+                    )
+                }
+
+                _acdbInspectorState.update { it.copy(liveVerify = summary) }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                _acdbInspectorState.update {
+                    it.copy(
+                        liveVerify = AcdbLiveVerifySummary(
+                            status = AcdbLiveVerifyStatus.FAILED,
+                            detailMessage = t.message ?: t.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     private fun applyTweakFlag(cfg: TweakConfig, id: TweakInspectId, on: Boolean): TweakConfig =
         tweakFlag(id).update(cfg, on)
 
@@ -2039,7 +2880,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playbackCallbackDebounceJob?.cancel()
         planDebounceJob?.cancel()
         inspectTweakJob?.cancel()
-        runCatching {
+        acdbTunerLoadJob?.cancel()
+        acdbInspectorLoadJob?.cancel()
+        acdbLiveVerifyJob?.cancel()
+        val _ = runCatching {
             audioManager?.unregisterAudioPlaybackCallback(playbackCallback)
             audioManager?.unregisterAudioDeviceCallback(deviceCallback)
         }

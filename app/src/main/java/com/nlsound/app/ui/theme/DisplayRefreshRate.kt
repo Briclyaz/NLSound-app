@@ -25,7 +25,7 @@ object DisplayRefreshRateController {
         }
 
         if (Build.VERSION.SDK_INT >= 35) {
-            runCatching {
+            val _ = runCatching {
                 activity.window.frameRateBoostOnTouchEnabled = true
             }
         }

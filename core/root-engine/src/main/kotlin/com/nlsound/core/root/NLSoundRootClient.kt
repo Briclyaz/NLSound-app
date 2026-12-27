@@ -455,6 +455,55 @@ class NLSoundRootClient(private val context: Context) {
         }
     }
 
+    suspend fun verifyAcdbFile(
+        acdbProbeBin: String?,
+        targetAcdbPath: String,
+        structuralOnly: Boolean = false,
+        requireVendorLib: Boolean = false,
+    ): Result<com.nlsound.core.audio.acdb.AcdbVerificationReport> {
+        val req = Bundle().apply {
+            putString(NLSoundRootService.KEY_PATH, targetAcdbPath)
+            if (!acdbProbeBin.isNullOrBlank()) {
+                putString(NLSoundRootService.KEY_ACDB_PROBE_BIN, acdbProbeBin)
+            }
+            putBoolean(NLSoundRootService.KEY_STRUCTURAL_ONLY, structuralOnly)
+            putBoolean(NLSoundRootService.KEY_REQUIRE_VENDOR_LIB, requireVendorLib)
+        }
+        return sendRequest(NLSoundRootService.MSG_VERIFY_ACDB_CONTAINER, req).mapCatching { b ->
+            val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "")
+            if (raw.isNotBlank()) {
+                json.decodeFromString(com.nlsound.core.audio.acdb.AcdbVerificationReport.serializer(), raw)
+            } else {
+                com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                    ok = b.getBoolean(NLSoundRootService.KEY_OK, false),
+                    error = b.getString(NLSoundRootService.KEY_MESSAGE, "Empty verification payload"),
+                )
+            }
+        }
+    }
+
+    suspend fun verifyAcdbBytes(
+        acdbProbeBin: String?,
+        acdbBytes: ByteArray,
+        structuralOnly: Boolean = false,
+        requireVendorLib: Boolean = false,
+    ): Result<com.nlsound.core.audio.acdb.AcdbVerificationReport> = withContext(Dispatchers.IO) {
+        ipcDir.mkdirs()
+        // Must end with `.acdb` so Qualcomm's AcdbInitLoadAcdbFile accepts the path directly.
+        val stagedAcdb = File(ipcDir, "acdb_verify_${nextId.getAndIncrement()}.acdb")
+        try {
+            stagedAcdb.writeBytes(acdbBytes)
+            verifyAcdbFile(
+                acdbProbeBin = acdbProbeBin,
+                targetAcdbPath = stagedAcdb.absolutePath,
+                structuralOnly = structuralOnly,
+                requireVendorLib = requireVendorLib,
+            )
+        } finally {
+            stagedAcdb.delete()
+        }
+    }
+
     // --- Dolby Atmos DAX3 Operations ---
 
     suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment> =

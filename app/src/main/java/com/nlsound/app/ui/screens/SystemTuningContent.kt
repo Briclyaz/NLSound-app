@@ -150,6 +150,8 @@ fun SystemTuningContent(
     onCheckRemoteAcdb: () -> Unit,
     onInspectTweak: (TweakInspectId) -> Unit = {},
     onOpenTinymixManager: () -> Unit = {},
+    onOpenAcdbTuner: () -> Unit = {},
+    onOpenAcdbGraphInspector: () -> Unit = {},
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -1070,6 +1072,9 @@ fun SystemTuningContent(
                                             expert = expert,
                                             onCheckRemoteAcdb = onCheckRemoteAcdb,
                                             onUpdateDraft = onUpdateDraft,
+                                            detailedMode = detailedMode,
+                                            onOpenAcdbTuner = onOpenAcdbTuner,
+                                            onOpenAcdbGraphInspector = onOpenAcdbGraphInspector,
                                         )
                                     }
                                 }

@@ -18,6 +18,7 @@ object RootPaths {
     // Unified persistent private state directory
     const val STATE_DIR = "/data/adb/nlsound_state"
     const val ORIGINALS_DIR = "$STATE_DIR/originals"
+    const val ACDB_RECIPES_DIR = "$STATE_DIR/acdb_recipes"
     const val DOLBY_GOLDEN_DIR = "$STATE_DIR/dolby_golden"
     const val DOLBY_GOLDEN_META_FILE = "$DOLBY_GOLDEN_DIR/golden_metadata.txt"
     const val BASELINE_META_FILE = "$STATE_DIR/baseline.json"
@@ -57,9 +58,11 @@ object RootPaths {
      */
     const val PUBLIC_DOWNLOADS_DIR = "/storage/emulated/Download"
     const val PUBLIC_BACKUP_PRIMARY_ROOT = "/storage/emulated/NLSound/backups"
+    const val PUBLIC_ACDB_RECIPES_PRIMARY_DIR = "/storage/emulated/NLSound/acdb_recipes"
 
     /** Last-resort private fallback for devices without usable emulated storage. */
     const val PUBLIC_BACKUP_FALLBACK_ROOT = "/data/local/nlsound_backups"
+    const val PUBLIC_ACDB_RECIPES_FALLBACK_DIR = "/data/local/nlsound_acdb_recipes"
     const val PROC_BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
     const val PROP_BUILD_FINGERPRINT = "ro.build.fingerprint"
 

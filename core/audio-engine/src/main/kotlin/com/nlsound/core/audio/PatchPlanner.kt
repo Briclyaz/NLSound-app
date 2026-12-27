@@ -52,7 +52,7 @@ class PatchPlanner(
                 val newText = nextFile.patchedBytes.toString(Charsets.UTF_8)
                 UnifiedDiffGenerator.generate(baseText, newText, origPath)
             } else {
-                ""
+                nextFile.binarySummaryDiff
             }
 
             fileRecords += FileChangeRecord(

@@ -438,7 +438,7 @@ private fun TunerSectionEditor(
                 ExpressiveTunerCard {
                     EqualizerCardHeader(
                         title = stringResource(R.string.dax_cat_ieq),
-                        checked = if (profileLevelIeq) selectedProfile?.getBool("ieq-enable") else ep?.getBool("ieq-enable"),
+                        checked = if (profileLevelIeq) selectedProfile.getBool("ieq-enable") else ep?.getBool("ieq-enable"),
                         onCheckedChange = if (ep != null) {
                             { if (profileLevelIeq) controller.updateProfileParam(selectedProfile.id, "ieq-enable", it.toString()) else controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-enable", it.toString()) }
                         } else null,
@@ -450,7 +450,7 @@ private fun TunerSectionEditor(
                     if (ep != null) {
                         TunerSliderParamRow(
                             label = stringResource(R.string.dsp_tuner_ieq_amount),
-                            rawValue = if (profileLevelIeq) (selectedProfile?.getInt("ieq-amount", 5) ?: 5) else ep.getInt("ieq-amount", 5),
+                            rawValue = if (profileLevelIeq) selectedProfile.getInt("ieq-amount", 5) else ep.getInt("ieq-amount", 5),
                             minRaw = 0, maxRaw = 16, unit = ParamUnit.INTEGER,
                             onChanged = { if (profileLevelIeq) controller.updateProfileParam(selectedProfile.id, "ieq-amount", it.toString()) else controller.updateProfileEndpointParam(selectedProfile.id, ep.endpointId, "ieq-amount", it.toString()) },
                             enabled = !ieqLocked
@@ -490,7 +490,7 @@ private fun TunerSectionEditor(
                             minRaw = if (controller.expertModeUnlocked) (ieqSpec?.hardMin ?: -480) else (ieqSpec?.standardMin ?: -192),
                             maxRaw = if (controller.expertModeUnlocked) (ieqSpec?.hardMax ?: 480) else (ieqSpec?.standardMax ?: 256),
                             accentColor = MaterialTheme.colorScheme.secondary,
-                            enabled = if (profileLevelIeq) (selectedProfile?.getBool("ieq-enable") == true) else (ep?.getBool("ieq-enable") == true),
+                            enabled = if (profileLevelIeq) selectedProfile.getBool("ieq-enable") else (ep?.getBool("ieq-enable") == true),
                             showHeader = false,
                             externalLocked = ieqLocked,
                             onPointChanged = { idx, newRaw -> controller.updateIeqBand(activeIeq.id, idx, newRaw) }

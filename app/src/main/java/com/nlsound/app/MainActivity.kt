@@ -119,6 +119,8 @@ import com.nlsound.app.ui.components.expressive.ExpressiveBottomBar
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
+import com.nlsound.app.ui.screens.AcdbGraphInspectorScreen
+import com.nlsound.app.ui.screens.AcdbTunerScreen
 import com.nlsound.app.ui.screens.DiagnosticsScreen
 import com.nlsound.app.ui.screens.TinymixManagerScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
@@ -152,6 +154,8 @@ private enum class MainTab(val id: String) {
 private enum class SubRoute {
     ABOUT,
     TINYMIX_MANAGER,
+    ACDB_TUNER,
+    ACDB_GRAPH_INSPECTOR,
 }
 
 private enum class RootGateState {
@@ -304,7 +308,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareSupportPackFile(file: File) {
-        runCatching {
+        val _ = runCatching {
             val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/zip"
@@ -332,6 +336,7 @@ private fun NLSoundAppRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
     var subRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
+    var inspectorParentRoute by rememberSaveable { mutableStateOf<SubRoute?>(null) }
     var isForeground by remember { mutableStateOf(true) }
 
     val showDolbyTab = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
@@ -917,6 +922,15 @@ private fun NLSoundAppRoot(
                                                     viewModel.openTinymixManager()
                                                     subRoute = SubRoute.TINYMIX_MANAGER
                                                 },
+                                                onOpenAcdbTuner = {
+                                                    viewModel.openAcdbTuner()
+                                                    subRoute = SubRoute.ACDB_TUNER
+                                                },
+                                                onOpenAcdbGraphInspector = {
+                                                    inspectorParentRoute = null
+                                                    viewModel.openAcdbGraphInspector()
+                                                    subRoute = SubRoute.ACDB_GRAPH_INSPECTOR
+                                                },
                                             )
 
                                             MainTab.DOLBY -> DolbyTuningContent(
@@ -1268,9 +1282,13 @@ private fun NLSoundAppRoot(
                     PredictiveBackDrillHost(
                         current = subRoute,
                         canGoBack = subRoute != null,
-                        backTarget = null,
-                        onBackCommit = { subRoute = null },
-                        isForward = { _, to -> to != null },
+                        backTarget = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR) inspectorParentRoute else null,
+                        onBackCommit = {
+                            subRoute = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR) inspectorParentRoute else null
+                        },
+                        isForward = { from, to ->
+                            to != null && !(from == SubRoute.ACDB_GRAPH_INSPECTOR && to == SubRoute.ACDB_TUNER)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     ) { activeSubRoute ->
                         when (activeSubRoute) {
@@ -1292,6 +1310,73 @@ private fun NLSoundAppRoot(
                                     onTogglePinRule = viewModel::togglePinTinymixRule,
                                     onStageAndSave = viewModel::stageAllLiveTinymixChangesToModule,
                                     onClearAll = { viewModel.clearCustomTinymixRules(restoreLive = true) },
+                                )
+                            }
+                            SubRoute.ACDB_TUNER -> {
+                                val acdbState by viewModel.acdbTunerState.collectAsStateWithLifecycle()
+                                AcdbTunerScreen(
+                                    state = acdbState,
+                                    onBack = { subRoute = null },
+                                    onRefresh = { viewModel.openAcdbTuner(forceReload = true) },
+                                    onSelectTract = viewModel::selectAcdbTunerTract,
+                                    onSelectGlobalTab = viewModel::selectAcdbTunerGlobalTab,
+                                    onSelectChannel = viewModel::selectAcdbTunerChannel,
+                                    onSelectMbdrcBand = viewModel::selectAcdbMbdrcBand,
+                                    onSelectEqBand = viewModel::selectAcdbEqBand,
+                                    onSelectSharedEqBand = viewModel::selectAcdbSharedEqBand,
+                                    onUpdateTractDraft = viewModel::updateAcdbTractDraft,
+                                    onUpdateSharedStreamDraft = viewModel::updateAcdbSharedStreamDraft,
+                                    onSelectGlobalResamplerPreset = viewModel::selectAcdbGlobalResamplerPreset,
+                                    onSelectOemCloneProfile = viewModel::selectAcdbOemCloneProfile,
+                                    onResetTract = viewModel::resetAcdbTunerTract,
+                                    onResetAll = viewModel::resetAcdbTunerAll,
+                                    onReviewAndApply = {
+                                        subRoute = null
+                                        viewModel.openPlanReviewSheet()
+                                    },
+                                    detailedMode = uiState.detailedMode,
+                                    onOpenGraphInspector = {
+                                        inspectorParentRoute = SubRoute.ACDB_TUNER
+                                        viewModel.openAcdbGraphInspector()
+                                        subRoute = SubRoute.ACDB_GRAPH_INSPECTOR
+                                    },
+                                )
+                            }
+                            SubRoute.ACDB_GRAPH_INSPECTOR -> {
+                                val inspState by viewModel.acdbInspectorState.collectAsStateWithLifecycle()
+                                AcdbGraphInspectorScreen(
+                                    state = inspState,
+                                    currentRecipe = uiState.draftConfig.acdbRecipe,
+                                    onBack = { subRoute = inspectorParentRoute },
+                                    onRefresh = { viewModel.openAcdbGraphInspector(forceReload = true) },
+                                    onRunLiveVerify = { viewModel.verifyCurrentAcdbRecipeLive(debounceMs = 0L) },
+                                    onSetBrowseMode = viewModel::setAcdbInspectorBrowseMode,
+                                    onSetSearchQuery = viewModel::setAcdbInspectorSearchQuery,
+                                    onSetTractFilter = viewModel::setAcdbInspectorTractFilter,
+                                    onSetDomainFilter = viewModel::setAcdbInspectorDomainFilter,
+                                    onSetLegacyTableFilter = viewModel::setAcdbInspectorLegacyTableFilter,
+                                    onSetVendorOnly = viewModel::setAcdbInspectorVendorOnly,
+                                    onToggleModuleEnable = { param, enabled ->
+                                        viewModel.toggleInspectorModuleEnable(param, enabled)
+                                    },
+                                    onApplyTypedBlobPatch = viewModel::applyInspectorTypedBlobPatch,
+                                    onRemoveTypedBlobPatch = viewModel::removeInspectorTypedBlobPatch,
+                                    onApplyAudioReachClone = viewModel::applyInspectorAudioReachClone,
+                                    onApplyLegacyClone = viewModel::applyInspectorLegacyClone,
+                                    onToggleRecipeOperation = viewModel::setInspectorRecipeOperationEnabled,
+                                    onRemoveRecipeOperation = viewModel::removeInspectorRecipeOperation,
+                                    onClearAllRecipeOperations = viewModel::clearAllAcdbRecipeOperations,
+                                    onSaveNamedRecipe = viewModel::saveCurrentAcdbRecipeNamed,
+                                    onLoadSavedRecipe = viewModel::loadSavedAcdbRecipe,
+                                    onDeleteSavedRecipe = viewModel::deleteSavedAcdbRecipe,
+                                    onExportPublicRecipe = viewModel::exportCurrentAcdbRecipeToPublic,
+                                    onImportPublicPath = viewModel::importAcdbRecipeFromPublicPath,
+                                    onImportRecipeFromUri = viewModel::importAcdbRecipeFromUri,
+                                    onReviewAndApply = {
+                                        subRoute = null
+                                        inspectorParentRoute = null
+                                        viewModel.openPlanReviewSheet()
+                                    },
                                 )
                             }
                             null -> if (useRail) {

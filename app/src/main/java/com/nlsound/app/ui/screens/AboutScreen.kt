@@ -75,6 +75,7 @@ private const val NLSOUND_APP_GITHUB_URL = "https://github.com/Briclyaz/NLSound-
 private const val NLSOUND_MODULE_GITHUB_URL = "https://github.com/briclyaz/nlsound"
 private const val NLSOUND_TELEGRAM_URL = "https://t.me/nlsound_team"
 private const val DAXTUNE_GITHUB_URL = "https://github.com/pohorg43/daxtune"
+private const val OVERRIDIFY_GITHUB_URL = "https://github.com/pohorg43/Overridify"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -106,7 +107,7 @@ fun AboutScreen(
     }
 
     fun openUrl(url: String) {
-        runCatching {
+        val _ = runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
@@ -331,6 +332,53 @@ fun AboutScreen(
                                 label = stringResource(R.string.about_open_daxtune_github),
                                 style = ExpressiveButtonStyle.TONAL,
                                 onClick = { openUrl(DAXTUNE_GITHUB_URL) },
+                            ),
+                        ),
+                        height = 44.dp,
+                    )
+                }
+
+                // Overridify attribution
+                SectionHeader(title = stringResource(R.string.about_overridify_section))
+                BentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TonalIconContainer(
+                            icon = AppIcons.Shield,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Overridify",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "pohorg43/Overridify · GNU GPL-3.0",
+                                style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.about_overridify_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    ExpressiveActionButtonGroup(
+                        items = listOf(
+                            ExpressiveActionItem(
+                                label = stringResource(R.string.about_open_overridify_github),
+                                style = ExpressiveButtonStyle.TONAL,
+                                onClick = { openUrl(OVERRIDIFY_GITHUB_URL) },
                             ),
                         ),
                         height = 44.dp,
