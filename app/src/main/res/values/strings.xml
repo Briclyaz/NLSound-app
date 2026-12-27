@@ -1141,6 +1141,8 @@
     <string name="acdb_tuner_mfc_bits_fmt">%1$d-bit</string>
     <string name="acdb_tuner_gain_vol_steps_hint">Volume curve: %1$d steps (%2$s … %3$s&#160;dB)</string>
     <string name="acdb_tuner_ramp_label">Volume transition smoothing (VOL_CTRL ramp)</string>
+    <string name="acdb_tuner_ramp_label_friendly">Volume transition smoothing</string>
+    <string name="acdb_tuner_ramp_hint">Smoothness when changing volume with buttons</string>
     <string name="acdb_tuner_ramp_stock_fmt">Stock (%1$d&#160;ms)</string>
     <string name="acdb_tuner_ramp_ms_fmt">%1$d&#160;ms</string>
     <string name="acdb_tuner_ramp_instant">0&#160;ms (instant)</string>
@@ -1274,6 +1276,7 @@
     <string name="acdb_tuner_shared_deep_desc_friendly">Volume, stereo balance and pause fade for standard playback across all outputs</string>
     <string name="acdb_tuner_shared_deep_desc_detailed">Shared VOL_CTRL and SOFT_PAUSE modules (%1$s) — apply to Deep Buffer &amp; PCM across all outputs.</string>
     <string name="acdb_tuner_soft_pause_label">Pause &amp; resume fade</string>
+    <string name="acdb_tuner_soft_pause_hint">Fade-out and fade-in when pausing, resuming, or skipping tracks</string>
     <string name="acdb_tuner_soft_pause_label_detailed">Pause &amp; resume ramp (SOFT_PAUSE)</string>
     <string name="acdb_tuner_soft_pause_curve_label">Pause fade curve</string>
     <string name="acdb_tuner_reverb_preset_label">Room preset</string>

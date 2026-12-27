@@ -32,6 +32,7 @@ import com.nlsound.core.audio.acdb.tuner.AcdbGlobalResamplerPreset
 import com.nlsound.core.audio.acdb.tuner.AcdbSharedStreamPpDraft
 import com.nlsound.core.audio.acdb.tuner.AcdbTractTunerDraft
 import com.nlsound.core.audio.acdb.tuner.AcdbTunerDraftBundle
+import com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth
 import com.nlsound.core.audio.acdb.tuner.AcdbTunerInspector
 import com.nlsound.core.audio.acdb.tuner.AcdbTunerRecipeCodec
 import org.junit.Assert.assertArrayEquals
@@ -646,13 +647,52 @@ class AcdbAuditRegressionTest {
         if (!platXmlFile.isFile || !acdbDir.isDirectory) return
 
         val legDict = AcdbContainerParser.buildLegacyDictionary(listOf(platXmlFile.readText()))
+        assertEquals(3, legDict.maxInputMicCount)
         val stockFiles = acdbDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".acdb", ignoreCase = true) }
             ?.sortedBy { it.name }
             ?.associate { it.name to it.readBytes() }
             ?: return
 
-        val wsBefore = AcdbTunerInspector.inspectFiles(stockFiles = stockFiles, legacyDictionary = legDict)
+        // Simulate Overridify Ground-Truth props from real OnePlus 7 Pro device_info.txt
+        val overridifyTruth = com.nlsound.core.audio.PropTruthReport(
+            isComplete = true,
+            entries = mapOf(
+                "ro.vendor.audio.sdk.fluencetype" to com.nlsound.core.audio.PropTruthEntry(
+                    key = "ro.vendor.audio.sdk.fluencetype",
+                    isAlive = true,
+                    primaryVerdict = com.nlsound.core.audio.PropVerdictKind.DEFAULT_STR,
+                    liveValue = "none",
+                ),
+                "persist.vendor.audio.fluence.tmic.enabled" to com.nlsound.core.audio.PropTruthEntry(
+                    key = "persist.vendor.audio.fluence.tmic.enabled",
+                    isAlive = true,
+                    primaryVerdict = com.nlsound.core.audio.PropVerdictKind.DEFAULT_BOOL,
+                    liveValue = "false",
+                ),
+                "vendor.audio.feature.fluence.enable" to com.nlsound.core.audio.PropTruthEntry(
+                    key = "vendor.audio.feature.fluence.enable",
+                    isAlive = true,
+                    primaryVerdict = com.nlsound.core.audio.PropVerdictKind.DEFAULT_BOOL,
+                    liveValue = "true",
+                ),
+                "vendor.audio.feature.dynamic_ecns.enable" to com.nlsound.core.audio.PropTruthEntry(
+                    key = "vendor.audio.feature.dynamic_ecns.enable",
+                    isAlive = true,
+                    primaryVerdict = com.nlsound.core.audio.PropVerdictKind.DEFAULT_BOOL,
+                    liveValue = "true",
+                ),
+            ),
+        )
+        val micTruth = AcdbMicHardwareTruth.fromOverridify(
+            propTruth = overridifyTruth,
+            legacyDictionary = legDict,
+        )
+        val wsBefore = AcdbTunerInspector.inspectFiles(
+            stockFiles = stockFiles,
+            legacyDictionary = legDict,
+            micHardwareTruth = micTruth,
+        )
 
         // 1. USB alias detected under HEADPHONES (acdb_id=10)
         assertTrue(
@@ -675,12 +715,22 @@ class AcdbAuditRegressionTest {
         assertEquals(false, globalBefore.pbe?.bassBoostEnabled)
         assertEquals(false, globalBefore.reverb?.enabled)
 
-        // 3. Mic & Voice tracts populated with Fluence + AIG; playback SPEAKER has no NS modules
+        // 3. Mic & Voice tracts populated with real 1/2-mic Fluence + AIG; dead 3-Mic/4-Mic templates filtered out
         val micBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.CAPTURE_MIC]) { "Expected Legacy CAPTURE_MIC" }
-        assertTrue(micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC })
+        assertTrue(micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_EF })
+        assertTrue(
+            "4-Mic Fluence template must be filtered out when maxInputMicCount < 4 / fluencetype=none",
+            micBefore.noiseReductionModules.none { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC },
+        )
+        assertTrue(
+            "3-Mic Fluence template must be filtered out when persist.vendor.audio.fluence.tmic.enabled=false",
+            micBefore.noiseReductionModules.none { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_TMIC },
+        )
         assertNotNull(micBefore.aig)
         val voiceBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.HANDSET_VOICE]) { "Expected Legacy HANDSET_VOICE" }
         assertTrue(voiceBefore.noiseReductionModules.isNotEmpty())
+        assertTrue(voiceBefore.noiseReductionModules.none { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC })
+        assertTrue(voiceBefore.noiseReductionModules.none { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_TMIC })
         assertTrue(wsBefore.tracts[AcdbTractCategory.SPEAKER]?.noiseReductionModules.isNullOrEmpty())
         assertNotNull("Expected Legacy AIG on HEADPHONES", wsBefore.tracts[AcdbTractCategory.HEADPHONES]?.aig)
 
@@ -689,7 +739,7 @@ class AcdbAuditRegressionTest {
             tracts = mapOf(
                 AcdbTractCategory.CAPTURE_MIC to AcdbTractTunerDraft(
                     tract = AcdbTractCategory.CAPTURE_MIC,
-                    moduleEnableOverrides = mapOf(AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC to false),
+                    moduleEnableOverrides = mapOf(AcdbKeyCatalog.LEGACY_MID_FLUENCE_EF to false),
                 ),
                 AcdbTractCategory.HEADPHONES to AcdbTractTunerDraft(
                     tract = AcdbTractCategory.HEADPHONES,
@@ -717,7 +767,11 @@ class AcdbAuditRegressionTest {
                 patchedMap[name] = bytes
             }
         }
-        val wsAfter = AcdbTunerInspector.inspectFiles(stockFiles = patchedMap, legacyDictionary = legDict)
+        val wsAfter = AcdbTunerInspector.inspectFiles(
+            stockFiles = patchedMap,
+            legacyDictionary = legDict,
+            micHardwareTruth = micTruth,
+        )
         val globalAfter = requireNotNull(wsAfter.sharedStreamPp)
         assertEquals(15, globalAfter.sharedGain?.stockRampPeriodMs)
         assertEquals(0, globalAfter.softPause?.rampUpMs)
@@ -726,7 +780,7 @@ class AcdbAuditRegressionTest {
         assertEquals(
             false,
             wsAfter.tracts[AcdbTractCategory.CAPTURE_MIC]?.noiseReductionModules
-                ?.first { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC }?.enabled,
+                ?.first { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_EF }?.enabled,
         )
         assertEquals(true, wsAfter.tracts[AcdbTractCategory.HEADPHONES]?.aig?.enabled)
     }

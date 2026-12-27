@@ -1,8 +1,10 @@
 package com.nlsound.core.audio.acdb.tuner
 
+import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.acdb.AcdbGeneration
 import com.nlsound.core.audio.acdb.AcdbKeyCatalog
 import com.nlsound.core.audio.acdb.AcdbTractCategory
+import com.nlsound.core.audio.acdb.LegacyPlatformDictionary
 import com.nlsound.core.audio.acdb.codec.AcdbChannelMask
 import com.nlsound.core.audio.acdb.codec.AcdbDynamicsCurveMath
 import com.nlsound.core.audio.acdb.codec.AcdbLimiterConfig
@@ -101,6 +103,150 @@ data class AcdbToggleModuleSnapshot(
     val enabled: Boolean,
     val matchedRecordCount: Int = 0,
 )
+
+/**
+ * Ground-truth hardware/HAL microphone & Fluence capability snapshot resolved from Overridify
+ * ([PropTruthReport] compiled defaults + live `getprop`) and `audio_platform_info.xml`.
+ *
+ * Used to filter out dead Qualcomm reference templates (e.g. 3-Mic / 4-Mic Fluence calibrations
+ * shipped inside stock `Speaker_cal.acdb` on 2-mic phones where HAL disables TMIC/QMIC).
+ */
+data class AcdbMicHardwareTruth(
+    val maxInputMicCount: Int? = null,
+    /** Normalized lowercase value of `ro.vendor.audio.sdk.fluencetype` / `ro.qc.sdk.audio.fluencetype`. */
+    val fluenceType: String? = null,
+    val tmicEnabled: Boolean? = null,
+    val fluenceFeatureEnabled: Boolean? = null,
+    val dynamicEcnsEnabled: Boolean? = null,
+    val fluenceVoiceCallEnabled: Boolean? = null,
+    val fluenceVoiceCommEnabled: Boolean? = null,
+    val fluenceVoiceRecEnabled: Boolean? = null,
+    val fluenceSpeakerEnabled: Boolean? = null,
+) {
+    fun isNoiseReductionModuleSupported(
+        kind: AcdbSpecialModuleKind,
+        tract: AcdbTractCategory,
+    ): Boolean {
+        if (kind.group != AcdbSpecialModuleGroup.NOISE_REDUCTION) return true
+
+        val isLegacyFluence = kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_SM ||
+            kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_DM ||
+            kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_EF ||
+            kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_BROADSIDE ||
+            kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_TMIC ||
+            kind == AcdbSpecialModuleKind.LEGACY_FLUENCE_QMIC
+
+        if (!isLegacyFluence) return true
+
+        if (fluenceFeatureEnabled == false && dynamicEcnsEnabled != true) {
+            return false
+        }
+        if (tract == AcdbTractCategory.CAPTURE_MIC &&
+            fluenceVoiceRecEnabled == false &&
+            fluenceSpeakerEnabled == false &&
+            fluenceVoiceCommEnabled == false &&
+            dynamicEcnsEnabled != true
+        ) {
+            return false
+        }
+
+        val ft = fluenceType?.lowercase()?.trim()?.takeIf { it.isNotEmpty() }
+        val allowsProMultiMic = ft == null || ft.contains("pro") || ft.contains("tmic") || ft.contains("qmic") || ft.contains("quad")
+
+        return when (kind) {
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_QMIC -> {
+                if (maxInputMicCount != null && maxInputMicCount < 4) return false
+                if (!allowsProMultiMic) return false
+                true
+            }
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_TMIC -> {
+                if (maxInputMicCount != null && maxInputMicCount < 3) return false
+                if (tmicEnabled == false) return false
+                if (!allowsProMultiMic) return false
+                true
+            }
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_BROADSIDE -> {
+                if (maxInputMicCount != null && maxInputMicCount < 2) return false
+                if (ft == "endfire") return false
+                true
+            }
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_EF -> {
+                if (maxInputMicCount != null && maxInputMicCount < 2) return false
+                if (ft == "broadside") return false
+                true
+            }
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_DM -> {
+                if (maxInputMicCount != null && maxInputMicCount < 2) return false
+                true
+            }
+            AcdbSpecialModuleKind.LEGACY_FLUENCE_SM -> true
+        }
+    }
+
+    companion object {
+        val TRACKED_PROP_KEYS: List<String> = listOf(
+            "ro.vendor.audio.sdk.fluencetype",
+            "ro.qc.sdk.audio.fluencetype",
+            "persist.vendor.audio.fluence.tmic.enabled",
+            "persist.audio.fluence.tmic.enabled",
+            "persist.vendor.audio.fluence.voicecall",
+            "persist.audio.fluence.voicecall",
+            "persist.vendor.audio.fluence.voicecomm",
+            "persist.vendor.audio.fluence.voicerec",
+            "persist.vendor.audio.fluence.audiorec",
+            "persist.audio.fluence.voicerec",
+            "persist.vendor.audio.fluence.speaker",
+            "persist.audio.fluence.speaker",
+            "vendor.audio.feature.fluence.enable",
+            "vendor.audio.feature.dynamic_ecns.enable",
+        )
+
+        fun fromLegacyDictionary(dict: LegacyPlatformDictionary): AcdbMicHardwareTruth =
+            AcdbMicHardwareTruth(maxInputMicCount = dict.maxInputMicCount)
+
+        fun fromOverridify(
+            propTruth: PropTruthReport? = null,
+            liveProps: Map<String, String> = emptyMap(),
+            legacyDictionary: LegacyPlatformDictionary = LegacyPlatformDictionary(),
+        ): AcdbMicHardwareTruth {
+            fun resolveFirst(vararg keys: String): String? {
+                for (key in keys) {
+                    val truthEntry = propTruth?.takeIf { it.isComplete }?.lookup(key)
+                    val fromTruth = truthEntry?.takeIf { it.isAlive }?.effectiveCurrentValue()
+                        ?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }
+                    if (fromTruth != null) return fromTruth
+                    val fromLive = liveProps[key]?.trim()?.takeIf { it.isNotEmpty() }
+                    if (fromLive != null) return fromLive
+                }
+                return null
+            }
+
+            fun parseBool(raw: String?): Boolean? = when (raw?.lowercase()?.trim()) {
+                "true", "1", "yes", "on", "enable", "enabled" -> true
+                "false", "0", "no", "off", "disable", "disabled" -> false
+                else -> null
+            }
+
+            return AcdbMicHardwareTruth(
+                maxInputMicCount = legacyDictionary.maxInputMicCount,
+                fluenceType = resolveFirst("ro.vendor.audio.sdk.fluencetype", "ro.qc.sdk.audio.fluencetype")?.lowercase(),
+                tmicEnabled = parseBool(resolveFirst("persist.vendor.audio.fluence.tmic.enabled", "persist.audio.fluence.tmic.enabled")),
+                fluenceFeatureEnabled = parseBool(resolveFirst("vendor.audio.feature.fluence.enable")),
+                dynamicEcnsEnabled = parseBool(resolveFirst("vendor.audio.feature.dynamic_ecns.enable")),
+                fluenceVoiceCallEnabled = parseBool(resolveFirst("persist.vendor.audio.fluence.voicecall", "persist.audio.fluence.voicecall")),
+                fluenceVoiceCommEnabled = parseBool(resolveFirst("persist.vendor.audio.fluence.voicecomm")),
+                fluenceVoiceRecEnabled = parseBool(
+                    resolveFirst(
+                        "persist.vendor.audio.fluence.voicerec",
+                        "persist.vendor.audio.fluence.audiorec",
+                        "persist.audio.fluence.voicerec",
+                    ),
+                ),
+                fluenceSpeakerEnabled = parseBool(resolveFirst("persist.vendor.audio.fluence.speaker", "persist.audio.fluence.speaker")),
+            )
+        }
+    }
+}
 
 data class AcdbMbdrcChannelSnapshot(
     val channelMask: AcdbChannelMask,

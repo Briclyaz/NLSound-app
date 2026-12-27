@@ -1141,6 +1141,8 @@
     <string name="acdb_tuner_mfc_bits_fmt">%1$d-bit</string>
     <string name="acdb_tuner_gain_vol_steps_hint">音量阶梯表：%1$d 级（%2$s … %3$s&#160;dB）</string>
     <string name="acdb_tuner_ramp_label">音量过渡平滑时间 (VOL_CTRL)</string>
+    <string name="acdb_tuner_ramp_label_friendly">音量过渡平滑</string>
+    <string name="acdb_tuner_ramp_hint">按键调节音量时的过渡平滑时长</string>
     <string name="acdb_tuner_ramp_stock_fmt">原厂 (%1$d&#160;ms)</string>
     <string name="acdb_tuner_ramp_ms_fmt">%1$d&#160;ms</string>
     <string name="acdb_tuner_ramp_instant">0&#160;ms（瞬时）</string>
@@ -1274,6 +1276,7 @@
     <string name="acdb_tuner_shared_deep_desc_friendly">所有输出通用播放的音量、平衡与暂停淡入淡出</string>
     <string name="acdb_tuner_shared_deep_desc_detailed">共享 VOL_CTRL 与 SOFT_PAUSE 模块（%1$s），影响所有输出的 Deep Buffer 与 PCM 播放。</string>
     <string name="acdb_tuner_soft_pause_label">暂停与恢复淡入淡出</string>
+    <string name="acdb_tuner_soft_pause_hint">暂停、播放或切歌时的音量淡出与淡入时长</string>
     <string name="acdb_tuner_soft_pause_label_detailed">暂停与恢复斜坡 (SOFT_PAUSE)</string>
     <string name="acdb_tuner_soft_pause_curve_label">暂停淡入淡出曲线</string>
     <string name="acdb_tuner_reverb_preset_label">空间预设</string>

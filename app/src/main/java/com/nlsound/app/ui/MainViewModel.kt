@@ -2070,16 +2070,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val acdbTunerState: StateFlow<AcdbTunerUiState> = _acdbTunerState.asStateFlow()
 
     private var acdbTunerLoadJob: Job? = null
-    private var cachedAcdbWorkspaceKey: List<String>? = null
+    private var cachedAcdbWorkspaceKey: Pair<List<String>, Boolean>? = null
 
     fun openAcdbTuner(forceReload: Boolean = false) {
         val st = _uiState.value
         val inv = st.hardware.inventory
         val tunablePaths = inv.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }
+        val propTruth = st.hardware.propTruth
+        val workspaceCacheKey = tunablePaths to (propTruth?.isComplete == true)
         val currentBundle = AcdbTunerRecipeCodec.fromRecipe(st.draftConfig.acdbRecipe)
 
         val existingWs = _acdbTunerState.value.workspace
-        if (!forceReload && existingWs != null && cachedAcdbWorkspaceKey == tunablePaths) {
+        if (!forceReload && existingWs != null && cachedAcdbWorkspaceKey == workspaceCacheKey) {
             _acdbTunerState.update { cur ->
                 val tract = if (existingWs.tracts[cur.selectedTract]?.hasAnyDsp == true) {
                     cur.selectedTract
@@ -2133,20 +2135,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     stockFiles[acdbPath] = bytes
                 }
 
+                val liveMicProps = withContext(Dispatchers.IO) {
+                    val map = LinkedHashMap<String, String>()
+                    for (key in com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth.TRACKED_PROP_KEYS) {
+                        val value = runCatching { backend.getProp(key) }.getOrDefault("").trim()
+                        if (value.isNotEmpty()) map[key] = value
+                    }
+                    map
+                }
+
                 val workspace = withContext(Dispatchers.Default) {
                     val arDict = AcdbContainerParser.buildAudioReachDictionary(
                         kvh2XmlTexts = kvhTexts,
                         usecaseKvXmlTexts = usecaseKvTexts,
                     )
                     val legDict = AcdbContainerParser.buildLegacyDictionary(platformTexts)
+                    val micTruth = com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth.fromOverridify(
+                        propTruth = propTruth,
+                        liveProps = liveMicProps,
+                        legacyDictionary = legDict,
+                    )
                     AcdbTunerInspector.inspectFiles(
                         stockFiles = stockFiles,
                         audioReachDictionary = arDict,
                         legacyDictionary = legDict,
+                        micHardwareTruth = micTruth,
                     )
                 }
 
-                cachedAcdbWorkspaceKey = tunablePaths
+                cachedAcdbWorkspaceKey = workspaceCacheKey
                 _acdbTunerState.update { cur ->
                     val tract = if (workspace.tracts[cur.selectedTract]?.hasAnyDsp == true) {
                         cur.selectedTract
