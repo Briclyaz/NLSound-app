@@ -36,12 +36,70 @@ import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Ordered user-facing playback tracts shown in the Stage 5 Friendly ACDB Tuner. */
+/** Ordered user-facing media playback output tracts. */
+val FRIENDLY_PLAYBACK_TRACTS: List<AcdbTractCategory> = listOf(
+    AcdbTractCategory.SPEAKER,
+    AcdbTractCategory.HEADPHONES,
+    AcdbTractCategory.BLUETOOTH,
+    AcdbTractCategory.USB,
+)
+
+/** Ordered user-facing tracts shown in the Stage 5 Friendly ACDB Tuner (playback + mic + voice). */
 val FRIENDLY_ACDB_TRACTS: List<AcdbTractCategory> = listOf(
     AcdbTractCategory.SPEAKER,
     AcdbTractCategory.HEADPHONES,
     AcdbTractCategory.BLUETOOTH,
     AcdbTractCategory.USB,
+    AcdbTractCategory.CAPTURE_MIC,
+    AcdbTractCategory.HANDSET_VOICE,
+)
+
+enum class AcdbSpecialModuleGroup {
+    NOISE_REDUCTION,
+    VOICE_ENHANCEMENT,
+}
+
+enum class AcdbSpecialModuleKind(
+    val moduleId: UInt,
+    val group: AcdbSpecialModuleGroup,
+    val shortCode: String,
+) {
+    // AudioReach SPF noise reduction & echo cancellation
+    FFECNS(AcdbKeyCatalog.MID_FFECNS, AcdbSpecialModuleGroup.NOISE_REDUCTION, "FFECNS"),
+    FFNS(AcdbKeyCatalog.MID_FFNS, AcdbSpecialModuleGroup.NOISE_REDUCTION, "FFNS"),
+    FLUENCE_NN(AcdbKeyCatalog.MID_FLUENCE_NN, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence NN"),
+    FLUENCE_NN_NS(AcdbKeyCatalog.MID_FLUENCE_NN_NS, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence NN NS"),
+    FLUENCE_EF(AcdbKeyCatalog.MID_FLUENCE_EF, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence EF"),
+    FLUENCE_SM_V2(AcdbKeyCatalog.MID_FLUENCE_SM_V2, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence SM"),
+    EANS(AcdbKeyCatalog.MID_EANS, AcdbSpecialModuleGroup.NOISE_REDUCTION, "EANS"),
+
+    // Legacy QDSP6 Fluence / ECNS
+    LEGACY_FLUENCE_QMIC(AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence 4-Mic"),
+    LEGACY_FLUENCE_TMIC(AcdbKeyCatalog.LEGACY_MID_FLUENCE_TMIC, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence 3-Mic"),
+    LEGACY_FLUENCE_BROADSIDE(AcdbKeyCatalog.LEGACY_MID_FLUENCE_BROADSIDE, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence Broadside"),
+    LEGACY_FLUENCE_EF(AcdbKeyCatalog.LEGACY_MID_FLUENCE_EF, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence EF"),
+    LEGACY_FLUENCE_DM(AcdbKeyCatalog.LEGACY_MID_FLUENCE_DM, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence 2-Mic"),
+    LEGACY_FLUENCE_SM(AcdbKeyCatalog.LEGACY_MID_FLUENCE_SM, AcdbSpecialModuleGroup.NOISE_REDUCTION, "Fluence 1-Mic"),
+
+    // AudioReach SPF voice call enhancements
+    WIDE_VOICE(AcdbKeyCatalog.MID_WIDE_VOICE, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "Wide Voice"),
+    POP_SUPPRESSOR(AcdbKeyCatalog.MID_POP_SUPPRESSOR, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "Pop Suppressor"),
+    AVC_RX(AcdbKeyCatalog.MID_AVC_RX, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "AVC"),
+}
+
+val FRIENDLY_SPECIAL_MODULE_BY_MID: Map<UInt, AcdbSpecialModuleKind> =
+    AcdbSpecialModuleKind.entries.associateBy { it.moduleId }
+
+data class AcdbAigSnapshot(
+    val enabled: Boolean,
+    val matchedRecordCount: Int = 0,
+)
+
+data class AcdbToggleModuleSnapshot(
+    val moduleId: UInt,
+    val kind: AcdbSpecialModuleKind,
+    val enabled: Boolean,
+    val matchedRecordCount: Int = 0,
 )
 
 data class AcdbMbdrcChannelSnapshot(
@@ -144,6 +202,7 @@ data class AcdbIirSnapshot(
 data class AcdbGainSnapshot(
     val moduleEnabled: Boolean = true,
     val baselineGainDb: Double,
+    val supportsGainOffset: Boolean = true,
     val supportsPerChannelStereo: Boolean,
     val supportsStereoBalance: Boolean = supportsPerChannelStereo,
     val volumeStepCount: Int = 0,
@@ -299,7 +358,10 @@ data class AcdbTractSnapshot(
     val mfc: AcdbMfcSnapshot? = null,
     val speakerProtection: AcdbSpeakerProtectionSnapshot? = null,
     val audioSphere: AcdbAudioSphereSnapshot? = null,
+    val aig: AcdbAigSnapshot? = null,
     val msppEnabled: Boolean? = null,
+    val noiseReductionModules: List<AcdbToggleModuleSnapshot> = emptyList(),
+    val voiceEnhancementModules: List<AcdbToggleModuleSnapshot> = emptyList(),
     val devicePipelineBlocks: List<AcdbPipelineBlockSummary> = emptyList(),
     val vendorModules: List<AcdbVendorModuleSummary> = emptyList(),
     val oemCloneProfiles: List<AcdbOemCloneProfileOption> = emptyList(),
@@ -308,7 +370,9 @@ data class AcdbTractSnapshot(
     val hasAnyDsp: Boolean
         get() = mbdrc != null || sal != null || iir != null || gain != null ||
             pbe != null || mfc != null || speakerProtection != null ||
-            audioSphere != null || msppEnabled != null || vendorModules.isNotEmpty()
+            audioSphere != null || aig != null || msppEnabled != null ||
+            noiseReductionModules.isNotEmpty() || voiceEnhancementModules.isNotEmpty() ||
+            vendorModules.isNotEmpty()
 
     val hasSplitStereoChannels: Boolean
         get() = AcdbChannelScope.CHANNEL_L_PRIMARY in availableChannelScopes ||
@@ -375,11 +439,20 @@ data class AcdbTunerWorkspaceSnapshot(
     val tracts: Map<AcdbTractCategory, AcdbTractSnapshot>,
     val sharedStreamPp: AcdbSharedStreamPpSnapshot? = null,
     val globalResampler: AcdbGlobalResamplerSnapshot? = null,
+    /**
+     * Detected firmware aliases where one output shares another output's calibration ID
+     * (e.g. Legacy `audio_platform_info.xml` mapping `SND_DEVICE_OUT_USB_HEADSET` to `HEADPHONES`).
+     */
+    val tractAliases: Map<AcdbTractCategory, Set<AcdbTractCategory>> = emptyMap(),
     val warnings: List<String> = emptyList(),
 ) {
     val defaultTract: AcdbTractCategory
-        get() = FRIENDLY_ACDB_TRACTS.firstOrNull { tracts[it]?.hasAnyDsp == true }
+        get() = FRIENDLY_PLAYBACK_TRACTS.firstOrNull { tracts[it]?.hasAnyDsp == true }
+            ?: FRIENDLY_ACDB_TRACTS.firstOrNull { tracts[it]?.hasAnyDsp == true }
             ?: AcdbTractCategory.SPEAKER
+
+    fun isAliasedIntoAnotherTract(category: AcdbTractCategory): Boolean =
+        tractAliases.any { (owner, aliases) -> owner != category && category in aliases }
 }
 
 // ============================================================================
@@ -445,6 +518,10 @@ data class AcdbTractTunerDraft(
     // Qualcomm AudioSphere speaker spatializer (0x07001063)
     val audioSphereEnabledOverride: Boolean? = null,
     val audioSphereStrength: Int? = null,
+    // Automatic Input/Output Gain Control (AIG / AGC: 0x07001068 AudioReach, 0x10716 / 0x10F00 Legacy)
+    val aigEnabledOverride: Boolean? = null,
+    // Per-module enable overrides for noise reduction (Fluence/ECNS/NS/EANS) and voice enhancements
+    val moduleEnableOverrides: Map<UInt, Boolean> = emptyMap(),
     // Qualcomm Feedback Speaker Protection (Legacy V2 0x0001025F & AudioReach V4/V5/V7)
     val spMasterEnabledOverride: Boolean? = null,
     val spHpfEnabledOverride: Boolean? = null,
@@ -521,6 +598,12 @@ data class AcdbTractTunerDraft(
     val hasAudioSphereEdits: Boolean
         get() = audioSphereEnabledOverride != null || audioSphereStrength != null
 
+    val hasAigEdits: Boolean
+        get() = aigEnabledOverride != null
+
+    val hasSpecialModuleEdits: Boolean
+        get() = moduleEnableOverrides.isNotEmpty()
+
     val hasSpeakerProtEdits: Boolean
         get() = spMasterEnabledOverride != null ||
             spHpfEnabledOverride != null ||
@@ -542,7 +625,8 @@ data class AcdbTractTunerDraft(
 
     val hasAnyEdits: Boolean
         get() = hasDynamicsEdits || hasSalEdits || hasEqEdits || hasGainEdits ||
-            hasBassEdits || hasMfcEdits || hasMsppEdits || hasAudioSphereEdits || hasSpeakerProtEdits
+            hasBassEdits || hasMfcEdits || hasMsppEdits || hasAudioSphereEdits ||
+            hasAigEdits || hasSpecialModuleEdits || hasSpeakerProtEdits
 }
 
 data class AcdbSharedStreamPpDraft(
@@ -1546,12 +1630,34 @@ object AcdbTunerRecipeCodec {
                     ),
                 )
             }
+
+            // 9. AIG / AGC auto gain enable override
+            d.aigEnabledOverride?.let { enabled ->
+                ops += AcdbRecipeOperationEntry(
+                    id = "${ID_PREFIX}${tag}_aig",
+                    label = "${tract.name}: AIG Auto-Gain (${if (enabled) "ON" else "OFF"})",
+                    target = globalTractTarget,
+                    operation = AcdbRecipeOperation.AigTune(enabled = enabled),
+                )
+            }
+
+            // 10. Noise reduction (Fluence/ECNS/NS/EANS) and voice enhancement module toggles
+            for ((mid, enabled) in d.moduleEnableOverrides.entries.sortedBy { it.key }) {
+                val kind = FRIENDLY_SPECIAL_MODULE_BY_MID[mid]
+                val labelName = kind?.shortCode ?: "0x${mid.toString(16)}"
+                ops += AcdbRecipeOperationEntry(
+                    id = "${ID_PREFIX}${tag}_mod_${mid.toString(16)}",
+                    label = "${tract.name}: $labelName (${if (enabled) "ON" else "OFF"})",
+                    target = globalTractTarget.copy(moduleIds = setOf(mid)),
+                    operation = AcdbRecipeOperation.ModuleEnableOverride(enabled = enabled),
+                )
+            }
         }
 
         // Shared StreamPP (Deep Buffer / PCM VolCtrl + Soft Pause, and Offload Effects)
         val sd = bundle.sharedStreamDraft
         val sharedBaseTarget = AcdbTargetSelector(
-            tractCategories = FRIENDLY_ACDB_TRACTS.toSet(),
+            tractCategories = FRIENDLY_PLAYBACK_TRACTS.toSet(),
             ppScope = AcdbPpScope.STREAM_PP_SHARED,
         )
         if (sd.hasDeepBufferEdits) {
@@ -1576,7 +1682,9 @@ object AcdbTunerRecipeCodec {
             ops += AcdbRecipeOperationEntry(
                 id = "${ID_PREFIX}shared_stream_eq",
                 label = if (eqDisableOnly) "Shared Offload StreamPP: Popless EQ OFF" else "Shared Offload StreamPP: Popless EQ (${sd.eqMode.name})",
-                target = sharedBaseTarget.copy(moduleIds = setOf(AcdbKeyCatalog.MID_POPLESS_EQUALIZER)),
+                target = sharedBaseTarget.copy(
+                    moduleIds = setOf(AcdbKeyCatalog.MID_POPLESS_EQUALIZER, AcdbKeyCatalog.LEGACY_MID_POPLESS_EQ),
+                ),
                 operation = AcdbRecipeOperation.ParametricIirEq(
                     mode = if (eqDisableOnly) AcdbIirPatchMode.APPEND_CASCADE else sd.eqMode,
                     enabled = if (eqDisableOnly) false else true,
@@ -1607,7 +1715,9 @@ object AcdbTunerRecipeCodec {
             ops += AcdbRecipeOperationEntry(
                 id = "${ID_PREFIX}shared_stream_reverb",
                 label = "Shared Offload StreamPP: Reverb (${if (revDisableOnly) "OFF" else "ON"})",
-                target = sharedBaseTarget.copy(moduleIds = setOf(AcdbKeyCatalog.MID_REVERB)),
+                target = sharedBaseTarget.copy(
+                    moduleIds = setOf(AcdbKeyCatalog.MID_REVERB, AcdbKeyCatalog.LEGACY_MID_REVERB),
+                ),
                 operation = AcdbRecipeOperation.BassAndPbeTune(
                     reverbEnabled = sd.reverbEnabledOverride,
                     reverbPreset = if (revDisableOnly) null else sd.reverbPreset,
@@ -1751,8 +1861,9 @@ object AcdbTunerRecipeCodec {
                         }
                     }
 
-                    is AcdbRecipeOperation.BassAndPbeTune ->
-                        if (tgt.moduleIds.isEmpty() || tgt.moduleIds == setOf(AcdbKeyCatalog.MID_REVERB)) {
+                    is AcdbRecipeOperation.BassAndPbeTune -> {
+                        val reverbMids = setOf(AcdbKeyCatalog.MID_REVERB, AcdbKeyCatalog.LEGACY_MID_REVERB)
+                        if (tgt.moduleIds.isEmpty() || tgt.moduleIds.all { it in reverbMids }) {
                             sharedDraft = sharedDraft.copy(
                                 pbeEnabledOverride = op.pbeEnabled ?: sharedDraft.pbeEnabledOverride,
                                 pbeRealBassMixRatio = op.realBassMixRatio ?: sharedDraft.pbeRealBassMixRatio,
@@ -1768,9 +1879,11 @@ object AcdbTunerRecipeCodec {
                             )
                             continue
                         }
+                    }
 
-                    is AcdbRecipeOperation.ParametricIirEq ->
-                        if (tgt.moduleIds.isEmpty() || tgt.moduleIds == setOf(AcdbKeyCatalog.MID_POPLESS_EQUALIZER)) {
+                    is AcdbRecipeOperation.ParametricIirEq -> {
+                        val poplessMids = setOf(AcdbKeyCatalog.MID_POPLESS_EQUALIZER, AcdbKeyCatalog.LEGACY_MID_POPLESS_EQ)
+                        if (tgt.moduleIds.isEmpty() || tgt.moduleIds.all { it in poplessMids }) {
                             sharedDraft = if (op.enabled == false && op.bands.isEmpty()) {
                                 sharedDraft.copy(
                                     eqEnabledOverride = false,
@@ -1787,12 +1900,15 @@ object AcdbTunerRecipeCodec {
                             }
                             continue
                         }
+                    }
 
-                    is AcdbRecipeOperation.ModuleEnableOverride ->
-                        if (tgt.moduleIds == setOf(AcdbKeyCatalog.MID_REVERB)) {
+                    is AcdbRecipeOperation.ModuleEnableOverride -> {
+                        val reverbMids = setOf(AcdbKeyCatalog.MID_REVERB, AcdbKeyCatalog.LEGACY_MID_REVERB)
+                        if (tgt.moduleIds.isNotEmpty() && tgt.moduleIds.all { it in reverbMids }) {
                             sharedDraft = sharedDraft.copy(reverbEnabledOverride = op.enabled)
                             continue
                         }
+                    }
 
                     else -> Unit
                 }
@@ -1809,6 +1925,24 @@ object AcdbTunerRecipeCodec {
                 val en = entry.operation.enabled
                 for (t in friendlyTargets) {
                     updateTract(t) { it.copy(msppEnabledOverride = en) }
+                }
+                continue
+            }
+
+            if (!hasGranularCoords &&
+                tgt.ppScope == AcdbPpScope.DEVICE_PP_ONLY &&
+                tgt.moduleIds.size == 1 &&
+                tgt.moduleIds.first() in FRIENDLY_SPECIAL_MODULE_BY_MID &&
+                friendlyTargets.isNotEmpty() &&
+                friendlyTargets.size == tgt.tractCategories.size &&
+                entry.operation is AcdbRecipeOperation.ModuleEnableOverride
+            ) {
+                val mid = tgt.moduleIds.first()
+                val en = entry.operation.enabled
+                for (t in friendlyTargets) {
+                    updateTract(t) { cur ->
+                        cur.copy(moduleEnableOverrides = cur.moduleEnableOverrides + (mid to en))
+                    }
                 }
                 continue
             }
@@ -2039,6 +2173,18 @@ object AcdbTunerRecipeCodec {
                                     mfcDynamicResampler = op.dynamicResamplerEnable ?: cur.mfcDynamicResampler,
                                     mfcResamplerQuality = op.resamplerQuality ?: cur.mfcResamplerQuality,
                                 )
+                            }
+                        }
+                    } else {
+                        extra += entry
+                    }
+                }
+
+                is AcdbRecipeOperation.AigTune -> {
+                    if (op.enabled != null && op.initialGainDb == null) {
+                        for (t in friendlyTargets) {
+                            updateTract(t) { cur ->
+                                cur.copy(aigEnabledOverride = op.enabled)
                             }
                         }
                     } else {

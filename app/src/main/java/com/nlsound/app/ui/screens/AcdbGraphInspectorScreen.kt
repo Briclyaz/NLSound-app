@@ -156,6 +156,7 @@ fun AcdbGraphInspectorScreen(
     onExportPublicRecipe: (String) -> Unit,
     onImportPublicPath: (String) -> Unit,
     onImportRecipeFromUri: (Uri) -> Unit,
+    hasPendingChanges: Boolean = false,
     onReviewAndApply: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -250,7 +251,7 @@ fun AcdbGraphInspectorScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = activeOpsCount > 0,
+                visible = hasPendingChanges,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
@@ -270,7 +271,11 @@ fun AcdbGraphInspectorScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = stringResource(R.string.acdb_tuner_pending_ops, activeOpsCount),
+                                text = if (activeOpsCount > 0) {
+                                    stringResource(R.string.acdb_tuner_pending_ops, activeOpsCount)
+                                } else {
+                                    stringResource(R.string.acdb_tuner_pending_reset_stock)
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )

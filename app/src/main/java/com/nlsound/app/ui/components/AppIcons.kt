@@ -159,6 +159,26 @@ object AppIcons {
         }
     }
 
+    val Call: ImageVector by lazy {
+        vec("Call") {
+            moveTo(6.62f, 10.79f)
+            curveTo(8.06f, 13.62f, 10.38f, 15.94f, 13.21f, 17.38f)
+            lineTo(15.41f, 15.18f)
+            curveTo(15.68f, 14.91f, 16.08f, 14.82f, 16.43f, 14.94f)
+            curveTo(17.55f, 15.31f, 18.76f, 15.51f, 20f, 15.51f)
+            curveTo(20.55f, 15.51f, 21f, 15.96f, 21f, 16.51f)
+            verticalLineTo(20f)
+            curveTo(21f, 20.55f, 20.55f, 21f, 20f, 21f)
+            curveTo(10.61f, 21f, 3f, 13.39f, 3f, 4f)
+            curveTo(3f, 3.45f, 3.45f, 3f, 4f, 3f)
+            horizontalLineTo(7.5f)
+            curveTo(8.05f, 3f, 8.5f, 3.45f, 8.5f, 4f)
+            curveTo(8.5f, 5.25f, 8.7f, 6.45f, 9.07f, 7.57f)
+            curveTo(9.18f, 7.92f, 9.1f, 8.31f, 8.82f, 8.59f)
+            lineTo(6.62f, 10.79f); close()
+        }
+    }
+
     val Pause: ImageVector by lazy {
         vec("Pause") {
             moveTo(6f, 19f); horizontalLineTo(10f); verticalLineTo(5f); horizontalLineTo(6f); close()

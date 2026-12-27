@@ -572,4 +572,162 @@ class AcdbAuditRegressionTest {
         assertEquals(16, revAfter.preset)
         assertEquals(400, revAfter.wetMix)
     }
+
+    @Test
+    fun micVoiceAigAndAudioReachNoiseReductionRoundTripAndApply() {
+        val bundle = AcdbTunerDraftBundle(
+            tracts = mapOf(
+                AcdbTractCategory.CAPTURE_MIC to AcdbTractTunerDraft(
+                    tract = AcdbTractCategory.CAPTURE_MIC,
+                    aigEnabledOverride = false,
+                    moduleEnableOverrides = mapOf(
+                        AcdbKeyCatalog.MID_FFECNS to false,
+                        AcdbKeyCatalog.MID_FLUENCE_NN to false,
+                    ),
+                ),
+                AcdbTractCategory.HANDSET_VOICE to AcdbTractTunerDraft(
+                    tract = AcdbTractCategory.HANDSET_VOICE,
+                    moduleEnableOverrides = mapOf(
+                        AcdbKeyCatalog.MID_WIDE_VOICE to true,
+                        AcdbKeyCatalog.MID_AVC_RX to true,
+                    ),
+                ),
+            ),
+        )
+        val recipe = AcdbTunerRecipeCodec.toRecipe(bundle, targetDeviceHint = "kalama")
+        val hydrated = AcdbTunerRecipeCodec.fromRecipe(AcdbPatchRecipe.fromJson(recipe.toCompactJson()))
+        assertTrue(hydrated.preservedExtraOperations.isEmpty())
+        val hMic = hydrated.tractDraft(AcdbTractCategory.CAPTURE_MIC)
+        assertEquals(false, hMic.aigEnabledOverride)
+        assertEquals(false, hMic.moduleEnableOverrides[AcdbKeyCatalog.MID_FFECNS])
+        assertEquals(false, hMic.moduleEnableOverrides[AcdbKeyCatalog.MID_FLUENCE_NN])
+        val hVoice = hydrated.tractDraft(AcdbTractCategory.HANDSET_VOICE)
+        assertEquals(true, hVoice.moduleEnableOverrides[AcdbKeyCatalog.MID_WIDE_VOICE])
+        assertEquals(true, hVoice.moduleEnableOverrides[AcdbKeyCatalog.MID_AVC_RX])
+
+        val kalamaFile = File("/data/data/com.termux/files/usr/tmp/acdb_re/odm_acdb_cal.acdb")
+        if (!kalamaFile.isFile) return
+        val stockBytes = kalamaFile.readBytes()
+        val wsBefore = AcdbTunerInspector.inspectFiles(mapOf(kalamaFile.name to stockBytes))
+
+        val micBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.CAPTURE_MIC]) { "Expected CAPTURE_MIC tract" }
+        assertTrue("Expected FFECNS on CAPTURE_MIC", micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.MID_FFECNS })
+        assertTrue("Expected FLUENCE_NN on CAPTURE_MIC", micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.MID_FLUENCE_NN })
+        assertNotNull("Expected AIG on CAPTURE_MIC", micBefore.aig)
+
+        val voiceBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.HANDSET_VOICE]) { "Expected HANDSET_VOICE tract" }
+        assertTrue("Expected WIDE_VOICE on HANDSET_VOICE", voiceBefore.voiceEnhancementModules.any { it.moduleId == AcdbKeyCatalog.MID_WIDE_VOICE })
+        assertTrue("Expected AVC_RX on HANDSET_VOICE", voiceBefore.voiceEnhancementModules.any { it.moduleId == AcdbKeyCatalog.MID_AVC_RX })
+        assertTrue(
+            "Expected no noise-reduction modules on playback SPEAKER",
+            wsBefore.tracts[AcdbTractCategory.SPEAKER]?.noiseReductionModules.isNullOrEmpty(),
+        )
+
+        val applied = AcdbRecipeEngine.applyToBytes(stockBytes, recipe, kalamaFile.name) as AcdbRecipeApplyOutcome.Applied
+        assertTrue(applied.modified)
+        assertTrue(AcdbPureKotlinVerifier.verifyBytes(applied.patchedBytes, kalamaFile.name).ok)
+
+        val wsAfter = AcdbTunerInspector.inspectFiles(mapOf(kalamaFile.name to applied.patchedBytes))
+        val micAfter = requireNotNull(wsAfter.tracts[AcdbTractCategory.CAPTURE_MIC])
+        assertEquals(false, micAfter.noiseReductionModules.first { it.moduleId == AcdbKeyCatalog.MID_FFECNS }.enabled)
+        assertEquals(false, micAfter.noiseReductionModules.first { it.moduleId == AcdbKeyCatalog.MID_FLUENCE_NN }.enabled)
+        assertEquals(false, micAfter.aig?.enabled)
+
+        val voiceAfter = requireNotNull(wsAfter.tracts[AcdbTractCategory.HANDSET_VOICE])
+        assertEquals(true, voiceAfter.voiceEnhancementModules.first { it.moduleId == AcdbKeyCatalog.MID_WIDE_VOICE }.enabled)
+        assertEquals(true, voiceAfter.voiceEnhancementModules.first { it.moduleId == AcdbKeyCatalog.MID_AVC_RX }.enabled)
+    }
+
+    @Test
+    fun legacyGlobalTabUsbAliasAndMicVoicePatchOnOnePlus7Pro() {
+        val opBase = File("/data/data/com.termux/files/home/device_dumps/oneplus_7_pro_sm8150/NLSound_ACDB_Dump_OnePlus7Pro_SM8150_20261215_074509/fs/odm/etc")
+        val platXmlFile = File(opBase, "audio_platform_info.xml")
+        val acdbDir = File(opBase, "acdbdata")
+        if (!platXmlFile.isFile || !acdbDir.isDirectory) return
+
+        val legDict = AcdbContainerParser.buildLegacyDictionary(listOf(platXmlFile.readText()))
+        val stockFiles = acdbDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".acdb", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?.associate { it.name to it.readBytes() }
+            ?: return
+
+        val wsBefore = AcdbTunerInspector.inspectFiles(stockFiles = stockFiles, legacyDictionary = legDict)
+
+        // 1. USB alias detected under HEADPHONES (acdb_id=10)
+        assertTrue(
+            "Expected USB aliased into HEADPHONES on OnePlus 7 Pro",
+            AcdbTractCategory.USB in wsBefore.tractAliases[AcdbTractCategory.HEADPHONES].orEmpty(),
+        )
+        assertTrue(wsBefore.isAliasedIntoAnotherTract(AcdbTractCategory.USB))
+
+        // 2. Global tab populated from Global_cal.acdb
+        val globalBefore = requireNotNull(wsBefore.sharedStreamPp) { "Expected Legacy Global tab from Global_cal.acdb" }
+        assertTrue(globalBefore.hasDeepBufferControls)
+        assertTrue(globalBefore.hasOffloadEffects)
+        val gGain = requireNotNull(globalBefore.sharedGain)
+        assertEquals(false, gGain.supportsGainOffset)
+        assertEquals(40, gGain.stockRampPeriodMs)
+        val gSoftPause = requireNotNull(globalBefore.softPause)
+        assertEquals(40, gSoftPause.rampUpMs)
+        assertNotNull(globalBefore.iir)
+        assertNotNull(globalBefore.pbe)
+        assertEquals(false, globalBefore.pbe?.bassBoostEnabled)
+        assertEquals(false, globalBefore.reverb?.enabled)
+
+        // 3. Mic & Voice tracts populated with Fluence + AIG; playback SPEAKER has no NS modules
+        val micBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.CAPTURE_MIC]) { "Expected Legacy CAPTURE_MIC" }
+        assertTrue(micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC })
+        assertNotNull(micBefore.aig)
+        val voiceBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.HANDSET_VOICE]) { "Expected Legacy HANDSET_VOICE" }
+        assertTrue(voiceBefore.noiseReductionModules.isNotEmpty())
+        assertTrue(wsBefore.tracts[AcdbTractCategory.SPEAKER]?.noiseReductionModules.isNullOrEmpty())
+        assertNotNull("Expected Legacy AIG on HEADPHONES", wsBefore.tracts[AcdbTractCategory.HEADPHONES]?.aig)
+
+        // 4. Patch Global_cal.acdb + Speaker_cal.acdb + Headset_cal.acdb and verify round-trip
+        val bundle = AcdbTunerDraftBundle(
+            tracts = mapOf(
+                AcdbTractCategory.CAPTURE_MIC to AcdbTractTunerDraft(
+                    tract = AcdbTractCategory.CAPTURE_MIC,
+                    moduleEnableOverrides = mapOf(AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC to false),
+                ),
+                AcdbTractCategory.HEADPHONES to AcdbTractTunerDraft(
+                    tract = AcdbTractCategory.HEADPHONES,
+                    aigEnabledOverride = true,
+                ),
+            ),
+            sharedStreamDraft = AcdbSharedStreamPpDraft(
+                volRampPeriodMs = 15,
+                softPauseRampMs = 0,
+                bassBoostEnabledOverride = true,
+                reverbEnabledOverride = true,
+            ),
+        )
+        val recipe = AcdbTunerRecipeCodec.toRecipe(bundle, targetDeviceHint = "guacamole")
+        val hydrated = AcdbTunerRecipeCodec.fromRecipe(AcdbPatchRecipe.fromJson(recipe.toCompactJson()))
+        assertTrue(hydrated.preservedExtraOperations.isEmpty())
+
+        val patchedMap = LinkedHashMap<String, ByteArray>()
+        for ((name, bytes) in stockFiles) {
+            val out = AcdbRecipeEngine.applyToBytes(bytes, recipe, name, legacyDictionary = legDict)
+            if (out is AcdbRecipeApplyOutcome.Applied && out.modified) {
+                assertTrue("Verifier failed for $name", AcdbPureKotlinVerifier.verifyBytes(out.patchedBytes, name).ok)
+                patchedMap[name] = out.patchedBytes
+            } else {
+                patchedMap[name] = bytes
+            }
+        }
+        val wsAfter = AcdbTunerInspector.inspectFiles(stockFiles = patchedMap, legacyDictionary = legDict)
+        val globalAfter = requireNotNull(wsAfter.sharedStreamPp)
+        assertEquals(15, globalAfter.sharedGain?.stockRampPeriodMs)
+        assertEquals(0, globalAfter.softPause?.rampUpMs)
+        assertEquals(true, globalAfter.pbe?.bassBoostEnabled)
+        assertEquals(true, globalAfter.reverb?.enabled)
+        assertEquals(
+            false,
+            wsAfter.tracts[AcdbTractCategory.CAPTURE_MIC]?.noiseReductionModules
+                ?.first { it.moduleId == AcdbKeyCatalog.LEGACY_MID_FLUENCE_QMIC }?.enabled,
+        )
+        assertEquals(true, wsAfter.tracts[AcdbTractCategory.HEADPHONES]?.aig?.enabled)
+    }
 }

@@ -141,6 +141,9 @@ object AcdbRecipeEngine {
     private val KNOWN_LEGACY_ENABLE_PIDS: Set<UInt> = setOf(
         AcdbKeyCatalog.LEGACY_PID_SP_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_BASS_BOOST_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_POPLESS_EQ_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_IIR_MBDRC_PRE_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_MBDRC_ENABLE,
@@ -148,6 +151,7 @@ object AcdbRecipeEngine {
         AcdbKeyCatalog.LEGACY_PID_PBE_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_IIR_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_IIR_AUX_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE,
     )
 
     fun applyToBytes(
@@ -658,7 +662,13 @@ object AcdbRecipeEngine {
         target: AcdbTargetSelector,
         index: AudioReachGraphIndex,
     ): Boolean {
-        if (target.calDomain != null && rec.domain != target.calDomain) return false
+        if (target.calDomain != null && rec.domain != target.calDomain) {
+            val allowVoiceVcpm = target.calDomain == AudioReachCalDomain.SUBGRAPH_NON_PERSIST &&
+                rec.domain == AudioReachCalDomain.VOICE_VCPM &&
+                (AcdbTractCategory.HANDSET_VOICE in target.tractCategories ||
+                    AcdbTractCategory.CAPTURE_MIC in target.tractCategories)
+            if (!allowVoiceVcpm) return false
+        }
         if (target.subgraphIds.isNotEmpty() && rec.subgraphId !in target.subgraphIds) return false
         if (target.secondarySubgraphId != null && rec.secondaryId != target.secondarySubgraphId) return false
         if (target.instanceIds.isNotEmpty() && rec.instanceId !in target.instanceIds) return false
@@ -1557,7 +1567,9 @@ object AcdbRecipeEngine {
             val vs = rec.volumeStepIndex
             if (vs == null || vs !in target.legacyVolumeSteps) return false
         }
-        if (target.tractCategories.isNotEmpty()) {
+        if (target.ppScope == AcdbPpScope.STREAM_PP_SHARED) {
+            if (rec.tractCategory != AcdbTractCategory.GLOBAL_SYSTEM) return false
+        } else if (target.tractCategories.isNotEmpty()) {
             if (rec.tractCategory !in target.tractCategories) return false
         } else if (target.legacyDeviceIds.isEmpty() && target.excludeFeedbackAndCaptureWhenUnspecified) {
             if (rec.tractCategory in PROTECTED_NON_PLAYBACK_TRACTS) return false
@@ -1591,7 +1603,12 @@ object AcdbRecipeEngine {
 
         is AcdbRecipeOperation.AigTune ->
             rec.paramId == AcdbKeyCatalog.LEGACY_PID_AIG_CONFIG ||
-                (op.enabled != null && rec.paramId == AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE)
+                rec.paramId == AcdbKeyCatalog.LEGACY_PID_VOICE_AIG_CONFIG ||
+                (op.enabled != null && (
+                    rec.paramId == AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE ||
+                        (rec.moduleId == AcdbKeyCatalog.LEGACY_MID_VOICE_AIG &&
+                            rec.paramId == AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE)
+                    ))
 
         is AcdbRecipeOperation.ParametricIirEq ->
             rec.paramId == AcdbKeyCatalog.LEGACY_PID_MSIIR_ENABLE ||
@@ -1621,7 +1638,10 @@ object AcdbRecipeEngine {
             rec.paramId == AcdbKeyCatalog.LEGACY_PID_PBE_CONFIG ||
                 (rec.paramId == AcdbKeyCatalog.LEGACY_PID_PBE_ENABLE &&
                     (op.pbeEnabled != null || op.realBassMixRatio != null || op.bassColorRatio != null ||
-                        op.pbeMakeupGainDb != null || op.pbeCompThresholdDbfs != null))
+                        op.pbeMakeupGainDb != null || op.pbeCompThresholdDbfs != null)) ||
+                (rec.paramId == AcdbKeyCatalog.LEGACY_PID_BASS_BOOST_ENABLE && op.bassBoostEnabled != null) ||
+                (rec.paramId == AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE && op.virtualizerEnabled != null) ||
+                (rec.paramId == AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE && op.reverbEnabled != null)
 
         is AcdbRecipeOperation.MfcAndResamplerTune -> false
 
@@ -1750,11 +1770,13 @@ object AcdbRecipeEngine {
             }
 
             is AcdbRecipeOperation.AigTune -> when (rec.paramId) {
-                AcdbKeyCatalog.LEGACY_PID_AIG_CONFIG -> {
+                AcdbKeyCatalog.LEGACY_PID_AIG_CONFIG,
+                AcdbKeyCatalog.LEGACY_PID_VOICE_AIG_CONFIG -> {
                     val cfg = AcdbAigConfig.decode(payload)
                     op.initialGainDb?.let { cfg.withInitialGainDb(it).encode() }
                 }
-                AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE ->
+                AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE ->
                     op.enabled?.let {
                         ModuleEnableCodec.encode(it, payload.size, ModuleEnableCodec.decodeVersionPrefix(payload))
                     }
@@ -1887,14 +1909,22 @@ object AcdbRecipeEngine {
                     }
 
                     AcdbKeyCatalog.LEGACY_PID_VOL_CTRL_SOFT_STEPPING -> {
-                        if (op.rampPeriodMs == null && op.rampStepMicros == null && op.rampingCurve == null) {
+                        val isSoftPause = rec.moduleId == AcdbKeyCatalog.LEGACY_MID_SOFT_PAUSE
+                        val targetPeriod = if (isSoftPause) {
+                            op.softPauseRampUpMs ?: op.softPauseRampDownMs
+                        } else {
+                            op.rampPeriodMs
+                        }
+                        val targetCurve = if (isSoftPause) op.softPauseRampCurve else op.rampingCurve
+                        val targetStep = if (isSoftPause) null else op.rampStepMicros
+                        if (targetPeriod == null && targetStep == null && targetCurve == null) {
                             return@runCatching null
                         }
                         val ramp = VolCtrlRampParams.decode(payload)
                         ramp.copy(
-                            periodMs = op.rampPeriodMs ?: ramp.periodMs,
-                            stepMicros = op.rampStepMicros ?: ramp.stepMicros,
-                            rampingCurve = op.rampingCurve ?: ramp.rampingCurve,
+                            periodMs = targetPeriod ?: ramp.periodMs,
+                            stepMicros = targetStep ?: ramp.stepMicros,
+                            rampingCurve = targetCurve ?: ramp.rampingCurve,
                         ).encode()
                     }
                     else -> null
@@ -1924,6 +1954,18 @@ object AcdbRecipeEngine {
                         compThresholdDbfs = op.pbeCompThresholdDbfs ?: pbe.compThresholdDbfs,
                     ).encode()
                 }
+                AcdbKeyCatalog.LEGACY_PID_BASS_BOOST_ENABLE ->
+                    op.bassBoostEnabled?.let {
+                        ModuleEnableCodec.encode(it, payload.size, ModuleEnableCodec.decodeVersionPrefix(payload))
+                    }
+                AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE ->
+                    op.virtualizerEnabled?.let {
+                        ModuleEnableCodec.encode(it, payload.size, ModuleEnableCodec.decodeVersionPrefix(payload))
+                    }
+                AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE ->
+                    op.reverbEnabled?.let {
+                        ModuleEnableCodec.encode(it, payload.size, ModuleEnableCodec.decodeVersionPrefix(payload))
+                    }
                 else -> null
             }
 

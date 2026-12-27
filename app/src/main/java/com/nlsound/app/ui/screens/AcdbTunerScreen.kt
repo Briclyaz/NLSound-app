@@ -156,6 +156,7 @@ fun AcdbTunerScreen(
     onSelectOemCloneProfile: (AcdbOemCloneProfileOption?) -> Unit = {},
     onResetTract: () -> Unit,
     onResetAll: () -> Unit,
+    hasPendingChanges: Boolean = false,
     onReviewAndApply: () -> Unit,
     detailedMode: Boolean = false,
     onOpenGraphInspector: (() -> Unit)? = null,
@@ -215,7 +216,7 @@ fun AcdbTunerScreen(
         },
         bottomBar = {
             AnimatedVisibility(
-                visible = hasAnyEdits,
+                visible = hasPendingChanges,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
@@ -235,7 +236,11 @@ fun AcdbTunerScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = stringResource(R.string.acdb_tuner_pending_ops, compiledOpsCount),
+                                text = if (compiledOpsCount > 0) {
+                                    stringResource(R.string.acdb_tuner_pending_ops, compiledOpsCount)
+                                } else {
+                                    stringResource(R.string.acdb_tuner_pending_reset_stock)
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -323,7 +328,7 @@ fun AcdbTunerScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = 8.dp,
-                            bottom = if (hasAnyEdits) 104.dp else 28.dp,
+                            bottom = if (hasPendingChanges) 104.dp else 28.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -331,6 +336,7 @@ fun AcdbTunerScreen(
                         item(key = "tract_selector") {
                             TractSelectorRow(
                                 workspaceTracts = workspace.tracts,
+                                tractAliases = workspace.tractAliases,
                                 selectedTract = state.selectedTract,
                                 isGlobalSelected = isGlobalSelected,
                                 hasGlobalControls = hasGlobalControls,
@@ -464,6 +470,89 @@ fun AcdbTunerScreen(
                                 }
                             }
 
+                            // 4A.0. Noise reduction & echo cancellation modules (Mic / Voice)
+                            if (tractSnap.noiseReductionModules.isNotEmpty()) {
+                                item(key = "noise_reduction_section") {
+                                    Box(modifier = cardPad) {
+                                        SpecialModuleToggleSection(
+                                            title = stringResource(R.string.acdb_tuner_ns_title),
+                                            subtitle = stringResource(R.string.acdb_tuner_ns_desc),
+                                            modules = tractSnap.noiseReductionModules,
+                                            overrides = tractDraft.moduleEnableOverrides,
+                                            detailedMode = detailedMode,
+                                            onToggleModule = { mid, stockOn, nextOn ->
+                                                onUpdateTractDraft { cur ->
+                                                    val nextMap = cur.moduleEnableOverrides.toMutableMap()
+                                                    if (nextOn == stockOn) {
+                                                        nextMap.remove(mid)
+                                                    } else {
+                                                        nextMap[mid] = nextOn
+                                                    }
+                                                    cur.copy(moduleEnableOverrides = nextMap)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 4A.0b. Automatic Input/Output Gain Control (AIG / AGC)
+                            val aigSnap = tractSnap.aig
+                            if (aigSnap != null) {
+                                item(key = "aig_section") {
+                                    val isMicOrVoice = tractSnap.category == AcdbTractCategory.CAPTURE_MIC ||
+                                        tractSnap.category == AcdbTractCategory.HANDSET_VOICE
+                                    val aigOn = tractDraft.aigEnabledOverride ?: aigSnap.enabled
+                                    BentoCard(modifier = cardPad.fillMaxWidth()) {
+                                        SwitchRow(
+                                            title = stringResource(
+                                                if (isMicOrVoice) R.string.acdb_tuner_aig_mic_title else R.string.acdb_tuner_aig_title,
+                                            ),
+                                            subtitle = stringResource(
+                                                when {
+                                                    detailedMode && isMicOrVoice -> R.string.acdb_tuner_aig_mic_desc_detailed
+                                                    detailedMode -> R.string.acdb_tuner_aig_desc_detailed
+                                                    isMicOrVoice -> R.string.acdb_tuner_aig_mic_desc
+                                                    else -> R.string.acdb_tuner_aig_desc
+                                                },
+                                            ),
+                                            checked = aigOn,
+                                            onCheckedChange = { on ->
+                                                onUpdateTractDraft { cur ->
+                                                    cur.copy(aigEnabledOverride = if (on == aigSnap.enabled) null else on)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 4A.0c. Voice call enhancement modules (Wide Voice, Pop Suppressor, AVC)
+                            if (tractSnap.voiceEnhancementModules.isNotEmpty()) {
+                                item(key = "voice_enhancement_section") {
+                                    Box(modifier = cardPad) {
+                                        SpecialModuleToggleSection(
+                                            title = stringResource(R.string.acdb_tuner_voice_enh_title),
+                                            subtitle = stringResource(R.string.acdb_tuner_voice_enh_desc),
+                                            modules = tractSnap.voiceEnhancementModules,
+                                            overrides = tractDraft.moduleEnableOverrides,
+                                            detailedMode = detailedMode,
+                                            onToggleModule = { mid, stockOn, nextOn ->
+                                                onUpdateTractDraft { cur ->
+                                                    val nextMap = cur.moduleEnableOverrides.toMutableMap()
+                                                    if (nextOn == stockOn) {
+                                                        nextMap.remove(mid)
+                                                    } else {
+                                                        nextMap[mid] = nextOn
+                                                    }
+                                                    cur.copy(moduleEnableOverrides = nextMap)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
                             // 4A. Dynamics & Limiter (Chart 1 + conditional Chart 2 when numBands > 1)
                             if (tractSnap.mbdrc != null || tractSnap.sal != null) {
                                 item(key = "dynamics_section") {
@@ -578,6 +667,7 @@ fun AcdbTunerScreen(
 @Composable
 private fun TractSelectorRow(
     workspaceTracts: Map<AcdbTractCategory, AcdbTractSnapshot>,
+    tractAliases: Map<AcdbTractCategory, Set<AcdbTractCategory>>,
     selectedTract: AcdbTractCategory,
     isGlobalSelected: Boolean,
     hasGlobalControls: Boolean,
@@ -587,16 +677,34 @@ private fun TractSelectorRow(
 ) {
     val haptics = rememberAppHaptics()
     val hasGlobalEdits = draftBundle.globalResamplerPreset != null || draftBundle.sharedStreamDraft.hasAnyEdits
+    val aliasedOut = remember(tractAliases) {
+        tractAliases.values.flatten().toSet()
+    }
+    val visibleTracts = remember(workspaceTracts, aliasedOut) {
+        FRIENDLY_ACDB_TRACTS.filter { cat ->
+            when {
+                cat in aliasedOut -> false
+                cat == AcdbTractCategory.CAPTURE_MIC || cat == AcdbTractCategory.HANDSET_VOICE ->
+                    workspaceTracts[cat]?.hasAnyDsp == true
+                else -> true
+            }
+        }
+    }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(FRIENDLY_ACDB_TRACTS, key = { it.name }) { cat ->
+        items(visibleTracts, key = { it.name }) { cat ->
             val snap = workspaceTracts[cat]
             val available = snap?.hasAnyDsp == true
             val hasOemClone = snap != null && draftBundle.activeOemCloneProfileId(cat, snap.oemCloneProfiles) != null
             val hasEdits = draftBundle.tracts[cat]?.hasAnyEdits == true || hasOemClone
-            val label = stringResource(tractLabelRes(cat))
+            val aliasesForCat = tractAliases[cat].orEmpty()
+            val label = if (cat == AcdbTractCategory.HEADPHONES && AcdbTractCategory.USB in aliasesForCat) {
+                stringResource(R.string.acdb_tuner_tract_headphones_usb)
+            } else {
+                stringResource(tractLabelRes(cat))
+            }
             FilterChip(
                 selected = !isGlobalSelected && selectedTract == cat,
                 enabled = available,
@@ -2316,37 +2424,39 @@ private fun VolumeControlBody(
         AcdbTunerCurveMath.computeVolumeStepsCurve(gain, gainDeltaDb, volCurveMidLiftDb)
     }
 
-    LabeledSliderRow(
-        label = stringResource(R.string.acdb_tuner_gain_offset),
-        valueText = "${formatSignedDbValue(gainDeltaDb.toFloat())}\u00A0$unitDb",
-        value = gainDeltaDb.toFloat().coerceIn(-12f, 12f),
-        range = -12f..12f,
-        onValueChange = { v ->
-            val snapped = (v * 2f).roundToInt() / 2.0
-            onChangeGainDelta(snapped)
-        },
-    )
-    if (detailedMode) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stringResource(
-                    R.string.acdb_tuner_gain_stock_hint,
-                    formatSignedDbValue(gain.baselineGainDb.toFloat()),
-                ),
-                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                color = cs.onSurfaceVariant,
-            )
-            if (gain.volumeStepCount > 1 && gain.volumeMinDb != null && gain.volumeMaxDb != null) {
+    if (gain.supportsGainOffset) {
+        LabeledSliderRow(
+            label = stringResource(R.string.acdb_tuner_gain_offset),
+            valueText = "${formatSignedDbValue(gainDeltaDb.toFloat())}\u00A0$unitDb",
+            value = gainDeltaDb.toFloat().coerceIn(-12f, 12f),
+            range = -12f..12f,
+            onValueChange = { v ->
+                val snapped = (v * 2f).roundToInt() / 2.0
+                onChangeGainDelta(snapped)
+            },
+        )
+        if (detailedMode) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = stringResource(
-                        R.string.acdb_tuner_gain_vol_steps_hint,
-                        gain.volumeStepCount,
-                        formatSignedDbValue(gain.volumeMinDb!!.toFloat()),
-                        formatSignedDbValue(gain.volumeMaxDb!!.toFloat()),
+                        R.string.acdb_tuner_gain_stock_hint,
+                        formatSignedDbValue(gain.baselineGainDb.toFloat()),
                     ),
                     style = MaterialTheme.typography.labelSmall.tabularMono(),
                     color = cs.onSurfaceVariant,
                 )
+                if (gain.volumeStepCount > 1 && gain.volumeMinDb != null && gain.volumeMaxDb != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.acdb_tuner_gain_vol_steps_hint,
+                            gain.volumeStepCount,
+                            formatSignedDbValue(gain.volumeMinDb!!.toFloat()),
+                            formatSignedDbValue(gain.volumeMaxDb!!.toFloat()),
+                        ),
+                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                        color = cs.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -3511,11 +3621,104 @@ private fun resamplerPresetLabel(preset: AcdbGlobalResamplerPreset): String = wh
     AcdbGlobalResamplerPreset.IIR_LOW_POWER -> stringResource(R.string.acdb_tuner_global_resamp_opt_iir)
 }
 
+@Composable
+private fun SpecialModuleToggleSection(
+    title: String,
+    subtitle: String,
+    modules: List<com.nlsound.core.audio.acdb.tuner.AcdbToggleModuleSnapshot>,
+    overrides: Map<UInt, Boolean>,
+    detailedMode: Boolean,
+    onToggleModule: (moduleId: UInt, stockEnabled: Boolean, nextEnabled: Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            modules.forEachIndexed { idx, mod ->
+                if (idx > 0) {
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
+                }
+                val isOn = overrides[mod.moduleId] ?: mod.enabled
+                val modTitle = specialModuleTitle(mod.kind)
+                val baseDesc = specialModuleDesc(mod.kind)
+                val modSub = if (detailedMode) {
+                    "$baseDesc · 0x${mod.moduleId.toString(16)} (${mod.matchedRecordCount})"
+                } else {
+                    baseDesc
+                }
+                SwitchRow(
+                    title = modTitle,
+                    subtitle = modSub,
+                    checked = isOn,
+                    onCheckedChange = { next ->
+                        onToggleModule(mod.moduleId, mod.enabled, next)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun specialModuleTitle(kind: com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind): String =
+    when (kind) {
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FFECNS -> stringResource(R.string.acdb_tuner_mod_ffecns)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FFNS -> stringResource(R.string.acdb_tuner_mod_ffns)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_NN -> stringResource(R.string.acdb_tuner_mod_fluence_nn)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_NN_NS -> stringResource(R.string.acdb_tuner_mod_fluence_nn_ns)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_EF -> stringResource(R.string.acdb_tuner_mod_fluence_ef)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_SM_V2 -> stringResource(R.string.acdb_tuner_mod_fluence_sm)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.EANS -> stringResource(R.string.acdb_tuner_mod_eans)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_QMIC -> stringResource(R.string.acdb_tuner_mod_fluence_qmic)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_TMIC -> stringResource(R.string.acdb_tuner_mod_fluence_tmic)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_BROADSIDE -> stringResource(R.string.acdb_tuner_mod_fluence_broadside)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_EF -> stringResource(R.string.acdb_tuner_mod_fluence_ef)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_DM -> stringResource(R.string.acdb_tuner_mod_fluence_dm)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_SM -> stringResource(R.string.acdb_tuner_mod_fluence_sm)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.WIDE_VOICE -> stringResource(R.string.acdb_tuner_mod_wide_voice)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.POP_SUPPRESSOR -> stringResource(R.string.acdb_tuner_mod_pop_suppressor)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.AVC_RX -> stringResource(R.string.acdb_tuner_mod_avc_rx)
+    }
+
+@Composable
+private fun specialModuleDesc(kind: com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind): String =
+    when (kind) {
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FFECNS -> stringResource(R.string.acdb_tuner_mod_ffecns_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FFNS -> stringResource(R.string.acdb_tuner_mod_ffns_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_NN -> stringResource(R.string.acdb_tuner_mod_fluence_nn_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_NN_NS -> stringResource(R.string.acdb_tuner_mod_fluence_nn_ns_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_EF -> stringResource(R.string.acdb_tuner_mod_fluence_ef_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.FLUENCE_SM_V2 -> stringResource(R.string.acdb_tuner_mod_fluence_sm_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.EANS -> stringResource(R.string.acdb_tuner_mod_eans_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_QMIC -> stringResource(R.string.acdb_tuner_mod_fluence_qmic_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_TMIC -> stringResource(R.string.acdb_tuner_mod_fluence_tmic_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_BROADSIDE -> stringResource(R.string.acdb_tuner_mod_fluence_broadside_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_EF -> stringResource(R.string.acdb_tuner_mod_fluence_ef_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_DM -> stringResource(R.string.acdb_tuner_mod_fluence_dm_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.LEGACY_FLUENCE_SM -> stringResource(R.string.acdb_tuner_mod_fluence_sm_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.WIDE_VOICE -> stringResource(R.string.acdb_tuner_mod_wide_voice_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.POP_SUPPRESSOR -> stringResource(R.string.acdb_tuner_mod_pop_suppressor_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.AVC_RX -> stringResource(R.string.acdb_tuner_mod_avc_rx_desc)
+    }
+
 private fun tractLabelRes(cat: AcdbTractCategory): Int = when (cat) {
     AcdbTractCategory.SPEAKER -> R.string.acdb_tuner_tract_speaker
     AcdbTractCategory.HEADPHONES -> R.string.acdb_tuner_tract_headphones
     AcdbTractCategory.BLUETOOTH -> R.string.acdb_tuner_tract_bluetooth
     AcdbTractCategory.USB -> R.string.acdb_tuner_tract_usb
+    AcdbTractCategory.CAPTURE_MIC -> R.string.acdb_tuner_tract_mic
+    AcdbTractCategory.HANDSET_VOICE -> R.string.acdb_tuner_tract_voice
     else -> R.string.acdb_tuner_tract_speaker
 }
 
@@ -3524,6 +3727,8 @@ private fun tractIcon(cat: AcdbTractCategory): ImageVector = when (cat) {
     AcdbTractCategory.HEADPHONES -> AppIcons.Headphones
     AcdbTractCategory.BLUETOOTH -> AppIcons.Bluetooth
     AcdbTractCategory.USB -> AppIcons.Layers
+    AcdbTractCategory.CAPTURE_MIC -> AppIcons.Mic
+    AcdbTractCategory.HANDSET_VOICE -> AppIcons.Call
     else -> AppIcons.Speaker
 }
 
