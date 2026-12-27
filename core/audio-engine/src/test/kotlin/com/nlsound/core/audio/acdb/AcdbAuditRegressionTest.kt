@@ -615,10 +615,38 @@ class AcdbAuditRegressionTest {
         assertTrue("Expected FFECNS on CAPTURE_MIC", micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.MID_FFECNS })
         assertTrue("Expected FLUENCE_NN on CAPTURE_MIC", micBefore.noiseReductionModules.any { it.moduleId == AcdbKeyCatalog.MID_FLUENCE_NN })
         assertNotNull("Expected AIG on CAPTURE_MIC", micBefore.aig)
+        assertTrue("Expected real per-mic channel banks on CAPTURE_MIC", micBefore.hasSplitStereoChannels)
+        assertTrue(
+            "Expected all 3 mic channels (L, R, C) on Find X6 Pro CAPTURE_MIC, got ${micBefore.availableChannelScopes}",
+            AcdbChannelScope.CHANNEL_L_PRIMARY in micBefore.availableChannelScopes &&
+                AcdbChannelScope.CHANNEL_R_SECONDARY in micBefore.availableChannelScopes &&
+                AcdbChannelScope.CHANNEL_C_TERTIARY in micBefore.availableChannelScopes,
+        )
+        assertEquals(listOf(3), micBefore.iir?.channelFor(AcdbChannelScope.CHANNEL_C_TERTIARY)?.channelMask?.activeChannelTypes())
+
+        // Verify CHANNEL_C_TERTIARY recipe round-trip
+        val auxMicBundle = AcdbTunerDraftBundle(
+            tracts = mapOf(
+                AcdbTractCategory.CAPTURE_MIC to AcdbTractTunerDraft(
+                    tract = AcdbTractCategory.CAPTURE_MIC,
+                    channelScope = AcdbChannelScope.CHANNEL_C_TERTIARY,
+                    eqEnabledOverride = true,
+                    eqPregainDeltaDb = 2.0,
+                ),
+            ),
+        )
+        val auxHydrated = AcdbTunerRecipeCodec.fromRecipe(AcdbTunerRecipeCodec.toRecipe(auxMicBundle))
+        assertTrue(auxHydrated.preservedExtraOperations.isEmpty())
+        assertEquals(AcdbChannelScope.CHANNEL_C_TERTIARY, auxHydrated.tractDraft(AcdbTractCategory.CAPTURE_MIC).channelScope)
 
         val voiceBefore = requireNotNull(wsBefore.tracts[AcdbTractCategory.HANDSET_VOICE]) { "Expected HANDSET_VOICE tract" }
         assertTrue("Expected WIDE_VOICE on HANDSET_VOICE", voiceBefore.voiceEnhancementModules.any { it.moduleId == AcdbKeyCatalog.MID_WIDE_VOICE })
         assertTrue("Expected AVC_RX on HANDSET_VOICE", voiceBefore.voiceEnhancementModules.any { it.moduleId == AcdbKeyCatalog.MID_AVC_RX })
+        assertEquals(
+            "HANDSET_VOICE MBDRC/IIR have no split single-channel banks on Find X6 Pro",
+            listOf(AcdbChannelScope.ALL_CHANNELS),
+            voiceBefore.availableChannelScopes,
+        )
         assertTrue(
             "Expected no noise-reduction modules on playback SPEAKER",
             wsBefore.tracts[AcdbTractCategory.SPEAKER]?.noiseReductionModules.isNullOrEmpty(),

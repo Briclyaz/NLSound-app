@@ -75,8 +75,8 @@ internal fun ActiveConfigGraphSheet(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.cfg_graph_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = stringResource(R.string.cfg_graph_subtitle),
@@ -249,10 +249,14 @@ private fun ConfigDomainCard(domain: ActiveConfigDomainReport) {
             }
 
             if (domain.skippedPaths.isNotEmpty()) {
+                val haptics = com.nlsound.app.ui.components.rememberAppHaptics()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showSkipped = !showSkipped }
+                        .clickable {
+                            haptics.tick()
+                            showSkipped = !showSkipped
+                        }
                         .padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -263,16 +267,14 @@ private fun ConfigDomainCard(domain: ActiveConfigDomainReport) {
                         color = cs.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
                     )
-                    Icon(
-                        imageVector = if (showSkipped) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                        contentDescription = null,
+                    com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron(
+                        expanded = showSkipped,
                         tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        size = 18.dp,
                     )
                 }
-                AnimatedVisibility(
+                com.nlsound.app.ui.components.expressive.ExpressiveExpandable(
                     visible = showSkipped,
-                    enter = androidx.compose.animation.fadeIn(snap()),
                 ) {
                     Column(
                         modifier = Modifier.padding(top = 2.dp),

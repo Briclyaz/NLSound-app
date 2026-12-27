@@ -235,9 +235,10 @@ fun BentoInfoTile(
     primaryColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val cs = MaterialTheme.colorScheme
+    val surfaceStyle = LocalSurfaceStyle.current
     Surface(
         modifier = modifier.fillMaxHeight(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(surfaceStyle.tileCornerRadius),
         color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
     ) {

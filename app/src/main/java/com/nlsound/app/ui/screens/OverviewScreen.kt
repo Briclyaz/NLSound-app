@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nlsound.app.ui.theme.tabularMono
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.OverviewCardId
@@ -157,7 +159,7 @@ fun OverviewScreen(
     }
 
     AdaptiveContentContainer {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -437,18 +439,16 @@ private fun OverviewHeroCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (activeCount > 0) {
-                stringResource(R.string.overview_hero_subtitle_enhanced, activeCount)
-            } else {
-                stringResource(R.string.overview_hero_subtitle_stock)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = ext.secondaryText,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (activeCount == 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.overview_hero_subtitle_stock),
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.secondaryText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         if (expertMeta.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -1109,7 +1109,7 @@ private fun OverviewActiveTweaksCard(
                     } else {
                         stringResource(R.string.overview_card_tweaks_live_sub, cfg.activeCount)
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabularMono(),
                     color = if (pending > 0) ext.statusWarning else ext.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1374,12 +1374,16 @@ private fun OverviewHardwareStackCard(
                     onDismiss = { showConfigGraph = false },
                 )
             }
+            val haptics = rememberAppHaptics()
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = cs.surfaceContainerHigh.copy(alpha = 0.55f),
                 border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
-                onClick = { showConfigGraph = true },
+                onClick = {
+                    haptics.click()
+                    showConfigGraph = true
+                },
             ) {
                 Row(
                     modifier = Modifier

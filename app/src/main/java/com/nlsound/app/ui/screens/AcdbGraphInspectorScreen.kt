@@ -161,7 +161,7 @@ fun AcdbGraphInspectorScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val haptics = rememberAppHaptics()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val workspace = state.workspace
     val browseMode = state.effectiveBrowseMode
@@ -219,33 +219,23 @@ fun AcdbGraphInspectorScreen(
                 subtitle = subtitleText,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = { haptics.click(); onBack() },
-                        interactionSource = backInteraction,
-                        modifier = Modifier.expressivePressScale(
-                            backInteraction,
-                            pressedScale = ExpressivePressScale.COMPACT,
-                        ),
-                    ) {
-                        Icon(AppIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
+                    com.nlsound.app.ui.components.ExpressiveTopBarBackButton(onClick = onBack)
                 },
                 actions = {
-                    TextButton(onClick = { haptics.click(); showRecipeManager = true }) {
-                        Icon(AppIcons.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (totalOpsCount > 0) {
-                                stringResource(R.string.acdb_insp_recipes_btn, totalOpsCount)
-                            } else {
-                                stringResource(R.string.acdb_insp_recipes_btn_empty)
-                            },
-                        )
-                    }
-                    IconButton(onClick = { haptics.click(); onRefresh() }) {
-                        Icon(AppIcons.Refresh, contentDescription = stringResource(R.string.action_rescan))
-                    }
+                    com.nlsound.app.ui.components.ExpressiveTopBarTextButton(
+                        onClick = { showRecipeManager = true },
+                        text = if (totalOpsCount > 0) {
+                            stringResource(R.string.acdb_insp_recipes_btn, totalOpsCount)
+                        } else {
+                            stringResource(R.string.acdb_insp_recipes_btn_empty)
+                        },
+                        leadingIcon = AppIcons.Archive,
+                    )
+                    com.nlsound.app.ui.components.ExpressiveTopBarIconButton(
+                        onClick = onRefresh,
+                        icon = AppIcons.Refresh,
+                        contentDescription = stringResource(R.string.action_rescan),
+                    )
                 },
             )
         },
@@ -421,7 +411,7 @@ fun AcdbGraphInspectorScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 8.dp,
-                            bottom = if (activeOpsCount > 0) 104.dp else 28.dp,
+                            bottom = 24.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

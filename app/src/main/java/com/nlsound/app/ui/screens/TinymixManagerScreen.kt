@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -108,7 +109,7 @@ fun TinymixManagerScreen(
 ) {
     val haptics = rememberAppHaptics()
     val cs = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(TinymixFilter.ALL) }
@@ -154,33 +155,20 @@ fun TinymixManagerScreen(
                 title = stringResource(R.string.tinymix_mgr_title),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.click()
-                            onBack()
-                        },
-                        interactionSource = backInteraction,
-                        modifier = Modifier.expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                    ) {
-                        Icon(AppIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
+                    com.nlsound.app.ui.components.ExpressiveTopBarBackButton(onClick = onBack)
                 },
                 actions = {
                     if (state.liveModified.isNotEmpty() || state.deferredModuleEdits.isNotEmpty() || customRules.isNotEmpty()) {
-                        TextButton(onClick = {
-                            haptics.click()
-                            onClearAll()
-                        }) {
-                            Text(stringResource(R.string.tinymix_mgr_reset_all))
-                        }
+                        com.nlsound.app.ui.components.ExpressiveTopBarTextButton(
+                            onClick = onClearAll,
+                            text = stringResource(R.string.tinymix_mgr_reset_all),
+                        )
                     }
-                    IconButton(onClick = {
-                        haptics.click()
-                        onRefresh()
-                    }) {
-                        Icon(AppIcons.Refresh, contentDescription = stringResource(R.string.action_rescan))
-                    }
+                    com.nlsound.app.ui.components.ExpressiveTopBarIconButton(
+                        onClick = onRefresh,
+                        icon = AppIcons.Refresh,
+                        contentDescription = stringResource(R.string.action_rescan),
+                    )
                 },
             )
         },
@@ -218,10 +206,16 @@ fun TinymixManagerScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Button(onClick = {
-                            haptics.click()
-                            onStageAndSave()
-                        }) {
+                        val saveInteraction = remember { MutableInteractionSource() }
+                        Button(
+                            onClick = {
+                                haptics.click()
+                                onStageAndSave()
+                            },
+                            interactionSource = saveInteraction,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.expressivePressScale(saveInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                        ) {
                             Text(stringResource(R.string.tinymix_mgr_save_module))
                         }
                     }
@@ -260,7 +254,15 @@ fun TinymixManagerScreen(
                     leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            val clearInteraction = remember { MutableInteractionSource() }
+                            IconButton(
+                                onClick = {
+                                    haptics.click()
+                                    searchQuery = ""
+                                },
+                                interactionSource = clearInteraction,
+                                modifier = Modifier.expressivePressScale(clearInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                            ) {
                                 Icon(AppIcons.Close, contentDescription = null)
                             }
                         }
@@ -328,7 +330,7 @@ fun TinymixManagerScreen(
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = 8.dp,
-                                bottom = if (hasPendingModuleSave) 96.dp else 24.dp,
+                                bottom = 24.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -385,8 +387,8 @@ fun TinymixManagerScreen(
             ) {
                 Text(
                     text = ctrl.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 LazyColumn(
                     modifier = Modifier
@@ -525,12 +527,14 @@ private fun TinymixControlCard(
                     }
                 }
             }
+            val favInteraction = remember { MutableInteractionSource() }
             IconButton(
                 onClick = {
                     haptics.tick()
                     onToggleFavorite()
                 },
-                modifier = Modifier.size(36.dp),
+                interactionSource = favInteraction,
+                modifier = Modifier.expressivePressScale(favInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Text(
                     text = if (isFavorite) "★" else "☆",

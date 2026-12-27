@@ -206,8 +206,6 @@ object AcdbTunerInspector {
         micHardwareTruth: AcdbMicHardwareTruth,
     ): AcdbTractSnapshot? {
         var totalMatched = 0
-        val discoveredScopes = LinkedHashSet<AcdbChannelScope>()
-        discoveredScopes += AcdbChannelScope.ALL_CHANNELS
 
         var bestMbdrcScore = Int.MIN_VALUE
         var bestMbdrc: AcdbMbdrcSnapshot? = null
@@ -453,7 +451,6 @@ object AcdbTunerInspector {
                         totalMatched++
                         mbdrcRecordCount++
                         val cfg = decoded.config
-                        collectScopes(cfg.channelConfigs.map { it.channelMask }, discoveredScopes)
                         val xover = xoversByKey[k] ?: xoversByKey[Triple(rec.subgraphId, rec.instanceId, 48_000)]
                         val score = srScore * 100 + graphFreqBonus + cfg.numBands * 20 +
                             cfg.channelConfigs.size * 10 +
@@ -479,7 +476,6 @@ object AcdbTunerInspector {
                         if (score > bestMbdrcScore) {
                             when (val drc = decoded.config) {
                                 is AudioReachDrcConfig.WrappedMbdrc -> {
-                                    collectScopes(drc.mbdrc.channelConfigs.map { it.channelMask }, discoveredScopes)
                                     bestMbdrcScore = score + drc.mbdrc.numBands * 20
                                     bestMbdrc = buildAudioReachMbdrcSnapshot(
                                         cfg = drc.mbdrc,
@@ -543,7 +539,6 @@ object AcdbTunerInspector {
                         totalMatched++
                         iirRecordCount++
                         val cfg = decoded.config
-                        collectScopes(cfg.channelBanks.map { it.channelMask }, discoveredScopes)
                         val enables = msiirEnables[k]
                         val pregains = msiirPregains[k]
                         val nonFlatStages = cfg.channelBanks.sumOf { bank ->
@@ -607,7 +602,6 @@ object AcdbTunerInspector {
                         gainModuleEnabled = instModEnabled
                         gainPerChannel = true
                         hasStereoBalanceSupport = true
-                        collectScopes(decoded.config.entries.map { it.channelMask }, discoveredScopes)
                         val gVal = decoded.config.entries.firstOrNull { it.gainQ28 != 0u }?.gainDb
                             ?: decoded.config.entries.firstOrNull()?.gainDb
                             ?: 0.0
@@ -1015,6 +1009,11 @@ object AcdbTunerInspector {
         ) {
             return null
         }
+
+        val discoveredScopes = LinkedHashSet<AcdbChannelScope>()
+        discoveredScopes += AcdbChannelScope.ALL_CHANNELS
+        finalMbdrc?.let { m -> collectScopes(m.channels.map { it.channelMask }, discoveredScopes) }
+        finalIir?.let { eq -> collectScopes(eq.channels.map { it.channelMask }, discoveredScopes) }
 
         return AcdbTractSnapshot(
             category = category,
@@ -2701,6 +2700,8 @@ object AcdbTunerInspector {
             val types = m.activeChannelTypes()
             if (types == listOf(1)) out += AcdbChannelScope.CHANNEL_L_PRIMARY
             if (types == listOf(2)) out += AcdbChannelScope.CHANNEL_R_SECONDARY
+            if (types == listOf(3)) out += AcdbChannelScope.CHANNEL_C_TERTIARY
+            if (types == listOf(4)) out += AcdbChannelScope.CHANNEL_4_QUATERNARY
         }
     }
 
@@ -2708,6 +2709,8 @@ object AcdbTunerInspector {
         add(AcdbChannelScope.ALL_CHANNELS)
         if (AcdbChannelScope.CHANNEL_R_SECONDARY in raw) add(AcdbChannelScope.CHANNEL_R_SECONDARY)
         if (AcdbChannelScope.CHANNEL_L_PRIMARY in raw) add(AcdbChannelScope.CHANNEL_L_PRIMARY)
+        if (AcdbChannelScope.CHANNEL_C_TERTIARY in raw) add(AcdbChannelScope.CHANNEL_C_TERTIARY)
+        if (AcdbChannelScope.CHANNEL_4_QUATERNARY in raw) add(AcdbChannelScope.CHANNEL_4_QUATERNARY)
     }
 
     private fun sampleRatePreferenceScore(sr: Int): Int = when (sr) {

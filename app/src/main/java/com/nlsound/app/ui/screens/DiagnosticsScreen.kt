@@ -9,6 +9,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,8 +46,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +101,7 @@ import com.nlsound.core.audio.AudioPipelineSnapshot
 import com.nlsound.core.audio.TinymixCheckStatus
 import com.nlsound.core.root.ConfigSourceType
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DiagnosticsScreen(
     uiState: AppUiState,
@@ -112,77 +118,74 @@ fun DiagnosticsScreen(
     val haptics = rememberAppHaptics()
     val cs = MaterialTheme.colorScheme
     val ext = MaterialTheme.extendedColors
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    AdaptiveContentContainer {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Top title row + Auto 3s live polling toggle pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 16.dp, top = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.nav_diagnostics),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = cs.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                val pollInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        haptics.toggle(!uiState.liveDiagnosticsPolling)
-                        onToggleLivePoll(!uiState.liveDiagnosticsPolling)
-                    },
-                    interactionSource = pollInteraction,
-                    shape = CircleShape,
-                    color = if (uiState.liveDiagnosticsPolling) ext.statusSuccessContainer else cs.surfaceContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        if (uiState.liveDiagnosticsPolling) ext.statusSuccess.copy(alpha = 0.35f) else ext.cardBorder,
-                    ),
-                    modifier = Modifier.expressivePressScale(pollInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            com.nlsound.app.ui.components.ExpressiveScreenTopBar(
+                title = stringResource(R.string.nav_diagnostics),
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    val pollInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = {
+                            haptics.toggle(!uiState.liveDiagnosticsPolling)
+                            onToggleLivePoll(!uiState.liveDiagnosticsPolling)
+                        },
+                        interactionSource = pollInteraction,
+                        shape = CircleShape,
+                        color = if (uiState.liveDiagnosticsPolling) ext.statusSuccessContainer else cs.surfaceContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (uiState.liveDiagnosticsPolling) ext.statusSuccess.copy(alpha = 0.35f) else ext.cardBorder,
+                        ),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .expressivePressScale(pollInteraction, pressedScale = ExpressivePressScale.COMPACT),
                     ) {
-                        Icon(
-                            imageVector = if (uiState.liveDiagnosticsPolling) AppIcons.Pause else AppIcons.Play,
-                            contentDescription = null,
-                            tint = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.diag_live_poll),
-                            style = AppMonoTypography.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.liveDiagnosticsPolling) AppIcons.Pause else AppIcons.Play,
+                                contentDescription = null,
+                                tint = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.diag_live_poll),
+                                style = AppMonoTypography.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.liveDiagnosticsPolling) ext.statusSuccess else ext.secondaryText,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
-                }
-            }
-
-            // Segmented control: Обзор тракта | Сырой дамп
-            SegmentedPillBar(
-                options = listOf(
-                    stringResource(R.string.diag_tab_overview),
-                    stringResource(R.string.diag_tab_raw_dump),
-                ),
-                selectedIndex = selectedTab,
-                onSelected = { selectedTab = it },
-                modifier = Modifier.padding(horizontal = 16.dp),
+                },
             )
+        },
+    ) { innerPadding ->
+        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Segmented control: Обзор тракта | Сырой дамп
+                SegmentedPillBar(
+                    options = listOf(
+                        stringResource(R.string.diag_tab_overview),
+                        stringResource(R.string.diag_tab_raw_dump),
+                    ),
+                    selectedIndex = selectedTab,
+                    onSelected = { selectedTab = it },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                )
 
             val motion = MaterialTheme.motionScheme
             AnimatedContent(
@@ -211,6 +214,7 @@ fun DiagnosticsScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -820,9 +824,10 @@ private fun DiagnosticsOverviewTab(
             }
         }
 
-        // 6. ALSA tinymix Verification Card — Bento + MD3 Expressive
+        // 6. ALSA tinymix Verification Card — Bento + MD3 Expressive (collapsible)
         item(key = "tinymix") {
             val tm = diag.tinymix
+            var alsaExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             val effectiveFilter = when (tinymixFilter) {
                 1 -> if (tm.mismatchCount > 0) 1 else 0
                 2 -> if (tm.okCount > 0) 2 else 0
@@ -842,7 +847,13 @@ private fun DiagnosticsOverviewTab(
                     ),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            haptics.click()
+                            alsaExpanded = !alsaExpanded
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -881,42 +892,37 @@ private fun DiagnosticsOverviewTab(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = cs.primaryContainer,
-                            onClick = {
-                                haptics.click()
-                                onOpenTinymixManager()
-                            },
-                        ) {
-                            Text(
-                                text = stringResource(R.string.tinymix_mgr_open_short),
-                                style = DaxTextStyles.monoLabelSmall,
-                                color = cs.onPrimaryContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (tm.total > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            val pct = ((tm.okCount * 100f) / tm.total).toInt()
+                            val headerTone = when {
+                                tm.absentCount > 0 || tm.invalidCount > 0 -> BadgeTone.ERROR
+                                tm.mismatchCount > 0 -> BadgeTone.WARNING
+                                else -> BadgeTone.SUCCESS
+                            }
+                            StatusBadge(
+                                text = "$pct% · ${tm.okCount}/${tm.total}",
+                                tone = headerTone,
+                                showDot = true,
+                                mono = true,
                             )
                         }
-                    }
-                    if (tm.total > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        val pct = ((tm.okCount * 100f) / tm.total).toInt()
-                        val headerTone = when {
-                            tm.absentCount > 0 || tm.invalidCount > 0 -> BadgeTone.ERROR
-                            tm.mismatchCount > 0 -> BadgeTone.WARNING
-                            else -> BadgeTone.SUCCESS
-                        }
-                        StatusBadge(
-                            text = "$pct% · ${tm.okCount}/${tm.total}",
-                            tone = headerTone,
-                            showDot = true,
-                            mono = true,
+                        com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron(
+                            expanded = alsaExpanded,
+                            tint = cs.onSurfaceVariant,
+                            size = 20.dp,
                         )
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                com.nlsound.app.ui.components.expressive.ExpressiveExpandable(visible = alsaExpanded) {
+                    Column {
+                        Spacer(Modifier.height(12.dp))
 
                 // Interactive Bento KPI tiles (double as filters)
                 Row(
@@ -1147,6 +1153,8 @@ private fun DiagnosticsOverviewTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = ext.secondaryText,
                     )
+                }
+                    }
                 }
             }
         }
@@ -1782,14 +1790,15 @@ private fun DiagnosticsRawDumpTab(
                 shape = CircleShape,
             )
             val wrapInteraction = remember { MutableInteractionSource() }
+            val animationsEnabled = rememberSystemAnimationsEnabled()
             val wrapBg by animateColorAsState(
                 targetValue = if (wrapLines) cs.primaryContainer else cs.surfaceContainer,
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
                 label = "rawWrapBg",
             )
             val wrapFg by animateColorAsState(
                 targetValue = if (wrapLines) cs.primary else cs.onSurfaceVariant,
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
                 label = "rawWrapFg",
             )
             Surface(

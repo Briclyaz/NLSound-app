@@ -985,9 +985,17 @@
     <string name="acdb_tuner_tract_global">全局</string>
     <string name="acdb_tuner_reset_global">重置全局设置</string>
     <string name="acdb_tuner_channel_scope_title">目标扬声器声道</string>
+    <string name="acdb_tuner_channel_scope_mic_title">目标麦克风声道</string>
+    <string name="acdb_tuner_channel_scope_generic_title">目标声道</string>
     <string name="acdb_tuner_ch_all">双声道</string>
+    <string name="acdb_tuner_ch_all_generic">全部声道</string>
+    <string name="acdb_tuner_ch_all_short">全部</string>
     <string name="acdb_tuner_ch_right_bottom">底部 (R)</string>
     <string name="acdb_tuner_ch_left_top">顶部 (L)</string>
+    <string name="acdb_tuner_ch_left">左声道 (L)</string>
+    <string name="acdb_tuner_ch_right">右声道 (R)</string>
+    <string name="acdb_tuner_ch_aux">辅助 (C)</string>
+    <string name="acdb_tuner_ch_fourth">声道 4</string>
     <string name="acdb_tuner_dynamics_title">动态与限幅器</string>
     <string name="acdb_tuner_dynamics_subtitle">输入 → 输出 dBFS 传递曲线（虚线为原厂配置）</string>
     <string name="acdb_tuner_bands_badge">%1$d 频段</string>
@@ -1173,7 +1181,7 @@
     <string name="acdb_tuner_vol_curve_hud_steps">%1$d&#160;级</string>
     <string name="acdb_tuner_stereo_balance_spk">声道平衡（顶部 L / 底部 R）</string>
     <string name="acdb_tuner_stereo_balance_lr">立体声平衡 (L / R)</string>
-    <string name="acdb_tuner_stereo_balance_center">居中 (0.0&#160;dB)</string>
+    <string name="acdb_tuner_stereo_balance_center">居中</string>
     <string name="acdb_tuner_ramp_curve_label">音量过渡曲线规律</string>
     <string name="acdb_tuner_ramp_curve_linear">线性</string>
     <string name="acdb_tuner_ramp_curve_exp_db">对数 (dB)</string>

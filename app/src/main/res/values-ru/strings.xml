@@ -985,9 +985,17 @@
     <string name="acdb_tuner_tract_global">Глобальный</string>
     <string name="acdb_tuner_reset_global">Сбросить глобальные</string>
     <string name="acdb_tuner_channel_scope_title">Целевой канал динамика</string>
+    <string name="acdb_tuner_channel_scope_mic_title">Целевой канал микрофона</string>
+    <string name="acdb_tuner_channel_scope_generic_title">Целевой канал</string>
     <string name="acdb_tuner_ch_all">Оба канала</string>
+    <string name="acdb_tuner_ch_all_generic">Все каналы</string>
+    <string name="acdb_tuner_ch_all_short">Все</string>
     <string name="acdb_tuner_ch_right_bottom">Нижний (R)</string>
     <string name="acdb_tuner_ch_left_top">Верхний (L)</string>
+    <string name="acdb_tuner_ch_left">Левый (L)</string>
+    <string name="acdb_tuner_ch_right">Правый (R)</string>
+    <string name="acdb_tuner_ch_aux">Доп. (C)</string>
+    <string name="acdb_tuner_ch_fourth">Кан. 4</string>
     <string name="acdb_tuner_dynamics_title">Динамика и лимитер</string>
     <string name="acdb_tuner_dynamics_subtitle">Кривая Вход → Выход дБFS (пунктир — заводской сток)</string>
     <string name="acdb_tuner_bands_badge">%1$d полос</string>
@@ -1173,7 +1181,7 @@
     <string name="acdb_tuner_vol_curve_hud_steps">%1$d&#160;шагов</string>
     <string name="acdb_tuner_stereo_balance_spk">Баланс каналов (Верхний L / Нижний R)</string>
     <string name="acdb_tuner_stereo_balance_lr">Стереобаланс (L / R)</string>
-    <string name="acdb_tuner_stereo_balance_center">По центру (0.0&#160;дБ)</string>
+    <string name="acdb_tuner_stereo_balance_center">Центр</string>
     <string name="acdb_tuner_ramp_curve_label">Форма кривой сглаживания</string>
     <string name="acdb_tuner_ramp_curve_linear">Линейная</string>
     <string name="acdb_tuner_ramp_curve_exp_db">Логарифмическая (дБ)</string>

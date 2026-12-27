@@ -64,10 +64,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1116,7 +1118,6 @@ private fun NLSoundAppRoot(
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .statusBarsPadding()
                                     .clipToBounds()
                                     .onSizeChanged { tabContentWidthPx = it.width },
                                 contentAlignment = Alignment.TopCenter,
@@ -1391,7 +1392,7 @@ private fun NLSoundAppRoot(
                                     Scaffold(
                                         snackbarHost = { SnackbarHost(snackbarHostState) },
                                         containerColor = MaterialTheme.colorScheme.background,
-                                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                        contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.End),
                                     ) { innerPadding ->
                                         contentBlock(Modifier.padding(innerPadding))
                                     }
