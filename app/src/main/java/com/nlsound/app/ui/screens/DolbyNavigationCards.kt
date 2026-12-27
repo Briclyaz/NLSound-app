@@ -36,62 +36,6 @@ import com.nlsound.app.ui.state.DaxTuneStateHolder
 import com.nlsound.app.ui.theme.tabularMono
 
 @Composable
-internal fun DolbySubScreenBackBar(
-    title: String,
-    subtitle: String,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val backInteraction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        IconButton(
-            onClick = onBack,
-            interactionSource = backInteraction,
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-            modifier = Modifier
-                .size(40.dp)
-                .expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
-        ) {
-            Icon(
-                imageVector = AppIcons.ArrowBack,
-                contentDescription = stringResource(R.string.action_back),
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.tabularMono(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun DolbyDspEntryCard(
     onOpenDsp: () -> Unit,
     modifier: Modifier = Modifier,

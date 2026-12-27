@@ -58,6 +58,7 @@ import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveScreenTopBar
+import com.nlsound.app.ui.components.ExpressiveTopBarBackButton
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.SectionHeader
 import com.nlsound.app.ui.components.StatusPill
@@ -87,7 +88,7 @@ fun AboutScreen(
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val tapSpin = remember { Animatable(0f) }
 
@@ -120,17 +121,7 @@ fun AboutScreen(
                 title = stringResource(R.string.about_title),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = {
-                            haptics.click()
-                            onBack()
-                        },
-                        interactionSource = backInteraction,
-                        modifier = Modifier.expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                    ) {
-                        Icon(AppIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
+                    ExpressiveTopBarBackButton(onClick = onBack)
                 },
             )
         },

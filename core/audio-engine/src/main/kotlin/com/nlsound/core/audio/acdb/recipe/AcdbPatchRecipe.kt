@@ -27,6 +27,12 @@ enum class AcdbChannelScope {
     /** Targets `PCM_CHANNEL_R` (`type = 2`, bit `0x4`, typically Right / Bottom Woofer Speaker). */
     CHANNEL_R_SECONDARY,
 
+    /** Targets `PCM_CHANNEL_C` (`type = 3`, bit `0x8`, typically 3rd / Auxiliary Microphone). */
+    CHANNEL_C_TERTIARY,
+
+    /** Targets `PCM_CHANNEL_LS` (`type = 4`, bit `0x10`, typically 4th Microphone). */
+    CHANNEL_4_QUATERNARY,
+
     /** Targets channel masks matching [AcdbChannelSelector.channelTypes] (`1..127`). */
     CUSTOM_TYPES,
 
@@ -79,6 +85,26 @@ data class AcdbChannelSelector(
             }
         }
 
+        AcdbChannelScope.CHANNEL_C_TERTIARY -> {
+            if (mask.isAllChannelsWildcard) {
+                includeWildcardAllCh
+            } else if (includeSharedMultiChannelBank) {
+                mask.matchesChannelType(3)
+            } else {
+                mask.matchesChannelType(3) && mask.activeChannelTypes() == listOf(3)
+            }
+        }
+
+        AcdbChannelScope.CHANNEL_4_QUATERNARY -> {
+            if (mask.isAllChannelsWildcard) {
+                includeWildcardAllCh
+            } else if (includeSharedMultiChannelBank) {
+                mask.matchesChannelType(4)
+            } else {
+                mask.matchesChannelType(4) && mask.activeChannelTypes() == listOf(4)
+            }
+        }
+
         AcdbChannelScope.CUSTOM_TYPES -> {
             if (channelTypes.isEmpty()) {
                 false
@@ -103,6 +129,8 @@ data class AcdbChannelSelector(
         val ALL = AcdbChannelSelector(AcdbChannelScope.ALL_CHANNELS)
         val LEFT_TOP_ONLY = AcdbChannelSelector(AcdbChannelScope.CHANNEL_L_PRIMARY)
         val RIGHT_BOTTOM_ONLY = AcdbChannelSelector(AcdbChannelScope.CHANNEL_R_SECONDARY)
+        val CENTER_TERTIARY_ONLY = AcdbChannelSelector(AcdbChannelScope.CHANNEL_C_TERTIARY)
+        val CHANNEL_4_ONLY = AcdbChannelSelector(AcdbChannelScope.CHANNEL_4_QUATERNARY)
     }
 }
 

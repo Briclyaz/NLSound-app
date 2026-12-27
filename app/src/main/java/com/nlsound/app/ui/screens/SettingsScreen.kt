@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,9 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +41,7 @@ import com.nlsound.app.ui.AppUiState
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
+import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.NLMonogramLogo
 import com.nlsound.app.ui.components.ThemeStudioCard
 import com.nlsound.app.ui.components.expressive.SegmentedPillBar
@@ -108,24 +114,27 @@ fun SettingsScreen(
     }
 
     val showDolbySettings = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+    @OptIn(ExperimentalMaterial3Api::class)
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    AdaptiveContentContainer {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Header
-            item(key = "settings_header") {
-                Text(
-                    text = stringResource(R.string.nav_settings),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = cs.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
-            }
+    @OptIn(ExperimentalMaterial3Api::class)
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = cs.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            ExpressiveScreenTopBar(
+                title = stringResource(R.string.nav_settings),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
 
             // 1. Theme Studio Section
             item(key = "theme_studio") {
@@ -174,7 +183,7 @@ fun SettingsScreen(
                             DropdownMenu(
                                 expanded = showLanguageMenu,
                                 onDismissRequest = { showLanguageMenu = false },
-                                shape = RoundedCornerShape(18.dp),
+                                shape = MaterialTheme.shapes.large,
                                 containerColor = cs.surfaceContainerHigh,
                             ) {
                                 languageChoices.forEach { choice ->
@@ -372,13 +381,58 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsSectionTitle(title = stringResource(R.string.settings_more_title))
                     SettingsGroupCard {
-                        SettingsActionRow(
-                            title = stringResource(R.string.settings_onboarding_title),
-                            subtitle = stringResource(R.string.settings_onboarding_subtitle),
-                            leadingIcon = AppIcons.Sparkle,
-                            showChevron = true,
-                            onClick = onOpenOnboarding,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable {
+                                    haptics.click()
+                                    onOpenOnboarding()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(expressiveBrandMonogramShape())
+                                    .background(cs.secondaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Sparkle,
+                                    contentDescription = null,
+                                    tint = cs.onSecondaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_onboarding_title),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_onboarding_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.secondaryText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = AppIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = ext.secondaryText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                         SettingsGroupDivider()
                         Row(
                             modifier = Modifier
@@ -425,6 +479,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
 

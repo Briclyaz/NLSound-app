@@ -65,13 +65,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
@@ -80,6 +79,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.toShape
@@ -129,7 +129,7 @@ data class NavDestinationItem(
  * Material 3 Expressive Collapsing Flexible Top App Bar with bold expressive title,
  * optional subtitle, and transparent-to-tonal scroll behavior.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveScreenTopBar(
     title: String,
@@ -142,185 +142,127 @@ fun ExpressiveScreenTopBar(
     val barColors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.background,
         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
         titleContentColor = MaterialTheme.colorScheme.onBackground,
         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (!subtitle.isNullOrBlank()) {
-        MediumFlexibleTopAppBar(
-            title = {
+    TopAppBar(
+        title = {
+            if (!subtitle.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
                 Text(
                     text = title,
+                    style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            },
-            subtitle = {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = navigationIcon,
-            actions = actions,
-            scrollBehavior = scrollBehavior,
-            windowInsets = windowInsets,
-            colors = barColors,
-        )
-    } else {
-        MediumFlexibleTopAppBar(
-            title = {
-                Text(
-                    text = title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = navigationIcon,
-            actions = actions,
-            scrollBehavior = scrollBehavior,
-            windowInsets = windowInsets,
-            colors = barColors,
-        )
+            }
+        },
+        navigationIcon = navigationIcon,
+        actions = actions,
+        scrollBehavior = scrollBehavior,
+        windowInsets = windowInsets,
+        colors = barColors,
+    )
+}
+
+/**
+ * Unified back navigation button for [ExpressiveScreenTopBar] with press-scale feedback and haptic click.
+ */
+@Composable
+fun ExpressiveTopBarBackButton(
+    onClick: () -> Unit,
+    contentDescription: String = androidx.compose.ui.res.stringResource(com.nlsound.app.R.string.action_back),
+) {
+    val haptics = rememberAppHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = {
+            haptics.click()
+            onClick()
+        },
+        interactionSource = interactionSource,
+        modifier = Modifier.expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.COMPACT),
+    ) {
+        Icon(AppIcons.ArrowBack, contentDescription = contentDescription)
     }
 }
 
 /**
- * Material 3 Expressive Floating Pill Toolbar supporting top-level destinations:
- * Inactive items show crisp icons, while the active item smoothly spring-expands into
- * a tonal pill revealing `Icon + Full Label`.
+ * Unified trailing icon action button for [ExpressiveScreenTopBar] with press-scale feedback and haptic click.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ExpressiveFloatingToolbar(
-    items: List<NavDestinationItem>,
-    selectedId: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
+fun ExpressiveTopBarIconButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    useResetHaptic: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val haptics = rememberAppHaptics()
-    val animationsEnabled = rememberSystemAnimationsEnabled()
-    val style = LocalSurfaceStyle.current
-    val pillRadius = style.pillCornerRadius
-    val outlineBorder = if (style.subtleOutlineAlpha > 0f) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = style.subtleOutlineAlpha + 0.15f))
-    } else {
-        null
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+    val interactionSource = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = {
+            if (useResetHaptic) haptics.reset() else haptics.click()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = Modifier.expressivePressScale(interactionSource, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT),
     ) {
-        Surface(
-            shape = RoundedCornerShape(pillRadius),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 0.dp,
-            shadowElevation = 6.dp,
-            border = outlineBorder,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 5.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                    items.forEach { item ->
-                        val selected = item.id == selectedId
-                        val interactionSource = remember(item.id) { MutableInteractionSource() }
-                        val bgColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
-                            label = "navBg",
-                        )
-                        val fgColor by animateColorAsState(
-                            targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
-                            label = "navFg",
-                        )
-                        val itemCorner by animateDpAsState(
-                            targetValue = if (selected) (pillRadius - 5.dp).coerceAtLeast(18.dp) else 16.dp,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
-                            label = "navCorner",
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .height(46.dp)
-                                .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.COMPACT)
-                                .clip(RoundedCornerShape(itemCorner))
-                                .background(bgColor)
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.Tab,
-                                    onClick = {
-                                        if (!selected) {
-                                            haptics.click()
-                                            onSelect(item.id)
-                                        }
-                                    },
-                                )
-                                .padding(horizontal = if (selected) 13.dp else 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    AnimatedNavTabIcon(
-                                        tabId = item.id,
-                                        icon = item.icon,
-                                        contentDescription = item.label,
-                                        tint = fgColor,
-                                        selected = selected,
-                                        size = 21.dp,
-                                    )
-                                    if (item.badgeCount > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary),
-                                        )
-                                    }
-                                }
-                                AnimatedVisibility(
-                                    visible = selected,
-                                    enter = expandHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                        expandFrom = Alignment.Start,
-                                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                    exit = shrinkHorizontally(
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                        shrinkTowards = Alignment.Start,
-                                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                ) {
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = fgColor,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        Icon(icon, contentDescription = contentDescription)
     }
+}
+
+/**
+ * Unified trailing text action button for [ExpressiveScreenTopBar] with press-scale feedback and haptic click.
+ */
+@Composable
+fun ExpressiveTopBarTextButton(
+    onClick: () -> Unit,
+    text: String,
+    leadingIcon: ImageVector? = null,
+    useResetHaptic: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val haptics = rememberAppHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    TextButton(
+        onClick = {
+            if (useResetHaptic) haptics.reset() else haptics.click()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = Modifier.expressivePressScale(interactionSource, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT),
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 /**
  * Adaptive NavigationRail for Medium / Expanded screens (landscape, foldables, tablets).
@@ -1241,6 +1183,7 @@ fun ReadableDiffView(
 /**
  * Material 3 Expressive confirmation dialog.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppAdaptiveDialog(
     title: String,
@@ -1249,6 +1192,7 @@ fun AppAdaptiveDialog(
     onConfirm: () -> Unit,
     dismissLabel: String,
     onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
     icon: ImageVector? = null,
     isDestructive: Boolean = false,
 ) {
@@ -1268,15 +1212,22 @@ fun AppAdaptiveDialog(
         text = text.takeIf { it.isNotBlank() }?.let { { Text(it) } },
         confirmButton = {
             val confirmInteraction = remember { MutableInteractionSource() }
-            TextButton(
+            Button(
                 onClick = onConfirm,
+                enabled = confirmEnabled,
                 interactionSource = confirmInteraction,
-                modifier = Modifier.expressivePressScale(confirmInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.expressivePressScale(confirmInteraction, enabled = confirmEnabled),
+                colors = if (isDestructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
             ) {
-                Text(
-                    text = confirmLabel,
-                    color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                )
+                Text(confirmLabel)
             }
         },
         dismissButton = {
@@ -1364,6 +1315,16 @@ fun AppAdaptiveBottomSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp),
+            )
+        }
         content()
     }
 }

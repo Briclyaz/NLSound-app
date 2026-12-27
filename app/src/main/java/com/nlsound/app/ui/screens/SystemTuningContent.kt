@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,9 +43,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -369,25 +374,54 @@ fun SystemTuningContent(
     val motion = MaterialTheme.motionScheme
     val surfaceStyle = LocalSurfaceStyle.current
 
-    AdaptiveContentContainer {
-        Column(modifier = Modifier.fillMaxSize()) {
-            PredictiveBackDrillHost(
-                current = selectedCategory,
-                canGoBack = selectedCategory != null,
-                backTarget = null,
-                onBackCommit = { selectedCategory = null },
-                isForward = { _, to -> to != null },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) { currentCat ->
-                if (currentCat == null) {
-                    // === VISUAL CATEGORY HUB ===
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+    @OptIn(ExperimentalMaterial3Api::class)
+    Column(modifier = Modifier.fillMaxSize()) {
+        PredictiveBackDrillHost(
+            current = selectedCategory,
+            canGoBack = selectedCategory != null,
+            backTarget = null,
+            onBackCommit = { selectedCategory = null },
+            isForward = { _, to -> to != null },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) { currentCat ->
+            if (currentCat == null) {
+                // === VISUAL CATEGORY HUB ===
+                val totalActive = draft.activeCount
+                val hubScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                Scaffold(
+                    modifier = Modifier.nestedScroll(hubScrollBehavior.nestedScrollConnection),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    topBar = {
+                        com.nlsound.app.ui.components.ExpressiveScreenTopBar(
+                            title = if (totalActive > 0) {
+                                stringResource(R.string.sound_hub_active_title, totalActive)
+                            } else {
+                                stringResource(R.string.sound_hub_stock_title)
+                            },
+                            subtitle = stringResource(R.string.sound_hub_subtitle),
+                            scrollBehavior = hubScrollBehavior,
+                            actions = {
+                                if (!draft.isAllStock) {
+                                    com.nlsound.app.ui.components.ExpressiveTopBarIconButton(
+                                        onClick = onResetDraftToStock,
+                                        icon = AppIcons.Restore,
+                                        contentDescription = stringResource(R.string.compliance_action_reset_stock),
+                                        useResetHaptic = true,
+                                    )
+                                }
+                            },
+                        )
+                    },
+                ) { innerPadding ->
+                    AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                         // Live prop truth scan indicator with real progress
                         item(key = "prop_truth_progress") {
                             ExpressiveExpandable(visible = uiState.isScanningPropTruth) {
@@ -421,7 +455,7 @@ fun SystemTuningContent(
                                         )
                                         Text(
                                             text = "${(animatedFraction * 100f).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.tabularMono(),
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -430,67 +464,6 @@ fun SystemTuningContent(
                                         progress = { animatedFraction },
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                }
-                            }
-                        }
-
-                        // Top clean summary header + Reset to stock action
-                        item(key = "hub_summary") {
-                            val totalActive = draft.activeCount
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    ExpressiveRollingLabel(
-                                        text = if (totalActive > 0) {
-                                            stringResource(R.string.sound_hub_active_title, totalActive)
-                                        } else {
-                                            stringResource(R.string.sound_hub_stock_title)
-                                        },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.sound_hub_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.extendedColors.secondaryText,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (!draft.isAllStock) {
-                                    Spacer(Modifier.width(10.dp))
-                                    val resetInteraction = remember { MutableInteractionSource() }
-                                    Surface(
-                                        onClick = {
-                                            haptics.reset()
-                                            onResetDraftToStock()
-                                        },
-                                        interactionSource = resetInteraction,
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
-                                        modifier = Modifier.expressivePressScale(resetInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.compliance_action_reset_stock),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -663,27 +636,36 @@ fun SystemTuningContent(
                             }
                         }
                     }
+                    }
+                    }
                 } else {
                     // === DEDICATED CATEGORY DETAIL SCREEN ===
                     val meta = (mainCategories + listOfNotNull(engineeringCategory))
                         .firstOrNull { it.id == currentCat }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Category Detail Header with Back Button + Illustration
-                        if (meta != null) {
-                            item(key = "detail_header") {
-                                CategoryDetailHeaderCard(
-                                    meta = meta,
-                                    onBack = {
-                                        haptics.click()
-                                        selectedCategory = null
-                                    },
-                                )
-                            }
-                        }
+                    val detailScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                    Scaffold(
+                        modifier = Modifier.nestedScroll(detailScrollBehavior.nestedScrollConnection),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        topBar = {
+                            com.nlsound.app.ui.components.ExpressiveScreenTopBar(
+                                title = meta?.let { stringResource(it.titleRes) }.orEmpty(),
+                                subtitle = meta?.let { stringResource(it.subtitleRes) },
+                                scrollBehavior = detailScrollBehavior,
+                                navigationIcon = {
+                                    com.nlsound.app.ui.components.ExpressiveTopBarBackButton(
+                                        onClick = { selectedCategory = null },
+                                    )
+                                },
+                            )
+                        },
+                    ) { innerPadding ->
+                        AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
 
                         when (currentCat) {
                             SoundCategoryId.VOLUME_BALANCE -> {
@@ -1081,6 +1063,8 @@ fun SystemTuningContent(
                             }
                         }
                     }
+                    }
+                    }
                 }
             }
 
@@ -1097,11 +1081,11 @@ fun SystemTuningContent(
                 } else {
                     fadeOut(snap<Float>())
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
+                AdaptiveContentContainer {
                 ExpressiveCard(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -1177,9 +1161,9 @@ fun SystemTuningContent(
                         )
                     }
                 }
+                }
             }
         }
-    }
 }
 
 @Composable

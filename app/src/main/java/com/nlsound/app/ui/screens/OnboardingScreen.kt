@@ -602,11 +602,13 @@ private fun OnboardingQuickStartStep(
                     val selected = currentLanguageTag.equals(tag, ignoreCase = true) ||
                         (tag == "zh-CN" && currentLanguageTag.startsWith("zh", ignoreCase = true))
                     val interaction = remember { MutableInteractionSource() }
+                    val haptics = rememberAppHaptics()
                     Surface(
                         modifier = Modifier
                             .weight(1f)
                             .expressivePressScale(interaction, pressedScale = ExpressivePressScale.COMPACT)
                             .clickable(interactionSource = interaction, indication = null) {
+                                haptics.click()
                                 onSelectLanguage(tag)
                             },
                         shape = RoundedCornerShape(14.dp),
@@ -688,7 +690,16 @@ private fun OnboardingHardwareAndGuideStep(
             if (uiState.isScanningHardware) {
                 ExpressiveLoadingIndicator(modifier = Modifier.size(28.dp))
             } else {
-                IconButton(onClick = onRescan) {
+                val rescanInteraction = remember { MutableInteractionSource() }
+                val haptics = rememberAppHaptics()
+                IconButton(
+                    onClick = {
+                        haptics.click()
+                        onRescan()
+                    },
+                    interactionSource = rescanInteraction,
+                    modifier = Modifier.expressivePressScale(rescanInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                ) {
                     Icon(AppIcons.Refresh, contentDescription = null)
                 }
             }

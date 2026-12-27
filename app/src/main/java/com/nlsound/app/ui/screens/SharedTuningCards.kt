@@ -425,8 +425,15 @@ internal fun PcmFormatTuningCard(
                     )
                 }
             }
+            val proofInteraction = remember { MutableInteractionSource() }
+            val haptics = rememberAppHaptics()
             IconButton(
-                onClick = { showPcmProofSheet = true },
+                onClick = {
+                    haptics.click()
+                    showPcmProofSheet = true
+                },
+                interactionSource = proofInteraction,
+                modifier = Modifier.expressivePressScale(proofInteraction, pressedScale = ExpressivePressScale.COMPACT),
             ) {
                 Icon(
                     imageVector = AppIcons.Info,
@@ -661,7 +668,7 @@ internal fun PcmFormatTuningCard(
                 )
             }
 
-            AnimatedVisibility(visible = showPerRouteEditor) {
+            com.nlsound.app.ui.components.expressive.ExpressiveExpandable(visible = showPerRouteEditor) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

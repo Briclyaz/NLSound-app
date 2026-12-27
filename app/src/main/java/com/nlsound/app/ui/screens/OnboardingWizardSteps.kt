@@ -599,19 +599,14 @@ internal fun WizardSummaryStep(
                             fontWeight = FontWeight.SemiBold,
                             color = cs.onSurfaceVariant,
                         )
-                        Icon(
-                            imageVector = AppIcons.ChevronDown,
-                            contentDescription = null,
+                        com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron(
+                            expanded = skippedExpanded,
                             tint = cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .graphicsLayer { rotationZ = chevronRotation },
+                            size = 20.dp,
                         )
                     }
-                    AnimatedVisibility(
+                    com.nlsound.app.ui.components.expressive.ExpressiveExpandable(
                         visible = skippedExpanded,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
                     ) {
                         Column(
                             modifier = Modifier

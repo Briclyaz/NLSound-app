@@ -163,7 +163,7 @@ fun AcdbTunerScreen(
 ) {
     val haptics = rememberAppHaptics()
     val cs = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val workspace = state.workspace
     val tractSnap = state.activeTractSnapshot
@@ -191,25 +191,21 @@ fun AcdbTunerScreen(
                 subtitle = subtitleText,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    val backInteraction = remember { MutableInteractionSource() }
-                    IconButton(
-                        onClick = { haptics.click(); onBack() },
-                        interactionSource = backInteraction,
-                        modifier = Modifier.expressivePressScale(backInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                    ) {
-                        Icon(AppIcons.ArrowBack, contentDescription = stringResource(R.string.action_back))
-                    }
+                    com.nlsound.app.ui.components.ExpressiveTopBarBackButton(onClick = onBack)
                 },
                 actions = {
                     if (hasAnyEdits) {
-                        TextButton(onClick = { haptics.click(); onResetAll() }) {
-                            Text(stringResource(R.string.acdb_tuner_reset_all))
-                        }
+                        com.nlsound.app.ui.components.ExpressiveTopBarTextButton(
+                            onClick = onResetAll,
+                            text = stringResource(R.string.acdb_tuner_reset_all),
+                        )
                     }
                     if (detailedMode && onOpenGraphInspector != null) {
-                        IconButton(onClick = { haptics.click(); onOpenGraphInspector() }) {
-                            Icon(AppIcons.Code, contentDescription = stringResource(R.string.acdb_insp_open_expert))
-                        }
+                        com.nlsound.app.ui.components.ExpressiveTopBarIconButton(
+                            onClick = onOpenGraphInspector,
+                            icon = AppIcons.Code,
+                            contentDescription = stringResource(R.string.acdb_insp_open_expert),
+                        )
                     }
                 },
             )
@@ -328,7 +324,7 @@ fun AcdbTunerScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = 8.dp,
-                            bottom = if (hasPendingChanges) 104.dp else 28.dp,
+                            bottom = 24.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -402,11 +398,12 @@ fun AcdbTunerScreen(
                                 }
                             }
                         } else {
-                        // 2. Channel scope selector (only when the tract has split L/R banks)
+                        // 2. Channel scope selector (only when the tract has split per-channel MBDRC/IIR banks)
                         if (tractSnap != null && tractSnap.hasSplitStereoChannels) {
                             item(key = "channel_selector") {
                                 Box(modifier = cardPad) {
                                     ChannelScopeCard(
+                                        tract = tractSnap.category,
                                         availableScopes = tractSnap.availableChannelScopes,
                                         selectedScope = tractDraft.channelScope,
                                         onSelectChannel = onSelectChannel,
@@ -1012,33 +1009,67 @@ private fun OemSmartPaSection(
 
 @Composable
 private fun ChannelScopeCard(
+    tract: AcdbTractCategory,
     availableScopes: List<AcdbChannelScope>,
     selectedScope: AcdbChannelScope,
     onSelectChannel: (AcdbChannelScope) -> Unit,
 ) {
-    val labels = availableScopes.map { scope ->
+    val displayScopes = if (tract == AcdbTractCategory.SPEAKER) {
+        availableScopes
+    } else {
+        buildList {
+            if (AcdbChannelScope.ALL_CHANNELS in availableScopes) add(AcdbChannelScope.ALL_CHANNELS)
+            if (AcdbChannelScope.CHANNEL_L_PRIMARY in availableScopes) add(AcdbChannelScope.CHANNEL_L_PRIMARY)
+            if (AcdbChannelScope.CHANNEL_R_SECONDARY in availableScopes) add(AcdbChannelScope.CHANNEL_R_SECONDARY)
+            if (AcdbChannelScope.CHANNEL_C_TERTIARY in availableScopes) add(AcdbChannelScope.CHANNEL_C_TERTIARY)
+            if (AcdbChannelScope.CHANNEL_4_QUATERNARY in availableScopes) add(AcdbChannelScope.CHANNEL_4_QUATERNARY)
+            availableScopes.filterTo(this) { it !in this }
+        }
+    }
+    val useShortAll = displayScopes.size >= 4
+    val titleRes = when (tract) {
+        AcdbTractCategory.SPEAKER -> R.string.acdb_tuner_channel_scope_title
+        AcdbTractCategory.CAPTURE_MIC -> R.string.acdb_tuner_channel_scope_mic_title
+        else -> R.string.acdb_tuner_channel_scope_generic_title
+    }
+    val labels = displayScopes.map { scope ->
         when (scope) {
-            AcdbChannelScope.ALL_CHANNELS -> stringResource(R.string.acdb_tuner_ch_all)
-            AcdbChannelScope.CHANNEL_R_SECONDARY -> stringResource(R.string.acdb_tuner_ch_right_bottom)
-            AcdbChannelScope.CHANNEL_L_PRIMARY -> stringResource(R.string.acdb_tuner_ch_left_top)
+            AcdbChannelScope.ALL_CHANNELS -> when {
+                useShortAll -> stringResource(R.string.acdb_tuner_ch_all_short)
+                tract == AcdbTractCategory.CAPTURE_MIC || tract == AcdbTractCategory.HANDSET_VOICE ->
+                    stringResource(R.string.acdb_tuner_ch_all_generic)
+                else -> stringResource(R.string.acdb_tuner_ch_all)
+            }
+            AcdbChannelScope.CHANNEL_L_PRIMARY -> if (tract == AcdbTractCategory.SPEAKER) {
+                stringResource(R.string.acdb_tuner_ch_left_top)
+            } else {
+                stringResource(R.string.acdb_tuner_ch_left)
+            }
+            AcdbChannelScope.CHANNEL_R_SECONDARY -> if (tract == AcdbTractCategory.SPEAKER) {
+                stringResource(R.string.acdb_tuner_ch_right_bottom)
+            } else {
+                stringResource(R.string.acdb_tuner_ch_right)
+            }
+            AcdbChannelScope.CHANNEL_C_TERTIARY -> stringResource(R.string.acdb_tuner_ch_aux)
+            AcdbChannelScope.CHANNEL_4_QUATERNARY -> stringResource(R.string.acdb_tuner_ch_fourth)
             else -> scope.name
         }
     }
-    val selectedIdx = availableScopes.indexOf(selectedScope).coerceAtLeast(0)
+    val selectedIdx = displayScopes.indexOf(selectedScope).coerceAtLeast(0)
     BentoCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(14.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.acdb_tuner_channel_scope_title),
+                text = stringResource(titleRes),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             ExpressiveConnectedToggleGroup(
                 options = labels,
                 selectedIndex = selectedIdx,
-                onSelected = { idx -> availableScopes.getOrNull(idx)?.let(onSelectChannel) },
+                onSelected = { idx -> displayScopes.getOrNull(idx)?.let(onSelectChannel) },
             )
         }
     }
@@ -3508,14 +3539,21 @@ private fun LabeledSliderRow(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.labelMedium.tabularMono(),
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         ExpressiveSlider(

@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,13 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +59,8 @@ import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.ExpressiveActionButtonGroup
 import com.nlsound.app.ui.components.ExpressiveActionItem
+import com.nlsound.app.ui.components.ExpressiveScreenTopBar
+import com.nlsound.app.ui.components.ExpressiveTopBarBackButton
 import com.nlsound.app.ui.components.ExpressiveButtonStyle
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.ExpressiveSwitch
@@ -98,11 +106,12 @@ fun DolbyTuningContent(
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth)
     }
 
-    AdaptiveContentContainer {
-        if (dax.isLoading && dax.workingDocument == null) {
+    if (dax.isLoading && dax.workingDocument == null) {
+        AdaptiveContentContainer {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -114,19 +123,22 @@ fun DolbyTuningContent(
                     color = MaterialTheme.extendedColors.secondaryText,
                 )
             }
-            return@AdaptiveContentContainer
         }
+        return
+    }
 
-        if (!dax.isDolbyDetected) {
-            val hasSystemTweakCause = health.issues.any {
-                it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
-                    it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
-                    it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
-                    it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
-            }
+    if (!dax.isDolbyDetected) {
+        val hasSystemTweakCause = health.issues.any {
+            it.code == DolbyIssueCode.NLSOUND_DISABLE_ALL_EFFECTS ||
+                it.code == DolbyIssueCode.NLSOUND_BYPASS_PROPS_ACTIVE ||
+                it.code == DolbyIssueCode.DIRECT_PCM_BYPASS_WARNING ||
+                it.code == DolbyIssueCode.BLOCKING_SYSTEM_PROPS
+        }
+        AdaptiveContentContainer {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -183,50 +195,71 @@ fun DolbyTuningContent(
                     }
                 }
             }
-            return@AdaptiveContentContainer
         }
+        return
+    }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            PredictiveBackDrillHost(
-                current = subTab,
-                canGoBack = subTab != DolbySubTab.REMOTE,
-                backTarget = DolbySubTab.REMOTE,
-                onBackCommit = { subTab = DolbySubTab.REMOTE },
-                isForward = { from, to -> to.ordinal >= from.ordinal },
-                modifier = Modifier.weight(1f),
-            ) { activeSub ->
-                subTabStates.SaveableStateProvider(activeSub.name) {
-                    when (activeSub) {
-                        DolbySubTab.REMOTE -> DolbyRemoteSubScreen(
+    @OptIn(ExperimentalMaterial3Api::class)
+    Column(modifier = Modifier.fillMaxSize()) {
+        PredictiveBackDrillHost(
+            current = subTab,
+            canGoBack = subTab != DolbySubTab.REMOTE,
+            backTarget = DolbySubTab.REMOTE,
+            onBackCommit = { subTab = DolbySubTab.REMOTE },
+            isForward = { from, to -> to.ordinal >= from.ordinal },
+            modifier = Modifier.weight(1f),
+        ) { activeSub ->
+            subTabStates.SaveableStateProvider(activeSub.name) {
+                when (activeSub) {
+                    DolbySubTab.REMOTE -> AdaptiveContentContainer {
+                        DolbyRemoteSubScreen(
                             dax = dax,
                             health = health,
                             onOpenSystemTuning = onOpenSystemTuning,
                             onOpenDsp = { subTab = DolbySubTab.DSP },
                             onOpenPresets = { subTab = DolbySubTab.PRESETS },
                         )
-                        DolbySubTab.DSP -> Column(modifier = Modifier.fillMaxSize()) {
-                            DolbySubScreenBackBar(
-                                title = stringResource(R.string.dax_subtab_dsp),
-                                subtitle = dax.realActiveTuningName.ifBlank { dax.selectedTuningName },
-                                onBack = {
-                                    haptics.click()
-                                    subTab = DolbySubTab.REMOTE
-                                },
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
+                    }
+                    DolbySubTab.DSP -> {
+                        val dspScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                        Scaffold(
+                            modifier = Modifier.nestedScroll(dspScrollBehavior.nestedScrollConnection),
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            topBar = {
+                                ExpressiveScreenTopBar(
+                                    title = stringResource(R.string.dax_subtab_dsp),
+                                    subtitle = dax.realActiveTuningName.ifBlank { dax.selectedTuningName },
+                                    scrollBehavior = dspScrollBehavior,
+                                    navigationIcon = {
+                                        ExpressiveTopBarBackButton(onClick = { subTab = DolbySubTab.REMOTE })
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
                                 DolbyDspSubScreen(controller = dax)
                             }
                         }
-                        DolbySubTab.PRESETS -> Column(modifier = Modifier.fillMaxSize()) {
-                            DolbySubScreenBackBar(
-                                title = stringResource(R.string.dax_subtab_presets),
-                                subtitle = dax.env?.activeXmlPath?.substringAfterLast('/').orEmpty(),
-                                onBack = {
-                                    haptics.click()
-                                    subTab = DolbySubTab.REMOTE
-                                },
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
+                    }
+                    DolbySubTab.PRESETS -> {
+                        val presetsScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+                        Scaffold(
+                            modifier = Modifier.nestedScroll(presetsScrollBehavior.nestedScrollConnection),
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            topBar = {
+                                ExpressiveScreenTopBar(
+                                    title = stringResource(R.string.dax_subtab_presets),
+                                    subtitle = dax.env?.activeXmlPath?.substringAfterLast('/').orEmpty(),
+                                    scrollBehavior = presetsScrollBehavior,
+                                    navigationIcon = {
+                                        ExpressiveTopBarBackButton(onClick = { subTab = DolbySubTab.REMOTE })
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
                                 DolbyPresetsSubScreen(controller = dax)
                             }
                         }
@@ -393,6 +426,7 @@ private fun DolbyRemoteSubScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

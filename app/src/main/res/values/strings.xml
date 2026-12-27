@@ -985,9 +985,17 @@
     <string name="acdb_tuner_tract_global">Global</string>
     <string name="acdb_tuner_reset_global">Reset global</string>
     <string name="acdb_tuner_channel_scope_title">Target speaker channel</string>
+    <string name="acdb_tuner_channel_scope_mic_title">Target microphone channel</string>
+    <string name="acdb_tuner_channel_scope_generic_title">Target channel</string>
     <string name="acdb_tuner_ch_all">Both channels</string>
+    <string name="acdb_tuner_ch_all_generic">All channels</string>
+    <string name="acdb_tuner_ch_all_short">All</string>
     <string name="acdb_tuner_ch_right_bottom">Bottom (R)</string>
     <string name="acdb_tuner_ch_left_top">Top (L)</string>
+    <string name="acdb_tuner_ch_left">Left (L)</string>
+    <string name="acdb_tuner_ch_right">Right (R)</string>
+    <string name="acdb_tuner_ch_aux">Aux (C)</string>
+    <string name="acdb_tuner_ch_fourth">Ch 4</string>
     <string name="acdb_tuner_dynamics_title">Dynamics &amp; Limiter</string>
     <string name="acdb_tuner_dynamics_subtitle">Input → Output dBFS transfer curve (dashed = factory stock)</string>
     <string name="acdb_tuner_bands_badge">%1$d bands</string>
@@ -1173,7 +1181,7 @@
     <string name="acdb_tuner_vol_curve_hud_steps">%1$d&#160;steps</string>
     <string name="acdb_tuner_stereo_balance_spk">Channel balance (Top L / Bottom R)</string>
     <string name="acdb_tuner_stereo_balance_lr">Stereo balance (L / R)</string>
-    <string name="acdb_tuner_stereo_balance_center">Center (0.0&#160;dB)</string>
+    <string name="acdb_tuner_stereo_balance_center">Center</string>
     <string name="acdb_tuner_ramp_curve_label">Volume ramp law</string>
     <string name="acdb_tuner_ramp_curve_linear">Linear</string>
     <string name="acdb_tuner_ramp_curve_exp_db">Logarithmic (dB)</string>

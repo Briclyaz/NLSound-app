@@ -280,6 +280,8 @@ data class AcdbMbdrcSnapshot(
                 when (scope) {
                     AcdbChannelScope.CHANNEL_L_PRIMARY -> ch.channelMask.matchesChannelType(1)
                     AcdbChannelScope.CHANNEL_R_SECONDARY -> ch.channelMask.matchesChannelType(2)
+                    AcdbChannelScope.CHANNEL_C_TERTIARY -> ch.channelMask.matchesChannelType(3)
+                    AcdbChannelScope.CHANNEL_4_QUATERNARY -> ch.channelMask.matchesChannelType(4)
                     else -> true
                 }
             }
@@ -338,6 +340,8 @@ data class AcdbIirSnapshot(
                 when (scope) {
                     AcdbChannelScope.CHANNEL_L_PRIMARY -> ch.channelMask.matchesChannelType(1)
                     AcdbChannelScope.CHANNEL_R_SECONDARY -> ch.channelMask.matchesChannelType(2)
+                    AcdbChannelScope.CHANNEL_C_TERTIARY -> ch.channelMask.matchesChannelType(3)
+                    AcdbChannelScope.CHANNEL_4_QUATERNARY -> ch.channelMask.matchesChannelType(4)
                     else -> true
                 }
             }
@@ -522,7 +526,9 @@ data class AcdbTractSnapshot(
 
     val hasSplitStereoChannels: Boolean
         get() = AcdbChannelScope.CHANNEL_L_PRIMARY in availableChannelScopes ||
-            AcdbChannelScope.CHANNEL_R_SECONDARY in availableChannelScopes
+            AcdbChannelScope.CHANNEL_R_SECONDARY in availableChannelScopes ||
+            AcdbChannelScope.CHANNEL_C_TERTIARY in availableChannelScopes ||
+            AcdbChannelScope.CHANNEL_4_QUATERNARY in availableChannelScopes
 }
 
 /**
@@ -1020,6 +1026,8 @@ fun channelSelectorForScope(scope: AcdbChannelScope): AcdbChannelSelector = when
     AcdbChannelScope.ALL_CHANNELS -> AcdbChannelSelector.ALL
     AcdbChannelScope.CHANNEL_L_PRIMARY -> AcdbChannelSelector.LEFT_TOP_ONLY
     AcdbChannelScope.CHANNEL_R_SECONDARY -> AcdbChannelSelector.RIGHT_BOTTOM_ONLY
+    AcdbChannelScope.CHANNEL_C_TERTIARY -> AcdbChannelSelector.CENTER_TERTIARY_ONLY
+    AcdbChannelScope.CHANNEL_4_QUATERNARY -> AcdbChannelSelector.CHANNEL_4_ONLY
     else -> AcdbChannelSelector(scope = scope)
 }
 
@@ -1948,6 +1956,8 @@ object AcdbTunerRecipeCodec {
                     AcdbChannelScope.ALL_CHANNELS,
                     AcdbChannelScope.CHANNEL_L_PRIMARY,
                     AcdbChannelScope.CHANNEL_R_SECONDARY,
+                    AcdbChannelScope.CHANNEL_C_TERTIARY,
+                    AcdbChannelScope.CHANNEL_4_QUATERNARY,
                 )
 
             // Hydrate Friendly Global Playback Resampler (StreamPP + DevicePP across PLAYBACK_OUTPUT_TRACTS)
