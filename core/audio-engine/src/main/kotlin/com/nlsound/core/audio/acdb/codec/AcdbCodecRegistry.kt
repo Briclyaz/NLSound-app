@@ -583,13 +583,17 @@ object AcdbCodecRegistry {
             when (paramId) {
                 AcdbKeyCatalog.LEGACY_PID_SP_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_BASS_BOOST_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_POPLESS_EQ_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_IIR_MBDRC_PRE_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_MBDRC_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_IIR_MBDRC_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_PBE_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_IIR_ENABLE,
-                AcdbKeyCatalog.LEGACY_PID_IIR_AUX_ENABLE ->
+                AcdbKeyCatalog.LEGACY_PID_IIR_AUX_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE ->
                     DecodedAcdbParam.ModuleEnable(
                         enabled = ModuleEnableCodec.decode(payload),
                         byteWidth = payload.size,
@@ -647,7 +651,8 @@ object AcdbCodecRegistry {
                 AcdbKeyCatalog.LEGACY_PID_POPLESS_EQ_CONFIG ->
                     DecodedAcdbParam.PoplessEq(PoplessEqCodec.decode(payload))
 
-                AcdbKeyCatalog.LEGACY_PID_AIG_CONFIG ->
+                AcdbKeyCatalog.LEGACY_PID_AIG_CONFIG,
+                AcdbKeyCatalog.LEGACY_PID_VOICE_AIG_CONFIG ->
                     DecodedAcdbParam.AigAutoGain(AcdbAigConfig.decode(payload))
 
                 AcdbKeyCatalog.LEGACY_PID_PBE_CONFIG ->

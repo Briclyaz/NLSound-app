@@ -259,6 +259,11 @@ data class AppUiState(
     val pendingSystemChangeCount: Int
         get() = draftConfig.diffCountFrom(activeConfig)
 
+    val hasPendingAcdbChanges: Boolean
+        get() = draftConfig.acdbMode != activeConfig.acdbMode ||
+            (draftConfig.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE &&
+                draftConfig.acdbRecipe != activeConfig.acdbRecipe)
+
     val isRootBlocked: Boolean
         get() = !isInitializing && !rootStatus.isRootGranted
 }
@@ -2292,15 +2297,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun commitAcdbBundleToDraft(bundle: AcdbTunerDraftBundle) {
         val hw = _uiState.value.hardware
         val hint = "${hw.deviceCodename}/${hw.socPlatform}".trim('/')
+        val activeRecipe = _uiState.value.activeConfig.acdbRecipe
         if (bundle.hasAnyEdits) {
             val recipe = AcdbTunerRecipeCodec.toRecipe(
                 bundle = bundle,
                 targetDeviceHint = hint,
             )
+            val effectiveRecipe = if (activeRecipe != null && activeRecipe.operations == recipe.operations) {
+                activeRecipe
+            } else {
+                recipe
+            }
             updateDraft {
                 it.copy(
                     acdbMode = AcdbModeOption.DECLARATIVE_RECIPE,
-                    acdbRecipe = recipe,
+                    acdbRecipe = effectiveRecipe,
                 )
             }
         } else {
@@ -2313,11 +2324,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 null
             }
+            val effectiveDisabled = if (
+                activeRecipe != null &&
+                disabledOnlyRecipe != null &&
+                activeRecipe.operations == disabledOnlyRecipe.operations
+            ) {
+                activeRecipe
+            } else {
+                disabledOnlyRecipe
+            }
             updateDraft { cur ->
                 if (cur.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE) {
-                    cur.copy(acdbMode = AcdbModeOption.STOCK, acdbRecipe = disabledOnlyRecipe)
+                    cur.copy(acdbMode = AcdbModeOption.STOCK, acdbRecipe = effectiveDisabled)
                 } else {
-                    cur.copy(acdbRecipe = disabledOnlyRecipe)
+                    cur.copy(acdbRecipe = effectiveDisabled)
                 }
             }
         }
@@ -2465,7 +2485,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun commitWholeAcdbRecipe(recipe: AcdbPatchRecipe?) {
-        val cleanRecipe = recipe?.takeIf { it.operations.isNotEmpty() }
+        val activeRecipe = _uiState.value.activeConfig.acdbRecipe
+        val cleanRecipe = recipe?.takeIf { it.operations.isNotEmpty() }?.let { candidate ->
+            if (activeRecipe != null && activeRecipe.operations == candidate.operations) {
+                activeRecipe
+            } else {
+                candidate
+            }
+        }
         val hydratedBundle = AcdbTunerRecipeCodec.fromRecipe(cleanRecipe)
         _acdbTunerState.update { cur ->
             val eqSize = hydratedBundle.tractDraft(cur.selectedTract).eqBands.size

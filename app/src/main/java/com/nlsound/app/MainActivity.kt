@@ -1330,6 +1330,7 @@ private fun NLSoundAppRoot(
                                     onSelectOemCloneProfile = viewModel::selectAcdbOemCloneProfile,
                                     onResetTract = viewModel::resetAcdbTunerTract,
                                     onResetAll = viewModel::resetAcdbTunerAll,
+                                    hasPendingChanges = uiState.hasPendingAcdbChanges,
                                     onReviewAndApply = {
                                         subRoute = null
                                         viewModel.openPlanReviewSheet()
@@ -1372,6 +1373,7 @@ private fun NLSoundAppRoot(
                                     onExportPublicRecipe = viewModel::exportCurrentAcdbRecipeToPublic,
                                     onImportPublicPath = viewModel::importAcdbRecipeFromPublicPath,
                                     onImportRecipeFromUri = viewModel::importAcdbRecipeFromUri,
+                                    hasPendingChanges = uiState.hasPendingAcdbChanges,
                                     onReviewAndApply = {
                                         subRoute = null
                                         inspectorParentRoute = null

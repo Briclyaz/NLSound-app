@@ -40,6 +40,8 @@ data class AcdbExternalDictionary(
 data class LegacyPlatformDictionary(
     val deviceNamesById: Map<Int, String> = emptyMap(),
     val appTypeNamesById: Map<Int, String> = emptyMap(),
+    /** Full `<device name="..." acdb_id="..."/>` map preserving multi-alias devices (e.g. USB -> acdb_id 10). */
+    val allDeviceMappings: Map<String, Int> = emptyMap(),
 ) {
     fun resolveDeviceName(deviceId: Int, fallbackCategory: String = ""): String {
         deviceNamesById[deviceId]?.let { return it }
@@ -56,6 +58,7 @@ data class LegacyPlatformDictionary(
         LegacyPlatformDictionary(
             deviceNamesById = deviceNamesById + other.deviceNamesById,
             appTypeNamesById = appTypeNamesById + other.appTypeNamesById,
+            allDeviceMappings = allDeviceMappings + other.allDeviceMappings,
         )
 }
 
@@ -127,6 +130,16 @@ object AcdbKeyCatalog {
     const val MID_DRC: UInt = 0x07001066u
     const val MID_PBE: UInt = 0x07001067u
     const val MID_AIG: UInt = 0x07001068u
+    const val MID_FFECNS: UInt = 0x0700102Du
+    const val MID_FFNS: UInt = 0x0700102Eu
+    const val MID_FLUENCE_SM_V2: UInt = 0x07001031u
+    const val MID_FLUENCE_EF: UInt = 0x07001033u
+    const val MID_EANS: UInt = 0x07001043u
+    const val MID_AVC_RX: UInt = 0x07001052u
+    const val MID_POP_SUPPRESSOR: UInt = 0x07001072u
+    const val MID_WIDE_VOICE: UInt = 0x07001073u
+    const val MID_FLUENCE_NN: UInt = 0x070010A3u
+    const val MID_FLUENCE_NN_NS: UInt = 0x070010D9u
     const val MID_SPEAKER_PROTECTION: UInt = 0x0700109Du
     const val MID_SPEAKER_PROTECTION_V5: UInt = 0x070010E2u
     const val MID_SPEAKER_PROTECTION_V7: UInt = 0x0701000Fu
@@ -199,8 +212,12 @@ object AcdbKeyCatalog {
     const val LEGACY_MID_MSIIR: UInt = 0x0001031Fu
     const val LEGACY_MID_AIG: UInt = 0x00010716u
     const val LEGACY_MID_RX_CODEC_GAIN: UInt = 0x00010719u
+    const val LEGACY_MID_BASS_BOOST: UInt = 0x000108A1u
+    const val LEGACY_MID_VIRTUALIZER: UInt = 0x000108A5u
+    const val LEGACY_MID_REVERB: UInt = 0x000108AAu
     const val LEGACY_MID_POPLESS_EQ: UInt = 0x000108BAu
     const val LEGACY_MID_MBDRC_V2: UInt = 0x0001090Bu
+    const val LEGACY_MID_SOFT_PAUSE: UInt = 0x00010910u
     const val LEGACY_MID_IIR_MBDRC: UInt = 0x00010943u
     const val LEGACY_MID_VOL_CTRL: UInt = 0x00010BFEu
     const val LEGACY_MID_IIR_MBDRC_PRE: UInt = 0x00010C02u
@@ -210,6 +227,13 @@ object AcdbKeyCatalog {
     const val LEGACY_MID_DEC_GAIN: UInt = 0x00010C37u
     const val LEGACY_MID_IIR_TUNING_FILTER: UInt = 0x00010C3Du
     const val LEGACY_MID_IIR_AUX: UInt = 0x00010C41u
+    const val LEGACY_MID_VOICE_AIG: UInt = 0x00010F00u
+    const val LEGACY_MID_FLUENCE_SM: UInt = 0x00010F31u
+    const val LEGACY_MID_FLUENCE_DM: UInt = 0x00010F32u
+    const val LEGACY_MID_FLUENCE_EF: UInt = 0x00010F33u
+    const val LEGACY_MID_FLUENCE_BROADSIDE: UInt = 0x00010F34u
+    const val LEGACY_MID_FLUENCE_TMIC: UInt = 0x00010F35u
+    const val LEGACY_MID_FLUENCE_QMIC: UInt = 0x00010F36u
     const val LEGACY_MID_SOFT_VOL_MASTER: UInt = 0x000111D2u
     const val LEGACY_MID_SOFT_VOL_STEREO: UInt = 0x000111D3u
 
@@ -225,6 +249,9 @@ object AcdbKeyCatalog {
     const val LEGACY_PID_MSIIR_CONFIG: UInt = 0x0001031Eu
     const val LEGACY_PID_AIG_ENABLE: UInt = 0x00010717u
     const val LEGACY_PID_AIG_CONFIG: UInt = 0x00010718u
+    const val LEGACY_PID_BASS_BOOST_ENABLE: UInt = 0x000108A3u
+    const val LEGACY_PID_VIRTUALIZER_ENABLE: UInt = 0x000108A9u
+    const val LEGACY_PID_REVERB_ENABLE: UInt = 0x000108AFu
     const val LEGACY_PID_MBDRC_V2_CONFIG: UInt = 0x0001090Cu
     const val LEGACY_PID_MBDRC_V2_XOVER: UInt = 0x0001090Du
     const val LEGACY_PID_RX_CODEC_GAIN: UInt = 0x00010911u
@@ -249,6 +276,8 @@ object AcdbKeyCatalog {
     const val LEGACY_PID_IIR_AUX_PREGAIN: UInt = 0x00010C43u
     const val LEGACY_PID_IIR_AUX_CONFIG: UInt = 0x00010C44u
     const val LEGACY_PID_PBE_CONFIG: UInt = 0x00010C49u
+    const val LEGACY_PID_VOICE_MOD_ENABLE: UInt = 0x00010E00u
+    const val LEGACY_PID_VOICE_AIG_CONFIG: UInt = 0x00010E17u
     const val LEGACY_PID_STEREO_GAIN: UInt = 0x000111D4u
     const val LEGACY_PID_MASTER_GAIN: UInt = 0x000111D5u
 
@@ -352,8 +381,12 @@ object AcdbKeyCatalog {
         LEGACY_MID_MSIIR to "AUDPROC_MS_IIR_TUNING_FILTER",
         LEGACY_MID_AIG to "AUDPROC_AIG_AUTO_GAIN",
         LEGACY_MID_RX_CODEC_GAIN to "AUDPROC_RX_CODEC_GAIN",
+        LEGACY_MID_BASS_BOOST to "AUDPROC_BASS_BOOST",
+        LEGACY_MID_VIRTUALIZER to "AUDPROC_VIRTUALIZER",
+        LEGACY_MID_REVERB to "AUDPROC_REVERB",
         LEGACY_MID_POPLESS_EQ to "AUDPROC_POPLESS_EQUALIZER",
         LEGACY_MID_MBDRC_V2 to "AUDPROC_MBDRC_V2",
+        LEGACY_MID_SOFT_PAUSE to "AUDPROC_SOFT_PAUSE",
         LEGACY_MID_IIR_MBDRC to "AUDPROC_IIR_MBDRC",
         LEGACY_MID_VOL_CTRL to "AUDPROC_VOL_CTRL",
         LEGACY_MID_IIR_MBDRC_PRE to "AUDPROC_IIR_PRE_MBDRC",
@@ -363,6 +396,13 @@ object AcdbKeyCatalog {
         LEGACY_MID_DEC_GAIN to "AUDPROC_DEC_GAIN",
         LEGACY_MID_IIR_TUNING_FILTER to "AUDPROC_IIR_TUNING_FILTER",
         LEGACY_MID_IIR_AUX to "AUDPROC_IIR_AUX_FILTER",
+        LEGACY_MID_VOICE_AIG to "VOICE_AIG_AUTO_GAIN",
+        LEGACY_MID_FLUENCE_SM to "VOICE_FLUENCE_SM_ECNS",
+        LEGACY_MID_FLUENCE_DM to "VOICE_FLUENCE_DM_ECNS",
+        LEGACY_MID_FLUENCE_EF to "VOICE_FLUENCE_EF_ECNS",
+        LEGACY_MID_FLUENCE_BROADSIDE to "VOICE_FLUENCE_BROADSIDE_ECNS",
+        LEGACY_MID_FLUENCE_TMIC to "VOICE_FLUENCE_TMIC_ECNS",
+        LEGACY_MID_FLUENCE_QMIC to "VOICE_FLUENCE_QMIC_ECNS",
         LEGACY_MID_SOFT_VOL_MASTER to "AUDPROC_SOFT_VOL_MASTER",
         LEGACY_MID_SOFT_VOL_STEREO to "AUDPROC_SOFT_VOL_STEREO",
         0x0001090Du to "AFE_HW_MAD",
@@ -385,6 +425,9 @@ object AcdbKeyCatalog {
         LEGACY_PID_MSIIR_CONFIG to "AUDPROC_PARAM_MSIIR_CONFIG",
         LEGACY_PID_AIG_ENABLE to "AUDPROC_PARAM_AIG_ENABLE",
         LEGACY_PID_AIG_CONFIG to "AUDPROC_PARAM_AIG_CONFIG",
+        LEGACY_PID_BASS_BOOST_ENABLE to "AUDPROC_PARAM_BASS_BOOST_ENABLE",
+        LEGACY_PID_VIRTUALIZER_ENABLE to "AUDPROC_PARAM_VIRTUALIZER_ENABLE",
+        LEGACY_PID_REVERB_ENABLE to "AUDPROC_PARAM_REVERB_ENABLE",
         LEGACY_PID_MBDRC_V2_CONFIG to "AUDPROC_PARAM_MBDRC_V2_CONFIG",
         LEGACY_PID_MBDRC_V2_XOVER to "AUDPROC_PARAM_MBDRC_V2_XOVER",
         LEGACY_PID_RX_CODEC_GAIN to "AUDPROC_PARAM_RX_CODEC_GAIN",
@@ -409,6 +452,8 @@ object AcdbKeyCatalog {
         LEGACY_PID_IIR_AUX_PREGAIN to "AUDPROC_PARAM_IIR_AUX_PREGAIN",
         LEGACY_PID_IIR_AUX_CONFIG to "AUDPROC_PARAM_IIR_AUX_CONFIG",
         LEGACY_PID_PBE_CONFIG to "AUDPROC_PARAM_PBE_CONFIG",
+        LEGACY_PID_VOICE_MOD_ENABLE to "VOICE_PARAM_MOD_ENABLE",
+        LEGACY_PID_VOICE_AIG_CONFIG to "VOICE_PARAM_AIG_CONFIG",
         LEGACY_PID_STEREO_GAIN to "AUDPROC_PARAM_STEREO_GAIN",
         LEGACY_PID_MASTER_GAIN to "AUDPROC_PARAM_MASTER_GAIN",
     )
@@ -543,12 +588,17 @@ object AcdbKeyCatalog {
             }
         }
 
-        // For non-playback categories (e.g. HANDSET_VOICE, CAPTURE_MIC), populate exclusiveByCat minus sharedStream
+        // For non-playback categories (e.g. HANDSET_VOICE, CAPTURE_MIC), populate exclusiveByCat
+        // minus sharedStream and playback-exclusive DevicePP subgraphs so mic/voice tweaks never
+        // mutate media playback output graphs.
+        val playbackExclusiveSgs = PLAYBACK_OUTPUT_TRACTS.flatMapTo(HashSet()) { cat ->
+            exclusiveByCat[cat].orEmpty()
+        }
         for ((cat, sgs) in allByCat) {
             if (cat !in PLAYBACK_OUTPUT_TRACTS) {
                 val filtered = LinkedHashSet<UInt>()
                 for (sg in sgs) {
-                    if (sg !in sharedStream) filtered += sg
+                    if (sg !in sharedStream && sg !in playbackExclusiveSgs) filtered += sg
                 }
                 exclusiveByCat[cat] = filtered
             }
@@ -616,10 +666,10 @@ object AcdbKeyCatalog {
         }
         return when {
             lower.contains("speaker") -> AcdbTractCategory.SPEAKER
-            lower.contains("headphone") || lower.contains("headset") -> AcdbTractCategory.HEADPHONES
-            lower.contains("bt_rx") || lower.contains("bluetooth") || lower.contains("a2dp") -> AcdbTractCategory.BLUETOOTH
             lower.contains("usb") -> AcdbTractCategory.USB
+            lower.contains("bt_rx") || lower.contains("bluetooth") || lower.contains("a2dp") -> AcdbTractCategory.BLUETOOTH
             lower.contains("hdmi") -> AcdbTractCategory.HDMI
+            lower.contains("headphone") || lower.contains("headset") -> AcdbTractCategory.HEADPHONES
             else -> AcdbTractCategory.OTHER
         }
     }
@@ -633,10 +683,10 @@ object AcdbKeyCatalog {
             low.contains("_in_") || low.contains("_mic") || low.contains("capture") -> AcdbTractCategory.CAPTURE_MIC
             low.contains("voice_") || low.contains("handset") -> AcdbTractCategory.HANDSET_VOICE
             low.contains("speaker_and_") -> AcdbTractCategory.SPEAKER
-            low.contains("headphone") || low.contains("headset") -> AcdbTractCategory.HEADPHONES
-            low.contains("bt_") || low.contains("bluetooth") || low.contains("a2dp") -> AcdbTractCategory.BLUETOOTH
             low.contains("usb") -> AcdbTractCategory.USB
+            low.contains("bt_") || low.contains("bluetooth") || low.contains("a2dp") -> AcdbTractCategory.BLUETOOTH
             low.contains("hdmi") -> AcdbTractCategory.HDMI
+            low.contains("headphone") || low.contains("headset") -> AcdbTractCategory.HEADPHONES
             low.contains("speaker") -> AcdbTractCategory.SPEAKER
             low.contains("global") -> AcdbTractCategory.GLOBAL_SYSTEM
             else -> AcdbTractCategory.OTHER
@@ -740,7 +790,9 @@ object AcdbKeyCatalog {
     fun parseLegacyPlatformInfoXml(xml: String): LegacyPlatformDictionary {
         if (xml.isBlank()) return LegacyPlatformDictionary()
         val devMap = LinkedHashMap<Int, String>()
+        val namesById = LinkedHashMap<Int, LinkedHashSet<String>>()
         val appMap = LinkedHashMap<Int, String>()
+        val allMappings = LinkedHashMap<String, Int>()
 
         for (block in ACDB_IDS_BLOCK_REGEX.findAll(xml)) {
             val inner = block.groupValues[1]
@@ -748,16 +800,24 @@ object AcdbKeyCatalog {
                 val name = m.groupValues[1].trim()
                 val id = m.groupValues[2].toIntOrNull() ?: continue
                 if (id >= 0 && name.isNotEmpty()) {
-                    devMap.putIfAbsent(id, name)
+                    namesById.getOrPut(id) { LinkedHashSet() }.add(name)
+                    allMappings.putIfAbsent(name, id)
                 }
             }
             for (m in PARAM_ACDB_ID_REGEX.findAll(inner)) {
                 val name = m.groupValues[1].trim()
                 val id = m.groupValues[2].toIntOrNull() ?: continue
                 if (id >= 0 && name.isNotEmpty()) {
-                    devMap.putIfAbsent(id, name)
+                    namesById.getOrPut(id) { LinkedHashSet() }.add(name)
+                    allMappings.putIfAbsent(name, id)
                 }
             }
+        }
+        for ((id, names) in namesById) {
+            val canonical = DEFAULT_LEGACY_DEVICE_NAMES[id]
+            val cats = names.mapTo(HashSet()) { classifyLegacyDevice(it, "") }
+            val canonicalMatchesXml = canonical != null && classifyLegacyDevice(canonical, "") in cats
+            devMap[id] = if (canonicalMatchesXml && cats.size > 1) canonical else names.first()
         }
 
         for (m in APP_TYPE_ENTRY_REGEX.findAll(xml)) {
@@ -777,7 +837,7 @@ object AcdbKeyCatalog {
             appMap.putIfAbsent(id, "$label ($id)")
         }
 
-        return LegacyPlatformDictionary(devMap, appMap)
+        return LegacyPlatformDictionary(devMap, appMap, allMappings)
     }
 
     internal fun parseFlexibleUInt(raw: String): UInt? {

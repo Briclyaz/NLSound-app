@@ -134,8 +134,10 @@ object AcdbTunerInspector {
             }
         }
 
-        val sharedStreamPp = if (arDbs.isNotEmpty()) inspectSharedStreamPp(arDbs) else null
+        val sharedStreamPp = (if (arDbs.isNotEmpty()) inspectSharedStreamPp(arDbs) else null)
+            ?: (if (legDbs.isNotEmpty()) inspectLegacySharedStreamPp(legDbs) else null)
         val globalResampler = if (arDbs.isNotEmpty()) inspectGlobalPlaybackResamplers(arDbs) else null
+        val tractAliases = detectLegacyTractAliases(tracts, legDbs, legacyDictionary)
 
         return AcdbTunerWorkspaceSnapshot(
             generation = detectedGen,
@@ -145,8 +147,51 @@ object AcdbTunerInspector {
             tracts = tracts,
             sharedStreamPp = sharedStreamPp,
             globalResampler = globalResampler,
+            tractAliases = tractAliases,
             warnings = warnings,
         )
+    }
+
+    private fun detectLegacyTractAliases(
+        tracts: Map<AcdbTractCategory, AcdbTractSnapshot>,
+        legDbs: List<Pair<String, LegacyQcmsnddbDatabase>>,
+        legacyDictionary: LegacyPlatformDictionary,
+    ): Map<AcdbTractCategory, Set<AcdbTractCategory>> {
+        if (legDbs.isEmpty() || legacyDictionary.allDeviceMappings.isEmpty()) return emptyMap()
+        val deviceIdsByCategory = HashMap<AcdbTractCategory, HashSet<Int>>()
+        for ((_, db) in legDbs) {
+            for (rec in db.parameters) {
+                if (rec.deviceId >= 0) {
+                    deviceIdsByCategory.getOrPut(rec.tractCategory) { HashSet() }.add(rec.deviceId)
+                }
+            }
+        }
+        val mappedIdsByPlaybackCat = HashMap<AcdbTractCategory, LinkedHashSet<Int>>()
+        for ((devName, devId) in legacyDictionary.allDeviceMappings) {
+            val low = devName.lowercase()
+            if (low.contains("_in_") || low.contains("_mic") || low.contains("capture") || low.contains("voice_")) {
+                continue
+            }
+            val aliasCat = AcdbKeyCatalog.classifyLegacyDevice(devName, "")
+            if (aliasCat in FRIENDLY_PLAYBACK_TRACTS) {
+                mappedIdsByPlaybackCat.getOrPut(aliasCat) { LinkedHashSet() }.add(devId)
+            }
+        }
+        val aliases = LinkedHashMap<AcdbTractCategory, LinkedHashSet<AcdbTractCategory>>()
+        for ((aliasCat, mappedIds) in mappedIdsByPlaybackCat) {
+            val ownIds = deviceIdsByCategory[aliasCat].orEmpty()
+            // Only treat aliasCat as redirected when none of its XML-mapped IDs exist under its own category.
+            if (mappedIds.any { it in ownIds }) continue
+            for (devId in mappedIds) {
+                val ownerCat = FRIENDLY_PLAYBACK_TRACTS.firstOrNull { owner ->
+                    owner != aliasCat &&
+                        tracts[owner]?.hasAnyDsp == true &&
+                        deviceIdsByCategory[owner]?.contains(devId) == true
+                } ?: continue
+                aliases.getOrPut(ownerCat) { LinkedHashSet() }.add(aliasCat)
+            }
+        }
+        return aliases
     }
 
     // ========================================================================
@@ -208,6 +253,12 @@ object AcdbTunerInspector {
         var audioSphereEnabled: Boolean? = null
         var audioSphereStrength: Int? = null
         var audioSphereRecordCount = 0
+        var aigEnabled: Boolean? = null
+        var aigRecordCount = 0
+        val specialModuleEnabled = LinkedHashMap<UInt, Boolean>()
+        val specialModuleCounts = LinkedHashMap<UInt, Int>()
+        val collectMicVoiceModules = category == AcdbTractCategory.CAPTURE_MIC ||
+            category == AcdbTractCategory.HANDSET_VOICE
 
         class AudioReachSpAcc(
             val fileName: String,
@@ -253,8 +304,11 @@ object AcdbTunerInspector {
                 }
             }
 
+            val includeVoiceVcpm = category == AcdbTractCategory.HANDSET_VOICE ||
+                category == AcdbTractCategory.CAPTURE_MIC
             val cdluParams = db.parameters.filter { rec ->
-                rec.domain == AudioReachCalDomain.SUBGRAPH_NON_PERSIST &&
+                (rec.domain == AudioReachCalDomain.SUBGRAPH_NON_PERSIST ||
+                    (includeVoiceVcpm && rec.domain == AudioReachCalDomain.VOICE_VCPM)) &&
                     rec.subgraphId in exclusiveSubgraphs
             }
             val mtluParams = db.parameters.filter { rec ->
@@ -317,6 +371,20 @@ object AcdbTunerInspector {
                                     audioSphereRecordCount++
                                     if (audioSphereEnabled == null || dec.enabled) {
                                         audioSphereEnabled = dec.enabled
+                                    }
+                                }
+                                AcdbKeyCatalog.MID_AIG -> {
+                                    aigRecordCount++
+                                    if (aigEnabled == null || dec.enabled) {
+                                        aigEnabled = dec.enabled
+                                    }
+                                }
+                                in FRIENDLY_SPECIAL_MODULE_BY_MID -> {
+                                    if (collectMicVoiceModules) {
+                                        specialModuleCounts[rec.moduleId] = (specialModuleCounts[rec.moduleId] ?: 0) + 1
+                                        if (rec.moduleId !in specialModuleEnabled || dec.enabled) {
+                                            specialModuleEnabled[rec.moduleId] = dec.enabled
+                                        }
                                     }
                                 }
                                 in AcdbKeyCatalog.AUDIO_REACH_SP_MIDS -> {
@@ -881,6 +949,34 @@ object AcdbTunerInspector {
         } else {
             null
         }
+        val finalAig = if (aigRecordCount > 0 || aigEnabled != null) {
+            AcdbAigSnapshot(
+                enabled = aigEnabled ?: false,
+                matchedRecordCount = aigRecordCount,
+            )
+        } else {
+            null
+        }
+        val finalNoiseReduction = AcdbSpecialModuleKind.entries
+            .filter { it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION && it.moduleId in specialModuleEnabled }
+            .map { kind ->
+                AcdbToggleModuleSnapshot(
+                    moduleId = kind.moduleId,
+                    kind = kind,
+                    enabled = specialModuleEnabled[kind.moduleId] == true,
+                    matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
+                )
+            }
+        val finalVoiceEnhancements = AcdbSpecialModuleKind.entries
+            .filter { it.group == AcdbSpecialModuleGroup.VOICE_ENHANCEMENT && it.moduleId in specialModuleEnabled }
+            .map { kind ->
+                AcdbToggleModuleSnapshot(
+                    moduleId = kind.moduleId,
+                    kind = kind,
+                    enabled = specialModuleEnabled[kind.moduleId] == true,
+                    matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
+                )
+            }
 
         val pipelineBlocks = buildAudioReachPipelineBlocks(
             presentMids = presentMidOrder,
@@ -905,7 +1001,10 @@ object AcdbTunerInspector {
             finalMfc == null &&
             finalAudioReachSp == null &&
             finalAudioSphere == null &&
+            finalAig == null &&
             msppEnabled == null &&
+            finalNoiseReduction.isEmpty() &&
+            finalVoiceEnhancements.isEmpty() &&
             vendorSummaries.isEmpty()
         ) {
             return null
@@ -922,7 +1021,10 @@ object AcdbTunerInspector {
             mfc = finalMfc,
             speakerProtection = finalAudioReachSp,
             audioSphere = finalAudioSphere,
+            aig = finalAig,
             msppEnabled = msppEnabled,
+            noiseReductionModules = finalNoiseReduction,
+            voiceEnhancementModules = finalVoiceEnhancements,
             devicePipelineBlocks = pipelineBlocks,
             vendorModules = vendorSummaries,
             oemCloneProfiles = oemCloneOptions,
@@ -1054,7 +1156,7 @@ object AcdbTunerInspector {
 
         for (entry in dbs) {
             val db = entry.db
-            val playbackRxSgs = FRIENDLY_ACDB_TRACTS.flatMapTo(LinkedHashSet()) { cat ->
+            val playbackRxSgs = FRIENDLY_PLAYBACK_TRACTS.flatMapTo(LinkedHashSet()) { cat ->
                 entry.partition.cleanRxSubgraphsByCategory[cat]
                     ?: entry.partition.allSubgraphsByCategory[cat]
                     ?: emptySet()
@@ -1742,6 +1844,212 @@ object AcdbTunerInspector {
     // Tier 2: Legacy QCMSNDDB Inspection
     // ========================================================================
 
+    private fun inspectLegacySharedStreamPp(
+        dbs: List<Pair<String, LegacyQcmsnddbDatabase>>,
+    ): AcdbSharedStreamPpSnapshot? {
+        var totalRecords = 0
+        var bestIirScore = Int.MIN_VALUE
+        var bestIir: AcdbIirSnapshot? = null
+        var iirCount = 0
+        var poplessEnabled: Boolean? = null
+
+        var pbeCount = 0
+        var pbeEnabled: Boolean? = null
+        var pbeConfig: AcdbPbeConfig? = null
+        var bbEnabled: Boolean? = null
+        var virtEnabled: Boolean? = null
+
+        var reverbEnabled: Boolean? = null
+        var reverbCount = 0
+
+        var volRampCount = 0
+        var stockRampPeriodMs: Int? = null
+        var stockRampCurve: Int? = null
+
+        var softPauseCount = 0
+        var softPauseRampMs: Int? = null
+        var softPauseRampCurve: Int? = null
+
+        val sourceFiles = LinkedHashSet<String>()
+
+        for ((fileName, db) in dbs) {
+            val globalRecs = db.parameters.filter { it.tractCategory == AcdbTractCategory.GLOBAL_SYSTEM }
+            if (globalRecs.isEmpty()) continue
+            sourceFiles += fileName
+
+            for (rec in globalRecs) {
+                val dec = AcdbCodecRegistry.decodeLegacy(rec, db.readPayload(rec))
+                if (dec is DecodedAcdbParam.ModuleEnable) {
+                    when (rec.paramId) {
+                        AcdbKeyCatalog.LEGACY_PID_POPLESS_EQ_ENABLE -> {
+                            totalRecords++
+                            if (poplessEnabled == null || dec.enabled) poplessEnabled = dec.enabled
+                        }
+                        AcdbKeyCatalog.LEGACY_PID_PBE_ENABLE -> {
+                            totalRecords++
+                            pbeCount++
+                            if (pbeEnabled == null || dec.enabled) pbeEnabled = dec.enabled
+                        }
+                        AcdbKeyCatalog.LEGACY_PID_BASS_BOOST_ENABLE -> {
+                            totalRecords++
+                            pbeCount++
+                            if (bbEnabled == null || dec.enabled) bbEnabled = dec.enabled
+                        }
+                        AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE -> {
+                            totalRecords++
+                            pbeCount++
+                            if (virtEnabled == null || dec.enabled) virtEnabled = dec.enabled
+                        }
+                        AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE -> {
+                            totalRecords++
+                            reverbCount++
+                            if (reverbEnabled == null || dec.enabled) reverbEnabled = dec.enabled
+                        }
+                    }
+                }
+            }
+
+            for (rec in globalRecs) {
+                val sr = rec.sampleRateHz?.takeIf { it in 8_000..384_000 } ?: 48_000
+                val srScore = sampleRatePreferenceScore(sr)
+                val dec = AcdbCodecRegistry.decodeLegacy(rec, db.readPayload(rec))
+                when (dec) {
+                    is DecodedAcdbParam.PoplessEq -> {
+                        totalRecords++
+                        iirCount++
+                        val score = srScore * 80 + dec.config.bands.size * 5
+                        if (score > bestIirScore) {
+                            bestIirScore = score
+                            bestIir = buildPoplessSnapshot(
+                                cfg = dec.config,
+                                moduleEnabled = poplessEnabled ?: false,
+                                fileName = fileName,
+                                sampleRateHz = sr,
+                                matchedCount = iirCount,
+                            )
+                        }
+                    }
+                    is DecodedAcdbParam.PbeBass -> {
+                        totalRecords++
+                        pbeCount++
+                        if (pbeConfig == null || sr == 48_000) pbeConfig = dec.config
+                    }
+                    is DecodedAcdbParam.VolCtrlRamp -> {
+                        totalRecords++
+                        if (rec.moduleId == AcdbKeyCatalog.LEGACY_MID_SOFT_PAUSE) {
+                            softPauseCount++
+                            if (softPauseRampMs == null || sr == 48_000) {
+                                softPauseRampMs = dec.config.periodMs.toInt()
+                                softPauseRampCurve = dec.config.rampingCurve.toInt()
+                            }
+                        } else if (rec.moduleId == AcdbKeyCatalog.LEGACY_MID_VOL_CTRL) {
+                            volRampCount++
+                            if (stockRampPeriodMs == null || sr == 48_000) {
+                                stockRampPeriodMs = dec.config.periodMs.toInt()
+                                stockRampCurve = dec.config.rampingCurve.toInt()
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        val finalIir = bestIir?.copy(matchedRecordCount = iirCount)
+        val finalPbe = if (pbeCount > 0 || pbeConfig != null || bbEnabled != null || virtEnabled != null) {
+            AcdbPbeSnapshot(
+                pbeEnabled = pbeEnabled,
+                pbeConfig = pbeConfig,
+                bassBoostEnabled = bbEnabled,
+                bassBoostStrength = null,
+                virtualizerEnabled = virtEnabled,
+                virtualizerStrength = null,
+                matchedRecordCount = pbeCount,
+            )
+        } else {
+            null
+        }
+        val finalReverb = if (reverbCount > 0 || reverbEnabled != null) {
+            AcdbReverbSnapshot(
+                enabled = reverbEnabled ?: false,
+                preset = null,
+                wetMix = null,
+                matchedRecordCount = reverbCount,
+            )
+        } else {
+            null
+        }
+        val finalSharedGain = if (volRampCount > 0 && stockRampPeriodMs != null) {
+            AcdbGainSnapshot(
+                moduleEnabled = true,
+                baselineGainDb = 0.0,
+                supportsGainOffset = false,
+                supportsPerChannelStereo = false,
+                supportsStereoBalance = false,
+                volumeStepCount = 0,
+                volumeMinDb = null,
+                volumeMaxDb = null,
+                stockRampPeriodMs = stockRampPeriodMs,
+                stockRampCurve = stockRampCurve,
+                matchedRecordCount = volRampCount,
+            )
+        } else {
+            null
+        }
+        val finalSoftPause = if (softPauseCount > 0 && softPauseRampMs != null) {
+            AcdbSoftPauseSnapshot(
+                rampUpMs = softPauseRampMs,
+                rampDownMs = softPauseRampMs,
+                rampUpCurve = softPauseRampCurve ?: 0,
+                rampDownCurve = softPauseRampCurve ?: 0,
+                matchedRecordCount = softPauseCount,
+            )
+        } else {
+            null
+        }
+
+        if (finalIir == null && finalPbe == null && finalReverb == null && finalSharedGain == null && finalSoftPause == null) {
+            return null
+        }
+
+        val blocks = buildList {
+            if (finalSharedGain != null) {
+                add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_VOL_CTRL, "VolCtrl", stockEnabled = null))
+            }
+            if (finalSoftPause != null) {
+                add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_SOFT_PAUSE, "Soft Pause", stockEnabled = null))
+            }
+            if (finalIir != null) {
+                add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_POPLESS_EQ, "Popless EQ", stockEnabled = finalIir.isStockEffectivelyEnabled))
+            }
+            if (finalPbe != null) {
+                if (finalPbe.pbeConfig != null || finalPbe.pbeEnabled != null) {
+                    add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_PBE, "PBE", stockEnabled = finalPbe.pbeEnabled))
+                }
+                if (finalPbe.bassBoostEnabled != null) {
+                    add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_BASS_BOOST, "Bass Boost", stockEnabled = finalPbe.bassBoostEnabled))
+                }
+                if (finalPbe.virtualizerEnabled != null) {
+                    add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_VIRTUALIZER, "Virtualizer", stockEnabled = finalPbe.virtualizerEnabled))
+                }
+            }
+            if (finalReverb != null) {
+                add(AcdbPipelineBlockSummary(AcdbKeyCatalog.LEGACY_MID_REVERB, "Reverb", stockEnabled = finalReverb.enabled))
+            }
+        }
+
+        return AcdbSharedStreamPpSnapshot(
+            subgraphHexIds = sourceFiles.toList(),
+            blocks = blocks,
+            iir = finalIir,
+            pbe = finalPbe,
+            reverb = finalReverb,
+            sharedGain = finalSharedGain,
+            softPause = finalSoftPause,
+            totalMatchedRecords = totalRecords,
+        )
+    }
+
     private fun inspectLegacyTract(
         category: AcdbTractCategory,
         dbs: List<Pair<String, LegacyQcmsnddbDatabase>>,
@@ -1798,6 +2106,13 @@ object AcdbTunerInspector {
         var pbeEnabled: Boolean? = null
         var pbeConfig: AcdbPbeConfig? = null
 
+        var aigRecordCount = 0
+        var aigEnabled: Boolean? = null
+        val specialModuleEnabled = LinkedHashMap<UInt, Boolean>()
+        val specialModuleCounts = LinkedHashMap<UInt, Int>()
+        val collectMicVoiceModules = category == AcdbTractCategory.CAPTURE_MIC ||
+            category == AcdbTractCategory.HANDSET_VOICE
+
         for ((fileName, db) in dbs) {
             val tractRecs = db.parameters.filter { it.tractCategory == category }
             if (tractRecs.isEmpty()) continue
@@ -1832,6 +2147,26 @@ object AcdbTunerInspector {
                     rec.paramId == AcdbKeyCatalog.LEGACY_PID_MSIIR_PREGAIN && decoded is DecodedAcdbParam.LegacyMsiirPregain -> {
                         msiirPregainByExactKey[sidecarKey] = decoded.config
                         msiirPregainByDev[rec.deviceId] = decoded.config
+                    }
+
+                    rec.paramId == AcdbKeyCatalog.LEGACY_PID_AIG_ENABLE && decoded is DecodedAcdbParam.ModuleEnable -> {
+                        aigRecordCount++
+                        totalMatched++
+                        if (aigEnabled == null || decoded.enabled) aigEnabled = decoded.enabled
+                    }
+
+                    rec.paramId == AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE && decoded is DecodedAcdbParam.ModuleEnable -> {
+                        if (rec.moduleId == AcdbKeyCatalog.LEGACY_MID_VOICE_AIG && collectMicVoiceModules) {
+                            aigRecordCount++
+                            totalMatched++
+                            if (aigEnabled == null || decoded.enabled) aigEnabled = decoded.enabled
+                        } else if (rec.moduleId in FRIENDLY_SPECIAL_MODULE_BY_MID && collectMicVoiceModules) {
+                            totalMatched++
+                            specialModuleCounts[rec.moduleId] = (specialModuleCounts[rec.moduleId] ?: 0) + 1
+                            if (rec.moduleId !in specialModuleEnabled || decoded.enabled) {
+                                specialModuleEnabled[rec.moduleId] = decoded.enabled
+                            }
+                        }
                     }
 
                     rec.moduleId == AcdbKeyCatalog.LEGACY_MID_FB_SPKR_PROT_RX -> {
@@ -2199,7 +2534,45 @@ object AcdbTunerInspector {
             )
         }
 
-        if (finalMbdrc == null && finalIir == null && finalGain == null && finalPbe == null && finalSpV2 == null) {
+        val finalAig = if (aigRecordCount > 0 || aigEnabled != null) {
+            AcdbAigSnapshot(
+                enabled = aigEnabled ?: false,
+                matchedRecordCount = aigRecordCount,
+            )
+        } else {
+            null
+        }
+        val finalNoiseReduction = AcdbSpecialModuleKind.entries
+            .filter { it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION && it.moduleId in specialModuleEnabled }
+            .map { kind ->
+                AcdbToggleModuleSnapshot(
+                    moduleId = kind.moduleId,
+                    kind = kind,
+                    enabled = specialModuleEnabled[kind.moduleId] == true,
+                    matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
+                )
+            }
+        val finalVoiceEnhancements = AcdbSpecialModuleKind.entries
+            .filter { it.group == AcdbSpecialModuleGroup.VOICE_ENHANCEMENT && it.moduleId in specialModuleEnabled }
+            .map { kind ->
+                AcdbToggleModuleSnapshot(
+                    moduleId = kind.moduleId,
+                    kind = kind,
+                    enabled = specialModuleEnabled[kind.moduleId] == true,
+                    matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
+                )
+            }
+
+        if (
+            finalMbdrc == null &&
+            finalIir == null &&
+            finalGain == null &&
+            finalPbe == null &&
+            finalSpV2 == null &&
+            finalAig == null &&
+            finalNoiseReduction.isEmpty() &&
+            finalVoiceEnhancements.isEmpty()
+        ) {
             return null
         }
 
@@ -2271,6 +2644,9 @@ object AcdbTunerInspector {
             pbe = finalPbe,
             mfc = null,
             speakerProtection = finalSpV2,
+            aig = finalAig,
+            noiseReductionModules = finalNoiseReduction,
+            voiceEnhancementModules = finalVoiceEnhancements,
             devicePipelineBlocks = blocks,
             totalMatchedRecords = totalMatched,
         )
@@ -2297,7 +2673,10 @@ object AcdbTunerInspector {
             mfc = ar.mfc ?: leg.mfc,
             speakerProtection = ar.speakerProtection ?: leg.speakerProtection,
             audioSphere = ar.audioSphere ?: leg.audioSphere,
+            aig = ar.aig ?: leg.aig,
             msppEnabled = ar.msppEnabled ?: leg.msppEnabled,
+            noiseReductionModules = ar.noiseReductionModules.ifEmpty { leg.noiseReductionModules },
+            voiceEnhancementModules = ar.voiceEnhancementModules.ifEmpty { leg.voiceEnhancementModules },
             devicePipelineBlocks = ar.devicePipelineBlocks.ifEmpty { leg.devicePipelineBlocks },
             vendorModules = ar.vendorModules.ifEmpty { leg.vendorModules },
             oemCloneProfiles = ar.oemCloneProfiles.ifEmpty { leg.oemCloneProfiles },
