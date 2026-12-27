@@ -9,6 +9,7 @@ import com.nlsound.app.core.telemetry.AptabaseEnvironment
 import com.nlsound.app.core.telemetry.AptabaseTelemetryClient
 import com.nlsound.app.core.telemetry.HttpUrlConnectionAptabaseTransport
 import com.nlsound.core.audio.PatchPlanner
+import com.nlsound.core.root.AcdbRecipeStore
 import com.nlsound.core.root.AcdbRemoteConfig
 import com.nlsound.core.root.AuditTransactionRecorder
 import com.nlsound.core.root.BaselineStore
@@ -65,6 +66,7 @@ class AppContainer(context: Context) {
         appPackageId = BuildConfig.APPLICATION_ID,
     )
     val baselineStore = BaselineStore()
+    val acdbRecipeStore = AcdbRecipeStore()
     val integrityGuard = IntegrityGuardEngine()
     val publicBackupManager = PublicBackupManager(baselineStore)
     val patchPlanner = PatchPlanner()

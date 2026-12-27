@@ -9,12 +9,15 @@ enum class ConfigDomain {
     RESOURCE_MANAGER,
     MIXER_PATHS,
     AUDIO_EFFECTS,
+    ACDB_CALIBRATION,
 }
 
 @Serializable
 enum class ConfigProofSource {
     DUMPSYS_AUDIO_POLICY,
     XI_INCLUDE_GRAPH,
+    LIVE_HAL_OPEN_FD,
+    CALFILE_SYSTEM_PROP,
     PAL_ODM_OVERRIDE,
     PAL_CARD_VARIANT,
     LIVE_KERNEL_MATCH,
@@ -56,6 +59,8 @@ data class ActiveConfigGraph(
             val provenSources = setOf(
                 ConfigProofSource.DUMPSYS_AUDIO_POLICY,
                 ConfigProofSource.XI_INCLUDE_GRAPH,
+                ConfigProofSource.LIVE_HAL_OPEN_FD,
+                ConfigProofSource.CALFILE_SYSTEM_PROP,
                 ConfigProofSource.PAL_ODM_OVERRIDE,
                 ConfigProofSource.PAL_CARD_VARIANT,
                 ConfigProofSource.LIVE_KERNEL_MATCH,
@@ -63,7 +68,10 @@ data class ActiveConfigGraph(
             return buildSet {
                 for (d in domains) {
                     for (p in d.skippedPaths) {
-                        if (d.proofSource in provenSources || ActiveConfigGraphResolver.isFactoryOrDiagMixerPath(p)) {
+                        if (d.proofSource in provenSources ||
+                            ActiveConfigGraphResolver.isFactoryOrDiagMixerPath(p) ||
+                            ActiveConfigGraphResolver.isFactoryOrDiagAcdbPath(p)
+                        ) {
                             add(p)
                         }
                     }
@@ -113,6 +121,18 @@ object ActiveConfigGraphResolver {
         """(?:^|[._-])(ftm|cit|diag|test)(?:[._-]|$)""",
         RegexOption.IGNORE_CASE,
     )
+
+    private val FACTORY_DIAG_ACDB_DIR_REGEX = Regex(
+        """/(ftm|mos|cit|diag)(?:/|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isFactoryOrDiagAcdbPath(path: String): Boolean {
+        val norm = normalizePath(path)
+        if (FACTORY_DIAG_ACDB_DIR_REGEX.containsMatchIn(norm)) return true
+        val stem = norm.substringAfterLast('/').substringBeforeLast('.')
+        return FACTORY_DIAG_TOKEN_REGEX.containsMatchIn(stem)
+    }
 
     private val OVERLAY_MIXER_REGEX = Regex(
         """mixer_paths.*overlay.*\.xml$""",
@@ -203,6 +223,10 @@ object ActiveConfigGraphResolver {
         isAidlEffectHal: Boolean? = null,
         effectsConfigSearchDirs: List<String> = emptyList(),
         audioEffectsCanonicalPaths: Map<String, String> = emptyMap(),
+        liveHalOpenAcdbPaths: List<String> = emptyList(),
+        calfileProps: List<String> = emptyList(),
+        deviceCodename: String = "",
+        hwPlatform: String = "",
     ): ActiveConfigGraphResult {
         val allExisting = (existingPaths + policyXmlByPath.keys).toSet()
         val cardVariants = extractCardVariantTokens(soundCardName)
@@ -358,22 +382,44 @@ object ActiveConfigGraphResolver {
             provenPolicyDir = provenPolicyDir,
         )
 
+        val acdbDomain = resolveAcdbDomain(
+            rawAcdbPaths = rawInventory.acdbFiles,
+            liveHalOpenAcdbPaths = liveHalOpenAcdbPaths,
+            calfileProps = calfileProps,
+            cardVariants = cardVariants,
+            hardwareSku = hardwareSku,
+            boardPlatform = boardPlatform,
+            deviceCodename = deviceCodename,
+            hwPlatform = hwPlatform,
+            allowOdmOverride = allowOdmOverride,
+        )
+
         val activeInventory = rawInventory.copy(
             audioPolicies = finalPolicies,
             volumeTables = finalVolumes,
             resourceManagers = rmDomain.activePaths,
             mixerPaths = mixerDomain.activePaths,
             audioEffectsXml = effectsDomain.activePaths,
+            acdbFiles = if (rawInventory.acdbFiles.isNotEmpty()) acdbDomain.activePaths else rawInventory.acdbFiles,
         )
 
         val kernelProbed = alsaControls.any { it.fromKernelIoctl }
         val writableCount = alsaControls.count { it.isMutableByUserspace }
         val skippedCtlCount = alsaControls.count { !it.isMutableByUserspace }
 
+        val resolvedDomains = buildList {
+            add(policyDomain)
+            add(volumeDomain)
+            add(rmDomain)
+            add(mixerDomain)
+            add(effectsDomain)
+            if (rawInventory.acdbFiles.isNotEmpty()) add(acdbDomain)
+        }
+
         val graph = ActiveConfigGraph(
             audioPolicyRoot = policyRoot.orEmpty(),
             soundCardName = soundCardName,
-            domains = listOf(policyDomain, volumeDomain, rmDomain, mixerDomain, effectsDomain),
+            domains = resolvedDomains,
             kernelControlProbed = kernelProbed,
             totalAlsaControls = alsaControls.size,
             writableAlsaControls = writableCount,
@@ -647,6 +693,297 @@ object ActiveConfigGraphResolver {
 
         return finalize(filtered, ConfigProofSource.FALLBACK_ALL, "fallback")
     }
+
+    private fun resolveAcdbDomain(
+        rawAcdbPaths: List<String>,
+        liveHalOpenAcdbPaths: List<String>,
+        calfileProps: List<String>,
+        cardVariants: List<String>,
+        hardwareSku: String,
+        boardPlatform: String,
+        deviceCodename: String,
+        hwPlatform: String,
+        allowOdmOverride: Boolean,
+    ): ActiveConfigDomainReport {
+        if (rawAcdbPaths.isEmpty()) {
+            return ActiveConfigDomainReport(
+                domain = ConfigDomain.ACDB_CALIBRATION,
+                proofSource = ConfigProofSource.FALLBACK_ALL,
+            )
+        }
+
+        val normalizedRaw = rawAcdbPaths.map(::normalizePath).distinct()
+        val byAlias = HashMap<String, String>(normalizedRaw.size * 2)
+        for (p in normalizedRaw) {
+            byAlias[p.lowercase()] = p
+            byAlias[stripSystemPartitionPrefix(p).lowercase()] = p
+        }
+
+        fun matchInventoryPaths(candidates: List<String>): List<String> {
+            val matched = LinkedHashSet<String>()
+            for (raw in candidates) {
+                val clean = normalizePath(raw.trim()).substringBefore(" (deleted)")
+                if (!clean.endsWith(".acdb", ignoreCase = true)) continue
+                val direct = byAlias[clean.lowercase()] ?: byAlias[stripSystemPartitionPrefix(clean).lowercase()]
+                if (direct != null) {
+                    matched += direct
+                }
+            }
+            if (matched.isEmpty()) return emptyList()
+            return expandLegacyAcdbSiblingSet(matched.toList(), normalizedRaw)
+        }
+
+        // Priority 1: Live open file descriptors / memory maps of Audio HAL process (100% Ground Truth)
+        val liveMatched = matchInventoryPaths(liveHalOpenAcdbPaths)
+        if (liveMatched.isNotEmpty()) {
+            val detail = liveMatched.joinToString(", ") { it.substringAfterLast('/') }
+            return buildDomain(
+                domain = ConfigDomain.ACDB_CALIBRATION,
+                chosen = liveMatched,
+                rawCleanPaths = normalizedRaw,
+                preBanned = emptyList(),
+                source = ConfigProofSource.LIVE_HAL_OPEN_FD,
+                detail = detail,
+            )
+        }
+
+        val preBanned = normalizedRaw.filter(::isFactoryOrDiagAcdbPath)
+        val cleanPaths = normalizedRaw.filterNot(::isFactoryOrDiagAcdbPath)
+        if (cleanPaths.isEmpty()) {
+            return buildDomain(
+                domain = ConfigDomain.ACDB_CALIBRATION,
+                chosen = normalizedRaw,
+                rawCleanPaths = normalizedRaw,
+                preBanned = emptyList(),
+                source = ConfigProofSource.FALLBACK_ALL,
+                detail = "all factory/diag",
+            )
+        }
+
+        // Priority 2: Explicit Qualcomm calfile0..N system properties
+        val propMatched = matchInventoryPaths(calfileProps).filterNot(::isFactoryOrDiagAcdbPath)
+        if (propMatched.isNotEmpty()) {
+            return buildDomain(
+                domain = ConfigDomain.ACDB_CALIBRATION,
+                chosen = propMatched,
+                rawCleanPaths = cleanPaths,
+                preBanned = preBanned,
+                source = ConfigProofSource.CALFILE_SYSTEM_PROP,
+                detail = "calfile props (${propMatched.size})",
+            )
+        }
+
+        val hwBoardToken = normalizeHwPlatformToken(hwPlatform)
+        val activeBoard = hwBoardToken
+            ?: cardVariants.firstOrNull { v -> v in FOREIGN_BOARD_TOKENS }
+            ?: cardVariants.flatMap { it.split('_', '-') }.firstOrNull { it in FOREIGN_BOARD_TOKENS }
+        val cardRequestsApq = cardVariants.any { it.contains("apq") }
+        val hintTokens = buildSet {
+            deviceCodename.trim().lowercase().takeIf { it.isNotEmpty() && it != "unknown" }?.let(::add)
+            hardwareSku.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            boardPlatform.trim().lowercase().takeIf { it.isNotEmpty() }?.let(::add)
+            hwPlatform.trim().lowercase().takeIf { it.isNotEmpty() && it != "unknown" }?.let(::add)
+            cardVariants.forEach { add(it.lowercase()) }
+        }
+
+        val legacyCalFiles = cleanPaths.filter { AudioPathCategorizer.LEGACY_ACDB_REGEX.matches(it) }
+        val legacyDirs = legacyCalFiles.mapTo(HashSet()) { it.substringBeforeLast('/', "") }
+        val audioReachCalFiles = cleanPaths.filter { p ->
+            val dir = p.substringBeforeLast('/', "")
+            !AudioPathCategorizer.LEGACY_ACDB_REGEX.matches(p) &&
+                dir !in legacyDirs &&
+                !p.substringAfterLast('/').equals("adsp_avs_config.acdb", ignoreCase = true)
+        }
+
+        // Priority 3A: AudioReach single/project ACDB database resolution
+        if (audioReachCalFiles.isNotEmpty()) {
+            if (allowOdmOverride) {
+                val odmFiles = audioReachCalFiles.filter { stripSystemPartitionPrefix(it).startsWith("/odm/") }
+                if (odmFiles.size == 1) {
+                    return buildDomain(
+                        domain = ConfigDomain.ACDB_CALIBRATION,
+                        chosen = odmFiles,
+                        rawCleanPaths = cleanPaths,
+                        preBanned = preBanned,
+                        source = ConfigProofSource.PAL_ODM_OVERRIDE,
+                        detail = odmFiles.first().removePrefix("/odm/etc/acdbdata/"),
+                    )
+                } else if (odmFiles.size > 1) {
+                    val bestOdm = pickBestAudioReachCandidates(odmFiles, cardVariants, activeBoard, cardRequestsApq, hintTokens)
+                    return buildDomain(
+                        domain = ConfigDomain.ACDB_CALIBRATION,
+                        chosen = bestOdm,
+                        rawCleanPaths = cleanPaths,
+                        preBanned = preBanned,
+                        source = ConfigProofSource.PAL_ODM_OVERRIDE,
+                        detail = "ODM (${bestOdm.first().substringAfterLast('/')})",
+                    )
+                }
+            }
+
+            val best = pickBestAudioReachCandidates(audioReachCalFiles, cardVariants, activeBoard, cardRequestsApq, hintTokens)
+            val source = when {
+                best.size == 1 && cardVariants.isNotEmpty() -> ConfigProofSource.PAL_CARD_VARIANT
+                best.size < audioReachCalFiles.size -> ConfigProofSource.AOSP_SEARCH_ORDER
+                else -> ConfigProofSource.FALLBACK_ALL
+            }
+            return buildDomain(
+                domain = ConfigDomain.ACDB_CALIBRATION,
+                chosen = best,
+                rawCleanPaths = cleanPaths,
+                preBanned = preBanned,
+                source = source,
+                detail = best.first().substringAfterLast('/'),
+            )
+        }
+
+        // Priority 3B: Legacy QCMSNDDB multi-file directory resolution (Speaker_cal, Headset_cal, Global_cal, ...)
+        if (legacyCalFiles.isNotEmpty()) {
+            val byDir = legacyCalFiles.groupBy { it.substringBeforeLast('/', "") }
+            val bestDir = byDir.keys.maxWithOrNull(
+                compareBy<String>(
+                    { acdbPartitionPriority(it, allowOdmOverride) },
+                    { scoreLegacyDirMatch(it, byDir[it].orEmpty(), activeBoard, cardVariants, hintTokens) },
+                    { byDir[it]?.size ?: 0 },
+                ),
+            )
+            if (bestDir != null) {
+                val chosen = expandLegacyAcdbSiblingSet(byDir[bestDir].orEmpty(), cleanPaths)
+                val isOdm = allowOdmOverride && stripSystemPartitionPrefix(bestDir).startsWith("/odm/")
+                val src = when {
+                    isOdm -> ConfigProofSource.PAL_ODM_OVERRIDE
+                    byDir.size > 1 && activeBoard != null -> ConfigProofSource.PAL_CARD_VARIANT
+                    else -> ConfigProofSource.AOSP_SEARCH_ORDER
+                }
+                return buildDomain(
+                    domain = ConfigDomain.ACDB_CALIBRATION,
+                    chosen = chosen,
+                    rawCleanPaths = cleanPaths,
+                    preBanned = preBanned,
+                    source = src,
+                    detail = bestDir,
+                )
+            }
+        }
+
+        return buildDomain(
+            domain = ConfigDomain.ACDB_CALIBRATION,
+            chosen = cleanPaths,
+            rawCleanPaths = cleanPaths,
+            preBanned = preBanned,
+            source = ConfigProofSource.FALLBACK_ALL,
+            detail = "fallback",
+        )
+    }
+
+    private fun pickBestAudioReachCandidates(
+        candidates: List<String>,
+        cardVariants: List<String>,
+        activeBoard: String?,
+        cardRequestsApq: Boolean,
+        hintTokens: Set<String>,
+    ): List<String> {
+        val boardFiltered = candidates.filter { path ->
+            val low = path.lowercase()
+            val foreignHit = activeBoard != null && FOREIGN_BOARD_TOKENS.any { token ->
+                token != activeBoard && Regex("""(?:^|[/._-])$token(?:[/._-]|$)""").containsMatchIn(low)
+            }
+            val unwantedApq = !cardRequestsApq && Regex("""(?:^|[/._-])apq(?:[/._-]|$)""").containsMatchIn(low)
+            val unwantedUpd = !cardVariants.any { it.contains("upd") } &&
+                Regex("""(?:^|[/._-])idp_upd(?:[/._-]|$)""").containsMatchIn(low)
+            !foreignHit && !unwantedApq && !unwantedUpd
+        }.ifEmpty { candidates }
+
+        val scored = boardFiltered.map { path ->
+            val low = path.lowercase()
+            var score = acdbPartitionPriority(path, allowOdm = true) * 100
+            for (v in cardVariants) {
+                if (low.contains("/$v/") || low.contains("_$v/") || low.contains("${v}_")) score += 50
+            }
+            if (activeBoard != null && Regex("""(?:^|[/._-])$activeBoard(?:[/._-]|$)""").containsMatchIn(low)) {
+                score += 40
+            }
+            for (hint in hintTokens) {
+                if (hint.length >= 3 && low.contains(hint)) score += 15
+            }
+            if (path.substringAfterLast('/').equals("acdb_cal.acdb", ignoreCase = true)) score += 5
+            path to score
+        }
+        val maxScore = scored.maxOfOrNull { it.second } ?: return boardFiltered
+        return scored.filter { it.second == maxScore }.map { it.first }
+    }
+
+    private fun normalizeHwPlatformToken(raw: String): String? {
+        val clean = raw.trim().lowercase()
+        if (clean.isEmpty() || clean == "unknown") return null
+        val direct = clean.substringBefore('-').substringBefore('_').substringBefore(' ')
+        if (direct in FOREIGN_BOARD_TOKENS) return direct
+        return FOREIGN_BOARD_TOKENS.firstOrNull { token ->
+            Regex("""(?:^|[/._\-\s])$token(?:[/._\-\s]|$)""").containsMatchIn(clean)
+        }
+    }
+
+    private fun scoreLegacyDirMatch(
+        dir: String,
+        files: List<String>,
+        activeBoard: String?,
+        cardVariants: List<String>,
+        hintTokens: Set<String>,
+    ): Int {
+        val low = (dir + "/" + files.firstOrNull()?.substringAfterLast('/').orEmpty()).lowercase()
+        var score = 0
+        if (activeBoard != null) {
+            if (Regex("""(?:^|[/._-])$activeBoard(?:[/._-]|$)""").containsMatchIn(low)) score += 50
+            if (FOREIGN_BOARD_TOKENS.any { t -> t != activeBoard && Regex("""(?:^|[/._-])$t(?:[/._-]|$)""").containsMatchIn(low) }) {
+                score -= 50
+            }
+        }
+        for (v in cardVariants) {
+            if (low.contains(v)) score += 25
+        }
+        for (h in hintTokens) {
+            if (h.length >= 3 && low.contains(h)) score += 10
+        }
+        return score
+    }
+
+    private fun expandLegacyAcdbSiblingSet(seed: List<String>, pool: List<String>): List<String> {
+        val out = LinkedHashSet(seed)
+        val legacySeeds = seed.filter { AudioPathCategorizer.LEGACY_ACDB_REGEX.matches(it) }
+        if (legacySeeds.isNotEmpty()) {
+            val dirs = legacySeeds.mapTo(HashSet()) { it.substringBeforeLast('/', "") }
+            val parentDirs = dirs.mapTo(HashSet()) { it.substringBeforeLast('/', "") }
+            for (p in pool) {
+                val dir = p.substringBeforeLast('/', "")
+                if (dir in dirs && p.endsWith(".acdb", ignoreCase = true)) {
+                    out += p
+                } else if (dir in parentDirs && p.substringAfterLast('/').equals("adsp_avs_config.acdb", ignoreCase = true)) {
+                    out += p
+                }
+            }
+        }
+        return out.toList()
+    }
+
+    private fun acdbPartitionPriority(path: String, allowOdm: Boolean): Int {
+        val clean = stripSystemPartitionPrefix(path)
+        return when {
+            allowOdm && clean.startsWith("/odm/") -> 6
+            clean.startsWith("/my_product/") || clean.startsWith("/my_stock/") || clean.startsWith("/mi_ext/") -> 5
+            clean.startsWith("/vendor/") -> 4
+            clean.startsWith("/product/") || clean.startsWith("/system_ext/") -> 3
+            else -> 1
+        }
+    }
+
+    private fun stripSystemPartitionPrefix(path: String): String =
+        when {
+            path.startsWith("/system/vendor/") -> path.removePrefix("/system")
+            path.startsWith("/system/odm/") -> path.removePrefix("/system")
+            path.startsWith("/system/product/") -> path.removePrefix("/system")
+            path.startsWith("/system/system_ext/") -> path.removePrefix("/system")
+            else -> path
+        }
 
     private fun buildDomain(
         domain: ConfigDomain,

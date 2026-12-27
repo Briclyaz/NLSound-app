@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -807,6 +808,9 @@ internal fun AcdbTuningCard(
     expert: Boolean,
     onCheckRemoteAcdb: () -> Unit,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
+    detailedMode: Boolean = false,
+    onOpenAcdbTuner: (() -> Unit)? = null,
+    onOpenAcdbGraphInspector: (() -> Unit)? = null,
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
@@ -889,13 +893,89 @@ internal fun AcdbTuningCard(
                     ),
                 )
             }
+            if ((hw.inventory.hasTunableAcdbFiles && onOpenAcdbTuner != null) ||
+                draft.acdbRecipe?.hasActiveOperations == true ||
+                draft.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE
+            ) {
+                add(
+                    ExpressiveDropdownOption(
+                        value = AcdbModeOption.DECLARATIVE_RECIPE,
+                        label = stringResource(R.string.acdb_declarative_recipe),
+                        badge = "DSP",
+                    ),
+                )
+            }
         }
         ExpressiveDropdownSelector(
             options = acdbDropdownOptions,
             selectedValue = draft.acdbMode,
-            onSelected = { mode -> onUpdateDraft { it.copy(acdbMode = mode) } },
+            onSelected = { mode ->
+                if (mode == AcdbModeOption.DECLARATIVE_RECIPE &&
+                    draft.acdbRecipe?.hasActiveOperations != true &&
+                    onOpenAcdbTuner != null
+                ) {
+                    onOpenAcdbTuner()
+                } else {
+                    onUpdateDraft { it.copy(acdbMode = mode) }
+                }
+            },
             leadingIcon = AppIcons.Layers,
         )
+        if (hw.inventory.hasTunableAcdbFiles && onOpenAcdbTuner != null) {
+            Spacer(Modifier.height(10.dp))
+            val tunerInteraction = remember { MutableInteractionSource() }
+            val opsCount = draft.acdbRecipe?.enabledOperations?.size ?: 0
+            FilledTonalButton(
+                onClick = {
+                    haptics.click()
+                    onOpenAcdbTuner()
+                },
+                interactionSource = tunerInteraction,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .expressivePressScale(
+                        tunerInteraction,
+                        pressedScale = ExpressivePressScale.COMPACT,
+                    ),
+            ) {
+                Icon(AppIcons.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = if (opsCount > 0) {
+                        stringResource(R.string.acdb_tuner_open_with_count, opsCount)
+                    } else {
+                        stringResource(R.string.acdb_tuner_open_action)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+        if (detailedMode && hw.inventory.hasTunableAcdbFiles && onOpenAcdbGraphInspector != null) {
+            Spacer(Modifier.height(8.dp))
+            val inspInteraction = remember { MutableInteractionSource() }
+            OutlinedButton(
+                onClick = {
+                    haptics.click()
+                    onOpenAcdbGraphInspector()
+                },
+                interactionSource = inspInteraction,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .expressivePressScale(
+                        inspInteraction,
+                        pressedScale = ExpressivePressScale.COMPACT,
+                    ),
+            ) {
+                Icon(AppIcons.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = stringResource(R.string.acdb_insp_open_expert),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.nlsound.core.root
 
 import com.nlsound.core.audio.AlsaChangeRecord
 import com.nlsound.core.audio.AuditTransactionDetail
+import com.nlsound.core.audio.FilePatchAction
 import com.nlsound.core.audio.PackageChangeRecord
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.PropChangeRecord
@@ -174,6 +175,26 @@ class TransactionExecutor(
         }
 
         baselineStore.saveMeta(backend, meta)
+
+        // 1b. Mandatory pre-flight ACDB verification (native libacdb_probe.so + vendor libar-acdb.so on AudioReach)
+        // BEFORE staging any rebuilt calibration binary into `/data/adb/modules/nlsound_engine`.
+        for (sf in plan.targetState.files.values) {
+            if (sf.action == FilePatchAction.DECLARATIVE_ACDB) {
+                val report = backend.verifyAcdbBytes(
+                    acdbBytes = sf.patchedBytes,
+                    structuralOnly = false,
+                    requireVendorLib = false,
+                )
+                if (!report.ok) {
+                    val fileName = sf.originalPath.substringAfterLast('/')
+                    val reason = report.error.ifBlank { report.vendorLoadNote.ifBlank { "Container rejected by verifier" } }
+                    return ExecutionResult(
+                        success = false,
+                        errorMessage = "ACDB_VERIFY_FAILED ($fileName): $reason",
+                    )
+                }
+            }
+        }
 
         // 2. Stage unified companion module overlays & scripts
         onStage(TransactionStage.DEPLOYING_OVERLAYS)

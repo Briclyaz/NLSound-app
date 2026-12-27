@@ -1,5 +1,6 @@
 package com.nlsound.core.audio
 
+import com.nlsound.core.audio.acdb.recipe.AcdbPatchRecipe
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -49,6 +50,7 @@ enum class AcdbModeOption {
     ZERO_GENERAL,
     ZERO_SPEAKER,
     PREPATCHED_GITHUB,
+    DECLARATIVE_RECIPE,
 }
 
 /**
@@ -102,6 +104,7 @@ data class TweakConfig(
     val hardwareTinymixTweaks: Boolean = false,
     val customTinymixRules: List<TinymixRule> = emptyList(),
     val acdbMode: AcdbModeOption = AcdbModeOption.STOCK,
+    val acdbRecipe: AcdbPatchRecipe? = null,
     val usbDacMicFix: Boolean = false,
 ) {
     val effectiveDisableSpatializer: Boolean
@@ -166,7 +169,8 @@ data class TweakConfig(
             effectsPolicy != EffectsPolicyOption.STOCK,
             hardwareTinymixTweaks,
             customTinymixRules.isNotEmpty(),
-            acdbMode != AcdbModeOption.STOCK,
+            acdbMode != AcdbModeOption.STOCK &&
+                (acdbMode != AcdbModeOption.DECLARATIVE_RECIPE || acdbRecipe?.hasActiveOperations == true),
             usbDacMicFix,
         ).count { it }
 
@@ -196,6 +200,8 @@ data class TweakConfig(
             if (hw.isVolumeStepsProtected) null else s.coerceIn(VOLUME_STEPS_MIN, maxSteps)
         }
         val safeAcdb = when (acdbMode) {
+            AcdbModeOption.DECLARATIVE_RECIPE ->
+                if (hw.inventory.hasTunableAcdbFiles) acdbMode else AcdbModeOption.STOCK
             AcdbModeOption.PREPATCHED_GITHUB ->
                 if (hw.supportsPrePatchedAcdb) acdbMode else AcdbModeOption.STOCK
             AcdbModeOption.ZERO_SPEAKER ->
@@ -340,7 +346,11 @@ data class TweakConfig(
         if (effectsPolicy != other.effectsPolicy) count++
         if (hardwareTinymixTweaks != other.hardwareTinymixTweaks) count++
         if (customTinymixRules != other.customTinymixRules) count++
-        if (acdbMode != other.acdbMode) count++
+        if (acdbMode != other.acdbMode ||
+            (acdbMode == AcdbModeOption.DECLARATIVE_RECIPE && acdbRecipe != other.acdbRecipe)
+        ) {
+            count++
+        }
         if (usbDacMicFix != other.usbDacMicFix) count++
         return count
     }

@@ -831,7 +831,7 @@ class DaxTuneStateHolder(
     }.getOrDefault(emptyMap())
 
     private fun savePeqStore(map: Map<String, ComplexEqTuningState>) {
-        runCatching { peqStoreFile.writeText(ComplexEqEngine.serializeStore(map)) }
+        val _ = runCatching { peqStoreFile.writeText(ComplexEqEngine.serializeStore(map)) }
     }
 
     fun getComplexEqState(tuningName: String): ComplexEqTuningState {
@@ -1572,6 +1572,6 @@ class DaxTuneStateHolder(
     fun release() {
         autoPersistJob?.cancel()
         profileSyncJob?.cancel()
-        runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
+        val _ = runCatching { audioManager.unregisterAudioDeviceCallback(deviceCallback) }
     }
 }

@@ -15,6 +15,7 @@ import com.nlsound.core.audio.TweakConfig
 interface RootBackend {
     val tinymixPath: String
     val alsaProbePath: String get() = ""
+    val acdbProbePath: String get() = ""
     val overridifyScannerPath: String
 
     // --- Environment & Shell ---
@@ -93,6 +94,27 @@ interface RootBackend {
     ): IntegrityProbeSnapshot = IntegrityProbeSnapshot()
 
     suspend fun readTrueOemStockBytes(systemPath: String): ByteArray? = null
+
+    // --- ACDB Container & Vendor libar-acdb.so Verification ---
+    suspend fun verifyAcdbFile(
+        acdbFilePath: String,
+        structuralOnly: Boolean = false,
+        requireVendorLib: Boolean = false,
+    ): com.nlsound.core.audio.acdb.AcdbVerificationReport {
+        val bytes = readBytes(acdbFilePath)
+            ?: return com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                ok = false,
+                error = "Cannot read ACDB file: $acdbFilePath",
+            )
+        return com.nlsound.core.audio.acdb.AcdbPureKotlinVerifier.verifyBytes(bytes, acdbFilePath)
+    }
+
+    suspend fun verifyAcdbBytes(
+        acdbBytes: ByteArray,
+        structuralOnly: Boolean = false,
+        requireVendorLib: Boolean = false,
+    ): com.nlsound.core.audio.acdb.AcdbVerificationReport =
+        com.nlsound.core.audio.acdb.AcdbPureKotlinVerifier.verifyBytes(acdbBytes, "in-memory.acdb")
 
     // --- Dolby Atmos DAX3 Engine ---
     suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment>

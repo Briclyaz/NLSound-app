@@ -1,5 +1,9 @@
 package com.nlsound.core.audio
 
+import com.nlsound.core.audio.acdb.AcdbContainerParser
+import com.nlsound.core.audio.acdb.recipe.AcdbRecipeApplyOutcome
+import com.nlsound.core.audio.acdb.recipe.AcdbRecipeEngine
+
 data class SynthesizedFile(
     val originalPath: String,
     val overlayRelPath: String,
@@ -7,9 +11,10 @@ data class SynthesizedFile(
     val originalBytes: ByteArray,
     val patchedBytes: ByteArray,
     val isBinary: Boolean,
-    val action: String, // "PATCHED", "ZEROED_ACDB", "PREPATCHED_ACDB", "BINARY_TFA"
+    val action: String, // "PATCHED", "ZEROED_ACDB", "PREPATCHED_ACDB", "DECLARATIVE_ACDB", "BINARY_TFA"
     val xmlValidated: Boolean = true,
     val warning: String? = null,
+    val binarySummaryDiff: String = "",
 ) {
     val stockSha256: String by lazy { originalBytes.sha256Hex() }
     val newSha256: String by lazy { patchedBytes.sha256Hex() }
@@ -349,6 +354,89 @@ class OverlaySynthesizer {
                             isBinary = true,
                             action = FilePatchAction.PREPATCHED_ACDB,
                         )
+                    }
+                }
+            }
+
+            AcdbModeOption.DECLARATIVE_RECIPE -> {
+                val recipe = config.acdbRecipe
+                val tunableAcdbPaths = inv.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }
+                if (recipe != null && recipe.hasActiveOperations && tunableAcdbPaths.isNotEmpty()) {
+                    val kvhTexts = mutableListOf<String>()
+                    val usecaseKvTexts = mutableListOf<String>()
+                    for (kvPath in inv.kvManagerXmls) {
+                        val txt = readStockBytes(kvPath)?.toString(Charsets.UTF_8) ?: continue
+                        if (kvPath.contains("usecase", ignoreCase = true)) {
+                            usecaseKvTexts += txt
+                        } else {
+                            kvhTexts += txt
+                        }
+                    }
+                    val platformTexts = inv.platformInfos.mapNotNull { p ->
+                        originalTextCache[p] ?: readStockBytes(p)?.toString(Charsets.UTF_8)
+                    }
+                    val arDict = AcdbContainerParser.buildAudioReachDictionary(
+                        kvh2XmlTexts = kvhTexts,
+                        usecaseKvXmlTexts = usecaseKvTexts,
+                    )
+                    val legDict = AcdbContainerParser.buildLegacyDictionary(platformTexts)
+
+                    for (acdbPath in tunableAcdbPaths) {
+                        val origBytes = readStockBytes(acdbPath)
+                        if (origBytes == null) {
+                            warnings += "$acdbPath: skipped declarative ACDB synthesis (stock baseline unavailable)"
+                            continue
+                        }
+                        when (
+                            val outcome = AcdbRecipeEngine.applyToBytes(
+                                stockBytes = origBytes,
+                                recipe = recipe,
+                                sourcePath = acdbPath,
+                                audioReachDictionary = arDict,
+                                legacyDictionary = legDict,
+                            )
+                        ) {
+                            is AcdbRecipeApplyOutcome.Applied -> {
+                                outcome.warnings.forEach { w -> warnings += "$acdbPath: $w" }
+                                if (outcome.modified) {
+                                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
+                                    val st = outcome.rebuildStats
+                                    val summaryDiff = buildString {
+                                        appendLine("@@ ACDB ${outcome.generation.name} Copy-on-Write Synthesis @@")
+                                        if (recipe.name.isNotBlank()) {
+                                            appendLine(" recipe: ${recipe.name}")
+                                        }
+                                        appendLine("- stockSize: ${st.originalSizeBytes} B")
+                                        appendLine(
+                                            "+ rebuiltSize: ${st.rebuiltSizeBytes} B (+${st.appendedPoolBytes} B pool, " +
+                                                "${st.appliedDotUpdateCount} ptr updates, ${st.synchronizedMtluDotCount} MTLU synced)",
+                                        )
+                                        for (rep in outcome.operationReports) {
+                                            if (rep.modifiedPrimaryRecords > 0 || rep.synchronizedMtluRecords > 0) {
+                                                appendLine(
+                                                    "+ op[${rep.operationId}]: ${rep.modifiedPrimaryRecords}/${rep.matchedPrimaryRecords} modified" +
+                                                        if (rep.synchronizedMtluRecords > 0) " (+${rep.synchronizedMtluRecords} MTLU)" else "",
+                                                )
+                                            }
+                                        }
+                                    }.trimEnd()
+                                    synthesizedFiles[acdbPath] = SynthesizedFile(
+                                        originalPath = acdbPath,
+                                        overlayRelPath = relOverlay,
+                                        isExtraPartition = isExtra,
+                                        originalBytes = origBytes,
+                                        patchedBytes = outcome.patchedBytes,
+                                        isBinary = true,
+                                        action = FilePatchAction.DECLARATIVE_ACDB,
+                                        binarySummaryDiff = summaryDiff,
+                                    )
+                                }
+                            }
+                            is AcdbRecipeApplyOutcome.SkippedUnsupportedSidecar -> Unit
+                            is AcdbRecipeApplyOutcome.Failed -> {
+                                warnings += "$acdbPath: declarative ACDB patch skipped (${outcome.error})"
+                            }
+                        }
                     }
                 }
             }

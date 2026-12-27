@@ -81,13 +81,13 @@ object IntegrityNotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
+        val _ = runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         }
     }
 
     fun cancelAlert(context: Context) {
-        runCatching {
+        val _ = runCatching {
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         }
     }

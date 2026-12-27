@@ -286,6 +286,29 @@ class NLSoundRootService : RootService() {
                 }
             }
 
+            MSG_VERIFY_ACDB_CONTAINER -> {
+                val path = req.getString(KEY_PATH, "")
+                val acdbProbeBin = req.getString(KEY_ACDB_PROBE_BIN, null)
+                val structuralOnly = req.getBoolean(KEY_STRUCTURAL_ONLY, false)
+                val requireVendor = req.getBoolean(KEY_REQUIRE_VENDOR_LIB, false)
+                val report = PureKotlinRootOps.verifyAcdbContainer(
+                    acdbProbeBinaryPath = acdbProbeBin,
+                    targetAcdbPath = path,
+                    structuralOnly = structuralOnly,
+                    requireVendorLib = requireVendor,
+                )
+                Bundle().apply {
+                    putBoolean(KEY_OK, report.ok)
+                    putString(
+                        KEY_JSON_PAYLOAD,
+                        json.encodeToString(com.nlsound.core.audio.acdb.AcdbVerificationReport.serializer(), report),
+                    )
+                    if (!report.ok && report.error.isNotBlank()) {
+                        putString(KEY_MESSAGE, report.error)
+                    }
+                }
+            }
+
             // --- Dolby Atmos DAX3 Commands ---
             MSG_PROBE_DOLBY -> {
                 val (liveDapVer, effectErr) = effectTransport.probeEffectStatus()
@@ -550,6 +573,7 @@ class NLSoundRootService : RootService() {
         const val MSG_READ_OEM_STOCK = 123
         const val MSG_SCAN_AUDIO_PROP_TRUTH = 124
         const val MSG_SCAN_AUDIO_PROP_TRUTH_PROGRESS = 125
+        const val MSG_VERIFY_ACDB_CONTAINER = 126
 
         const val KEY_PROGRESS_FRACTION = "progress_fraction"
         const val KEY_PROGRESS_STAGE = "progress_stage"
@@ -647,6 +671,9 @@ class NLSoundRootService : RootService() {
         const val KEY_CHECK_OEM_STOCK = "check_oem_stock"
         const val KEY_SCANNER_BIN = "scanner_bin"
         const val KEY_PCM_PROBE_BIN = "pcm_probe_bin"
+        const val KEY_ACDB_PROBE_BIN = "acdb_probe_bin"
+        const val KEY_STRUCTURAL_ONLY = "structural_only"
+        const val KEY_REQUIRE_VENDOR_LIB = "require_vendor_lib"
         const val KEY_ALSA_CARD_ID = "alsa_card_id"
         const val KEY_ALSA_CONTROL_ID = "alsa_control_id"
         const val KEY_ALSA_CONTROL_NAME = "alsa_control_name"

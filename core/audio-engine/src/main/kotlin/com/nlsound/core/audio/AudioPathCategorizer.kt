@@ -21,7 +21,8 @@ object AudioPathCategorizer {
     )
     private val DOLBY_DAX_REGEX = Regex(".*/(dap-.*|dax-.*|.*dolby_dax.*)\\.xml$")
     val LEGACY_ACDB_REGEX = Regex(
-        ".*/.*(Headset_cal|Hdmi_cal|Bluetooth_cal|Speaker_cal|General_cal|Global_cal)\\.acdb$"
+        ".*/.*(Handset_cal|Headset_cal|Headphone_cal|Hdmi_cal|Bluetooth_cal|Speaker_cal|General_cal|Global_cal|Codec_cal|Soc_cal|Voice_cal|Usb_cal|Anc_cal|Fm_cal)\\.acdb$",
+        RegexOption.IGNORE_CASE,
     )
 
     fun isAudioCandidateName(nameLower: String, pathLower: String): Boolean {
@@ -42,6 +43,8 @@ object AudioPathCategorizer {
             nameLower.contains("devicefeatures") ||
             nameLower.contains("oplus") ||
             nameLower.contains("realme_product_rom") ||
+            nameLower.contains("kvh2xml") ||
+            nameLower.contains("usecasekv") ||
             nameLower.endsWith(".acdb") ||
             (nameLower.startsWith("tfa") && nameLower.endsWith(".cnt")) ||
             pathLower.contains("/device_features/")
@@ -82,6 +85,7 @@ object AudioPathCategorizer {
         val audioParamOptions = mutableListOf<String>()
         val backendConfs = mutableListOf<String>()
         val acdbFiles = mutableListOf<String>()
+        val kvManagerXmls = mutableListOf<String>()
         val tfaContainers = mutableListOf<String>()
         val substreamsSysfs = mutableListOf<String>()
         val highPerfSysfs = mutableListOf<String>()
@@ -112,6 +116,8 @@ object AudioPathCategorizer {
                 name.contains("aurisys_config") && name.endsWith(".xml") -> aurisysConfigs += file
                 name.contains("AudioParamOptions") && name.endsWith(".xml") -> audioParamOptions += file
                 name.contains("backend_conf") && name.endsWith(".xml") -> backendConfs += file
+                (name.contains("kvh2xml", ignoreCase = true) || name.contains("usecaseKv", ignoreCase = true)) &&
+                    name.endsWith(".xml", ignoreCase = true) -> kvManagerXmls += file
                 name.endsWith(".acdb", ignoreCase = true) -> acdbFiles += file
                 name.startsWith("tfa") && name.endsWith(".cnt") -> tfaContainers += file
                 name == "maximum_substreams" -> substreamsSysfs += file
@@ -141,6 +147,7 @@ object AudioPathCategorizer {
             audioParamOptions = audioParamOptions.distinct().sorted(),
             backendConfs = backendConfs.distinct().sorted(),
             acdbFiles = acdbFiles.distinct().sorted(),
+            kvManagerXmls = kvManagerXmls.distinct().sorted(),
             tfaContainers = tfaContainers.distinct().sorted(),
             substreamsSysfs = substreamsSysfs.distinct().sorted(),
             highPerfSysfs = highPerfSysfs.distinct().sorted(),

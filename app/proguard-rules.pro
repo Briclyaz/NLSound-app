@@ -25,6 +25,9 @@
 -keepclasseswithmembers class com.daxtune.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep @kotlinx.serialization.Serializable class com.nlsound.core.audio.acdb.** { *; }
+-keep class com.nlsound.core.audio.acdb.recipe.AcdbRecipeOperation { *; }
+-keep class * implements com.nlsound.core.audio.acdb.recipe.AcdbRecipeOperation { *; }
 
 # Keep Room database & entities
 -keep class * extends androidx.room.RoomDatabase

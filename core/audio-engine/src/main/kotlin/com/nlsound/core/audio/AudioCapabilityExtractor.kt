@@ -431,29 +431,29 @@ object AudioCapabilityExtractor {
                     low == "afe input bit format" ||
                         Regex("""^rx_cdc_dma_rx[_0-9]*\s+format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, wiredBit.alsaFormat!!, wiredBit.maxAlsaFormat24 ?: wiredBit.alsaFormat!!)?.let { ordered[name] = it }
+                    pickEnum(ctrl, wiredBit.alsaFormat, wiredBit.maxAlsaFormat24 ?: wiredBit.alsaFormat)?.let { ordered[name] = it }
                 }
 
                 usbBit.alsaFormat != null && (
                     Regex("""^usb_audio_(rx|tx)[_0-9]*\s+format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, usbBit.alsaFormat!!, usbBit.maxAlsaFormat24 ?: usbBit.alsaFormat!!)?.let { ordered[name] = it }
+                    pickEnum(ctrl, usbBit.alsaFormat, usbBit.maxAlsaFormat24 ?: usbBit.alsaFormat)?.let { ordered[name] = it }
                 }
 
                 wiredBit.maxAlsaFormat24 != null && (
                     Regex("""^(tx_cdc_dma_tx|va_cdc_dma_tx|display port|ec reference)[_0-9a-z ]*(bit )?format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, wiredBit.maxAlsaFormat24!!)?.let { ordered[name] = it }
+                    pickEnum(ctrl, wiredBit.maxAlsaFormat24)?.let { ordered[name] = it }
                 }
 
                 speakerBit.maxAlsaFormat24 != null && (
                     Regex("""^(wsa_cdc_dma_rx|tert_tdm_rx|tert_mi2s|slim_)[_0-9a-z ]*(bit )?format$""", RegexOption.IGNORE_CASE).matches(name)
                     ) -> {
-                    pickEnum(ctrl, speakerBit.maxAlsaFormat24!!)?.let { ordered[name] = it }
+                    pickEnum(ctrl, speakerBit.maxAlsaFormat24)?.let { ordered[name] = it }
                 }
 
                 wiredBit.maxBitWidth24 != null && low == "asm bit width" -> {
-                    pickEnum(ctrl, wiredBit.maxBitWidth24!!)?.let { ordered[name] = it }
+                    pickEnum(ctrl, wiredBit.maxBitWidth24)?.let { ordered[name] = it }
                 }
 
                 // Dynamic per-route Sample-Rate ALSA controls (grounded in Module 1 pcmTruth)

@@ -422,7 +422,11 @@ object OnboardingWizardPlanner {
         if (target.aaudioMmapLowLatency != base.aaudioMmapLowLatency) add(WizardItemId.AAUDIO_MMAP)
         if (target.hifiDirectPathProps != base.hifiDirectPathProps) add(WizardItemId.HIFI_DIRECT_PATH)
         if (target.hardwareTinymixTweaks != base.hardwareTinymixTweaks) add(WizardItemId.HARDWARE_TINYMIX)
-        if (target.acdbMode != base.acdbMode) add(WizardItemId.ACDB_MODE)
+        if (target.acdbMode != base.acdbMode ||
+            (target.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE && target.acdbRecipe != base.acdbRecipe)
+        ) {
+            add(WizardItemId.ACDB_MODE)
+        }
         if (target.usbDacMicFix != base.usbDacMicFix) add(WizardItemId.USB_DAC_MIC_FIX)
     }
 }

@@ -216,6 +216,8 @@ data class PureRootHardwareScanPayload(
     val isAidlEffectHal: Boolean? = null,
     val effectsConfigSearchDirs: List<String> = emptyList(),
     val audioEffectsCanonicalPaths: Map<String, String> = emptyMap(),
+    val liveHalOpenAcdbPaths: List<String> = emptyList(),
+    val hwPlatform: String = "",
 )
 
 @Serializable

@@ -39,11 +39,33 @@ class BaselineStore(
         captureIfMissing: Boolean,
         meta: BaselineSnapshotMeta? = null,
     ): ByteArray? {
+        val isAcdb = systemPath.endsWith(".acdb", ignoreCase = true)
         val backupPath = encodedBackupPath(systemPath)
         if (backend.exists(backupPath)) {
-            return backend.readBytes(backupPath)
+            val saved = backend.readBytes(backupPath)
+            if (saved != null && (!isAcdb || saved.isNotEmpty())) {
+                return saved
+            }
+            // Self-heal if a 0-byte placeholder was ever captured while an external zeroed-ACDB module was active
+            if (isAcdb) {
+                val trueOem = backend.readTrueOemStockBytes(systemPath)?.takeIf { it.isNotEmpty() }
+                if (trueOem != null) {
+                    if (captureIfMissing) {
+                        backend.mkdirs(RootPaths.ORIGINALS_DIR)
+                        backend.writeBytes(backupPath, trueOem, "0600")
+                        meta?.fileSha256?.put(systemPath, trueOem.sha256Hex())
+                    }
+                    return trueOem
+                }
+                if (saved != null) return saved
+            }
         }
-        val currentBytes = backend.readBytes(systemPath) ?: return null
+        val currentBytes = if (isAcdb) {
+            backend.readTrueOemStockBytes(systemPath)?.takeIf { it.isNotEmpty() }
+                ?: backend.readBytes(systemPath)
+        } else {
+            backend.readBytes(systemPath)
+        } ?: return null
         if (captureIfMissing) {
             backend.mkdirs(RootPaths.ORIGINALS_DIR)
             backend.writeBytes(backupPath, currentBytes, "0600")

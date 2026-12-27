@@ -1223,12 +1223,26 @@ private fun collectTweakChangeItems(
             ),
         )
     }
-    if (previous.acdbMode != target.acdbMode) {
+    if (previous.acdbMode != target.acdbMode ||
+        (target.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE && previous.acdbRecipe != target.acdbRecipe)
+    ) {
+        val beforeText = if (previous.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE) {
+            val count = previous.acdbRecipe?.enabledOperations?.size ?: 0
+            "${formatAcdbMode(previous.acdbMode, stockLabel)} ($count)"
+        } else {
+            formatAcdbMode(previous.acdbMode, stockLabel)
+        }
+        val afterText = if (target.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE) {
+            val count = target.acdbRecipe?.enabledOperations?.size ?: 0
+            "${formatAcdbMode(target.acdbMode, stockLabel)} ($count)"
+        } else {
+            formatAcdbMode(target.acdbMode, stockLabel)
+        }
         items.add(
             TweakChangeItem(
                 title = stringResource(R.string.tweak_acdb_title),
-                beforeLabel = formatAcdbMode(previous.acdbMode, stockLabel),
-                afterLabel = formatAcdbMode(target.acdbMode, stockLabel),
+                beforeLabel = beforeText,
+                afterLabel = afterText,
                 icon = AppIcons.Memory,
             ),
         )
@@ -1278,4 +1292,5 @@ private fun formatAcdbMode(opt: AcdbModeOption, stockLabel: String): String = wh
     AcdbModeOption.ZERO_GENERAL -> stringResource(R.string.acdb_zero_general)
     AcdbModeOption.ZERO_SPEAKER -> stringResource(R.string.acdb_zero_speaker)
     AcdbModeOption.PREPATCHED_GITHUB -> stringResource(R.string.acdb_prepatched)
+    AcdbModeOption.DECLARATIVE_RECIPE -> stringResource(R.string.acdb_declarative_recipe)
 }

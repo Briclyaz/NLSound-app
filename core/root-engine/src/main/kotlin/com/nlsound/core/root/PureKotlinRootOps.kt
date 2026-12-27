@@ -20,6 +20,7 @@ import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.UsbDacStreamDescriptor
 import kotlinx.serialization.builtins.ListSerializer
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pure-Kotlin UID-0 root operations executed inside [NLSoundRootService].
@@ -27,6 +28,8 @@ import java.util.concurrent.TimeUnit
  * overlays and Dolby Atmos DAX3 persistence inside `/data/adb/modules/nlsound_engine`.
  */
 object PureKotlinRootOps {
+
+    private val oemPeekCounter = AtomicInteger(0)
 
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
@@ -167,6 +170,8 @@ object PureKotlinRootOps {
         val isAidlEffectHal = probeIsAidlEffectHal()
         val effectsConfigSearchDirs = probeEffectsConfigSearchDirs()
         val audioEffectsCanonicalPaths = resolveAudioEffectsCanonicalPaths(discovered)
+        val liveHalOpenAcdbPaths = probeLiveHalOpenAcdbPaths()
+        val hwPlatform = readSocHwPlatform()
 
         return PureRootHardwareScanPayload(
             discoveredPaths = discovered.sorted(),
@@ -186,7 +191,68 @@ object PureKotlinRootOps {
             isAidlEffectHal = isAidlEffectHal,
             effectsConfigSearchDirs = effectsConfigSearchDirs,
             audioEffectsCanonicalPaths = audioEffectsCanonicalPaths,
+            liveHalOpenAcdbPaths = liveHalOpenAcdbPaths,
+            hwPlatform = hwPlatform,
         )
+    }
+
+    private fun readSocHwPlatform(): String {
+        for (path in listOf("/sys/devices/soc0/hw_platform", "/sys/devices/system/soc/soc0/hw_platform")) {
+            val f = File(path)
+            if (f.isFile) {
+                val value = runCatching { f.readText().trim() }.getOrDefault("")
+                if (value.isNotEmpty() && !value.equals("unknown", ignoreCase = true)) {
+                    return value
+                }
+            }
+        }
+        return ""
+    }
+
+    /**
+     * Inspects open file descriptors and memory maps of live Audio HAL / AGM / audioserver processes
+     * to discover the exact `.acdb` database files currently held open by the running HAL.
+     */
+    private fun probeLiveHalOpenAcdbPaths(): List<String> {
+        return runCatching {
+            val found = LinkedHashSet<String>()
+            val procDir = File("/proc")
+            val pidDirs = procDir.listFiles { f -> f.isDirectory && f.name.all(Char::isDigit) } ?: return emptyList()
+            for (pidDir in pidDirs) {
+                val cmdline = runCatching { File(pidDir, "cmdline").readText() }.getOrDefault("")
+                if (cmdline.isEmpty()) continue
+                val cmdLow = cmdline.lowercase()
+                val isAudioProc = cmdLow.contains("hardware.audio") ||
+                    cmdLow.contains("audiohal") ||
+                    cmdLow.contains("agmipc") ||
+                    cmdLow.contains("audioserver")
+                if (!isAudioProc) continue
+
+                val fdDir = File(pidDir, "fd")
+                fdDir.listFiles()?.forEach { fdLink ->
+                    val target = runCatching { Os.readlink(fdLink.absolutePath) }.getOrNull()
+                        ?.substringBefore(" (deleted)")
+                        ?.trim()
+                        .orEmpty()
+                    if (target.endsWith(".acdb", ignoreCase = true) && target.startsWith("/")) {
+                        found += target
+                    }
+                }
+
+                runCatching {
+                    File(pidDir, "maps").forEachLine { line ->
+                        val slashIdx = line.indexOf('/')
+                        if (slashIdx >= 0) {
+                            val mapped = line.substring(slashIdx).substringBefore(" (deleted)").trim()
+                            if (mapped.endsWith(".acdb", ignoreCase = true)) {
+                                found += mapped
+                            }
+                        }
+                    }
+                }
+            }
+            found.sorted()
+        }.getOrDefault(emptyList())
     }
 
     fun listAlsaSoundCards(): List<AlsaCardInfo> {
@@ -1948,7 +2014,7 @@ object PureKotlinRootOps {
         if (segments.size < 2) return null
         val partition = "/${segments[0]}"
         val relPath = segments.drop(1).joinToString("/")
-        val peekDir = "/data/local/tmp/.nlsound_oem_peek_${Process.myPid()}"
+        val peekDir = "/data/local/tmp/.nlsound_oem_peek_${Process.myPid()}_${oemPeekCounter.incrementAndGet()}"
         return runCatching {
             val script = """
                 mkdir -p "$peekDir" 2>/dev/null || exit 1
@@ -2343,6 +2409,118 @@ object PureKotlinRootOps {
             }
         }
         runCatching { Os.chmod(file.absolutePath, 0b110100100) } // 0644
+    }
+
+    /**
+     * Verifies an `.acdb` calibration container inside an isolated `libacdb_probe.so --verify`
+     * child process (structural C bounds checks + vendor `libar-acdb.so` `acdb_init`/`acdb_ioctl`
+     * validation on AudioReach devices), protecting [NLSoundRootService] from any vendor library crash.
+     */
+    fun verifyAcdbContainer(
+        acdbProbeBinaryPath: String?,
+        targetAcdbPath: String,
+        structuralOnly: Boolean = false,
+        requireVendorLib: Boolean = false,
+    ): com.nlsound.core.audio.acdb.AcdbVerificationReport {
+        val targetFile = File(targetAcdbPath)
+        if (!targetFile.isFile) {
+            return com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                ok = false,
+                error = "ACDB file does not exist: $targetAcdbPath",
+            )
+        }
+
+        val probeFile = acdbProbeBinaryPath?.takeIf { it.isNotBlank() }?.let(::File)
+        if (probeFile != null && probeFile.isFile) {
+            val cmd = mutableListOf(probeFile.absolutePath, "--verify", targetFile.absolutePath)
+            if (structuralOnly) cmd += "--structural-only"
+            if (requireVendorLib) cmd += "--require-vendor"
+
+            val execResult = runCatching {
+                val proc = ProcessBuilder(cmd).redirectErrorStream(false).start()
+                val outBuf = StringBuilder()
+                val outThread = Thread {
+                    val _ = runCatching {
+                        proc.inputStream.bufferedReader().use { reader ->
+                            val chunk = CharArray(8192)
+                            while (true) {
+                                val n = reader.read(chunk)
+                                if (n < 0) break
+                                outBuf.append(chunk, 0, n)
+                            }
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+                val errThread = Thread {
+                    val _ = runCatching {
+                        proc.errorStream.use { stream ->
+                            val buf = ByteArray(4096)
+                            while (stream.read(buf) >= 0) {
+                                // Drain stderr
+                            }
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+
+                val finished = proc.waitFor(12L, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    outThread.join(500)
+                    errThread.join(500)
+                    null
+                } else {
+                    outThread.join(1500)
+                    errThread.join(500)
+                    ProcessCaptureResult(proc.exitValue(), outBuf.toString())
+                }
+            }
+
+            if (execResult.isFailure) {
+                if (requireVendorLib) {
+                    return com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                        ok = false,
+                        engine = probeFile.name,
+                        error = "acdb_probe failed to launch: ${execResult.exceptionOrNull()?.message ?: "exec error"}",
+                    )
+                }
+                // Fall back to pure-Kotlin verifier when native binary cannot exec (e.g. noexec mount / ABI mismatch)
+            } else {
+                val captured = execResult.getOrNull()
+                    ?: return com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                        ok = false,
+                        engine = probeFile.name,
+                        error = "acdb_probe timed out after 12s",
+                    )
+
+                val parsed = com.nlsound.core.audio.acdb.AcdbPureKotlinVerifier.parseNativeProbeJson(captured.stdout)
+                if (parsed != null) {
+                    return parsed
+                }
+                if (requireVendorLib) {
+                    return com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                        ok = false,
+                        engine = probeFile.name,
+                        error = "acdb_probe exited with code ${captured.exitCode} without valid JSON report",
+                    )
+                }
+                // Fall back to pure-Kotlin verifier if native binary crashed on startup/linker without JSON output
+            }
+        }
+
+        return runCatching {
+            val bytes = targetFile.readBytes()
+            val base = com.nlsound.core.audio.acdb.AcdbPureKotlinVerifier.verifyBytes(bytes, targetAcdbPath)
+            if (requireVendorLib && base.generation == com.nlsound.core.audio.acdb.AcdbGeneration.AUDIO_REACH.name) {
+                base.copy(ok = false, error = "Native acdb_probe binary unavailable for vendor libar-acdb.so check")
+            } else {
+                base
+            }
+        }.getOrElse { err ->
+            com.nlsound.core.audio.acdb.AcdbVerificationReport(
+                ok = false,
+                error = err.message ?: "Failed to read ACDB file for verification",
+            )
+        }
     }
 
     fun runShell(cmd: String): String {
