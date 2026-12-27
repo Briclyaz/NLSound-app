@@ -1,5 +1,10 @@
 name: Set up Android build
 description: Install the NLSound JDK, Android SDK packages and Gradle cache
+inputs:
+  cache-read-only:
+    description: "Read Gradle cache without writing new entries (recommended on pull requests)"
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -9,7 +14,23 @@ runs:
         distribution: temurin
         java-version: "26"
 
+    - name: Resolve Android SDK path
+      id: sdk-path
+      shell: bash
+      run: echo "dir=${ANDROID_HOME}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Android SDK packages
+      id: sdk-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ steps.sdk-path.outputs.dir }}/platforms/android-37.2
+          ${{ steps.sdk-path.outputs.dir }}/build-tools/38.0.0-rc1
+          ${{ steps.sdk-path.outputs.dir }}/licenses
+        key: android-sdk-${{ runner.os }}-37.2-38.0.0-rc1
+
     - name: Install Android SDK packages
+      if: steps.sdk-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -19,3 +40,5 @@ runs:
 
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: ${{ inputs.cache-read-only }}

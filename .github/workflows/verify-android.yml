@@ -22,11 +22,19 @@ jobs:
 
       - name: Set up Android build
         uses: ./.github/actions/setup-android-build
+        with:
+          cache-read-only: "true"
 
-      - name: Run unit tests
-        run: ./gradlew test testDebugUnitTest --no-daemon
-
-      - name: Build unsigned release with R8
+      - name: Run unit tests & build unsigned release with R8
         run: |
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew \
+            :core:dax-model:test \
+            :core:audio-engine:test \
+            :core:root-engine:testReleaseUnitTest \
+            :app:testReleaseUnitTest \
+            :app:assembleRelease \
+            --no-daemon \
+            -Dorg.gradle.workers.max=2 \
+            -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -XX:+UseCompactObjectHeaders --enable-native-access=ALL-UNNAMED -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvm.options=-Xmx1536m,-XX:+UseParallelGC
           test -s app/build/outputs/apk/release/app-release-unsigned.apk

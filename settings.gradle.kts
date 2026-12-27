@@ -54,10 +54,33 @@ android {
             create("local") {
                 r8 {
                     runInSeparateProcess = true
-                    jvmOptions += listOf("-Xms256m", "-Xmx2048m", "-XX:+UseCompactObjectHeaders", "-XX:+HeapDumpOnOutOfMemoryError", "--sun-misc-unsafe-memory-access=allow")
+                    jvmOptions += listOf(
+                        "-Xms256m",
+                        "-Xmx2048m",
+                        "-XX:+UseCompactObjectHeaders",
+                        "-XX:+HeapDumpOnOutOfMemoryError",
+                        "--sun-misc-unsafe-memory-access=allow",
+                    )
                 }
             }
-            defaultProfile = "local"
+            create("ci") {
+                r8 {
+                    runInSeparateProcess = true
+                    jvmOptions += listOf(
+                        "-Xms512m",
+                        "-Xmx2560m",
+                        "-XX:+UseParallelGC",
+                        "-XX:+UseCompactObjectHeaders",
+                        "-XX:+HeapDumpOnOutOfMemoryError",
+                        "--sun-misc-unsafe-memory-access=allow",
+                    )
+                }
+            }
+            defaultProfile = if (providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)) {
+                "ci"
+            } else {
+                "local"
+            }
         }
     }
 }
