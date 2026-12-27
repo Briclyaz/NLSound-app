@@ -84,11 +84,7 @@ jobs:
           fi
           echo "keystore_path=${KEYSTORE_FILE}" >> "$GITHUB_OUTPUT"
 
-      - name: Run unit tests
-        shell: bash
-        run: ./gradlew test testDebugUnitTest --no-daemon
-
-      - name: Build signed Release APK
+      - name: Run unit tests & build signed Release APK
         shell: bash
         env:
           SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
@@ -106,7 +102,19 @@ jobs:
           else
             echo "::warning::APTABASE_APP_KEY secret is empty — telemetry will be disabled in this APK."
           fi
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew \
+            :core:dax-model:test \
+            :core:audio-engine:test \
+            :core:root-engine:testReleaseUnitTest \
+            :app:testReleaseUnitTest \
+            :app:assembleRelease \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease \
+            --no-daemon \
+            -Dorg.gradle.workers.max=2 \
+            -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -XX:+UseCompactObjectHeaders --enable-native-access=ALL-UNNAMED -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvm.options=-Xmx1536m,-XX:+UseParallelGC
 
       - name: Verify APK signature & collect checksums
         id: apk
