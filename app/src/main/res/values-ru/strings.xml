@@ -1141,6 +1141,8 @@
     <string name="acdb_tuner_mfc_bits_fmt">%1$d&#160;бит</string>
     <string name="acdb_tuner_gain_vol_steps_hint">Таблица ступеней громкости: %1$d&#160;шагов (%2$s … %3$s&#160;дБ)</string>
     <string name="acdb_tuner_ramp_label">Сглаживание переходов громкости (VOL_CTRL)</string>
+    <string name="acdb_tuner_ramp_label_friendly">Сглаживание переходов громкости</string>
+    <string name="acdb_tuner_ramp_hint">Плавность при изменении громкости кнопками</string>
     <string name="acdb_tuner_ramp_stock_fmt">Сток (%1$d&#160;мс)</string>
     <string name="acdb_tuner_ramp_ms_fmt">%1$d&#160;мс</string>
     <string name="acdb_tuner_ramp_instant">0&#160;мс (мгновенно)</string>
@@ -1274,6 +1276,7 @@
     <string name="acdb_tuner_shared_deep_desc_friendly">Громкость, баланс и плавность паузы для обычного воспроизведения на всех выходах</string>
     <string name="acdb_tuner_shared_deep_desc_detailed">Общие модули VOL_CTRL и SOFT_PAUSE (%1$s) — влияют на Deep Buffer и PCM на всех выходах сразу.</string>
     <string name="acdb_tuner_soft_pause_label">Плавность паузы и старта</string>
+    <string name="acdb_tuner_soft_pause_hint">Затухание и нарастание при паузе, старте и смене трека</string>
     <string name="acdb_tuner_soft_pause_label_detailed">Плавность паузы и старта (SOFT_PAUSE)</string>
     <string name="acdb_tuner_soft_pause_curve_label">Кривая плавности паузы</string>
     <string name="acdb_tuner_reverb_preset_label">Пространство (пресет)</string>

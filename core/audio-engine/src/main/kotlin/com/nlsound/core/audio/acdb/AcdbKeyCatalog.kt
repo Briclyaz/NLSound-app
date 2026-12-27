@@ -42,6 +42,8 @@ data class LegacyPlatformDictionary(
     val appTypeNamesById: Map<Int, String> = emptyMap(),
     /** Full `<device name="..." acdb_id="..."/>` map preserving multi-alias devices (e.g. USB -> acdb_id 10). */
     val allDeviceMappings: Map<String, Int> = emptyMap(),
+    /** Max physical/configured input mic count parsed from `<config_params>` (`input_mic_max_count` / `oplus_mic_count`). */
+    val maxInputMicCount: Int? = null,
 ) {
     fun resolveDeviceName(deviceId: Int, fallbackCategory: String = ""): String {
         deviceNamesById[deviceId]?.let { return it }
@@ -54,12 +56,15 @@ data class LegacyPlatformDictionary(
             ?: AcdbKeyCatalog.DEFAULT_LEGACY_APP_TYPES[appType]
             ?: "APP_0x${appType.toUInt().toString(16)}"
 
-    operator fun plus(other: LegacyPlatformDictionary): LegacyPlatformDictionary =
-        LegacyPlatformDictionary(
+    operator fun plus(other: LegacyPlatformDictionary): LegacyPlatformDictionary {
+        val mergedMicMax = listOfNotNull(maxInputMicCount, other.maxInputMicCount).minOrNull()
+        return LegacyPlatformDictionary(
             deviceNamesById = deviceNamesById + other.deviceNamesById,
             appTypeNamesById = appTypeNamesById + other.appTypeNamesById,
             allDeviceMappings = allDeviceMappings + other.allDeviceMappings,
+            maxInputMicCount = mergedMicMax,
         )
+    }
 }
 
 object AcdbKeyCatalog {
@@ -793,6 +798,7 @@ object AcdbKeyCatalog {
         val namesById = LinkedHashMap<Int, LinkedHashSet<String>>()
         val appMap = LinkedHashMap<Int, String>()
         val allMappings = LinkedHashMap<String, Int>()
+        val micCounts = mutableListOf<Int>()
 
         for (block in ACDB_IDS_BLOCK_REGEX.findAll(xml)) {
             val inner = block.groupValues[1]
@@ -837,7 +843,16 @@ object AcdbKeyCatalog {
             appMap.putIfAbsent(id, "$label ($id)")
         }
 
-        return LegacyPlatformDictionary(devMap, appMap, allMappings)
+        val micCountParamRegex = Regex(
+            """<param\b[^>]*\bkey\s*=\s*["'](?:input_mic_max_count|oplus_mic_count)["'][^>]*\bvalue\s*=\s*["'](\d+)["'][^>]*/?>""",
+            RegexOption.IGNORE_CASE,
+        )
+        for (m in micCountParamRegex.findAll(xml)) {
+            val v = m.groupValues[1].toIntOrNull()
+            if (v != null && v in 1..8) micCounts += v
+        }
+
+        return LegacyPlatformDictionary(devMap, appMap, allMappings, micCounts.minOrNull())
     }
 
     internal fun parseFlexibleUInt(raw: String): UInt? {

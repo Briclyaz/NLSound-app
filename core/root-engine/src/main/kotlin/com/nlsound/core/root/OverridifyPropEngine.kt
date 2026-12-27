@@ -290,6 +290,7 @@ object OverridifyPropEngine {
         val originKeys = LinkedHashSet<String>()
         originKeys.addAll(SystemPropCatalog.allCandidateKeys())
         originKeys.addAll(DolbyPropSafetyEvaluator.trackedKeys)
+        originKeys.addAll(com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth.TRACKED_PROP_KEYS)
         for (k in liveProps.keys) {
             if (isDolbyAudioPropName(k) || audioRadarKeyRegex.containsMatchIn(k)) {
                 originKeys += k

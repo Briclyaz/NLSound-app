@@ -2510,13 +2510,24 @@ private fun VolumeControlBody(
 
     val stockRampMs = gain.stockRampPeriodMs
     if (stockRampMs != null) {
-        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
-        Text(
-            text = stringResource(R.string.acdb_tuner_ramp_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold,
-        )
+        if (gain.supportsGainOffset || gain.supportsStereoBalance || volCurveModel.stockStepsDb.size >= 3) {
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(
+                    if (detailedMode) R.string.acdb_tuner_ramp_label else R.string.acdb_tuner_ramp_label_friendly,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(R.string.acdb_tuner_ramp_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
         val rampOptions = remember(stockRampMs) {
             if (stockRampMs in VOL_RAMP_CANDIDATES_MS) {
                 VOL_RAMP_CANDIDATES_MS.map<Int, Int?> { it }
@@ -2551,7 +2562,7 @@ private fun VolumeControlBody(
         )
 
         val stockCurve = gain.stockRampCurve
-        if (stockCurve != null) {
+        if (stockCurve != null && (detailedMode || volRampCurve != null)) {
             Text(
                 text = stringResource(R.string.acdb_tuner_ramp_curve_label),
                 style = MaterialTheme.typography.labelMedium,
@@ -2966,14 +2977,21 @@ private fun SoftPauseControlBody(
 ) {
     val cs = MaterialTheme.colorScheme
     val stockMs = softPause.rampDownMs.takeIf { it > 0 } ?: softPause.rampUpMs
-    Text(
-        text = stringResource(
-            if (detailedMode) R.string.acdb_tuner_soft_pause_label_detailed else R.string.acdb_tuner_soft_pause_label,
-        ),
-        style = MaterialTheme.typography.labelMedium,
-        color = cs.onSurfaceVariant,
-        fontWeight = FontWeight.SemiBold,
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = stringResource(
+                if (detailedMode) R.string.acdb_tuner_soft_pause_label_detailed else R.string.acdb_tuner_soft_pause_label,
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = cs.onSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = stringResource(R.string.acdb_tuner_soft_pause_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+    }
     val rampOptions = remember(stockMs) {
         if (stockMs in SOFT_PAUSE_RAMP_CANDIDATES_MS) {
             SOFT_PAUSE_RAMP_CANDIDATES_MS.map<Int, Int?> { it }
@@ -3003,32 +3021,34 @@ private fun SoftPauseControlBody(
             val isStockOpt = ms == null || ms == stockMs
             onChangeRampMs(if (isStockOpt) null else ms)
         },
-        leadingIcon = AppIcons.Tune,
+        leadingIcon = AppIcons.Pause,
         monoValue = true,
     )
 
     val stockCurve = softPause.rampDownCurve.coerceIn(0, 1)
-    Text(
-        text = stringResource(R.string.acdb_tuner_soft_pause_curve_label),
-        style = MaterialTheme.typography.labelMedium,
-        color = cs.onSurfaceVariant,
-        fontWeight = FontWeight.SemiBold,
-    )
-    val curCurve = rampCurveOverride ?: stockCurve
-    ExpressiveConnectedToggleGroup(
-        options = VOL_RAMP_CURVE_CANDIDATES.map { curve ->
-            val base = stringResource(
-                if (curve == 0) R.string.acdb_tuner_ramp_curve_linear else R.string.acdb_tuner_ramp_curve_exp_db,
-            )
-            if (curve == stockCurve) stringResource(R.string.acdb_tuner_chip_with_stock, base) else base
-        },
-        selectedIndex = VOL_RAMP_CURVE_CANDIDATES.indexOf(curCurve).coerceAtLeast(0),
-        onSelected = { idx ->
-            val curve = VOL_RAMP_CURVE_CANDIDATES.getOrElse(idx) { stockCurve }
-            onChangeRampCurve(if (curve == stockCurve) null else curve)
-        },
-        height = 40.dp,
-    )
+    if (detailedMode || rampCurveOverride != null) {
+        Text(
+            text = stringResource(R.string.acdb_tuner_soft_pause_curve_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = cs.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+        )
+        val curCurve = rampCurveOverride ?: stockCurve
+        ExpressiveConnectedToggleGroup(
+            options = VOL_RAMP_CURVE_CANDIDATES.map { curve ->
+                val base = stringResource(
+                    if (curve == 0) R.string.acdb_tuner_ramp_curve_linear else R.string.acdb_tuner_ramp_curve_exp_db,
+                )
+                if (curve == stockCurve) stringResource(R.string.acdb_tuner_chip_with_stock, base) else base
+            },
+            selectedIndex = VOL_RAMP_CURVE_CANDIDATES.indexOf(curCurve).coerceAtLeast(0),
+            onSelected = { idx ->
+                val curve = VOL_RAMP_CURVE_CANDIDATES.getOrElse(idx) { stockCurve }
+                onChangeRampCurve(if (curve == stockCurve) null else curve)
+            },
+            height = 40.dp,
+        )
+    }
 }
 
 @Composable

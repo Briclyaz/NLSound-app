@@ -67,6 +67,7 @@ object AcdbTunerInspector {
         stockFiles: Map<String, ByteArray>,
         audioReachDictionary: AcdbExternalDictionary = AcdbExternalDictionary(),
         legacyDictionary: LegacyPlatformDictionary = LegacyPlatformDictionary(),
+        micHardwareTruth: AcdbMicHardwareTruth = AcdbMicHardwareTruth.fromLegacyDictionary(legacyDictionary),
     ): AcdbTunerWorkspaceSnapshot {
         val warnings = mutableListOf<String>()
         val parsedFileNames = mutableListOf<String>()
@@ -126,8 +127,8 @@ object AcdbTunerInspector {
 
         val tracts = LinkedHashMap<AcdbTractCategory, AcdbTractSnapshot>()
         for (cat in FRIENDLY_ACDB_TRACTS) {
-            val arSnap = if (arDbs.isNotEmpty()) inspectAudioReachTract(cat, arDbs, audioReachDictionary) else null
-            val legSnap = if (legDbs.isNotEmpty()) inspectLegacyTract(cat, legDbs) else null
+            val arSnap = if (arDbs.isNotEmpty()) inspectAudioReachTract(cat, arDbs, audioReachDictionary, micHardwareTruth) else null
+            val legSnap = if (legDbs.isNotEmpty()) inspectLegacyTract(cat, legDbs, micHardwareTruth) else null
             val merged = mergeTractSnapshots(cat, arSnap, legSnap)
             if (merged != null) {
                 tracts[cat] = merged
@@ -202,6 +203,7 @@ object AcdbTunerInspector {
         category: AcdbTractCategory,
         dbs: List<PartitionedAudioReachDb>,
         dict: AcdbExternalDictionary,
+        micHardwareTruth: AcdbMicHardwareTruth,
     ): AcdbTractSnapshot? {
         var totalMatched = 0
         val discoveredScopes = LinkedHashSet<AcdbChannelScope>()
@@ -958,7 +960,11 @@ object AcdbTunerInspector {
             null
         }
         val finalNoiseReduction = AcdbSpecialModuleKind.entries
-            .filter { it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION && it.moduleId in specialModuleEnabled }
+            .filter {
+                it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION &&
+                    it.moduleId in specialModuleEnabled &&
+                    micHardwareTruth.isNoiseReductionModuleSupported(it, category)
+            }
             .map { kind ->
                 AcdbToggleModuleSnapshot(
                     moduleId = kind.moduleId,
@@ -2053,6 +2059,7 @@ object AcdbTunerInspector {
     private fun inspectLegacyTract(
         category: AcdbTractCategory,
         dbs: List<Pair<String, LegacyQcmsnddbDatabase>>,
+        micHardwareTruth: AcdbMicHardwareTruth,
     ): AcdbTractSnapshot? {
         var totalMatched = 0
 
@@ -2543,7 +2550,11 @@ object AcdbTunerInspector {
             null
         }
         val finalNoiseReduction = AcdbSpecialModuleKind.entries
-            .filter { it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION && it.moduleId in specialModuleEnabled }
+            .filter {
+                it.group == AcdbSpecialModuleGroup.NOISE_REDUCTION &&
+                    it.moduleId in specialModuleEnabled &&
+                    micHardwareTruth.isNoiseReductionModuleSupported(it, category)
+            }
             .map { kind ->
                 AcdbToggleModuleSnapshot(
                     moduleId = kind.moduleId,
