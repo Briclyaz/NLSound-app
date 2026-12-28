@@ -187,7 +187,7 @@ object SelinuxContextHelper {
     /**
      * Builds a shell script that prunes empty overlay directories and repairs ownership (`uid:gid`),
      * permissions (`mode`), and SELinux contexts 1:1 from live system targets on EVERY directory
-     * and file inside `$modDir/system`, `$modDir/extra_partitions`, and `$modDir/vfs_payload`.
+     * and file inside `$modDir/system` and `$modDir/extra_partitions`.
      *
      * This ensures full compatibility with `meta-overlayfs`, `mountify`, `meta-hybrid`, and
      * `magic_mount_rs` (preserving e.g. `/vendor` `0:2000` ownership and Treble vendor contexts).
@@ -195,10 +195,9 @@ object SelinuxContextHelper {
     fun buildRelabelOverlayTreeCommand(modDir: String): String {
         val sysDir = "$modDir/system"
         val extraDir = "$modDir/extra_partitions"
-        val vfsDir = "$modDir/vfs_payload"
         return """
             ${shellFunctions()}
-            find ${shellQuote(sysDir)} ${shellQuote(extraDir)} ${shellQuote(vfsDir)} -type d -empty -delete 2>/dev/null || true
+            find ${shellQuote(sysDir)} ${shellQuote(extraDir)} -type d -empty -delete 2>/dev/null || true
             if [ -d ${shellQuote(sysDir)} ]; then
               find ${shellQuote(sysDir)} 2>/dev/null | while IFS= read -r p; do
                 rel="${'$'}{p#${sysDir}}"
@@ -213,21 +212,19 @@ object SelinuxContextHelper {
                 fi
               done
             fi
-            for _base in ${shellQuote(extraDir)} ${shellQuote(vfsDir)}; do
-              if [ -d "${'$'}_base" ]; then
-                find "${'$'}_base" 2>/dev/null | while IFS= read -r p; do
-                  rel="${'$'}{p#${'$'}_base}"
-                  if [ -n "${'$'}rel" ] && [ -e "${'$'}rel" ]; then
-                    nl_apply_meta "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
-                  elif [ -n "${'$'}rel" ]; then
-                    nl_apply_meta "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
-                  else
-                    chown 0:0 "${'$'}p" 2>/dev/null || true
-                    chmod 0755 "${'$'}p" 2>/dev/null || true
-                  fi
-                done
-              fi
-            done
+            if [ -d ${shellQuote(extraDir)} ]; then
+              find ${shellQuote(extraDir)} 2>/dev/null | while IFS= read -r p; do
+                rel="${'$'}{p#${extraDir}}"
+                if [ -n "${'$'}rel" ] && [ -e "${'$'}rel" ]; then
+                  nl_apply_meta "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                elif [ -n "${'$'}rel" ]; then
+                  nl_apply_meta "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                else
+                  chown 0:0 "${'$'}p" 2>/dev/null || true
+                  chmod 0755 "${'$'}p" 2>/dev/null || true
+                fi
+              done
+            fi
         """.trimIndent()
     }
 }

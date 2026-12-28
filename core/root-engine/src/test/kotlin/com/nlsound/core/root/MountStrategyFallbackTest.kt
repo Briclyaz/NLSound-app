@@ -205,9 +205,9 @@ class MountStrategyFallbackTest {
             supportsHotApplyXml = true,
             systemSymlinkedPartitions = setOf("vendor", "product", "system_ext"),
         )
-        assertEquals("/vfs_payload/vendor/etc/audio_policy.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/vendor/etc/audio_policy.xml", noMountEnv))
-        assertEquals("/vfs_payload/my_product/etc/audio_policy.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/my_product/etc/audio_policy.xml", noMountEnv))
-        assertEquals("/vfs_payload/system/etc/audio_effects.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/system/etc/audio_effects.xml", noMountEnv))
+        assertEquals("/system/vendor/etc/audio_policy.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/vendor/etc/audio_policy.xml", noMountEnv))
+        assertEquals("/system/my_product/etc/audio_policy.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/my_product/etc/audio_policy.xml", noMountEnv))
+        assertEquals("/system/etc/audio_effects.xml" to false, AudioPatchFunctions.normalizeOverlayPath("/system/etc/audio_effects.xml", noMountEnv))
 
         val metaEnv = MountEnvironment(
             strategy = MountStrategy.METAMODULE,
@@ -251,7 +251,8 @@ class MountStrategyFallbackTest {
         assertFalse("NOMOUNT_VFS must not use mount -o bind", noMountScript.contains("mount -o bind"))
         assertFalse("NOMOUNT_VFS must not use mount --bind", noMountScript.contains("mount --bind"))
         assertTrue(noMountScript.contains("rule add"))
-        assertTrue(noMountScript.contains("vfs_payload"))
+        assertTrue(noMountScript.contains("MODDIR/system"))
+        assertFalse("vfs_payload must not be used anymore", noMountScript.contains("vfs_payload"))
 
         val metaScript = PureKotlinRootOps.buildUnifiedPostFsDataScript(
             MountEnvironment(
@@ -314,7 +315,7 @@ class MountStrategyFallbackTest {
         )
         // XML-only edit on NoMount VFS does NOT require reboot!
         assertFalse("XML changes on NOMOUNT_VFS should not require reboot", plan.requiresReboot)
-        assertTrue(plan.fileChanges.single().overlayPath.startsWith("/vfs_payload/"))
+        assertTrue(plan.fileChanges.single().overlayPath.startsWith("/system/"))
 
         val execRes = TransactionExecutor().execute(
             backend = backend,
@@ -403,6 +404,18 @@ class MountStrategyFallbackTest {
         assertFalse(backend.exists("${RootPaths.COMPANION_DIR}/skip_mount"))
         assertTrue(backend.exists("${RootPaths.COMPANION_DIR}/system/my_product/etc/audio_policy_configuration.xml"))
         assertFalse("METAMODULE must never invoke mount -o bind", backend.commands.any { it.contains("mount -o bind") })
+        assertTrue(
+            "METAMODULE must symlink standalone OEM partition in module root -> system/<part>",
+            backend.commands.any { it.contains("ln -sfn 'system/my_product' '${RootPaths.COMPANION_DIR}/my_product'") },
+        )
+        assertFalse(
+            "Standard partitions like vendor must not get root-level symlinks",
+            AudioPatchFunctions.isStandaloneOemPartition("vendor", metaEnv),
+        )
+        assertTrue(
+            "OEM partition my_product must be recognized as standalone",
+            AudioPatchFunctions.isStandaloneOemPartition("my_product", metaEnv),
+        )
 
         // Simulate post-reboot check where metamodule failed to mount /my_product (still stock SHA)
         val report = IntegrityGuardEngine().verify(

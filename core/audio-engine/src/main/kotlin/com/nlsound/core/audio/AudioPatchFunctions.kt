@@ -1893,6 +1893,21 @@ object AudioPatchFunctions {
         "fonts", "media", "usr", "apex", "data-app",
     )
 
+    private val STANDARD_ANDROID_PARTITIONS = setOf(
+        "system", "vendor", "product", "system_ext", "odm", "oem",
+    )
+
+    /**
+     * Returns true when [partition] is a standalone OEM partition outside standard Android
+     * partitions (e.g. `my_product`, `my_stock`, `my_heytap`, `mi_ext`, `prism`, `optics`)
+     * that is not symlinked under `/system/<partition>`.
+     */
+    fun isStandaloneOemPartition(partition: String, mountEnv: MountEnvironment): Boolean {
+        val clean = partition.trim().trim('/')
+        if (clean.isEmpty()) return false
+        return clean !in STANDARD_ANDROID_PARTITIONS && clean !in mountEnv.systemSymlinkedPartitions
+    }
+
     /**
      * Resolves an absolute Android path into a canonical partition + relative subpath pair:
      * - `/system/vendor/etc/a.xml` -> `"vendor"` to `"etc/a.xml"`
@@ -1934,7 +1949,7 @@ object AudioPatchFunctions {
     /**
      * Maps an absolute system path into a module-relative overlay path according to the active
      * 4-tier [MountEnvironment.strategy] and dynamically discovered `/system/<part>` symlinks:
-     * - [MountStrategy.NOMOUNT_VFS]: `/vfs_payload/<part>/<rest>` (isExtra = false, 0% bind mount)
+     * - [MountStrategy.NOMOUNT_VFS]: `/system/<rest>` or `/system/<part>/<rest>` (isExtra = false, 0% bind mount)
      * - [MountStrategy.METAMODULE]: `/system/<rest>` or `/system/<part>/<rest>` (isExtra = false, 0% bind mount)
      * - [MountStrategy.MAGISK_NATIVE]: `/system/...` for `/system` and symlinked partitions (`/vendor`,
      *   `/product`, `/system_ext`, `/odm`, or `/vendor/odm` when symlinked); `/extra_partitions/<part>/<rest>`
@@ -1949,18 +1964,14 @@ object AudioPatchFunctions {
         if (part.isEmpty()) {
             val clean = originalPath.replace(Regex("/+"), "/").trimStart('/')
             return when (mountEnv.strategy) {
-                MountStrategy.NOMOUNT_VFS -> "/vfs_payload/$clean" to false
-                MountStrategy.METAMODULE -> "/system/$clean" to false
+                MountStrategy.NOMOUNT_VFS, MountStrategy.METAMODULE -> "/system/$clean" to false
                 MountStrategy.MAGISK_NATIVE, MountStrategy.BIND_FALLBACK -> "/extra_partitions/$clean" to true
             }
         }
         val canonicalRel = if (rest.isEmpty()) part else "$part/$rest"
 
         return when (mountEnv.strategy) {
-            MountStrategy.NOMOUNT_VFS ->
-                "/vfs_payload/$canonicalRel" to false
-
-            MountStrategy.METAMODULE -> {
+            MountStrategy.NOMOUNT_VFS, MountStrategy.METAMODULE -> {
                 if (part == "system") {
                     "/system/$rest" to false
                 } else {
