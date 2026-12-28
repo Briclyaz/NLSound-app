@@ -1,11 +1,15 @@
 package com.nlsound.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -142,12 +146,27 @@ fun OverviewScreen(
         dax.buildEffectiveHealthReport(uiState.activeConfig, uiState.draftConfig, uiState.hardware.propTruth)
     }
 
-    val rootLabel = when {
-        root.managerType == RootManagerType.KERNELSU -> "KernelSU"
-        root.managerType == RootManagerType.APATCH -> "APatch"
-        root.managerType == RootManagerType.MAGISK -> "Magisk"
-        root.isRootGranted -> "Root"
-        else -> "—"
+    val rootBaseLabel = root.mountEnv.rootType.ifBlank {
+        when {
+            root.managerType == RootManagerType.KERNELSU -> "KernelSU"
+            root.managerType == RootManagerType.APATCH -> "APatch"
+            root.managerType == RootManagerType.MAGISK -> "Magisk"
+            root.isRootGranted -> "Root"
+            else -> "—"
+        }
+    }
+    val mountSuffix = when (root.mountEnv.strategy) {
+        com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS -> "NoMount"
+        com.nlsound.core.audio.MountStrategy.METAMODULE ->
+            root.mountEnv.metamoduleName ?: root.mountEnv.metamoduleId ?: "Meta"
+        com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE -> null
+        com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
+            if (root.isRootGranted) "Bind" else null
+    }
+    val rootLabel = if (mountSuffix != null && rootBaseLabel != "—") {
+        "$rootBaseLabel · $mountSuffix"
+    } else {
+        rootBaseLabel
     }
 
     val listState = rememberLazyListState()
@@ -682,6 +701,7 @@ private fun OverviewDolbyCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OverviewSafetyAndMicPair(
     uiState: AppUiState,
@@ -690,12 +710,14 @@ private fun OverviewSafetyAndMicPair(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val ext = MaterialTheme.extendedColors
     val surfaceStyle = LocalSurfaceStyle.current
     val backup = uiState.publicBackupStatus
     val integrity = uiState.integrityReport
     val isProtected = backup.stockFileCount > 0 && !integrity.hasAlert
     val usbOn = uiState.activeConfig.usbDacMicFix
+    val isTogglingUsbMic = uiState.isTogglingUsbMic
 
     val shieldAccent = when {
         integrity.hasAlert -> ext.statusWarning
@@ -785,7 +807,7 @@ private fun OverviewSafetyAndMicPair(
             containerColor = if (usbOn) cs.surfaceContainer else cs.surfaceContainerLow,
             borderColor = if (usbOn) cs.primary.copy(alpha = 0.36f) else ext.cardBorder,
             contentPadding = PaddingValues(14.dp),
-            onClick = onToggleUsbMic,
+            onClick = { if (!isTogglingUsbMic) onToggleUsbMic() },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -806,11 +828,35 @@ private fun OverviewSafetyAndMicPair(
                         modifier = Modifier.size(19.dp),
                     )
                 }
-                StatusBadge(
-                    text = if (usbOn) stringResource(R.string.state_on) else stringResource(R.string.state_off),
-                    tone = if (usbOn) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
-                    showDot = usbOn,
-                )
+                AnimatedContent(
+                    targetState = isTogglingUsbMic,
+                    transitionSpec = {
+                        (
+                            fadeIn(motion.fastEffectsSpec()) +
+                                scaleIn(initialScale = 0.8f, animationSpec = motion.fastSpatialSpec())
+                            ).togetherWith(
+                            fadeOut(motion.fastEffectsSpec()) +
+                                scaleOut(targetScale = 0.8f, animationSpec = motion.fastSpatialSpec()),
+                        )
+                    },
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "usbMicStatusBadge",
+                ) { applying ->
+                    if (applying) {
+                        ExpressiveLoadingIndicator(
+                            size = 28.dp,
+                            contained = true,
+                            color = cs.primary,
+                            containerColor = cs.primaryContainer,
+                        )
+                    } else {
+                        StatusBadge(
+                            text = if (usbOn) stringResource(R.string.state_on) else stringResource(R.string.state_off),
+                            tone = if (usbOn) BadgeTone.SUCCESS else BadgeTone.NEUTRAL,
+                            showDot = usbOn,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1323,7 +1369,14 @@ private fun OverviewHardwareStackCard(
             Spacer(Modifier.width(8.dp))
             StatusBadge(
                 text = rootLabel,
-                tone = BadgeTone.PRIMARY,
+                tone = when (uiState.rootStatus.mountEnv.strategy) {
+                    com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS,
+                    com.nlsound.core.audio.MountStrategy.METAMODULE,
+                    -> BadgeTone.SUCCESS
+                    com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
+                        if (uiState.rootStatus.isRootGranted) BadgeTone.WARNING else BadgeTone.PRIMARY
+                    else -> BadgeTone.PRIMARY
+                },
                 mono = true,
             )
         }

@@ -3,6 +3,7 @@ package com.nlsound.core.root
 import com.nlsound.core.audio.AlsaControlInfo
 import com.nlsound.core.audio.HalBinaryTruthReport
 import com.nlsound.core.audio.KernelPcmProbeEntry
+import com.nlsound.core.audio.MountEnvironment
 import com.nlsound.core.audio.UsbDacStreamDescriptor
 import kotlinx.serialization.Serializable
 
@@ -30,6 +31,7 @@ data class RootStatus(
     val companionModuleDisabled: Boolean = false,
     val watchdogTriggeredReason: String? = null,
     val conflictingModules: List<ConflictingModuleInfo> = emptyList(),
+    val mountEnv: MountEnvironment = MountEnvironment(),
 )
 
 data class ShellExecResult(

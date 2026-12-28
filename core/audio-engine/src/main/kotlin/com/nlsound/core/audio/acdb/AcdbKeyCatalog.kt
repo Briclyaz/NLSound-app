@@ -11,6 +11,10 @@ data class AcdbExternalDictionary(
     fun resolveKeyName(keyId: UInt): String =
         keyNames[keyId] ?: AcdbKeyCatalog.DEFAULT_PAL_KEY_NAMES[keyId] ?: "Key_0x${keyId.toString(16)}"
 
+    /** Resolves a value name strictly from parsed device XML dictionaries (no built-in PAL fallbacks). */
+    fun resolveDeviceValueName(keyId: UInt, valueId: UInt): String? =
+        valueNames[keyId]?.get(valueId) ?: flatValueNames[valueId]
+
     fun resolveValueName(keyId: UInt, valueId: UInt): String {
         valueNames[keyId]?.get(valueId)?.let { return it }
         AcdbKeyCatalog.DEFAULT_PAL_VALUE_NAMES[keyId]?.get(valueId)?.let { return it }

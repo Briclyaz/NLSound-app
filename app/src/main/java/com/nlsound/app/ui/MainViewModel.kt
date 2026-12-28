@@ -225,6 +225,7 @@ data class AppUiState(
     val disclaimerAcceptedVersion: Int = 0,
     val isScanningHardware: Boolean = false,
     val isApplying: Boolean = false,
+    val isTogglingUsbMic: Boolean = false,
     val isBuildingPlan: Boolean = false,
     val isRefreshingDiagnostics: Boolean = false,
     val isCheckingRemoteAcdb: Boolean = false,
@@ -674,6 +675,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prePatchedAcdbFiles = acdbBytes,
                 stockReader = ::readCachedStockBytes,
                 sysfsReader = { path -> backend.readText(path) },
+                mountEnv = st.rootStatus.mountEnv,
             )
         }
         _uiState.update { it.copy(pendingPlan = plan, isBuildingPlan = false) }
@@ -688,6 +690,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val plan = cached ?: rebuildPendingPlan() ?: return@launch
             val changeCount = _uiState.value.draftConfig.diffCountFrom(_uiState.value.activeConfig)
+            val defaultHotRestart = !plan.requiresReboot &&
+                (plan.mountEnv.supportsHotApplyXml || plan.mountEnv.allowsLiveBindMount || plan.fileChanges.isEmpty())
             _uiState.update {
                 it.copy(
                     applyFlow = ApplyFlowState(
@@ -695,7 +699,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         phase = ApplyFlowPhase.REVIEW,
                         appliedChangeCount = changeCount.coerceAtLeast(1),
                         requiresReboot = plan.requiresReboot,
-                        hotRestartAudio = !plan.requiresReboot,
+                        hotRestartAudio = defaultHotRestart,
                     ),
                 )
             }
@@ -1119,6 +1123,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             captureIfMissing = false,
                         )
                     },
+                    mountEnv = st.rootStatus.mountEnv,
                 ).copy(requiresReboot = true)
             }
             executePlanDirectly(
@@ -1132,19 +1137,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleUsbMicFixQuick(summary: String) {
+        val st = _uiState.value
+        if (st.isTogglingUsbMic || st.isApplying) return
+        _uiState.update { it.copy(isTogglingUsbMic = true) }
         viewModelScope.launch {
-            val st = _uiState.value
-            val target = st.activeConfig.copy(usbDacMicFix = !st.activeConfig.usbDacMicFix)
-            val meta = container.baselineStore.loadMeta(backend)
-            val plan = container.patchPlanner.buildPlan(
-                hw = st.hardware,
-                previousConfig = st.activeConfig,
-                targetConfig = target,
-                baselineMeta = meta,
-                expertMode = st.expertMode,
-                stockReader = { path -> container.baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
-            )
-            executePlanDirectly(plan, TransactionTrigger.USB_MIC_TILE, summary, hotRestartAudio = true)
+            try {
+                val mountEnv = st.rootStatus.mountEnv
+                val target = st.activeConfig.copy(usbDacMicFix = !st.activeConfig.usbDacMicFix)
+                val meta = withContext(Dispatchers.IO) { container.baselineStore.loadMeta(backend) }
+                val plan = withContext(Dispatchers.Default) {
+                    container.patchPlanner.buildPlan(
+                        hw = st.hardware,
+                        previousConfig = st.activeConfig,
+                        targetConfig = target,
+                        baselineMeta = meta,
+                        expertMode = st.expertMode,
+                        stockReader = { path -> container.baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
+                        mountEnv = mountEnv,
+                    )
+                }
+                executePlanDirectly(
+                    plan = plan,
+                    trigger = TransactionTrigger.USB_MIC_TILE,
+                    summary = summary,
+                    hotRestartAudio = mountEnv.supportsHotApplyXml || mountEnv.allowsLiveBindMount,
+                )
+            } finally {
+                _uiState.update { it.copy(isTogglingUsbMic = false) }
+            }
         }
     }
 
@@ -1713,6 +1733,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     prePatchedAcdbFiles = emptyMap(),
                     stockReader = ::readCachedStockBytes,
                     sysfsReader = { path -> backend.readText(path) },
+                    mountEnv = st.rootStatus.mountEnv,
                 )
             }
             _uiState.update { cur ->

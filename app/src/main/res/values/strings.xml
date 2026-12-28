@@ -1477,4 +1477,12 @@
     <string name="amp_bf_opt_ipm_deep">Deep idle</string>
     <string name="amp_bf_opt_inplev_speaker">Speaker (0 dB)</string>
     <string name="amp_bf_opt_inplev_receiver">Receiver (-6 dB)</string>
+    <string name="mount_strategy_nomount_badge">NoMount VFS — stealth hot-apply, no reboot needed for XML</string>
+    <string name="mount_strategy_metamodule_badge">Metamodule (%1$s) — systemless mount, reboot needed for files</string>
+    <string name="mount_strategy_magisk_badge">%1$s — native module mount, reboot needed for files</string>
+    <string name="mount_strategy_bind_fallback_badge">Reserve bind mount (no metamodule)</string>
+    <string name="mount_warn_magisk_oem_bind">OEM partitions outside /system use bind mount. Install a metamodule (e.g. mountify) to hide mounts.</string>
+    <string name="mount_warn_bind_fallback">Reserve bind mount: auto-unmount and hiding do not work. Installing NoMount or a metamodule is recommended.</string>
+    <string name="mount_hot_apply_nomount_desc">Injects XML rules live via NoMount VFS and restarts audioserver without bind mounts.</string>
+    <string name="integrity_metamodule_unmounted">Metamodule %1$s did not mount this partition after reboot.</string>
 </resources>

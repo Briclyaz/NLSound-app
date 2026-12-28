@@ -76,6 +76,7 @@ class RollbackCoordinator(
     ): ExecutionResult {
         val currentConfig = executor.loadActiveConfig(backend)
         val meta = baselineStore.loadMeta(backend)
+        val mountEnv = backend.detectMountEnvironment()
         val plan = planner.buildPlan(
             hw = hw,
             previousConfig = currentConfig,
@@ -84,13 +85,16 @@ class RollbackCoordinator(
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
             sysfsReader = { path -> backend.readText(path) },
+            mountEnv = mountEnv,
         )
+        val effectiveHotRestart = hotRestartAudio &&
+            (mountEnv.supportsHotApplyXml || mountEnv.allowsLiveBindMount || plan.fileChanges.isEmpty())
         return executor.execute(
             backend = backend,
             plan = plan,
             trigger = TransactionTrigger.ROLLBACK,
             summary = summary,
-            hotRestartAudio = hotRestartAudio,
+            hotRestartAudio = effectiveHotRestart,
         )
     }
 
@@ -110,6 +114,7 @@ class RollbackCoordinator(
         val currentConfig = executor.loadActiveConfig(backend)
         val stockConfig = TweakConfig()
         val meta = baselineStore.loadMeta(backend)
+        val mountEnv = backend.detectMountEnvironment()
         val plan = planner.buildPlan(
             hw = hw,
             previousConfig = currentConfig,
@@ -118,6 +123,7 @@ class RollbackCoordinator(
             expertMode = true,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
             sysfsReader = { path -> backend.readText(path) },
+            mountEnv = mountEnv,
         )
 
         companionManager.clearAllOverlaysAndDisable(backend)

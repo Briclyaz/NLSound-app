@@ -1477,4 +1477,12 @@
     <string name="amp_bf_opt_ipm_deep">深度空闲</string>
     <string name="amp_bf_opt_inplev_speaker">扬声器 (0 dB)</string>
     <string name="amp_bf_opt_inplev_receiver">听筒 (-6 dB)</string>
+    <string name="mount_strategy_nomount_badge">NoMount VFS — 隐蔽热应用，XML 无需重启</string>
+    <string name="mount_strategy_metamodule_badge">元模块 (%1$s) — 系统挂载，文件修改需重启</string>
+    <string name="mount_strategy_magisk_badge">%1$s — 原生模块挂载，文件修改需重启</string>
+    <string name="mount_strategy_bind_fallback_badge">备用 bind mount（未检测到元模块）</string>
+    <string name="mount_warn_magisk_oem_bind">非 /system 的 OEM 分区使用 bind mount，建议安装元模块以隐藏挂载。</string>
+    <string name="mount_warn_bind_fallback">备用 bind mount：无法自动卸载与隐藏，建议安装 NoMount 或元模块。</string>
+    <string name="mount_hot_apply_nomount_desc">通过 NoMount VFS 实时注入 XML 规则并重启 audioserver，无需 bind mount。</string>
+    <string name="integrity_metamodule_unmounted">重启后元模块 %1$s 未挂载此分区。</string>
 </resources>

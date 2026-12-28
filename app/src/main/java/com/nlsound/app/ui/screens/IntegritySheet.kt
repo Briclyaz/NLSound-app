@@ -343,7 +343,15 @@ private fun IntegrityIssueRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (issue.culpritModuleId.isNotBlank()) {
+            if (issue.sourceType.startsWith("METAMODULE_UNMOUNTED:")) {
+                val metaName = issue.sourceType.removePrefix("METAMODULE_UNMOUNTED:").ifBlank { "metamodule" }
+                Text(
+                    text = stringResource(R.string.integrity_metamodule_unmounted, metaName),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.warn,
+                    fontWeight = FontWeight.Medium,
+                )
+            } else if (issue.culpritModuleId.isNotBlank()) {
                 val modText = if (issue.culpritModuleName.isNotBlank() && issue.culpritModuleName != issue.culpritModuleId) {
                     "${issue.culpritModuleName} (${issue.culpritModuleId})"
                 } else {

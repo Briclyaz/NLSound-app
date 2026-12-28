@@ -1,6 +1,8 @@
 package com.nlsound.core.root
 
 import com.nlsound.core.audio.AudioPatchFunctions
+import com.nlsound.core.audio.MountEnvironment
+import com.nlsound.core.audio.MountStrategy
 import com.nlsound.core.audio.SynthesizedState
 
 /**
@@ -40,17 +42,27 @@ class UnifiedCompanionModuleManager(
 
     fun buildSepolicyRule(): String = sepolicyRule()
 
-    fun buildServiceScript(state: SynthesizedState, forcePriorityOnBoot: Boolean = false): String {
+    fun buildServiceScript(
+        state: SynthesizedState,
+        forcePriorityOnBoot: Boolean = false,
+        mountEnv: MountEnvironment = MountEnvironment(),
+    ): String {
         val sb = StringBuilder()
         sb.appendLine("#!/system/bin/sh")
         sb.appendLine("""MODDIR="${'$'}{0%/*}"""")
         sb.appendLine("""STATE_DIR="${RootPaths.STATE_DIR}"""")
+        sb.appendLine("""MOUNT_CONF="${RootPaths.MOUNT_MODE_CONF_FILE}"""")
         sb.appendLine("""ATTEMPTS_FILE="${RootPaths.BOOT_ATTEMPTS_FILE}"""")
         sb.appendLine("""WATCHDOG_FILE="${RootPaths.WATCHDOG_REPORT_FILE}"""")
         sb.appendLine("""MANIFEST_TSV="${RootPaths.INTEGRITY_TSV_FILE}"""")
         sb.appendLine("""FORCE_FLAG="${RootPaths.INTEGRITY_FORCE_PRIORITY_FILE}"""")
         sb.appendLine("""ALERT_FILE="${RootPaths.INTEGRITY_BOOT_ALERT_FILE}"""")
         sb.appendLine("""LAST_BOOT_FILE="${RootPaths.INTEGRITY_LAST_BOOT_CHECK_FILE}"""")
+        sb.appendLine("""MOUNT_STRATEGY="${mountEnv.strategy.name}"""")
+        sb.appendLine("""NM_BIN="${mountEnv.nmBinaryPath.orEmpty()}"""")
+        sb.appendLine("""NM_USES_RULE="${if (mountEnv.nmUsesRuleSubcommand) "1" else "0"}"""")
+        sb.appendLine("""SUSFS_BIN="${mountEnv.susfsBinaryPath.orEmpty()}"""")
+        sb.appendLine("""[ -f "${'$'}MOUNT_CONF" ] && . "${'$'}MOUNT_CONF"""")
         sb.appendLine("""export PATH="${'$'}MODDIR/bin:/system/bin:/vendor/bin:${'$'}PATH"""")
         sb.appendLine()
         sb.appendLine("""until [ "${'$'}(getprop sys.boot_completed)" = "1" ]; do""")
@@ -71,10 +83,22 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("""    if [ "${'$'}kind" = "FILE" ] && [ -f "${'$'}a" ] && [ -f "${'$'}b" ]; then""")
         sb.appendLine("""      CUR_SHA=${'$'}(sha256sum "${'$'}a" 2>/dev/null | cut -d' ' -f1)""")
         sb.appendLine("""      if [ -n "${'$'}CUR_SHA" ] && [ "${'$'}CUR_SHA" != "${'$'}c" ]; then""")
-        sb.appendLine("""        chmod 0644 "${'$'}b" 2>/dev/null""")
-        sb.appendLine("""        nl_apply_ctx "${'$'}a" "${'$'}b" "${'$'}(nl_fallback_ctx "${'$'}a")"""")
-        sb.appendLine("""        nsenter -t 1 -m mount -o bind "${'$'}b" "${'$'}a" 2>/dev/null || mount -o bind "${'$'}b" "${'$'}a" 2>/dev/null""")
-        sb.appendLine("        NL_REMOUNTED=1")
+        sb.appendLine("""        nl_apply_meta "${'$'}a" "${'$'}b" "${'$'}(nl_fallback_ctx "${'$'}a")"""")
+        sb.appendLine("""        if [ "${'$'}MOUNT_STRATEGY" = "NOMOUNT_VFS" ] && [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ]; then""")
+        sb.appendLine("""          if [ "${'$'}NM_USES_RULE" = "1" ]; then""")
+        sb.appendLine("""            "${'$'}NM_BIN" rule del "${'$'}a" 2>/dev/null || true""")
+        sb.appendLine("""            "${'$'}NM_BIN" rule add "${'$'}a" "${'$'}b" 2>/dev/null && NL_REMOUNTED=1""")
+        sb.appendLine("          else")
+        sb.appendLine("""            "${'$'}NM_BIN" del "${'$'}a" 2>/dev/null || true""")
+        sb.appendLine("""            "${'$'}NM_BIN" add "${'$'}a" "${'$'}b" 2>/dev/null && NL_REMOUNTED=1""")
+        sb.appendLine("          fi")
+        sb.appendLine("""        elif [ "${'$'}MOUNT_STRATEGY" != "METAMODULE" ]; then""")
+        sb.appendLine("""          nsenter -t 1 -m mount -o bind "${'$'}b" "${'$'}a" 2>/dev/null || mount -o bind "${'$'}b" "${'$'}a" 2>/dev/null""")
+        sb.appendLine("""          if [ -n "${'$'}SUSFS_BIN" ] && [ -x "${'$'}SUSFS_BIN" ]; then""")
+        sb.appendLine("""            "${'$'}SUSFS_BIN" add_try_umount "${'$'}a" 1 2>/dev/null || "${'$'}SUSFS_BIN" add_try_umount "${'$'}a" 2>/dev/null || true""")
+        sb.appendLine("          fi")
+        sb.appendLine("          NL_REMOUNTED=1")
+        sb.appendLine("        fi")
         sb.appendLine("      fi")
         sb.appendLine("""    elif [ "${'$'}kind" = "PROP" ] && [ -n "${'$'}a" ]; then""")
         sb.appendLine("""      CUR_VAL=${'$'}(getprop "${'$'}a" 2>/dev/null)""")
@@ -110,15 +134,17 @@ class UnifiedCompanionModuleManager(
             sb.appendLine()
         }
 
-        sb.appendLine("# --- USB DAC Mic persistent mount hook ---")
-        sb.appendLine("""if [ -f "${'$'}MODDIR/.usb_mic_fix_active" ] && [ -f "${'$'}MODDIR/.usb_mic_mounts" ]; then""")
-        sb.appendLine("  while IFS=' ' read -r src dst; do")
-        sb.appendLine("""    if [ -f "${'$'}src" ] && [ -f "${'$'}dst" ]; then""")
-        sb.appendLine("""      nsenter -t 1 -m mount -o bind "${'$'}src" "${'$'}dst" 2>/dev/null || mount -o bind "${'$'}src" "${'$'}dst" 2>/dev/null""")
-        sb.appendLine("    fi")
-        sb.appendLine("  done < \"${'$'}MODDIR/.usb_mic_mounts\"")
-        sb.appendLine("fi")
-        sb.appendLine()
+        if (!mountEnv.usesZeroBindMounts) {
+            sb.appendLine("# --- USB DAC Mic persistent mount hook (only for extra_partitions bind fallback) ---")
+            sb.appendLine("""if [ "${'$'}MOUNT_STRATEGY" != "NOMOUNT_VFS" ] && [ "${'$'}MOUNT_STRATEGY" != "METAMODULE" ] && [ -f "${'$'}MODDIR/.usb_mic_fix_active" ] && [ -f "${'$'}MODDIR/.usb_mic_mounts" ]; then""")
+            sb.appendLine("  while IFS=' ' read -r src dst; do")
+            sb.appendLine("""    if [ -f "${'$'}src" ] && [ -f "${'$'}dst" ]; then""")
+            sb.appendLine("""      nsenter -t 1 -m mount -o bind "${'$'}src" "${'$'}dst" 2>/dev/null || mount -o bind "${'$'}src" "${'$'}dst" 2>/dev/null""")
+            sb.appendLine("    fi")
+            sb.appendLine("  done < \"${'$'}MODDIR/.usb_mic_mounts\"")
+            sb.appendLine("fi")
+            sb.appendLine()
+        }
 
         sb.appendLine("# --- Shared Audio-HAL Crashloop Guard ---")
         sb.appendLine("PREV_PID=\"\"")
@@ -137,6 +163,12 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("if [ \"${'$'}RESTARTS\" -ge 2 ]; then")
         sb.appendLine("  touch \"${'$'}MODDIR/disable\"")
         sb.appendLine("  echo \"AUDIO_HAL_CRASHLOOP (audioserver_restarts=${'$'}RESTARTS, ts=${'$'}(date +%s))\" > \"${'$'}WATCHDOG_FILE\"")
+        sb.appendLine("""  if [ "${'$'}MOUNT_STRATEGY" = "NOMOUNT_VFS" ] && [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}MODDIR/vfs_payload" ]; then""")
+        sb.appendLine("""    find "${'$'}MODDIR/vfs_payload" -type f 2>/dev/null | while IFS= read -r src; do""")
+        sb.appendLine("""      target="/${'$'}{src#${'$'}MODDIR/vfs_payload/}" """)
+        sb.appendLine("""      if [ "${'$'}NM_USES_RULE" = "1" ]; then "${'$'}NM_BIN" rule del "${'$'}target" 2>/dev/null; else "${'$'}NM_BIN" del "${'$'}target" 2>/dev/null; fi""")
+        sb.appendLine("    done")
+        sb.appendLine("  fi")
         sb.appendLine("  if [ -d \"${'$'}MODDIR/extra_partitions\" ]; then")
         sb.appendLine("    find \"${'$'}MODDIR/extra_partitions\" -type f 2>/dev/null | while IFS= read -r src; do")
         sb.appendLine("      target=\"/${'$'}{src#${'$'}MODDIR/extra_partitions/}\"")
@@ -154,7 +186,7 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("  MISMATCHES=0")
         sb.appendLine("  MANIFEST_ACTIVE=0")
         sb.appendLine("  MANIFEST_BOOT=\"\"")
-        sb.appendLine("""  if [ -f "${'$'}MODDIR/skip_mount" ]; then MISMATCHES=${'$'}((MISMATCHES + 1)); fi""")
+        sb.appendLine("""  if [ "${'$'}MOUNT_STRATEGY" != "NOMOUNT_VFS" ] && [ -f "${'$'}MODDIR/skip_mount" ]; then MISMATCHES=${'$'}((MISMATCHES + 1)); fi""")
         sb.appendLine("""  while IFS="${'$'}TAB" read -r kind a b c d; do""")
         sb.appendLine("""    if [ "${'$'}kind" = "META" ] && [ "${'$'}a" = "active" ]; then MANIFEST_ACTIVE="${'$'}b"; fi""")
         sb.appendLine("""    if [ "${'$'}kind" = "META" ] && [ "${'$'}a" = "boot_id" ]; then MANIFEST_BOOT="${'$'}b"; fi""")
@@ -187,14 +219,25 @@ class UnifiedCompanionModuleManager(
         hotBindMountXml: Boolean,
         cleanStaleOverlays: Boolean = false,
         obsoleteOverlayPaths: Collection<String> = emptyList(),
+        mountEnv: MountEnvironment = MountEnvironment(),
     ): Boolean {
         val modDir = RootPaths.COMPANION_DIR
         backend.mkdirs(modDir)
         backend.mkdirs(RootPaths.STATE_DIR)
 
+        // Persist the active mount strategy so `post-fs-data.sh`, `service.sh`, and Dolby commits
+        // always agree on the exact mode.
+        backend.writeText(RootPaths.MOUNT_MODE_CONF_FILE, mountEnv.toShellConfig(), "0644")
+
         backend.deleteRecursive("$modDir/disable")
         backend.deleteRecursive("$modDir/remove")
-        backend.deleteRecursive("$modDir/skip_mount")
+        if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS) {
+            backend.writeText("$modDir/skip_mount", "", "0644")
+            backend.writeText("$modDir/skip_mountify", "", "0644")
+        } else {
+            backend.deleteRecursive("$modDir/skip_mount")
+            backend.deleteRecursive("$modDir/skip_mountify")
+        }
         backend.deleteRecursive(RootPaths.WATCHDOG_REPORT_FILE)
         backend.deleteRecursive(RootPaths.INTEGRITY_BOOT_ALERT_FILE)
         backend.writeText(RootPaths.BOOT_ATTEMPTS_FILE, "0", "0600")
@@ -221,42 +264,74 @@ class UnifiedCompanionModuleManager(
 
         for (origPath in (removedOverlayPaths + obsoleteOverlayPaths).distinct()) {
             if (origPath == protectedDolbyTarget || origPath in state.files) continue
-            val (relOverlay, _) = AudioPatchFunctions.normalizeOverlayPath(origPath)
-            val overlayFull = "$modDir$relOverlay"
-            unmountTarget(backend, origPath)
-            backend.deleteRecursive(overlayFull)
+            val canonicalTarget = AudioPatchFunctions.canonicalTargetPath(origPath)
+            if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS) {
+                removeNoMountRule(backend, mountEnv, canonicalTarget)
+            } else if (!mountEnv.usesZeroBindMounts) {
+                unmountTarget(backend, origPath)
+                if (canonicalTarget != origPath) unmountTarget(backend, canonicalTarget)
+            }
+            for (rel in candidateOverlayRelPaths(origPath, mountEnv)) {
+                backend.deleteRecursive("$modDir$rel")
+            }
         }
 
-        // During a clean rebuild from scratch, prune EVERY existing overlay file in `$modDir/extra_partitions`
+        // Prune inactive staging roots so only the active strategy's tree exists inside `$modDir`.
+        when (mountEnv.strategy) {
+            MountStrategy.NOMOUNT_VFS -> {
+                backend.deleteRecursive("$modDir/system")
+                backend.deleteRecursive("$modDir/extra_partitions")
+            }
+            MountStrategy.METAMODULE -> {
+                backend.deleteRecursive("$modDir/extra_partitions")
+                backend.deleteRecursive("$modDir/vfs_payload")
+            }
+            MountStrategy.MAGISK_NATIVE -> {
+                backend.deleteRecursive("$modDir/vfs_payload")
+            }
+            MountStrategy.BIND_FALLBACK -> {
+                backend.deleteRecursive("$modDir/system")
+                backend.deleteRecursive("$modDir/vfs_payload")
+            }
+        }
+
+        // During a clean rebuild from scratch, prune EVERY existing overlay file in active trees
         // that is no longer part of `state.files` (preserving only the active Dolby XML target).
         if (cleanStaleOverlays) {
-            val extraRoot = "$modDir/extra_partitions"
-            val desiredPaths = state.files.keys
-            val existingOverlayFiles = collectFilesRecursively(backend, extraRoot)
-            for (overlayFile in existingOverlayFiles) {
-                val origPath = overlayFile.removePrefix(extraRoot)
-                if (origPath.isBlank() || origPath == protectedDolbyTarget || origPath in desiredPaths) continue
-                unmountTarget(backend, origPath)
-                backend.deleteRecursive(overlayFile)
+            val desiredRelPaths = state.files.values.mapTo(HashSet()) { it.overlayRelPath.trimStart('/') }
+            val protectedDolbyRel = if (protectedDolbyTarget.isNotEmpty()) {
+                AudioPatchFunctions.normalizeOverlayPath(protectedDolbyTarget, mountEnv).first.trimStart('/')
+            } else {
+                ""
             }
-            backend.exec("find ${shellQuote(extraRoot)} -type d -empty -delete 2>/dev/null || true")
+            val activeRoots = listOf("$modDir/system", "$modDir/extra_partitions", "$modDir/vfs_payload")
+            for (root in activeRoots) {
+                val existingOverlayFiles = collectFilesRecursively(backend, root)
+                for (overlayFile in existingOverlayFiles) {
+                    val relFromMod = overlayFile.removePrefix("$modDir/")
+                    if (relFromMod in desiredRelPaths || (protectedDolbyRel.isNotEmpty() && relFromMod == protectedDolbyRel)) {
+                        continue
+                    }
+                    val origPath = overlayFile.removePrefix(root)
+                    if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS && origPath.startsWith("/")) {
+                        removeNoMountRule(backend, mountEnv, origPath)
+                    } else if (root.endsWith("/extra_partitions") && origPath.startsWith("/")) {
+                        unmountTarget(backend, origPath)
+                    }
+                    backend.deleteRecursive(overlayFile)
+                }
+                backend.exec("find ${shellQuote(root)} -type d -empty -delete 2>/dev/null || true")
+            }
         }
 
-        // Remove the ENTIRE legacy `$modDir/system` tree so KernelSU / Magisk / APatch NEVER mounts
-        // directory-level OverlayFS over `/system/etc` (which strips privapp-permissions on HyperOS 3 /
-        // Android 16 and breaks ScreenRecorder), `/system/bin`, or `/vendor/etc` (Camera/CamX).
-        // Every patched audio config is bind-mounted individually from `$modDir/extra_partitions/...`.
-        backend.deleteRecursive("$modDir/system")
-
         // Heal any legacy camera/codec/FTM overlays (media_codecs*audio.xml, microphone_characteristics*.xml, ftm_mixer_paths*.xml):
-        // unmount any active bind-mount first, then delete the overlay file so stock Camera/MediaRecorder/FTM recovers cleanly.
         backend.exec(
             """
-            for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")}; do
+            for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")} ${shellQuote("$modDir/vfs_payload")}; do
               if [ -d "${'$'}_root" ]; then
                 find "${'$'}_root" -type f \( -name 'media_codecs_*audio.xml' -o -name 'microphone_characteristics*.xml' -o -name 'ftm_mixer_paths*.xml' \) 2>/dev/null | while IFS= read -r _f; do
                   _rel="${'$'}{_f#${'$'}_root}"
-                  if [ -n "${'$'}_rel" ]; then
+                  if [ -n "${'$'}_rel" ] && [ "${'$'}_root" = ${shellQuote("$modDir/extra_partitions")} ]; then
                     nsenter -t 1 -m umount -l "${'$'}_rel" 2>/dev/null || umount -l "${'$'}_rel" 2>/dev/null || true
                     nsenter -t 1 -m umount -l "/system${'$'}_rel" 2>/dev/null || umount -l "/system${'$'}_rel" 2>/dev/null || true
                   fi
@@ -272,6 +347,7 @@ class UnifiedCompanionModuleManager(
             val lowerPath = file.originalPath.lowercase()
             val lowerName = lowerPath.substringAfterLast('/')
             if (lowerPath.contains("/etc/permissions/")) continue
+            if (lowerPath.contains("/system/priv-app/") || lowerPath.contains("/system/app/")) continue
             if (lowerName.startsWith("microphone_characteristics")) continue
             if (lowerName.startsWith("ftm_mixer_paths")) continue
             if (lowerName.startsWith("media_codecs") && lowerName != "media_codecs_dolby_audio.xml") continue
@@ -280,13 +356,35 @@ class UnifiedCompanionModuleManager(
             val ok = backend.writeBytes(dst, file.patchedBytes, "0644")
             if (!ok) return false
 
-            if (hotBindMountXml && !file.isBinary) {
-                // Unmount any prior overlay first so cloneSelinuxContext reads the true stock SELinux label
-                unmountTarget(backend, file.originalPath)
-                backend.cloneSelinuxContext(file.originalPath, dst)
-                bindMount(backend, dst, file.originalPath)
-            } else {
-                backend.cloneSelinuxContext(file.originalPath, dst)
+            val canonicalTarget = AudioPatchFunctions.canonicalTargetPath(file.originalPath)
+            when (mountEnv.strategy) {
+                MountStrategy.NOMOUNT_VFS -> {
+                    backend.cloneSelinuxContext(file.originalPath, dst)
+                    if (hotBindMountXml && !file.isBinary) {
+                        applyNoMountRule(backend, mountEnv, canonicalTarget, dst)
+                    }
+                }
+                MountStrategy.METAMODULE -> {
+                    backend.cloneSelinuxContext(file.originalPath, dst)
+                }
+                MountStrategy.MAGISK_NATIVE -> {
+                    if (hotBindMountXml && !file.isBinary && file.isExtraPartition) {
+                        unmountTarget(backend, file.originalPath)
+                        backend.cloneSelinuxContext(file.originalPath, dst)
+                        bindMount(backend, dst, file.originalPath, mountEnv.susfsBinaryPath)
+                    } else {
+                        backend.cloneSelinuxContext(file.originalPath, dst)
+                    }
+                }
+                MountStrategy.BIND_FALLBACK -> {
+                    if (hotBindMountXml && !file.isBinary) {
+                        unmountTarget(backend, file.originalPath)
+                        backend.cloneSelinuxContext(file.originalPath, dst)
+                        bindMount(backend, dst, file.originalPath, mountEnv.susfsBinaryPath)
+                    } else {
+                        backend.cloneSelinuxContext(file.originalPath, dst)
+                    }
+                }
             }
         }
 
@@ -300,15 +398,28 @@ class UnifiedCompanionModuleManager(
         backend.saveSystemPropsAndRebuildMerged(state.systemProps)
         backend.rebuildUnifiedPostFsData()
         val forcePriority = backend.readText(RootPaths.INTEGRITY_FORCE_PRIORITY_FILE)?.trim() == "1"
-        backend.writeText("$modDir/service.sh", buildServiceScript(state, forcePriorityOnBoot = forcePriority), "0755")
+        backend.writeText(
+            "$modDir/service.sh",
+            buildServiceScript(state, forcePriorityOnBoot = forcePriority, mountEnv = mountEnv),
+            "0755",
+        )
 
         if (state.config.usbDacMicFix) {
             backend.writeText(RootPaths.USB_MIC_STATE_FILE, "1", "0644")
-            val usbMounts = state.files.values
-                .filter { it.originalPath.contains("usb", ignoreCase = true) || it.originalPath.contains("audio_policy", ignoreCase = true) }
-                .joinToString("\n") { "$modDir${it.overlayRelPath} ${it.originalPath}" }
-            if (usbMounts.isNotBlank()) {
-                backend.writeText(RootPaths.USB_MIC_MOUNTS_FILE, "$usbMounts\n", "0644")
+            if (!mountEnv.usesZeroBindMounts) {
+                val usbMounts = state.files.values
+                    .filter {
+                        it.isExtraPartition &&
+                            (it.originalPath.contains("usb", ignoreCase = true) || it.originalPath.contains("audio_policy", ignoreCase = true))
+                    }
+                    .joinToString("\n") { "$modDir${it.overlayRelPath} ${it.originalPath}" }
+                if (usbMounts.isNotBlank()) {
+                    backend.writeText(RootPaths.USB_MIC_MOUNTS_FILE, "$usbMounts\n", "0644")
+                } else {
+                    backend.deleteRecursive(RootPaths.USB_MIC_MOUNTS_FILE)
+                }
+            } else {
+                backend.deleteRecursive(RootPaths.USB_MIC_MOUNTS_FILE)
             }
         } else {
             backend.deleteRecursive(RootPaths.USB_MIC_STATE_FILE)
@@ -318,11 +429,64 @@ class UnifiedCompanionModuleManager(
         return true
     }
 
+    suspend fun applyNoMountRule(
+        backend: RootBackend,
+        mountEnv: MountEnvironment,
+        vpath: String,
+        rpath: String,
+    ): Boolean {
+        val nm = mountEnv.nmBinaryPath?.takeIf { it.isNotBlank() } ?: return false
+        val qNm = shellQuote(nm)
+        val qv = shellQuote(vpath)
+        val qr = shellQuote(rpath)
+        val cmd = if (mountEnv.nmUsesRuleSubcommand) {
+            "$qNm rule del $qv 2>/dev/null || true; $qNm rule add $qv $qr"
+        } else {
+            "$qNm del $qv 2>/dev/null || true; $qNm add $qv $qr"
+        }
+        return backend.exec(cmd).isSuccess
+    }
+
+    suspend fun removeNoMountRule(
+        backend: RootBackend,
+        mountEnv: MountEnvironment,
+        vpath: String,
+    ): Boolean {
+        val nm = mountEnv.nmBinaryPath?.takeIf { it.isNotBlank() } ?: return false
+        val qNm = shellQuote(nm)
+        val qv = shellQuote(vpath)
+        val cmd = if (mountEnv.nmUsesRuleSubcommand) {
+            "$qNm rule del $qv 2>/dev/null || true"
+        } else {
+            "$qNm del $qv 2>/dev/null || true"
+        }
+        return backend.exec(cmd).isSuccess
+    }
+
+    private fun candidateOverlayRelPaths(origPath: String, mountEnv: MountEnvironment): List<String> = listOf(
+        AudioPatchFunctions.normalizeOverlayPath(origPath, mountEnv).first,
+        AudioPatchFunctions.normalizeOverlayPath(origPath, MountEnvironment(strategy = MountStrategy.NOMOUNT_VFS)).first,
+        AudioPatchFunctions.normalizeOverlayPath(origPath, MountEnvironment(strategy = MountStrategy.METAMODULE)).first,
+        AudioPatchFunctions.normalizeOverlayPath(origPath, MountEnvironment(strategy = MountStrategy.BIND_FALLBACK)).first,
+    ).distinct()
+
     /**
      * Full unified restore: clears BOTH NLSound System Audio overlays AND Dolby Atmos DAX3 overlay/props.
      */
     suspend fun clearAllOverlaysAndDisable(backend: RootBackend) {
         val modDir = RootPaths.COMPANION_DIR
+
+        val persistedEnv = backend.readText(RootPaths.MOUNT_MODE_CONF_FILE)
+            ?.let { MountEnvironment.parseShellConfig(it) }
+        if (persistedEnv?.strategy == MountStrategy.NOMOUNT_VFS) {
+            val vfsFiles = collectFilesRecursively(backend, "$modDir/vfs_payload")
+            for (vf in vfsFiles) {
+                val target = vf.removePrefix("$modDir/vfs_payload")
+                if (target.startsWith("/")) {
+                    removeNoMountRule(backend, persistedEnv, target)
+                }
+            }
+        }
 
         val mounts = backend.exec("grep ${shellQuote(RootPaths.COMPANION_MODULE_ID)} /proc/mounts 2>/dev/null | awk '{print \$2}' | sort -u")
         for (dst in mounts.stdout.map { it.trim() }.filter { it.startsWith("/") }) {
@@ -335,6 +499,9 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive("$modDir/system")
         backend.deleteRecursive("$modDir/bin")
         backend.deleteRecursive("$modDir/extra_partitions")
+        backend.deleteRecursive("$modDir/vfs_payload")
+        backend.deleteRecursive("$modDir/skip_mount")
+        backend.deleteRecursive("$modDir/skip_mountify")
         backend.deleteRecursive(RootPaths.USB_MIC_STATE_FILE)
         backend.deleteRecursive(RootPaths.USB_MIC_MOUNTS_FILE)
         backend.saveSystemPropsAndRebuildMerged(emptyMap())
@@ -345,15 +512,25 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive(RootPaths.WATCHDOG_REPORT_FILE)
     }
 
-    suspend fun bindMount(backend: RootBackend, src: String, dst: String): Boolean {
+    suspend fun bindMount(
+        backend: RootBackend,
+        src: String,
+        dst: String,
+        susfsBinaryPath: String? = null,
+    ): Boolean {
         val qs = shellQuote(src)
         val qd = shellQuote(dst)
-        return backend.exec(
+        val ok = backend.exec(
             "nsenter -t 1 -m mount -o bind $qs $qd 2>/dev/null || " +
                 "su -mm -c \"mount -o bind $qs $qd\" 2>/dev/null || " +
                 "/system/bin/toybox mount -o bind $qs $qd 2>/dev/null || " +
                 "mount -o bind $qs $qd 2>/dev/null",
         ).isSuccess
+        if (ok && !susfsBinaryPath.isNullOrBlank()) {
+            val qSus = shellQuote(susfsBinaryPath)
+            backend.exec("$qSus add_try_umount $qd 1 2>/dev/null || $qSus add_try_umount $qd 2>/dev/null || true")
+        }
+        return ok
     }
 
     suspend fun unmountTarget(backend: RootBackend, dst: String) {

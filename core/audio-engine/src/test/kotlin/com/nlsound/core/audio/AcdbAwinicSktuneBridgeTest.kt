@@ -291,6 +291,25 @@ class AcdbAwinicSktuneBridgeTest {
         assertTrue("Expected ringtone tag from kvh2xml, got $tags", "ringtone" in tags)
     }
 
+    @Test
+    fun `resolveDeviceValueName ignores built-in PAL fallbacks for KEY_SPEAKER_ROTATION`() {
+        val emptyDict = com.nlsound.core.audio.acdb.AcdbExternalDictionary()
+        assertEquals(null, emptyDict.resolveDeviceValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 0u))
+        assertEquals(null, emptyDict.resolveDeviceValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 1u))
+        assertEquals(null, emptyDict.resolveDeviceValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 3u))
+        // Built-in fallback still works via resolveValueName
+        assertEquals("Rot_0", emptyDict.resolveValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 0u))
+
+        // Device XML entry takes precedence
+        val xmlDict = com.nlsound.core.audio.acdb.AcdbExternalDictionary(
+            valueNames = mapOf(
+                com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION to mapOf(0u to "CUSTOM_MEDIA"),
+            ),
+        )
+        assertEquals("CUSTOM_MEDIA", xmlDict.resolveDeviceValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 0u))
+        assertEquals(null, xmlDict.resolveDeviceValueName(com.nlsound.core.audio.acdb.AcdbKeyCatalog.KEY_SPEAKER_ROTATION, 1u))
+    }
+
     private fun assertEquals(expected: Int, actual: Int, delta: Int) {
         assertTrue("Expected $expected ± $delta, got $actual", kotlin.math.abs(expected - actual) <= delta)
     }

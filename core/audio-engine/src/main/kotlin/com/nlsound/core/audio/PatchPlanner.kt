@@ -16,11 +16,16 @@ data class PatchPlan(
     val packageChanges: List<PackageChangeRecord>,
     val requiresReboot: Boolean,
     val warnings: List<String>,
+    val mountEnv: MountEnvironment = MountEnvironment(),
 ) {
     val totalChanges: Int
         get() = fileChanges.size + propChanges.size + alsaChanges.size + sysfsChanges.size + packageChanges.size
 
     val isEmpty: Boolean get() = totalChanges == 0 && previousConfig == targetConfig
+
+    val hasExtraPartitionBindMounts: Boolean
+        get() = fileChanges.any { it.isExtraPartition && it.action != FilePatchAction.REMOVED_OVERLAY } ||
+            targetState.files.values.any { it.isExtraPartition }
 }
 
 class PatchPlanner(
@@ -36,9 +41,24 @@ class PatchPlanner(
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
         stockReader: suspend (String) -> ByteArray?,
         sysfsReader: suspend (String) -> String? = { null },
+        mountEnv: MountEnvironment = MountEnvironment(),
     ): PatchPlan = withContext(Dispatchers.Default) {
-        val prevState = synthesizer.synthesize(previousConfig, hw, expertMode, stockReader)
-        val nextState = synthesizer.synthesize(targetConfig, hw, expertMode, stockReader, prePatchedAcdbFiles, sysfsReader)
+        val prevState = synthesizer.synthesize(
+            rawConfig = previousConfig,
+            hw = hw,
+            expertMode = expertMode,
+            readStockBytes = stockReader,
+            mountEnv = mountEnv,
+        )
+        val nextState = synthesizer.synthesize(
+            rawConfig = targetConfig,
+            hw = hw,
+            expertMode = expertMode,
+            readStockBytes = stockReader,
+            prePatchedAcdbFiles = prePatchedAcdbFiles,
+            readSysfsValue = sysfsReader,
+            mountEnv = mountEnv,
+        )
 
         val fileRecords = mutableListOf<FileChangeRecord>()
         val removedOverlays = mutableListOf<String>()
@@ -165,19 +185,29 @@ class PatchPlanner(
             )
         }
 
-        val requiresReboot = propRecords.any { it.requiresReboot } ||
-            fileRecords.any {
-                it.originalPath.contains("permissions/") ||
-                    it.originalPath.contains("DeviceFeatures") ||
-                    it.originalPath.endsWith(".acdb") ||
-                    it.originalPath.endsWith(".cnt") ||
-                    it.originalPath.endsWith(".wmfw") ||
-                    it.originalPath.endsWith(".bin") ||
-                    it.action == FilePatchAction.DECLARATIVE_SMARTPA ||
-                    it.originalPath.contains("volume_tables") ||
-                    it.originalPath.contains("audio_policy_volumes") ||
-                    it.isExtraPartition
-            }
+        val hasBootOnlyFile = fileRecords.any {
+            it.originalPath.contains("permissions/") ||
+                it.originalPath.contains("DeviceFeatures") ||
+                it.originalPath.endsWith(".acdb") ||
+                it.originalPath.endsWith(".cnt") ||
+                it.originalPath.endsWith(".wmfw") ||
+                it.originalPath.endsWith(".bin") ||
+                it.action == FilePatchAction.DECLARATIVE_SMARTPA ||
+                it.originalPath.contains("volume_tables") ||
+                it.originalPath.contains("audio_policy_volumes")
+        }
+
+        val fileRequiresReboot = when (mountEnv.strategy) {
+            // NoMount VFS applies/unloads XML files hot without bind mounts or reboot;
+            // only binary firmware/ACDB/boot-only files still require a reboot.
+            MountStrategy.NOMOUNT_VFS -> hasBootOnlyFile
+            // Metamodules & native Magisk mount file trees at boot (0% live bind mount).
+            MountStrategy.METAMODULE, MountStrategy.MAGISK_NATIVE -> fileRecords.isNotEmpty()
+            // Bind fallback keeps legacy behavior (extra_partitions / boot-only files recommend reboot).
+            MountStrategy.BIND_FALLBACK -> hasBootOnlyFile || fileRecords.any { it.isExtraPartition }
+        }
+
+        val requiresReboot = propRecords.any { it.requiresReboot } || fileRequiresReboot
 
         val obsoleteOverlays = hw.capabilities.configGraph.provenObsoletePaths
             .filterNot { it in nextState.files }
@@ -196,6 +226,7 @@ class PatchPlanner(
             packageChanges = pkgRecords,
             requiresReboot = requiresReboot,
             warnings = nextState.warnings,
+            mountEnv = mountEnv,
         )
     }
 }

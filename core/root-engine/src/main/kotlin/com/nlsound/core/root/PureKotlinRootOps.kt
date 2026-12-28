@@ -1524,38 +1524,173 @@ object PureKotlinRootOps {
         }
     }
 
-    // --- Unified `post-fs-data.sh` Builder (System Bootloop Guard + Extra Partitions + Adaptive Dolby SHA-256) ---
+    // --- Unified `post-fs-data.sh` Builder (4-tier MountStrategy + Bootloop Guard + Dolby) ---
 
-    fun buildUnifiedPostFsDataScript(): String {
+    private fun readPersistedMountEnv(): com.nlsound.core.audio.MountEnvironment {
+        val raw = runCatching { File(RootPaths.MOUNT_MODE_CONF_FILE).readText() }.getOrNull()
+        return raw?.let { com.nlsound.core.audio.MountEnvironment.parseShellConfig(it) }
+            ?: com.nlsound.core.audio.MountEnvironment(strategy = com.nlsound.core.audio.MountStrategy.BIND_FALLBACK)
+    }
+
+    fun buildUnifiedPostFsDataScript(
+        mountEnvOverride: com.nlsound.core.audio.MountEnvironment? = null,
+    ): String {
+        val mountEnv = mountEnvOverride ?: readPersistedMountEnv()
         val dolbyTarget = runCatching { File(RootPaths.DOLBY_TARGET_PATH_FILE).readText().trim() }.getOrDefault("")
         val dolbySha = runCatching { File(RootPaths.DOLBY_COMMIT_SHA_FILE).readText().trim() }.getOrDefault("")
-        val dolbySection = if (dolbyTarget.isNotEmpty() && dolbySha.isNotEmpty()) {
-            """
-            # --- Adaptive Dolby DAX XML fallback (Mountify / NoMount clean + wins over skip_mount conflicts) ---
-            DAX_TARGET="$dolbyTarget"
-            DAX_PAYLOAD="${'$'}MODDIR/.dolby_payload.xml"
-            DAX_EXPECTED="$dolbySha"
-            if [ -f "${'$'}DAX_PAYLOAD" ] && [ -f "${'$'}DAX_TARGET" ]; then
-              DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
-              if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
-                chmod 0644 "${'$'}DAX_PAYLOAD"
-                nl_apply_ctx "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "${'$'}(nl_fallback_ctx "${'$'}DAX_TARGET")"
-                mount --bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null
-              fi
-            fi
-            """.trimIndent()
+        val dolbyIsExtra = if (dolbyTarget.isNotEmpty()) {
+            com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(dolbyTarget, mountEnv).second
         } else {
-            "# No active Dolby DAX XML overlay"
+            false
+        }
+
+        val mountSection = when (mountEnv.strategy) {
+            com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS -> {
+                val nmBin = mountEnv.nmBinaryPath.orEmpty()
+                val nmDel = if (mountEnv.nmUsesRuleSubcommand) "rule del" else "del"
+                val nmAdd = if (mountEnv.nmUsesRuleSubcommand) "rule add" else "add"
+                val dolbyVfs = if (dolbyTarget.isNotEmpty() && dolbySha.isNotEmpty()) {
+                    val canonDolby = com.nlsound.core.audio.AudioPatchFunctions.canonicalTargetPath(dolbyTarget)
+                    """
+                    # --- Dolby DAX XML via NoMount VFS (0% bind mount) ---
+                    DAX_TARGET="$canonDolby"
+                    DAX_PAYLOAD="${'$'}MODDIR/.dolby_payload.xml"
+                    if [ -f "${'$'}DAX_PAYLOAD" ] && [ -e "${'$'}DAX_TARGET" ] && [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ]; then
+                      nl_apply_meta "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "${'$'}(nl_fallback_ctx "${'$'}DAX_TARGET")"
+                      "${'$'}NM_BIN" $nmDel "${'$'}DAX_TARGET" 2>/dev/null || true
+                      "${'$'}NM_BIN" $nmAdd "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" 2>/dev/null || true
+                    fi
+                    """.trimIndent()
+                } else {
+                    "# No active Dolby DAX XML overlay"
+                }
+                """
+                # --- Tier 1: NoMount VFS path redirection (0% bind mount) ---
+                NM_BIN="$nmBin"
+                VFS_DIR="${'$'}MODDIR/vfs_payload"
+                if [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}VFS_DIR" ]; then
+                  find "${'$'}VFS_DIR" -type f 2>/dev/null | while IFS= read -r src; do
+                    target="/${'$'}{src#${'$'}VFS_DIR/}"
+                    if [ -e "${'$'}target" ]; then
+                      nl_apply_meta "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
+                      "${'$'}NM_BIN" $nmDel "${'$'}target" 2>/dev/null || true
+                      "${'$'}NM_BIN" $nmAdd "${'$'}target" "${'$'}src" 2>/dev/null || true
+                    fi
+                  done
+                fi
+
+                $dolbyVfs
+                """.trimIndent()
+            }
+
+            com.nlsound.core.audio.MountStrategy.METAMODULE -> {
+                val metaName = mountEnv.metamoduleName ?: mountEnv.metamoduleId ?: "metamodule"
+                """
+                # --- Tier 2: Metamodule ($metaName) handles all overlays under ${'$'}MODDIR/system (0% bind mount) ---
+                """.trimIndent()
+            }
+
+            com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE -> {
+                val dolbyExtraSection = if (dolbyTarget.isNotEmpty() && dolbySha.isNotEmpty() && dolbyIsExtra) {
+                    """
+                    # --- Dolby DAX XML on standalone OEM partition (bind fallback) ---
+                    DAX_TARGET="$dolbyTarget"
+                    DAX_PAYLOAD="${'$'}MODDIR/.dolby_payload.xml"
+                    DAX_EXPECTED="$dolbySha"
+                    if [ -f "${'$'}DAX_PAYLOAD" ] && [ -f "${'$'}DAX_TARGET" ]; then
+                      DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
+                      if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
+                        nl_apply_meta "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "${'$'}(nl_fallback_ctx "${'$'}DAX_TARGET")"
+                        mount -o bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null
+                      fi
+                    fi
+                    """.trimIndent()
+                } else {
+                    "# Standard partitions (and Dolby XML when under /system or symlinked partitions) are mounted natively by Magisk"
+                }
+                """
+                # --- Tier 3: Native Magisk mounts ${'$'}MODDIR/system; bind-mount ONLY standalone OEM extra_partitions ---
+                EXTRA="${'$'}MODDIR/extra_partitions"
+                if [ -d "${'$'}EXTRA" ]; then
+                  find "${'$'}EXTRA" -type f 2>/dev/null | while IFS= read -r src; do
+                    target="/${'$'}{src#${'$'}EXTRA/}"
+                    if [ -f "${'$'}target" ]; then
+                      if ! cmp -s "${'$'}src" "${'$'}target"; then
+                        nl_apply_meta "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
+                        mount -o bind "${'$'}src" "${'$'}target" 2>/dev/null
+                      fi
+                    fi
+                  done
+                fi
+
+                $dolbyExtraSection
+                """.trimIndent()
+            }
+
+            com.nlsound.core.audio.MountStrategy.BIND_FALLBACK -> {
+                val susfsBin = mountEnv.susfsBinaryPath.orEmpty()
+                val susfsHook = if (susfsBin.isNotEmpty()) {
+                    """if [ -x "${'$'}SUSFS_BIN" ]; then "${'$'}SUSFS_BIN" add_try_umount "${'$'}target" 1 2>/dev/null || "${'$'}SUSFS_BIN" add_try_umount "${'$'}target" 2>/dev/null || true; fi"""
+                } else {
+                    ""
+                }
+                val dolbySusfsHook = if (susfsBin.isNotEmpty()) {
+                    """if [ -x "${'$'}SUSFS_BIN" ]; then "${'$'}SUSFS_BIN" add_try_umount "${'$'}DAX_TARGET" 1 2>/dev/null || "${'$'}SUSFS_BIN" add_try_umount "${'$'}DAX_TARGET" 2>/dev/null || true; fi"""
+                } else {
+                    ""
+                }
+                val dolbyFallback = if (dolbyTarget.isNotEmpty() && dolbySha.isNotEmpty()) {
+                    """
+                    # --- Adaptive Dolby DAX XML bind fallback ---
+                    DAX_TARGET="$dolbyTarget"
+                    DAX_PAYLOAD="${'$'}MODDIR/.dolby_payload.xml"
+                    DAX_EXPECTED="$dolbySha"
+                    if [ -f "${'$'}DAX_PAYLOAD" ] && [ -f "${'$'}DAX_TARGET" ]; then
+                      DAX_CUR=${'$'}(sha256sum "${'$'}DAX_TARGET" 2>/dev/null | cut -d' ' -f1)
+                      if [ "${'$'}DAX_CUR" != "${'$'}DAX_EXPECTED" ]; then
+                        nl_apply_meta "${'$'}DAX_TARGET" "${'$'}DAX_PAYLOAD" "${'$'}(nl_fallback_ctx "${'$'}DAX_TARGET")"
+                        if mount -o bind "${'$'}DAX_PAYLOAD" "${'$'}DAX_TARGET" 2>/dev/null; then
+                          ${dolbySusfsHook.ifBlank { ":" }}
+                        fi
+                      fi
+                    fi
+                    """.trimIndent()
+                } else {
+                    "# No active Dolby DAX XML overlay"
+                }
+                """
+                # --- Tier 4: Reserve bind-mount fallback (no metamodule detected) ---
+                SUSFS_BIN="$susfsBin"
+                EXTRA="${'$'}MODDIR/extra_partitions"
+                if [ -d "${'$'}EXTRA" ]; then
+                  find "${'$'}EXTRA" -type f 2>/dev/null | while IFS= read -r src; do
+                    target="/${'$'}{src#${'$'}EXTRA/}"
+                    if [ -f "${'$'}target" ]; then
+                      if ! cmp -s "${'$'}src" "${'$'}target"; then
+                        nl_apply_meta "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
+                        if mount -o bind "${'$'}src" "${'$'}target" 2>/dev/null; then
+                          ${susfsHook.ifBlank { ":" }}
+                        fi
+                      fi
+                    fi
+                  done
+                fi
+
+                $dolbyFallback
+                """.trimIndent()
+            }
         }
 
         return """
             #!/system/bin/sh
             MODDIR="${'$'}{0%/*}"
             STATE_DIR="${RootPaths.STATE_DIR}"
+            MOUNT_CONF="${RootPaths.MOUNT_MODE_CONF_FILE}"
             ATTEMPTS_FILE="${RootPaths.BOOT_ATTEMPTS_FILE}"
             WATCHDOG_FILE="${RootPaths.WATCHDOG_REPORT_FILE}"
 
             mkdir -p "${'$'}STATE_DIR"
+            [ -f "${'$'}MOUNT_CONF" ] && . "${'$'}MOUNT_CONF"
 
             # --- Shared Bootloop Guard (protects both System Audio & Dolby overlays) ---
             ATTEMPTS=0
@@ -1580,22 +1715,7 @@ object PureKotlinRootOps {
 
             ${SelinuxContextHelper.shellFunctions().prependIndent("            ").trimStart()}
 
-            # --- Extra partitions bind-mount (/odm, /my_product, /mi_ext) ---
-            EXTRA="${'$'}MODDIR/extra_partitions"
-            if [ -d "${'$'}EXTRA" ]; then
-              find "${'$'}EXTRA" -type f 2>/dev/null | while IFS= read -r src; do
-                target="/${'$'}{src#${'$'}EXTRA/}"
-                if [ -f "${'$'}target" ]; then
-                  if ! cmp -s "${'$'}src" "${'$'}target"; then
-                    nl_apply_ctx "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
-                    chmod 0644 "${'$'}src"
-                    mount -o bind "${'$'}src" "${'$'}target" 2>/dev/null
-                  fi
-                fi
-              done
-            fi
-
-            $dolbySection
+            ${mountSection.prependIndent("            ").trimStart()}
         """.trimIndent() + "\n"
     }
 
@@ -1944,36 +2064,66 @@ object PureKotlinRootOps {
             val bootId = readBootId()
             if (bootId.isNotEmpty()) File(RootPaths.DOLBY_COMMIT_BOOT_ID_FILE).writeText("$bootId\n")
 
-            // Route /vendor, /odm, /mi_ext, /my_product into extra_partitions/... for file-level bind-mount
-            // so KernelSU/HybridMount never overlays /vendor/etc (which breaks CamX / vendor.camera-provider).
-            val (normalizedRel, _) = com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(targetXmlPath)
+            val mountEnv = readPersistedMountEnv()
+            if (mountEnv.strategy == com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS) {
+                File(modRoot, "skip_mount").writeText("")
+                File(modRoot, "skip_mountify").writeText("")
+            } else {
+                File(modRoot, "skip_mount").delete()
+                File(modRoot, "skip_mountify").delete()
+            }
+
+            val (normalizedRel, _) = com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(targetXmlPath, mountEnv)
             val overlayTarget = File(modRoot, normalizedRel.removePrefix("/"))
             overlayTarget.parentFile?.mkdirs()
             overlayTarget.writeBytes(content)
 
-            // Clean any legacy $MODDIR/system tree so KernelSU/Magisk never mounts directory OverlayFS
-            // over /system/etc (which strips privapp-permissions on HyperOS 3 / Android 16) or /vendor/etc.
-            val legacySystemDir = File(modRoot, "system")
-            if (legacySystemDir.exists()) {
-                legacySystemDir.deleteRecursively()
+            // Clean only trees that do NOT belong to the active strategy.
+            when (mountEnv.strategy) {
+                com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS -> {
+                    File(modRoot, "system").deleteRecursively()
+                    File(modRoot, "extra_partitions").deleteRecursively()
+                }
+                com.nlsound.core.audio.MountStrategy.METAMODULE -> {
+                    File(modRoot, "extra_partitions").deleteRecursively()
+                    File(modRoot, "vfs_payload").deleteRecursively()
+                }
+                com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE -> {
+                    File(modRoot, "vfs_payload").deleteRecursively()
+                }
+                com.nlsound.core.audio.MountStrategy.BIND_FALLBACK -> {
+                    File(modRoot, "system").deleteRecursively()
+                    File(modRoot, "vfs_payload").deleteRecursively()
+                }
             }
 
-            // Canonical payload for adaptive post-fs-data.sh fallback
+            // Canonical payload for adaptive post-fs-data.sh fallback / NoMount VFS
             val payloadFile = File(RootPaths.DOLBY_PAYLOAD_FILE)
             payloadFile.writeBytes(content)
 
             runShell(
                 """
-                chmod 0644 ${shellQuote(overlayTarget.absolutePath)} ${shellQuote(payloadFile.absolutePath)}
-                ${SelinuxContextHelper.buildCloneContextCommand(targetXmlPath, overlayTarget.absolutePath, payloadFile.absolutePath)}
+                ${SelinuxContextHelper.buildClonePermissionsAndContextCommand(targetXmlPath, overlayTarget.absolutePath, payloadFile.absolutePath)}
                 ${SelinuxContextHelper.buildRelabelOverlayTreeCommand(modRoot.absolutePath)}
                 """.trimIndent(),
             )
 
+            if (mountEnv.strategy == com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS && !mountEnv.nmBinaryPath.isNullOrBlank()) {
+                val canonTarget = com.nlsound.core.audio.AudioPatchFunctions.canonicalTargetPath(targetXmlPath)
+                val qNm = shellQuote(mountEnv.nmBinaryPath!!)
+                val qv = shellQuote(canonTarget)
+                val qr = shellQuote(overlayTarget.absolutePath)
+                if (mountEnv.nmUsesRuleSubcommand) {
+                    runShell("$qNm rule del $qv 2>/dev/null || true; $qNm rule add $qv $qr 2>/dev/null || true")
+                } else {
+                    runShell("$qNm del $qv 2>/dev/null || true; $qNm add $qv $qr 2>/dev/null || true")
+                }
+            }
+
             ensureCompanionCoreFiles(modRoot, appVersionName, appVersionCode)
 
             val postFs = File(modRoot, "post-fs-data.sh")
-            postFs.writeText(buildUnifiedPostFsDataScript())
+            postFs.writeText(buildUnifiedPostFsDataScript(mountEnv))
             runShell("chmod 0755 ${shellQuote(postFs.absolutePath)}")
 
             true to "nlsound_engine updated (DAX SHA256=${commitSha.take(12)})"
@@ -1984,14 +2134,31 @@ object PureKotlinRootOps {
 
     fun clearDolbyOverlayOnly(): Pair<Boolean, String> {
         return try {
+            val mountEnv = readPersistedMountEnv()
             val targetPath = runCatching { File(RootPaths.DOLBY_TARGET_PATH_FILE).readText().trim() }.getOrDefault("")
             if (targetPath.isNotEmpty()) {
-                val (normalizedRel, _) = com.nlsound.core.audio.AudioPatchFunctions.normalizeOverlayPath(targetPath)
-                File(RootPaths.COMPANION_DIR, normalizedRel.removePrefix("/")).delete()
+                val canonTarget = com.nlsound.core.audio.AudioPatchFunctions.canonicalTargetPath(targetPath)
+                for (strategy in com.nlsound.core.audio.MountStrategy.entries) {
+                    val rel = com.nlsound.core.audio.AudioPatchFunctions
+                        .normalizeOverlayPath(targetPath, mountEnv.copy(strategy = strategy))
+                        .first
+                        .removePrefix("/")
+                    File(RootPaths.COMPANION_DIR, rel).delete()
+                }
                 val relPath = targetPath.removePrefix("/")
                 val systemRelPath = if (relPath.startsWith("system/")) relPath else "system/$relPath"
                 File(RootPaths.COMPANION_DIR, systemRelPath).delete()
-                runShell("umount -l ${shellQuote(targetPath)} 2>/dev/null || true")
+                if (mountEnv.strategy == com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS && !mountEnv.nmBinaryPath.isNullOrBlank()) {
+                    val qNm = shellQuote(mountEnv.nmBinaryPath!!)
+                    val qv = shellQuote(canonTarget)
+                    if (mountEnv.nmUsesRuleSubcommand) {
+                        runShell("$qNm rule del $qv 2>/dev/null || true")
+                    } else {
+                        runShell("$qNm del $qv 2>/dev/null || true")
+                    }
+                } else if (!mountEnv.usesZeroBindMounts) {
+                    runShell("umount -l ${shellQuote(targetPath)} 2>/dev/null || true")
+                }
             }
             File(RootPaths.DOLBY_PAYLOAD_FILE).delete()
             File(RootPaths.DOLBY_TARGET_PATH_FILE).delete()
@@ -2003,7 +2170,7 @@ object PureKotlinRootOps {
 
             val postFs = File(RootPaths.COMPANION_DIR, "post-fs-data.sh")
             if (postFs.exists()) {
-                postFs.writeText(buildUnifiedPostFsDataScript())
+                postFs.writeText(buildUnifiedPostFsDataScript(mountEnv))
                 runShell("chmod 0755 ${shellQuote(postFs.absolutePath)}")
             }
             true to "Dolby Atmos overlay cleared"
@@ -2222,31 +2389,156 @@ object PureKotlinRootOps {
         return ExternalModInfo(ConfigSourceType.OEM_STOCK, "", activeXmlPath, activeSha, oemSha, conflict, lastCommittedSha)
     }
 
+    /**
+     * Reads true pristine OEM stock bytes for [activeXmlPath]:
+     * 1. Inspects `/proc/1/mountinfo` (fallback `/proc/mounts`) to check if the target file or any
+     *    ancestor mount is shadowed by an active `overlay`, `tmpfs`, or module `bind` mount.
+     * 2. If unshadowed, reads the live file directly (zero mount overhead).
+     * 3. If shadowed:
+     *    a) Checks Magisk's untouched mirror (`/debug_ramdisk/.magisk/mirror`, `/sbin/.magisk/mirror`) if available.
+     *    b) If the partition root itself is NOT shadowed by `overlay`/`tmpfs`, uses a fast non-recursive
+     *       `mount -o bind,ro "$partition" "$peekDir"` to bypass child sub-mounts (e.g. `/vendor/etc`).
+     *    c) Otherwise resolves the raw block device (`/dev/block/mapper/<part><slot>`, `/dev/block/by-name/<part><slot>`),
+     *       mounts a temporary read-only mirror, copies the pristine file, and immediately unmounts.
+     */
     fun readTrueOemStockBytes(activeXmlPath: String): ByteArray? {
-        val segments = activeXmlPath.removePrefix("/").split("/")
-        if (segments.size < 2) return null
-        val partition = "/${segments[0]}"
-        val relPath = segments.drop(1).joinToString("/")
+        val cleanPath = activeXmlPath.replace(Regex("/+"), "/")
+        val (partName, relPath) = com.nlsound.core.audio.AudioPatchFunctions.splitPartitionPath(cleanPath)
+        if (partName.isEmpty() || relPath.isEmpty()) return null
+        val partition = "/$partName"
+
+        val mountLines = runCatching {
+            val mi = File("/proc/1/mountinfo")
+            if (mi.canRead()) mi.readLines() else File("/proc/mounts").readLines()
+        }.getOrDefault(emptyList())
+
+        var pathShadowed = false
+        var rootShadowed = false
+        for (line in mountLines) {
+            val isMountInfo = line.contains(" - ")
+            val mountPoint: String
+            val fsType: String
+            val rootOrDev: String
+            if (isMountInfo) {
+                val beforeSep = line.substringBefore(" - ")
+                val afterSep = line.substringAfter(" - ")
+                val preParts = beforeSep.split(' ')
+                val postParts = afterSep.split(' ')
+                if (preParts.size < 5 || postParts.isEmpty()) continue
+                rootOrDev = preParts[3]
+                mountPoint = preParts[4]
+                fsType = postParts[0]
+            } else {
+                val parts = line.split(' ')
+                if (parts.size < 3) continue
+                rootOrDev = parts[0]
+                mountPoint = parts[1]
+                fsType = parts[2]
+            }
+
+            val isOverlayOrShadow = fsType == "overlay" ||
+                fsType == "tmpfs" ||
+                rootOrDev.contains("/adb/modules/") ||
+                rootOrDev.contains("mountify", ignoreCase = true) ||
+                rootOrDev.contains("magisk", ignoreCase = true)
+
+            if (!isOverlayOrShadow) continue
+            if (mountPoint == cleanPath || cleanPath.startsWith("$mountPoint/")) {
+                pathShadowed = true
+                if (mountPoint == partition) {
+                    rootShadowed = true
+                }
+            }
+        }
+
+        // Fast path: no active overlay/bind shadow on this target
+        if (!pathShadowed) {
+            val direct = runCatching { File(cleanPath).takeIf { it.isFile }?.readBytes() }.getOrNull()
+            if (direct != null && direct.isNotEmpty()) return direct
+        }
+
+        // Fallback 1: Magisk mirror (if present and readable)
+        for (mirrorBase in listOf("/debug_ramdisk/.magisk/mirror", "/sbin/.magisk/mirror")) {
+            val mirrorFile = File("$mirrorBase$cleanPath")
+            if (mirrorFile.isFile) {
+                val bytes = runCatching { mirrorFile.readBytes() }.getOrNull()
+                if (bytes != null && bytes.isNotEmpty()) return bytes
+            }
+        }
+
         val peekDir = "/data/local/tmp/.nlsound_oem_peek_${Process.myPid()}_${oemPeekCounter.incrementAndGet()}"
-        return runCatching {
-            val script = """
-                mkdir -p "$peekDir" 2>/dev/null || exit 1
-                if mount -o bind,ro "$partition" "$peekDir" 2>/dev/null; then
-                    cat "$peekDir/$relPath" 2>/dev/null
-                    rc=${'$'}?
-                    umount "$peekDir" 2>/dev/null
-                    rmdir "$peekDir" 2>/dev/null
-                    exit ${'$'}rc
-                else
-                    rmdir "$peekDir" 2>/dev/null
-                    exit 1
-                fi
-            """.trimIndent()
-            val proc = ProcessBuilder("sh", "-c", script).start()
-            val bytes = proc.inputStream.readBytes()
-            val code = proc.waitFor()
-            if (code == 0 && bytes.isNotEmpty()) bytes else null
-        }.getOrNull()
+        val slot = getSystemProperty("ro.boot.slot_suffix").trim()
+
+        // Fallback 2: non-recursive `mount -o bind,ro` when the partition root itself isn't overlayed
+        if (!rootShadowed) {
+            val viaBind = runCatching {
+                val script = """
+                    mkdir -p "$peekDir" 2>/dev/null || exit 1
+                    if mount -o bind,ro "$partition" "$peekDir" 2>/dev/null; then
+                        cat "$peekDir/$relPath" 2>/dev/null
+                        rc=${'$'}?
+                        umount "$peekDir" 2>/dev/null
+                        rmdir "$peekDir" 2>/dev/null
+                        exit ${'$'}rc
+                    else
+                        rmdir "$peekDir" 2>/dev/null
+                        exit 1
+                    fi
+                """.trimIndent()
+                val proc = ProcessBuilder("sh", "-c", script).start()
+                val bytes = proc.inputStream.readBytes()
+                val code = proc.waitFor()
+                if (code == 0 && bytes.isNotEmpty()) bytes else null
+            }.getOrNull()
+            if (viaBind != null) return viaBind
+        }
+
+        // Fallback 3: temporary read-only mount of the underlying raw block device
+        val blockCandidates = buildList {
+            if (slot.isNotEmpty()) {
+                add("/dev/block/mapper/$partName$slot")
+                add("/dev/block/by-name/$partName$slot")
+            }
+            add("/dev/block/mapper/$partName")
+            add("/dev/block/by-name/$partName")
+            if (partName == "system") {
+                if (slot.isNotEmpty()) {
+                    add("/dev/block/mapper/system_root$slot")
+                    add("/dev/block/by-name/system_root$slot")
+                }
+                add("/dev/block/mapper/system_root")
+            }
+        }
+        val relVariants = if (partName == "system") listOf("system/$relPath", relPath) else listOf(relPath)
+
+        for (blk in blockCandidates) {
+            if (!File(blk).exists()) continue
+            val viaBlock = runCatching {
+                val catAttempts = relVariants.joinToString(" || ") { rv ->
+                    "[ -f \"$peekDir/$rv\" ] && cat \"$peekDir/$rv\" 2>/dev/null"
+                }
+                val script = """
+                    mkdir -p "$peekDir" 2>/dev/null || exit 1
+                    if mount -o ro ${shellQuote(blk)} "$peekDir" 2>/dev/null; then
+                        ( $catAttempts )
+                        rc=${'$'}?
+                        umount "$peekDir" 2>/dev/null
+                        rmdir "$peekDir" 2>/dev/null
+                        exit ${'$'}rc
+                    else
+                        rmdir "$peekDir" 2>/dev/null
+                        exit 1
+                    fi
+                """.trimIndent()
+                val proc = ProcessBuilder("sh", "-c", script).start()
+                val bytes = proc.inputStream.readBytes()
+                val code = proc.waitFor()
+                if (code == 0 && bytes.isNotEmpty()) bytes else null
+            }.getOrNull()
+            if (viaBlock != null) return viaBlock
+        }
+
+        return null
     }
 
     private fun findModuleBySha256(targetSha: String): Pair<String, String>? {

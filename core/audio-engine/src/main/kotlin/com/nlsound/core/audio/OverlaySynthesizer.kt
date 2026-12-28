@@ -49,6 +49,7 @@ class OverlaySynthesizer {
         readStockBytes: suspend (String) -> ByteArray?,
         prePatchedAcdbFiles: Map<String, ByteArray> = emptyMap(),
         readSysfsValue: suspend (String) -> String? = { null },
+        mountEnv: MountEnvironment = MountEnvironment(),
     ): SynthesizedState {
         val config = rawConfig.sanitizedForHardware(hw, expertMode)
         val inv = hw.inventory
@@ -294,7 +295,7 @@ class OverlaySynthesizer {
                 continue
             }
 
-            val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(path)
+            val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(path, mountEnv)
             synthesizedFiles[path] = SynthesizedFile(
                 originalPath = path,
                 overlayRelPath = relOverlay,
@@ -348,7 +349,7 @@ class OverlaySynthesizer {
                     is AmpBinaryApplyOutcome.Applied -> {
                         outcome.warnings.forEach { w -> warnings += "$targetPath: $w" }
                         if (outcome.modified) {
-                            val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
+                            val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath, mountEnv)
                             synthesizedFiles[targetPath] = SynthesizedFile(
                                 originalPath = targetPath,
                                 overlayRelPath = relOverlay,
@@ -380,7 +381,7 @@ class OverlaySynthesizer {
                 val origBytes = readStockBytes(cntPath) ?: continue
                 val res = TfaCntPatcher.patch(origBytes, tfaAnaVal)
                 if (res.modified) {
-                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(cntPath)
+                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(cntPath, mountEnv)
                     synthesizedFiles[cntPath] = SynthesizedFile(
                         originalPath = cntPath,
                         overlayRelPath = relOverlay,
@@ -405,7 +406,7 @@ class OverlaySynthesizer {
                 }
                 for (acdbPath in inv.acdbFiles.filter { filterRegex.containsMatchIn(it) }) {
                     val origBytes = readStockBytes(acdbPath) ?: ByteArray(0)
-                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
+                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath, mountEnv)
                     synthesizedFiles[acdbPath] = SynthesizedFile(
                         originalPath = acdbPath,
                         overlayRelPath = relOverlay,
@@ -423,7 +424,7 @@ class OverlaySynthesizer {
                     val targetPaths = resolvePrePatchedAcdbTargets(entryName, inv.acdbFiles)
                     for (targetPath in targetPaths) {
                         val origBytes = readStockBytes(targetPath) ?: ByteArray(0)
-                        val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
+                        val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath, mountEnv)
                         synthesizedFiles[targetPath] = SynthesizedFile(
                             originalPath = targetPath,
                             overlayRelPath = relOverlay,
@@ -478,7 +479,7 @@ class OverlaySynthesizer {
                             is AcdbRecipeApplyOutcome.Applied -> {
                                 outcome.warnings.forEach { w -> warnings += "$acdbPath: $w" }
                                 if (outcome.modified) {
-                                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
+                                    val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath, mountEnv)
                                     val st = outcome.rebuildStats
                                     val summaryDiff = buildString {
                                         appendLine("@@ ACDB ${outcome.generation.name} Copy-on-Write Synthesis @@")
@@ -549,7 +550,7 @@ class OverlaySynthesizer {
                     ops = smartPaRecipe.binaryOps,
                 )
                 val finalRebuild = awRebuild ?: tfaRebuild ?: continue
-                val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
+                val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath, mountEnv)
                 val diffAppend = buildString {
                     if (existing?.binarySummaryDiff?.isNotBlank() == true) {
                         appendLine(existing.binarySummaryDiff)

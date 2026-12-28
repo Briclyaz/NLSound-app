@@ -17,6 +17,7 @@ class UsbMicQuickTileService : NlSoundQuickTileService() {
 
     override suspend fun onTileClicked(backend: RootBackend, container: AppContainer) {
         val hw = backend.scanHardwareProfile()
+        val mountEnv = backend.detectMountEnvironment()
         val currentConfig = container.transactionExecutor.loadActiveConfig(backend)
         val nextEnabled = !currentConfig.usbDacMicFix
         val targetConfig = currentConfig.copy(usbDacMicFix = nextEnabled)
@@ -31,13 +32,14 @@ class UsbMicQuickTileService : NlSoundQuickTileService() {
             stockReader = { path ->
                 container.baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false)
             },
+            mountEnv = mountEnv,
         )
         container.transactionExecutor.execute(
             backend = backend,
             plan = plan,
             trigger = TransactionTrigger.USB_MIC_TILE,
             summary = getString(if (nextEnabled) R.string.tile_usb_mic_phone else R.string.tile_usb_mic_headset),
-            hotRestartAudio = true,
+            hotRestartAudio = mountEnv.supportsHotApplyXml || mountEnv.allowsLiveBindMount,
         )
     }
 

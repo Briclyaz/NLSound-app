@@ -60,12 +60,11 @@ class BaselineStore(
                 if (saved != null) return saved
             }
         }
-        val currentBytes = if (isAcdb) {
-            backend.readTrueOemStockBytes(systemPath)?.takeIf { it.isNotEmpty() }
-                ?: backend.readBytes(systemPath)
-        } else {
-            backend.readBytes(systemPath)
-        } ?: return null
+        // Always prefer the pristine underlying block/ro-mirror stock bytes if the live path is
+        // shadowed by an active overlay/bind/tmpfs mount (prevents capturing a polluted mod file).
+        val currentBytes = backend.readTrueOemStockBytes(systemPath)?.takeIf { it.isNotEmpty() }
+            ?: backend.readBytes(systemPath)
+            ?: return null
         if (captureIfMissing) {
             backend.mkdirs(RootPaths.ORIGINALS_DIR)
             backend.writeBytes(backupPath, currentBytes, "0600")

@@ -29,6 +29,7 @@ object RootPaths {
     const val BOOT_ATTEMPTS_FILE = "$STATE_DIR/boot_attempts"
     const val WATCHDOG_REPORT_FILE = "$STATE_DIR/watchdog_triggered.txt"
     const val JOURNAL_FILE = "$STATE_DIR/journal.jsonl"
+    const val MOUNT_MODE_CONF_FILE = "$STATE_DIR/mount_mode.conf"
 
     // Integrity Guard state files
     const val INTEGRITY_MANIFEST_FILE = "$STATE_DIR/integrity_manifest.json"
@@ -40,6 +41,7 @@ object RootPaths {
 
     // Companion module markers & hooks
     const val SYSTEM_PROP_FILE = "$COMPANION_DIR/system.prop"
+    const val VFS_PAYLOAD_DIR = "$COMPANION_DIR/vfs_payload"
     const val USB_MIC_STATE_FILE = "$COMPANION_DIR/.usb_mic_fix_active"
     const val USB_MIC_MOUNTS_FILE = "$COMPANION_DIR/.usb_mic_mounts"
     const val DOLBY_PAYLOAD_BASENAME = ".dolby_payload.xml"
