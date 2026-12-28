@@ -90,18 +90,84 @@ object Tfa98xxAdapter : AmpVendorAdapter {
 
         val chips = buildMergedChips(input, parsedContainers.values.firstOrNull())
         val profiles = buildProfiles(parsedContainers)
+        val profileNames = profiles.map { it.name.lowercase() }.toSet()
+        val telemetry = enrichTelemetryFromAlsa(input, chips, profileNames, baseSnapshot.telemetry)
         val inspectorTree = buildInspectorTree(parsedContainers, baseSnapshot.liveParams)
 
         return AmpWorkspaceSnapshot(
             family = AmpFamily.TFA98XX,
             chips = chips,
-            telemetry = baseSnapshot.telemetry,
+            telemetry = telemetry,
             firmwareFiles = firmwareInfos,
             profiles = profiles,
             liveParams = baseSnapshot.liveParams,
             inspectorTree = inspectorTree,
             warnings = baseSnapshot.warnings,
         )
+    }
+
+    private fun normalizeI2cHexAddr(raw: String): String {
+        val low = raw.trim().lowercase()
+        if (low.startsWith("0x")) return "0x" + low.removePrefix("0x").trimStart('0').ifEmpty { "0" }
+        if (low.contains('-')) return "0x" + low.substringAfter('-').trimStart('0').ifEmpty { "0" }
+        return low
+    }
+
+    private val nonSpeakerCalibKeywords = listOf(
+        "ultrasound", "hph", "headphone", "headset", "mic", "adc",
+    )
+
+    private fun enrichTelemetryFromAlsa(
+        input: AmpProbeInput,
+        chips: List<AmpChipNode>,
+        profileNames: Set<String>,
+        existing: List<com.nlsound.core.smartpa.model.AmpLiveTelemetry>,
+    ): List<com.nlsound.core.smartpa.model.AmpLiveTelemetry> {
+        val byChip = existing.associateBy { it.chipIndex }.toMutableMap()
+        val missing = chips.any { byChip[it.chipIndex]?.re0MilliOhm == null }
+        if (!missing) return existing
+
+        val candidates = input.alsaControls.filter { ctl ->
+            val low = ctl.name.lowercase().trim()
+            val t = ctl.type.uppercase()
+            val isInt = t == "INT" || t == "INTEGER" || t == "INT64"
+            val isExcluded = nonSpeakerCalibKeywords.any { low.contains(it) }
+            val isImpedName = !isExcluded && (
+                (low.contains("tfa") && (low.contains("re25") || low.contains("imped") || low.contains("calib"))) ||
+                    low.contains("default impedance") ||
+                    low.endsWith(" calibration")
+                )
+            isInt && isImpedName && (ctl.max == null || ctl.max > 100L)
+        }.sortedWith(
+            compareBy<com.nlsound.core.smartpa.model.AmpAlsaControlSnapshot> { ctl ->
+                val low = ctl.name.lowercase().trim()
+                val prefix = low.removeSuffix(" calibration").trim()
+                when {
+                    low.endsWith(" calibration") && prefix in profileNames -> 0
+                    low.contains("tfa") -> 1
+                    else -> 2
+                }
+            }.thenByDescending { it.count == chips.size },
+        )
+        val numRegex = Regex("""\d+""")
+        for (ctl in candidates) {
+            val vals = numRegex.findAll(ctl.value)
+                .mapNotNull { it.value.toIntOrNull() }
+                .filter { it in 2000..30000 }
+                .toList()
+            if (vals.isEmpty()) continue
+            vals.forEachIndexed { idx, re0 ->
+                if (idx >= chips.size) return@forEachIndexed
+                val cur = byChip[idx]
+                if (cur?.re0MilliOhm == null) {
+                    byChip[idx] = (cur ?: com.nlsound.core.smartpa.model.AmpLiveTelemetry(
+                        chipIndex = idx,
+                        busAddress = chips[idx].busAddress,
+                    )).copy(re0MilliOhm = re0, source = "alsa")
+                }
+            }
+        }
+        return byChip.values.sortedBy { it.chipIndex }
     }
 
     override fun applyBinaryOperations(
@@ -116,14 +182,14 @@ object Tfa98xxAdapter : AmpVendorAdapter {
         input: AmpProbeInput,
         primaryCnt: TfaContainerParsed?,
     ): List<AmpChipNode> {
-        val procByAddr = input.detectedChips.associateBy { it.busAddress.lowercase() }
+        val procByAddr = input.detectedChips.associateBy { normalizeI2cHexAddr(it.busAddress) }
         val cntDevices = primaryCnt?.devices.orEmpty()
         if (cntDevices.isEmpty()) {
             return GenericLiveAlsaAmpAdapter.inspect(input).chips
         }
         return cntDevices.mapIndexed { idx, dev ->
             val addr = "0x${dev.address.toString(16)}"
-            val proc = procByAddr[addr.lowercase()]?.procEntries.orEmpty()
+            val proc = (procByAddr[normalizeI2cHexAddr(addr)] ?: input.detectedChips.getOrNull(idx))?.procEntries.orEmpty()
             val role = when (cntDevices.size) {
                 1 -> AmpChannelRole.ALL
                 2 -> if (idx == 0) AmpChannelRole.LEFT else AmpChannelRole.RIGHT
@@ -158,7 +224,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
         for ((path, cnt) in containers) {
             for (dev in cnt.devices) {
                 for (bf in dev.bitfields) {
-                    if (TfaBitfieldCatalog.lookup(bf.fieldCode) == null) continue
+                    if (TfaBitfieldCatalog.lookup(bf.fieldCode, cnt.chipType) == null) continue
                     val key = "$path|${TfaContainerCodec.DEVICE_INIT_PROFILE}|${bf.fileOffset}"
                     offsetUsers.getOrPut(key) { HashSet() } += dev.deviceIndex
                 }
@@ -177,7 +243,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
             for (dev in cnt.devices) {
                 val devAddrLabel = "0x${dev.address.toString(16)}"
                 for (bf in dev.bitfields) {
-                    val meta = TfaBitfieldCatalog.lookup(bf.fieldCode) ?: continue
+                    val meta = TfaBitfieldCatalog.lookup(bf.fieldCode, cnt.chipType) ?: continue
                     val dedupKey = "$path|${TfaContainerCodec.DEVICE_INIT_PROFILE}|${bf.fileOffset}"
                     if (!seenOffsets.add(dedupKey)) continue
                     val isShared = (offsetUsers[dedupKey]?.size ?: 1) > 1
@@ -190,6 +256,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
                             bf = bf,
                             title = meta.friendlyTitle,
                             rawName = "${meta.shortName} (0x${bf.fieldCode.toString(16)}, reg 0x${bf.register.toString(16)}[${bf.bitPos + bf.bitLen - 1}:${bf.bitPos}])",
+                            semanticKey = meta.shortName,
                             category = meta.category,
                             detailOnly = meta.detailOnly,
                             enumLabels = meta.enumLabels,
@@ -200,7 +267,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
                 for (prof in dev.profiles) {
                     for (bf in prof.bitfields) {
                         if (bf.isDefaultSection) continue
-                        val meta = TfaBitfieldCatalog.lookup(bf.fieldCode)
+                        val meta = TfaBitfieldCatalog.lookup(bf.fieldCode, cnt.chipType)
                         val dedupKey = "$path|${prof.name}|${bf.fileOffset}"
                         if (!seenOffsets.add(dedupKey)) continue
                         val isShared = (offsetUsers[dedupKey]?.size ?: 1) > 1
@@ -213,6 +280,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
                                 bf = bf,
                                 title = meta?.friendlyTitle ?: "Bitfield 0x${bf.fieldCode.toString(16)}",
                                 rawName = "${meta?.shortName ?: "BF"} (0x${bf.fieldCode.toString(16)}, reg 0x${bf.register.toString(16)}[${bf.bitPos + bf.bitLen - 1}:${bf.bitPos}])",
+                                semanticKey = meta?.shortName.orEmpty(),
                                 category = meta?.category ?: AmpCapabilityCategory.RAW_REGISTER,
                                 detailOnly = meta?.detailOnly ?: true,
                                 enumLabels = meta?.enumLabels.orEmpty(),
@@ -250,14 +318,15 @@ object Tfa98xxAdapter : AmpVendorAdapter {
         bf: TfaBitfieldEntry,
         title: String,
         rawName: String,
+        semanticKey: String = "",
         category: AmpCapabilityCategory,
         detailOnly: Boolean,
         enumLabels: Map<Int, String>,
         unit: String,
     ): AmpTunableParam {
         val valueType = when {
-            bf.bitLen == 1 -> AmpControlValueType.BOOL
             enumLabels.isNotEmpty() -> AmpControlValueType.ENUM
+            bf.bitLen == 1 -> AmpControlValueType.BOOL
             else -> AmpControlValueType.INT
         }
         val current = when (valueType) {
@@ -266,7 +335,8 @@ object Tfa98xxAdapter : AmpVendorAdapter {
             else -> bf.value.toString()
         }
         val enumOptions = if (valueType == AmpControlValueType.ENUM) {
-            (0..bf.maxValue).map { enumLabels[it] ?: it.toString() }
+            val maxIdx = maxOf(enumLabels.keys.maxOrNull() ?: 0, bf.value).coerceAtMost(bf.maxValue)
+            (0..maxIdx).map { enumLabels[it] ?: it.toString() }
         } else {
             emptyList()
         }
@@ -275,6 +345,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
             category = category,
             title = title,
             rawName = if (chipAddrLabel.isNotBlank()) "$rawName · $chipAddrLabel" else rawName,
+            semanticKey = semanticKey,
             applyMode = AmpApplyMode.FIRMWARE_REBOOT,
             valueType = valueType,
             currentValue = current,
@@ -322,7 +393,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
                         label = "Device Bitfields (${dev.bitfields.size})",
                         kind = "GROUP",
                         children = dev.bitfields.map { bf ->
-                            val meta = TfaBitfieldCatalog.lookup(bf.fieldCode)
+                            val meta = TfaBitfieldCatalog.lookup(bf.fieldCode, cnt.chipType)
                             AmpRawInspectorNode(
                                 id = "$path:bf:${bf.fileOffset}",
                                 label = "${meta?.shortName ?: "BF"} 0x${bf.fieldCode.toString(16).padStart(4, '0')}",
@@ -356,7 +427,7 @@ object Tfa98xxAdapter : AmpVendorAdapter {
                         subtitle = "${activeBfs.size} active / ${defaultBfs.size} default BFs · ${prof.files.size} files",
                         kind = "PROFILE",
                         children = prof.bitfields.map { bf ->
-                            val meta = TfaBitfieldCatalog.lookup(bf.fieldCode)
+                            val meta = TfaBitfieldCatalog.lookup(bf.fieldCode, cnt.chipType)
                             val tag = if (bf.isDefaultSection) "DEFAULT" else "ACTIVE"
                             AmpRawInspectorNode(
                                 id = "$path:pbf:${prof.fileOffset}:${bf.fileOffset}",

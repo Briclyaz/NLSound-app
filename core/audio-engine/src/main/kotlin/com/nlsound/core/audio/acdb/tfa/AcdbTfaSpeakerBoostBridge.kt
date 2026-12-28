@@ -2,6 +2,7 @@ package com.nlsound.core.audio.acdb.tfa
 
 import com.nlsound.core.audio.acdb.AcdbContainerParser
 import com.nlsound.core.audio.acdb.AcdbContainerRebuilder
+import com.nlsound.core.audio.acdb.AcdbExternalDictionary
 import com.nlsound.core.audio.acdb.AcdbKeyCatalog
 import com.nlsound.core.audio.acdb.AcdbKeyVal
 import com.nlsound.core.audio.acdb.AcdbParseResult
@@ -41,6 +42,7 @@ object AcdbTfaSpeakerBoostBridge {
     fun enrichWorkspaceWithAcdbTfaDsp(
         workspace: AmpWorkspaceSnapshot,
         acdbFiles: Map<String, ByteArray>,
+        audioReachDictionary: AcdbExternalDictionary = AcdbExternalDictionary(),
     ): AmpWorkspaceSnapshot {
         if (acdbFiles.isEmpty()) return workspace
         val eqBanks = ArrayList<AmpDspEqBank>()
@@ -64,7 +66,7 @@ object AcdbTfaSpeakerBoostBridge {
                         val decoded = TfaSpeakerBoostCodec.detectAndParse(payload) ?: continue
                         val poolHex = "0x${rec.poolOffset.toString(16)}"
                         val metaSub = "MID 0x${rec.moduleId.toString(16)} · PID 0x${rec.paramId.toString(16)} · $poolHex"
-                        val (scenarioTag, isService) = resolveScenarioTag(rec.keyVector)
+                        val (scenarioTag, isService) = resolveScenarioTag(rec.keyVector, audioReachDictionary)
                         val isMono = isMonoPayload(decoded)
                         val groupKey = "$path|${if (isMono) "mono" else "stereo"}|$scenarioTag"
                         val item = DecodedRecord(decoded, path, poolHex, metaSub, scenarioTag, isMono, groupKey, isService)
@@ -84,9 +86,7 @@ object AcdbTfaSpeakerBoostBridge {
                         val decoded = TfaSpeakerBoostCodec.detectAndParse(payload) ?: continue
                         val poolHex = "0x${rec.dataPoolOffset.toString(16)}"
                         val metaSub = "${rec.table.name} · MID 0x${rec.moduleId.toString(16)} · PID 0x${rec.paramId.toString(16)} · $poolHex"
-                        val scenarioTag = rec.deviceName.takeIf { it.isNotBlank() } ?: "default"
-                        val lowDev = scenarioTag.lowercase()
-                        val isService = lowDev.contains("mmi") || lowDev.contains("ftm") || lowDev.contains("cal") || lowDev.contains("test")
+                        val (scenarioTag, isService) = normalizeLegacyDeviceScenario(rec.deviceName)
                         val isMono = isMonoPayload(decoded)
                         val groupKey = "$path|${if (isMono) "mono" else "stereo"}|$scenarioTag"
                         val item = DecodedRecord(decoded, path, poolHex, metaSub, scenarioTag, isMono, groupKey, isService)
@@ -176,15 +176,55 @@ object AcdbTfaSpeakerBoostBridge {
 
     private fun scenarioPriority(tag: String): Int = when (tag) {
         "media" -> 0
-        "default" -> 1
-        "voice" -> 2
-        "ringtone" -> 3
-        "voip" -> 4
-        else -> 5
+        "speaker_protected" -> 1
+        "default" -> 2
+        "voice" -> 3
+        "ringtone" -> 4
+        "voip" -> 5
+        "receiver" -> 6
+        "speaker_reverse" -> 7
+        "speaker_safe" -> 8
+        else -> 9
     }
 
-    private fun resolveScenarioTag(keyVector: List<AcdbKeyVal>): Pair<String, Boolean> {
+    private fun normalizeLegacyDeviceScenario(rawDeviceName: String): Pair<String, Boolean> {
+        if (rawDeviceName.isBlank()) return "default" to false
+        val clean = rawDeviceName.trim().uppercase()
+            .removePrefix("SND_DEVICE_OUT_")
+            .removePrefix("SND_DEVICE_IN_")
+        val low = clean.lowercase()
+        return when {
+            low.contains("mmi") || low.contains("ftm") || low.contains("cal") ||
+                low.contains("test") || low.contains("diag") -> {
+                if (low.contains("handset") || low.contains("earpiece") || low.contains("receiver")) {
+                    "mmi_receiver" to true
+                } else {
+                    "mmi_playback" to true
+                }
+            }
+            low.contains("voip") || low.contains("communication") -> "voip" to false
+            low.contains("ringtone") -> "ringtone" to false
+            low.contains("voice") -> "voice" to false
+            low == "speaker" || low == "speaker_stereo" -> "media" to false
+            low == "speaker_protected" || low == "speaker_stereo_protected" -> "speaker_protected" to false
+            low.contains("speaker_reverse") || low.contains("reverse") -> "speaker_reverse" to false
+            low.contains("speaker_safe") -> "speaker_safe" to false
+            low.contains("handset") || low.contains("earpiece") || low.contains("receiver") -> "receiver" to false
+            else -> clean.replace('_', ' ').lowercase().replaceFirstChar { it.uppercaseChar() } to false
+        }
+    }
+
+    private fun resolveScenarioTag(
+        keyVector: List<AcdbKeyVal>,
+        dict: AcdbExternalDictionary = AcdbExternalDictionary(),
+    ): Pair<String, Boolean> {
         if (keyVector.isEmpty()) return "default" to false
+        for (kv in keyVector) {
+            val resolved = dict.resolveValueName(kv.keyId, kv.valueId)
+            if (resolved.isNotBlank() && !resolved.startsWith("0x", ignoreCase = true)) {
+                return AcdbKeyCatalog.normalizeVendorScenarioName(resolved)
+            }
+        }
         keyVector.firstOrNull { it.keyId == AcdbKeyCatalog.KEY_SPEAKER_ROTATION }?.let { kv ->
             return when (kv.valueId) {
                 0u -> "media" to false
