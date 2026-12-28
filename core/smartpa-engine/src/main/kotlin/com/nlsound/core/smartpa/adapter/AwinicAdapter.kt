@@ -53,6 +53,7 @@ object AwinicAdapter : AmpVendorAdapter {
             .sorted()
 
         val parsedContainers = LinkedHashMap<String, AcfContainerParsed>()
+        val rawSktuneV1 = LinkedHashMap<String, com.nlsound.core.smartpa.codec.awinic.SktuneSectionParsed>()
         val firmwareInfos = mutableListOf<AmpFirmwareFileInfo>()
         for (path in awPaths) {
             val bytes = stockFileBytes[path]
@@ -70,24 +71,40 @@ object AwinicAdapter : AmpVendorAdapter {
                     summary = "${parsed.project.ifBlank { "Awinic" }} · ${parsed.sections.size} sec · CRC ${if (crcOk) "OK" else "BAD"}",
                 )
             } else {
-                val report = bytes?.let { AmpPureKotlinVerifier.verifyBytes(path, it) }
-                firmwareInfos += AmpFirmwareFileInfo(
-                    path = path,
-                    family = AmpFamily.AWINIC_AW88X,
-                    role = AmpPureKotlinVerifier.detectRoleByPath(path),
-                    sizeBytes = bytes?.size?.toLong() ?: 0L,
-                    validHeader = report?.ok ?: false,
-                    formatTag = report?.formatTag.orEmpty(),
-                    summary = report?.error?.ifBlank { "${report.formatTag} OK" } ?: "Not loaded",
-                )
+                val v1 = bytes?.let { com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.parseRawFile(it, path) }
+                if (v1 != null) {
+                    rawSktuneV1[path] = v1
+                    firmwareInfos += AmpFirmwareFileInfo(
+                        path = path,
+                        family = AmpFamily.AWINIC_AW88X,
+                        role = AmpPureKotlinVerifier.detectRoleByPath(path),
+                        sizeBytes = bytes.size.toLong(),
+                        validHeader = true,
+                        formatTag = "SKTune v1",
+                        summary = "SKTune v1 · EQ=${v1.eqBank?.bands?.size ?: 0} · Prot=${if (v1.speakerProt != null) "OK" else "-"}",
+                    )
+                } else {
+                    val report = bytes?.let { AmpPureKotlinVerifier.verifyBytes(path, it) }
+                    firmwareInfos += AmpFirmwareFileInfo(
+                        path = path,
+                        family = AmpFamily.AWINIC_AW88X,
+                        role = AmpPureKotlinVerifier.detectRoleByPath(path),
+                        sizeBytes = bytes?.size?.toLong() ?: 0L,
+                        validHeader = report?.ok ?: false,
+                        formatTag = report?.formatTag.orEmpty(),
+                        summary = report?.error?.ifBlank { "${report.formatTag} OK" } ?: "Not loaded",
+                    )
+                }
             }
         }
 
         val chips = buildMergedChips(input, parsedContainers)
         val profiles = buildProfiles(parsedContainers)
         val monitorProfiles = buildMonitorProfiles(parsedContainers)
-        val dspEqBanks = parsedContainers.values.flatMap { it.sections }.mapNotNull { it.sktune?.eqBank }
-        val speakerProtBlocks = parsedContainers.values.flatMap { it.sections }.mapNotNull { it.sktune?.speakerProt }
+        val dspEqBanks = parsedContainers.values.flatMap { it.sections }.mapNotNull { it.sktune?.eqBank } +
+            rawSktuneV1.values.mapNotNull { it.eqBank }
+        val speakerProtBlocks = parsedContainers.values.flatMap { it.sections }.mapNotNull { it.sktune?.speakerProt } +
+            rawSktuneV1.values.mapNotNull { it.speakerProt }
         val inspectorTree = buildInspectorTree(parsedContainers, baseSnapshot.liveParams)
 
         return AmpWorkspaceSnapshot(
@@ -110,6 +127,11 @@ object AwinicAdapter : AmpVendorAdapter {
         stockBytes: ByteArray,
         ops: List<AmpBinaryOperation>,
     ): AmpBinaryApplyOutcome {
+        if (AwinicAcfCodec.parse(stockBytes, sourcePath = targetPath) == null) {
+            if (com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.parseRawFile(stockBytes, targetPath) != null) {
+                return com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.applyRawFileOperations(stockBytes, targetPath, ops)
+            }
+        }
         return AwinicAcfCodec.applyOperations(stockBytes, ops)
     }
 

@@ -42,6 +42,12 @@ data class SktuneProtChannelRef(
     val excursionEnableRelOffset: Int,
     val thermalEnableRelOffset: Int,
     val limiterEnableRelOffset: Int,
+    val tmaxIsPlainInt: Boolean = false,
+    val limiterThreshMirrorRelOffset: Int? = null,
+    val limiterEnableMirrorRelOffset: Int? = null,
+    val excurBqRelOffset: Int = 0x120,
+    val excurBqQShift: Int = 0,
+    val excurDecimRelOffset: Int = 0x104,
 )
 
 data class SktuneSectionParsed(
@@ -58,6 +64,7 @@ object AwinicSktuneCodec {
 
     private const val DEFAULT_SAMPLE_RATE_HZ = 48_000
     private const val Q20_ONE = 1_048_576.0
+    private const val Q20_SHIFT = 20
     private const val Q26_SHIFT = 26
     private const val DEFAULT_TAGGED_QSHIFT = 29
 
@@ -104,6 +111,50 @@ object AwinicSktuneCodec {
     private val WORD_KEY_REGEX = Regex("^(sb|ls):(\\d+):word:(\\d+)$")
     private val SERVICE_PROFILE_KEYS = setOf("mmi", "bypass", "calib", "calibration", "de_active")
 
+    fun parseRawFile(bytes: ByteArray, sourcePath: String): SktuneSectionParsed? {
+        if (bytes.size < 4096) return null
+        if (readU32Le(bytes, 0) == AwinicAcfCodec.ACF_MAGIC) return null
+        return parseSection(
+            bytes = bytes,
+            secOffset = 0,
+            secSize = bytes.size,
+            secIndex = 0,
+            profileKey = "SKTune v1",
+            sourcePath = sourcePath,
+        )
+    }
+
+    fun applyRawFileOperations(
+        stockBytes: ByteArray,
+        sourcePath: String,
+        ops: List<AmpBinaryOperation>,
+    ): com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome {
+        val activeOps = ops.filter { it.enabled && it.targetPath == sourcePath }
+        if (activeOps.isEmpty()) {
+            return com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome.Applied(stockBytes, modified = false, summaryDiff = "")
+        }
+        val parsed = parseRawFile(stockBytes, sourcePath)
+            ?: return com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome.Failed("Not a valid raw SKTune v1 file")
+        val patched = stockBytes.copyOf()
+        var applied = 0
+        for (op in activeOps) {
+            if (applyOperation(patched, 0, patched.size, parsed, op)) {
+                applied++
+            }
+        }
+        if (applied == 0) {
+            return com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome.Applied(stockBytes, modified = false, summaryDiff = "")
+        }
+        if (parseRawFile(patched, sourcePath) == null) {
+            return com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome.Failed("Patched SKTune v1 failed structural verification")
+        }
+        return com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome.Applied(
+            patchedBytes = patched,
+            modified = true,
+            summaryDiff = "SKTune v1 ($sourcePath): $applied op(s) applied",
+        )
+    }
+
     fun parseSection(
         bytes: ByteArray,
         secOffset: Int,
@@ -115,10 +166,13 @@ object AwinicSktuneCodec {
         if (secOffset < 0 || secSize < 256 || secOffset + secSize > bytes.size) return null
 
         val protChannels = discoverProtChannels(bytes, secOffset, secSize)
+            .ifEmpty { discoverProtChannelsV1(bytes, secOffset, secSize) }
         val sampleRateHz = protChannels.firstOrNull()?.let { ch ->
-            readS32Le(bytes, secOffset + ch.baseRelOffset + PROT_SR_REL)
+            val srOff = if (ch.tmaxIsPlainInt) 0x0EC else PROT_SR_REL
+            readS32Le(bytes, secOffset + ch.baseRelOffset + srOff)
                 .takeIf { it in 8_000..192_000 }
-        } ?: DEFAULT_SAMPLE_RATE_HZ
+        } ?: (if (secSize > 0x110) readS32Le(bytes, secOffset + 0x10C).takeIf { it in 8_000..192_000 } else null)
+            ?: DEFAULT_SAMPLE_RATE_HZ
 
         val eqStages = discoverEqStages(bytes, secOffset, secSize)
         val scenarioTag = normalizeScenarioTag(profileKey)
@@ -337,7 +391,8 @@ object AwinicSktuneCodec {
         // prefix == "sb"
         val chTmax = parsed.protChannels.firstOrNull { it.tmaxRelOffset / 4 == wordIdx }
         if (chTmax != null) {
-            val nextRaw = value.toInt().coerceIn(50, 180) shl 20
+            val clamped = value.toInt().coerceIn(50, 180)
+            val nextRaw = if (chTmax.tmaxIsPlainInt) clamped else (clamped shl 20)
             val cur = readS32Le(patched, secOffset + chTmax.tmaxRelOffset)
             if (nextRaw == cur) return false
             writeS32Le(patched, secOffset + chTmax.tmaxRelOffset, nextRaw)
@@ -351,25 +406,31 @@ object AwinicSktuneCodec {
             val cur = readS32Le(patched, secOffset + chLim.limiterThreshRelOffset)
             if (nextRaw == cur) return false
             writeS32Le(patched, secOffset + chLim.limiterThreshRelOffset, nextRaw)
+            chLim.limiterThreshMirrorRelOffset?.let { mRel ->
+                if (mRel + 4 <= secSize) writeS32Le(patched, secOffset + mRel, nextRaw)
+            }
             return true
         }
 
         val p0 = parsed.protChannels.first()
         val flagVal = if (value != 0L) 1 else 0
-        val relSelector: ((SktuneProtChannelRef) -> Int)? = when (wordIdx) {
-            p0.excursionEnableRelOffset / 4 -> { ch -> ch.excursionEnableRelOffset }
-            p0.thermalEnableRelOffset / 4 -> { ch -> ch.thermalEnableRelOffset }
-            p0.limiterEnableRelOffset / 4 -> { ch -> ch.limiterEnableRelOffset }
+        val relSelector: ((SktuneProtChannelRef) -> Pair<Int, Int?>)? = when (wordIdx) {
+            p0.excursionEnableRelOffset / 4 -> { ch -> ch.excursionEnableRelOffset to null }
+            p0.thermalEnableRelOffset / 4 -> { ch -> ch.thermalEnableRelOffset to null }
+            p0.limiterEnableRelOffset / 4 -> { ch -> ch.limiterEnableRelOffset to ch.limiterEnableMirrorRelOffset }
             else -> null
         }
         if (relSelector != null) {
             var changed = false
             for (ch in parsed.protChannels) {
-                val rel = relSelector(ch)
+                val (rel, mirrorRel) = relSelector(ch)
                 if (rel + 4 <= secSize) {
                     val cur = readS32Le(patched, secOffset + rel)
                     if (cur != flagVal) {
                         writeS32Le(patched, secOffset + rel, flagVal)
+                        mirrorRel?.let { mRel ->
+                            if (mRel + 4 <= secSize) writeS32Le(patched, secOffset + mRel, flagVal)
+                        }
                         changed = true
                     }
                 }
@@ -448,7 +509,7 @@ object AwinicSktuneCodec {
         if (stages.isNotEmpty()) return stages
 
         // 3. Fallback: SKTune v2 untagged Q26 12-slot stereo pairs (stride = 0xFC)
-        val v2Pairs = discoverUntaggedQ26Pairs(bytes, secOffset, secSize)
+        val v2Pairs = discoverUntaggedPairs(bytes, secOffset, secSize, Q26_SHIFT)
         for ((offA, offB) in v2Pairs) {
             stages += SktuneEqStageRef(
                 stageIndex = stages.size,
@@ -456,6 +517,25 @@ object AwinicSktuneCodec {
                 maxSlots = 12,
                 tagged = false,
                 qShift = Q26_SHIFT,
+                masterEnableOffset = null,
+                activeGainQ20 = listOf(
+                    readS32Le(bytes, secOffset + offA + 8),
+                    readS32Le(bytes, secOffset + offB + 8),
+                ),
+            )
+        }
+        if (stages.isNotEmpty()) return stages
+
+        // 4. Fallback: SKTune v1 untagged Q20 12-slot stereo pairs (stride = 0xFC), skipping pure All-Pass banks
+        val v1Pairs = discoverUntaggedPairs(bytes, secOffset, secSize, Q20_SHIFT)
+        for ((offA, offB) in v1Pairs) {
+            if (isPureAllPassUntaggedPair(bytes, secOffset, offA, offB, Q20_SHIFT)) continue
+            stages += SktuneEqStageRef(
+                stageIndex = stages.size,
+                channelOffsets = listOf(offA, offB),
+                maxSlots = 12,
+                tagged = false,
+                qShift = Q20_SHIFT,
                 masterEnableOffset = null,
                 activeGainQ20 = listOf(
                     readS32Le(bytes, secOffset + offA + 8),
@@ -547,12 +627,14 @@ object AwinicSktuneCodec {
         return out
     }
 
-    private fun discoverUntaggedQ26Pairs(
+    private fun discoverUntaggedPairs(
         bytes: ByteArray,
         secOffset: Int,
         secSize: Int,
+        qShift: Int,
     ): List<Pair<Int, Int>> {
         val pairs = mutableListOf<Pair<Int, Int>>()
+        val scale = (1L shl qShift).toDouble()
         var rel = 0
         while (rel + UNTAGGED_12SLOT_BANK_STRIDE * 2 <= secSize) {
             val relB = rel + UNTAGGED_12SLOT_BANK_STRIDE
@@ -566,8 +648,8 @@ object AwinicSktuneCodec {
                 cntA in 1..12 && cntB in 1..12 &&
                 gainA in MIN_GAIN_Q20..MAX_GAIN_Q20 &&
                 gainB in MIN_GAIN_Q20..MAX_GAIN_Q20 &&
-                hasValidUntaggedQ26Biquads(bytes, secOffset + rel + BANK_HEADER_BYTES, cntA) &&
-                hasValidUntaggedQ26Biquads(bytes, secOffset + relB + BANK_HEADER_BYTES, cntB)
+                hasValidUntaggedBiquads(bytes, secOffset + rel + BANK_HEADER_BYTES, cntA, scale) &&
+                hasValidUntaggedBiquads(bytes, secOffset + relB + BANK_HEADER_BYTES, cntB, scale)
             ) {
                 pairs += rel to relB
                 rel += UNTAGGED_12SLOT_BANK_STRIDE * 2
@@ -576,6 +658,110 @@ object AwinicSktuneCodec {
             rel += 4
         }
         return pairs
+    }
+
+    private fun hasValidUntaggedBiquads(bytes: ByteArray, offset: Int, count: Int, scale: Double): Boolean {
+        for (k in 0 until count) {
+            val o = offset + k * UNTAGGED_BIQUAD_BYTES
+            if (o + UNTAGGED_BIQUAD_BYTES > bytes.size) return false
+            val b0 = readS32Le(bytes, o) / scale
+            val ma1 = readS32Le(bytes, o + 12) / scale
+            val ma2 = readS32Le(bytes, o + 16) / scale
+            if (!b0.isFinite() || b0 !in 0.1..4.0) return false
+            if (!ma1.isFinite() || abs(ma1) >= 2.05) return false
+            if (!ma2.isFinite() || abs(ma2) >= 1.05) return false
+        }
+        return true
+    }
+
+    private fun isPureAllPassUntaggedPair(
+        bytes: ByteArray,
+        secOffset: Int,
+        offA: Int,
+        offB: Int,
+        qShift: Int,
+    ): Boolean {
+        val scale = (1L shl qShift).toDouble()
+        for (off in listOf(offA, offB)) {
+            val cnt = readS32Le(bytes, secOffset + off + 4).coerceIn(0, 12)
+            for (k in 0 until cnt) {
+                val o = secOffset + off + BANK_HEADER_BYTES + k * UNTAGGED_BIQUAD_BYTES
+                val b0 = readS32Le(bytes, o) / scale
+                val b1 = readS32Le(bytes, o + 4) / scale
+                val b2 = readS32Le(bytes, o + 8) / scale
+                val ma1 = readS32Le(bytes, o + 12) / scale
+                val ma2 = readS32Le(bytes, o + 16) / scale
+                // All-Pass: b0 ≈ -ma2, b1 ≈ -ma1, b2 ≈ 1.0
+                val isAp = abs(b0 + ma2) < 0.02 && abs(b1 + ma1) < 0.02 && abs(b2 - 1.0) < 0.02
+                if (!isAp) return false
+            }
+        }
+        return true
+    }
+
+    private fun discoverProtChannelsV1(
+        bytes: ByteArray,
+        secOffset: Int,
+        secSize: Int,
+    ): List<SktuneProtChannelRef> {
+        val out = mutableListOf<SktuneProtChannelRef>()
+        val minSizeV1 = 0x4E0
+        var rel = 0
+        while (rel + minSizeV1 <= secSize) {
+            val abs = secOffset + rel
+            if (readS32Le(bytes, abs + 0x020) == PROT_ANCHOR_W0 &&
+                readS32Le(bytes, abs + 0x028) == PROT_ANCHOR_W1 &&
+                readS32Le(bytes, abs + 0x02C) == PROT_ANCHOR_W2 &&
+                readS32Le(bytes, abs + 0x030) == PROT_ANCHOR_W3 &&
+                readS32Le(bytes, abs + 0x0EC) in 8_000..192_000
+            ) {
+                val exEn = readS32Le(bytes, abs + 0x12C)
+                val marginQ20 = readS32Le(bytes, abs + 0x130)
+                val margin = marginQ20 / Q20_ONE
+                val decim = readS32Le(bytes, abs + 0x16C)
+                val xmaxRaw = readS32Le(bytes, abs + 0x170)
+                val xmaxMirror = readS32Le(bytes, abs + 0x21C)
+                val tmaxC = readS32Le(bytes, abs + 0x248)
+                val thEn = readS32Le(bytes, abs + 0x278)
+                val limEn = readS32Le(bytes, abs + 0x374)
+                val limEnM = readS32Le(bytes, abs + 0x46C)
+                val limRaw = readS32Le(bytes, abs + 0x378)
+                val limRawM = readS32Le(bytes, abs + 0x470)
+                val xmaxMm = if (margin in 0.2..2.0 && xmaxRaw == xmaxMirror) {
+                    10.0.pow((xmaxRaw / Q20_ONE) / 20.0) * margin
+                } else {
+                    -1.0
+                }
+                if (exEn in 0..1 && thEn in 0..1 && limEn in 0..1 && limEnM in 0..1 &&
+                    decim in 1..16 && xmaxMm in 0.1..5.0 && tmaxC in 50..180 &&
+                    limRaw == limRawM && limRaw in (-30 * Q20_ONE.toInt())..0
+                ) {
+                    out += SktuneProtChannelRef(
+                        channelIndex = out.size,
+                        baseRelOffset = rel,
+                        marginQ20 = marginQ20,
+                        xmaxRelOffset = rel + 0x170,
+                        xmaxMirrorRelOffset = rel + 0x21C,
+                        xmaxKneeRelOffsets = emptyList(),
+                        tmaxRelOffset = rel + 0x248,
+                        limiterThreshRelOffset = rel + 0x378,
+                        excursionEnableRelOffset = rel + 0x12C,
+                        thermalEnableRelOffset = rel + 0x278,
+                        limiterEnableRelOffset = rel + 0x374,
+                        tmaxIsPlainInt = true,
+                        limiterThreshMirrorRelOffset = rel + 0x470,
+                        limiterEnableMirrorRelOffset = rel + 0x46C,
+                        excurBqRelOffset = 0x1B4,
+                        excurBqQShift = Q20_SHIFT,
+                        excurDecimRelOffset = 0x16C,
+                    )
+                    rel += 0x520
+                    continue
+                }
+            }
+            rel += 4
+        }
+        return out
     }
 
     private fun buildEqBank(
@@ -614,12 +800,13 @@ object AwinicSktuneCodec {
                                 sampleRateHz = sampleRateHz,
                             )
                         } else {
-                            decodeUntaggedQ26Biquad(
+                            decodeUntaggedBiquad(
                                 bytes = bytes,
                                 absOff = sAbs,
                                 slotIndex = ch * totalSlotsPerChannel + slotBase + k,
                                 channelBank = ch,
                                 sampleRateHz = sampleRateHz,
+                                qShift = stage.qShift,
                             )
                         }
                         if (band != null) bands += band
@@ -717,13 +904,36 @@ object AwinicSktuneCodec {
             val margin = ch.marginQ20 / Q20_ONE
             val xmaxDb = readS32Le(bytes, secOffset + ch.xmaxRelOffset) / Q20_ONE
             val xmaxMm = 10.0.pow(xmaxDb / 20.0) * margin
-            val tmaxC = (readS32Le(bytes, secOffset + ch.tmaxRelOffset) / Q20_ONE).roundToInt()
+            val tmaxC = if (ch.tmaxIsPlainInt) {
+                readS32Le(bytes, secOffset + ch.tmaxRelOffset)
+            } else {
+                (readS32Le(bytes, secOffset + ch.tmaxRelOffset) / Q20_ONE).roundToInt()
+            }
             val limDb = readS32Le(bytes, secOffset + ch.limiterThreshRelOffset) / Q20_ONE
 
             var f0Hz: Int? = null
             var qRes: Double? = null
-            val bqAbs = baseAbs + PROT_EXCUR_BQ_REL
-            if (ch.baseRelOffset + PROT_EXCUR_BQ_REL + TAGGED_BIQUAD_BYTES <= secSize) {
+            val bqAbs = baseAbs + ch.excurBqRelOffset
+            if (ch.excurBqQShift > 0 && ch.baseRelOffset + ch.excurBqRelOffset + 8 <= secSize) {
+                val scale = (1L shl ch.excurBqQShift).toDouble()
+                val ma1 = readS32Le(bytes, bqAbs) / scale
+                val ma2 = readS32Le(bytes, bqAbs + 4) / scale
+                if (ma2 < 0.0) {
+                    val r = sqrt(-ma2)
+                    if (r in 0.1..0.9999) {
+                        val cosW0 = (ma1 / (2.0 * r)).coerceIn(-1.0, 1.0)
+                        val w0 = acos(cosW0)
+                        val decim = readS32Le(bytes, baseAbs + ch.excurDecimRelOffset).takeIf { it in 1..16 } ?: 2
+                        val fsEff = sampleRateHz.toDouble() / decim
+                        val f = w0 * fsEff / (2.0 * PI)
+                        val denom = -2.0 * ln(r)
+                        if (f in 50.0..5_000.0 && denom > 1e-6) {
+                            f0Hz = f.roundToInt()
+                            qRes = w0 / denom
+                        }
+                    }
+                }
+            } else if (ch.baseRelOffset + PROT_EXCUR_BQ_REL + TAGGED_BIQUAD_BYTES <= secSize) {
                 val tag = readU32Le(bytes, bqAbs)
                 if (isValidBiquadTag(tag)) {
                     val qShift = (tag ushr 16) and 0xFF
@@ -849,14 +1059,15 @@ object AwinicSktuneCodec {
         )
     }
 
-    private fun decodeUntaggedQ26Biquad(
+    private fun decodeUntaggedBiquad(
         bytes: ByteArray,
         absOff: Int,
         slotIndex: Int,
         channelBank: Int,
         sampleRateHz: Int,
+        qShift: Int,
     ): AmpBiquadBand? {
-        val scale = (1L shl Q26_SHIFT).toDouble()
+        val scale = (1L shl qShift).toDouble()
         val b0 = readS32Le(bytes, absOff) / scale
         val b1 = readS32Le(bytes, absOff + 4) / scale
         val b2 = readS32Le(bytes, absOff + 8) / scale
@@ -865,10 +1076,15 @@ object AwinicSktuneCodec {
         val a1 = -ma1
         val a2 = -ma2
         if (!isBiboStable(a1, a2) || abs(b0) < 1e-6) return null
+        val filterType = when {
+            abs(b1 + 2.0 * b0) < 0.02 && abs(b2 - b0) < 0.02 -> AmpFilterType.HPF
+            abs(b1 - 2.0 * b0) < 0.02 && abs(b2 - b0) < 0.02 -> AmpFilterType.LPF
+            else -> AmpFilterType.PEAKING
+        }
         return buildBandFromCoeffs(
             slotIndex = slotIndex,
             channelBank = channelBank,
-            filterType = AmpFilterType.PEAKING,
+            filterType = filterType,
             b0 = b0,
             b1 = b1,
             b2 = b2,
