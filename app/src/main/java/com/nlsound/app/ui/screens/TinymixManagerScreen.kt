@@ -1,6 +1,9 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +66,7 @@ import com.nlsound.app.ui.components.AppAdaptiveBottomSheet
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.BentoCard
+import com.nlsound.app.ui.components.ExpressiveLazyColumnScrollbar
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.ExpressiveScreenTopBar
@@ -324,45 +329,55 @@ fun TinymixManagerScreen(
                         }
                     }
                     else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 24.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(filteredControls, key = { "${state.selectedCardId}:${it.id}:${it.name}" }) { ctrl ->
-                                val key = state.keyFor(state.selectedCardId, ctrl.name)
-                                val baseline = state.sessionBaselines[key]
-                                val isLiveModified = key in state.liveModified
-                                val deferredValue = state.deferredModuleEdits[key]
-                                val deferredReason = state.deferredReasons[key]
-                                val pinnedRule = pinnedMap[ctrl.name]
-                                val displayValue = deferredValue
-                                    ?: if (!isLiveModified && pinnedRule != null) pinnedRule.value else ctrl.currentValue
-                                val isFavorite = ctrl.name in state.favorites
-                                val isWriting = state.writingControlKey == key
+                        val listState = rememberLazyListState()
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 20.dp,
+                                    top = 8.dp,
+                                    bottom = 24.dp,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(filteredControls, key = { "${state.selectedCardId}:${it.id}:${it.name}" }) { ctrl ->
+                                    val key = state.keyFor(state.selectedCardId, ctrl.name)
+                                    val baseline = state.sessionBaselines[key]
+                                    val isLiveModified = key in state.liveModified
+                                    val deferredValue = state.deferredModuleEdits[key]
+                                    val deferredReason = state.deferredReasons[key]
+                                    val pinnedRule = pinnedMap[ctrl.name]
+                                    val displayValue = deferredValue
+                                        ?: if (!isLiveModified && pinnedRule != null) pinnedRule.value else ctrl.currentValue
+                                    val isFavorite = ctrl.name in state.favorites
+                                    val isWriting = state.writingControlKey == key
 
-                                TinymixControlCard(
-                                    control = ctrl,
-                                    displayValue = displayValue,
-                                    baselineValue = baseline,
-                                    isLiveModified = isLiveModified,
-                                    deferredValue = deferredValue,
-                                    deferredReason = deferredReason,
-                                    pinnedRule = pinnedRule,
-                                    isFavorite = isFavorite,
-                                    isWriting = isWriting,
-                                    onWrite = { onWriteControl(ctrl, it) },
-                                    onOpenEnumPicker = { enumPickerControl = ctrl },
-                                    onRestore = { onRestoreControl(ctrl) },
-                                    onToggleFavorite = { onToggleFavorite(ctrl.name) },
-                                    onTogglePin = { onTogglePinRule(state.selectedCardId, ctrl.name, displayValue) },
-                                )
+                                    TinymixControlCard(
+                                        modifier = Modifier.animateItem(),
+                                        control = ctrl,
+                                        displayValue = displayValue,
+                                        baselineValue = baseline,
+                                        isLiveModified = isLiveModified,
+                                        deferredValue = deferredValue,
+                                        deferredReason = deferredReason,
+                                        pinnedRule = pinnedRule,
+                                        isFavorite = isFavorite,
+                                        isWriting = isWriting,
+                                        onWrite = { onWriteControl(ctrl, it) },
+                                        onOpenEnumPicker = { enumPickerControl = ctrl },
+                                        onRestore = { onRestoreControl(ctrl) },
+                                        onToggleFavorite = { onToggleFavorite(ctrl.name) },
+                                        onTogglePin = { onTogglePinRule(state.selectedCardId, ctrl.name, displayValue) },
+                                    )
+                                }
                             }
+                            ExpressiveLazyColumnScrollbar(
+                                listState = listState,
+                                totalCount = filteredControls.size,
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                            )
                         }
                     }
                 }
@@ -399,20 +414,23 @@ fun TinymixManagerScreen(
                     items(ctrl.enumOptions) { option ->
                         val isSelected = option.equals(currentSelection, ignoreCase = true)
                         val isStock = baseline != null && option.equals(baseline, ignoreCase = true)
+                        val optInteraction = remember { MutableInteractionSource() }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (isSelected) cs.primaryContainer else cs.surfaceContainerHigh,
+                            interactionSource = optInteraction,
+                            onClick = {
+                                haptics.click()
+                                enumPickerControl = null
+                                if (!isSelected) {
+                                    onWriteControl(ctrl, option)
+                                } else if (deferredValue != null && isStock) {
+                                    onRestoreControl(ctrl)
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    haptics.click()
-                                    enumPickerControl = null
-                                    if (!isSelected) {
-                                        onWriteControl(ctrl, option)
-                                    } else if (deferredValue != null && isStock) {
-                                        onRestoreControl(ctrl)
-                                    }
-                                },
+                                .expressivePressScale(optInteraction, pressedScale = ExpressivePressScale.CARD),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -460,13 +478,23 @@ private fun TinymixControlCard(
     onRestore: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePin: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
     val writable = control.isMutableByUserspace && control.type != AlsaControlType.BYTE && control.type != AlsaControlType.UNKNOWN
 
-    BentoCard(modifier = Modifier.fillMaxWidth()) {
+    BentoCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = 0.85f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -602,17 +630,25 @@ private fun TinymixControlCard(
                 }
             }
             control.type == AlsaControlType.ENUM -> {
+                val enumInteraction = remember { MutableInteractionSource() }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = cs.surfaceContainerHigh,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.25f)),
+                    interactionSource = enumInteraction,
                     onClick = {
                         if (control.enumOptions.isNotEmpty()) {
                             haptics.click()
                             onOpenEnumPicker()
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .expressivePressScale(
+                            enumInteraction,
+                            enabled = control.enumOptions.isNotEmpty(),
+                            pressedScale = ExpressivePressScale.CARD,
+                        ),
                 ) {
                     Row(
                         modifier = Modifier
@@ -796,21 +832,29 @@ private fun TinymixControlCard(
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val restoreInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             haptics.click()
                             onRestore()
                         },
+                        interactionSource = restoreInteraction,
+                        shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.expressivePressScale(restoreInteraction, pressedScale = ExpressivePressScale.COMPACT),
                     ) {
                         Text(stringResource(R.string.tinymix_mgr_restore_stock), style = MaterialTheme.typography.labelSmall)
                     }
+                    val pinInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             haptics.click()
                             onTogglePin()
                         },
+                        interactionSource = pinInteraction,
+                        shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.expressivePressScale(pinInteraction, pressedScale = ExpressivePressScale.COMPACT),
                     ) {
                         Text(
                             text = stringResource(if (pinnedRule != null) R.string.tinymix_mgr_unpin else R.string.tinymix_mgr_pin),

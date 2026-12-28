@@ -264,6 +264,9 @@ data class AppUiState(
             (draftConfig.acdbMode == AcdbModeOption.DECLARATIVE_RECIPE &&
                 draftConfig.acdbRecipe != activeConfig.acdbRecipe)
 
+    val hasPendingSmartPaChanges: Boolean
+        get() = draftConfig.smartPaRecipe != activeConfig.smartPaRecipe
+
     val isRootBlocked: Boolean
         get() = !isInitializing && !rootStatus.isRootGranted
 }
@@ -2309,6 +2312,379 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         commitAcdbBundleToDraft(cleared)
+    }
+
+    // ========================================================================
+    // SmartPA Unified Amplifier Tuner state & live/firmware actions
+    // ========================================================================
+
+    private val _ampTunerState = MutableStateFlow(com.nlsound.app.ui.state.AmpTunerUiState())
+    val ampTunerState: StateFlow<com.nlsound.app.ui.state.AmpTunerUiState> = _ampTunerState.asStateFlow()
+
+    private var ampTunerLoadJob: Job? = null
+
+    fun openAmpTuner(forceReload: Boolean = false) {
+        val existing = _ampTunerState.value.workspace
+        if (!forceReload && existing != null) {
+            return
+        }
+        ampTunerLoadJob?.cancel()
+        _ampTunerState.update { it.copy(isLoading = true, errorMessage = null, liveStatusMessage = null) }
+        ampTunerLoadJob = viewModelScope.launch {
+            try {
+                val st = _uiState.value
+                val inv = st.hardware.inventory
+                val probe = withContext(Dispatchers.IO) { backend.probeSmartPaRuntime(cardId = 0) }
+                val allFwPaths = (inv.allSmartPaFirmwares + probe.firmwarePaths).distinct().sorted()
+                val mergedProbe = probe.copy(firmwarePaths = allFwPaths)
+                val stockFiles = LinkedHashMap<String, ByteArray>()
+                for (path in allFwPaths) {
+                    val bytes = readCachedStockBytes(path) ?: continue
+                    stockFiles[path] = bytes
+                }
+                val rawWorkspace = withContext(Dispatchers.Default) {
+                    com.nlsound.core.smartpa.adapter.AmpEngineRegistry.inspectWorkspace(mergedProbe, stockFiles)
+                }
+                val workspace = if (rawWorkspace.family == com.nlsound.core.smartpa.model.AmpFamily.TFA98XX ||
+                    inv.acdbFiles.isNotEmpty()
+                ) {
+                    val acdbStock = LinkedHashMap<String, ByteArray>()
+                    for (acdbPath in inv.acdbFiles.filter { it.endsWith(".acdb", ignoreCase = true) }) {
+                        val bytes = readCachedStockBytes(acdbPath) ?: continue
+                        acdbStock[acdbPath] = bytes
+                    }
+                    withContext(Dispatchers.Default) {
+                        com.nlsound.core.audio.acdb.tfa.AcdbTfaSpeakerBoostBridge.enrichWorkspaceWithAcdbTfaDsp(
+                            workspace = rawWorkspace,
+                            acdbFiles = acdbStock,
+                        )
+                    }
+                } else {
+                    rawWorkspace
+                }
+                _ampTunerState.update { cur ->
+                    val defaultProfile = workspace.profiles
+                        .firstOrNull { it.name.equals("speaker", ignoreCase = true) }?.name
+                        ?: workspace.profiles.firstOrNull()?.name.orEmpty()
+                    val profile = if (cur.selectedProfileName.isNotBlank() &&
+                        workspace.profiles.any { it.name == cur.selectedProfileName }
+                    ) {
+                        cur.selectedProfileName
+                    } else {
+                        defaultProfile
+                    }
+                    cur.copy(
+                        isLoading = false,
+                        workspace = workspace,
+                        selectedProfileName = profile,
+                        errorMessage = null,
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _ampTunerState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = t.message ?: "SmartPA probe failed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectAmpProfile(profileName: String) {
+        _ampTunerState.update { it.copy(selectedProfileName = profileName) }
+    }
+
+    fun selectAmpChip(chipIndex: Int?) {
+        _ampTunerState.update { it.copy(selectedChipIndex = chipIndex) }
+    }
+
+    fun updateAmpFirmwareParam(
+        param: com.nlsound.core.smartpa.model.AmpTunableParam,
+        newValue: String,
+    ) {
+        val targetPath = param.sourceFilePath ?: return
+        val ws = _ampTunerState.value.workspace ?: return
+        val keyPart = param.id.substringAfterLast(":@")
+        val opKey = "@$keyPart"
+        val intVal = when (param.valueType) {
+            com.nlsound.core.smartpa.model.AmpControlValueType.BOOL ->
+                if (newValue == "1" || newValue.equals("true", ignoreCase = true)) 1L else 0L
+            com.nlsound.core.smartpa.model.AmpControlValueType.ENUM -> {
+                val idx = param.enumOptions.indexOf(newValue)
+                if (idx >= 0) idx.toLong() else newValue.toLongOrNull()
+            }
+            else -> newValue.toLongOrNull()
+        } ?: return
+
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val filtered = curRecipe.binaryOps.filterNot { it.id == param.id }
+        val updatedOps = if (newValue == param.stockValue) {
+            filtered
+        } else {
+            filtered + com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                id = param.id,
+                targetPath = targetPath,
+                family = ws.family,
+                profileName = param.profileName,
+                chipIndex = param.chipIndex,
+                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_BITFIELD,
+                key = opKey,
+                intValue = intVal,
+            )
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = updatedOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun updateAmpLiveParam(
+        param: com.nlsound.core.smartpa.model.AmpTunableParam,
+        newValue: String,
+    ) {
+        val ws = _ampTunerState.value.workspace ?: return
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val nextRecipe = when {
+            !param.alsaControlName.isNullOrBlank() -> {
+                val ctlName = param.alsaControlName!!
+                val filtered = curRecipe.liveControls.filterNot { it.controlName == ctlName }
+                val updated = if (newValue == param.stockValue) {
+                    filtered
+                } else {
+                    filtered + com.nlsound.core.smartpa.recipe.AmpLiveControlOverride(
+                        controlName = ctlName,
+                        cardId = 0,
+                        value = newValue,
+                        persistInService = true,
+                    )
+                }
+                curRecipe.copy(liveControls = updated)
+            }
+            !param.sysfsPath.isNullOrBlank() -> {
+                val path = param.sysfsPath!!
+                val filtered = curRecipe.sysfsOverrides.filterNot { it.path == path }
+                val updated = if (newValue == param.stockValue) {
+                    filtered
+                } else {
+                    filtered + com.nlsound.core.smartpa.recipe.AmpSysfsOverride(
+                        path = path,
+                        value = newValue,
+                        persistInService = true,
+                    )
+                }
+                curRecipe.copy(sysfsOverrides = updated)
+            }
+            else -> curRecipe
+        }.normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun applyAmpLiveNow() {
+        val recipe = _uiState.value.draftConfig.smartPaRecipe ?: return
+        if (!recipe.hasLiveOperations) return
+        _ampTunerState.update { it.copy(isApplyingLive = true, liveStatusMessage = null, errorMessage = null) }
+        viewModelScope.launch {
+            val failures = withContext(Dispatchers.IO) {
+                backend.applySmartPaLiveOverrides(recipe.liveControls, recipe.sysfsOverrides)
+            }
+            _ampTunerState.update {
+                it.copy(
+                    isApplyingLive = false,
+                    liveStatusMessage = if (failures.isEmpty()) "OK" else failures.joinToString("; "),
+                )
+            }
+            openAmpTuner(forceReload = true)
+        }
+    }
+
+    fun resetAmpTunerAll() {
+        updateDraft { it.copy(smartPaRecipe = null) }
+        _ampTunerState.update { it.copy(liveStatusMessage = null, errorMessage = null) }
+    }
+
+    fun updateAmpBqfbBand(
+        bank: com.nlsound.core.smartpa.model.AmpDspEqBank,
+        slotIndex: Int,
+        channelBank: Int,
+        stockBand: com.nlsound.core.smartpa.model.AmpBiquadBand?,
+        newType: com.nlsound.core.smartpa.model.AmpFilterType,
+        newFreqHz: Double,
+        newGainDb: Double,
+        newQ: Double,
+        newBypassed: Boolean,
+    ) {
+        val ws = _ampTunerState.value.workspace ?: return
+        val poolHex = bank.sourceId.substringAfterLast(':')
+        val opId = "bqfb:${bank.sourcePath}:$poolHex:slot:$slotIndex"
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val filtered = curRecipe.binaryOps.filterNot { it.id == opId }
+        val isStock = stockBand != null &&
+            newType == stockBand.filterType &&
+            newBypassed == stockBand.bypassed &&
+            kotlin.math.abs(newFreqHz - stockBand.frequencyHz) < 0.5 &&
+            kotlin.math.abs(newGainDb - stockBand.gainDb) < 0.1 &&
+            kotlin.math.abs(newQ - stockBand.q) < 0.02
+        val removeUserBand = stockBand == null && newBypassed
+        val updatedOps = if (isStock || removeUserBand) {
+            filtered
+        } else {
+            val pbDb = stockBand?.passbandGainDb ?: 0.0
+            val spec = "type=${newType.name};freq=${"%.2f".format(java.util.Locale.US, newFreqHz)};" +
+                "q=${"%.4f".format(java.util.Locale.US, newQ)};" +
+                "gain=${"%.2f".format(java.util.Locale.US, newGainDb)};" +
+                "pb=${"%.2f".format(java.util.Locale.US, pbDb)};" +
+                "bypass=${if (newBypassed) 1 else 0}"
+            filtered + com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                id = opId,
+                targetPath = bank.sourcePath,
+                family = ws.family,
+                chipIndex = channelBank,
+                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_COEFF_BLOCK,
+                key = "bqfb:$poolHex:slot:$slotIndex",
+                bytesHex = spec,
+            )
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = updatedOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun flattenAmpBqfbChannel(
+        bank: com.nlsound.core.smartpa.model.AmpDspEqBank,
+        channelBank: Int?,
+    ) {
+        val ws = _ampTunerState.value.workspace ?: return
+        val poolHex = bank.sourceId.substringAfterLast(':')
+        val prefix = "bqfb:${bank.sourcePath}:$poolHex:slot:"
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val kept = if (channelBank == null) {
+            curRecipe.binaryOps.filterNot { it.id.startsWith(prefix) }
+        } else {
+            val chStart = channelBank * bank.channelSplitIndex
+            val chEnd = chStart + bank.totalSlotsPerChannel
+            curRecipe.binaryOps.filterNot { op ->
+                op.id.startsWith(prefix) &&
+                    op.id.substringAfter(prefix).toIntOrNull()?.let { it in chStart until chEnd } == true
+            }
+        }
+        val bypassOps = bank.bands
+            .filter { (channelBank == null || it.channelBank == channelBank) && !it.bypassed }
+            .map { b ->
+                val spec = "type=${b.filterType.name};freq=${"%.2f".format(java.util.Locale.US, b.frequencyHz)};" +
+                    "q=${"%.4f".format(java.util.Locale.US, b.q)};" +
+                    "gain=${"%.2f".format(java.util.Locale.US, b.gainDb)};" +
+                    "pb=${"%.2f".format(java.util.Locale.US, b.passbandGainDb)};" +
+                    "bypass=1"
+                com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                    id = "$prefix${b.slotIndex}",
+                    targetPath = bank.sourcePath,
+                    family = ws.family,
+                    chipIndex = b.channelBank,
+                    kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_COEFF_BLOCK,
+                    key = "bqfb:$poolHex:slot:${b.slotIndex}",
+                    bytesHex = spec,
+                )
+            }
+        val nextRecipe = curRecipe.copy(binaryOps = kept + bypassOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun resetAmpBqfbChannel(
+        bank: com.nlsound.core.smartpa.model.AmpDspEqBank,
+        channelBank: Int?,
+    ) {
+        val poolHex = bank.sourceId.substringAfterLast(':')
+        val prefix = "bqfb:${bank.sourcePath}:$poolHex:slot:"
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe ?: return
+        val kept = if (channelBank == null) {
+            curRecipe.binaryOps.filterNot { it.id.startsWith(prefix) }
+        } else {
+            val chStart = channelBank * bank.channelSplitIndex
+            val chEnd = chStart + bank.totalSlotsPerChannel
+            curRecipe.binaryOps.filterNot { op ->
+                op.id.startsWith(prefix) &&
+                    op.id.substringAfter(prefix).toIntOrNull()?.let { it in chStart until chEnd } == true
+            }
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = kept).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun updateAmpSpeakerProtFlag(
+        block: com.nlsound.core.smartpa.model.AmpSpeakerProtSummary,
+        flag: com.nlsound.core.smartpa.model.AmpSpeakerProtFlag,
+        newEnabled: Boolean,
+    ) {
+        val ws = _ampTunerState.value.workspace ?: return
+        val poolHex = block.sourceId.substringAfterLast(':')
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val filtered = curRecipe.binaryOps.filterNot { it.id == flag.id }
+        val updatedOps = if (newEnabled == flag.stockEnabled) {
+            filtered
+        } else {
+            filtered + com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                id = flag.id,
+                targetPath = block.sourcePath,
+                family = ws.family,
+                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "sb:$poolHex:word:${flag.wordIndex}",
+                intValue = if (newEnabled) 1L else 0L,
+            )
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = updatedOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun updateAmpSpeakerProtWord(
+        sourcePath: String,
+        poolHex: String,
+        keyPrefix: String,
+        wordIndex: Int,
+        newValue: Int,
+        stockValue: Int,
+    ) {
+        val ws = _ampTunerState.value.workspace ?: return
+        val opId = "$keyPrefix:$sourcePath:$poolHex:word:$wordIndex"
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = ws.family)
+        val filtered = curRecipe.binaryOps.filterNot { it.id == opId }
+        val updatedOps = if (newValue == stockValue) {
+            filtered
+        } else {
+            filtered + com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                id = opId,
+                targetPath = sourcePath,
+                family = ws.family,
+                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "$keyPrefix:$poolHex:word:$wordIndex",
+                intValue = newValue.toLong(),
+            )
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = updatedOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun resetAmpSpeakerProtBlock(
+        block: com.nlsound.core.smartpa.model.AmpSpeakerProtSummary,
+    ) {
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe ?: return
+        val sbPool = block.sourceId.substringAfterLast(':')
+        val sbPrefix = "sb:${block.sourcePath}:$sbPool:word:"
+        val lsPrefix = block.lsModelSourceId?.let { lsId ->
+            val lsPool = lsId.substringAfterLast(':')
+            val lsPath = block.lsModelSourcePath ?: block.sourcePath
+            "ls:$lsPath:$lsPool:word:"
+        }
+        val kept = curRecipe.binaryOps.filterNot { op ->
+            op.id.startsWith(sbPrefix) || (lsPrefix != null && op.id.startsWith(lsPrefix))
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = kept).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
     }
 
     private fun commitAcdbBundleToDraft(bundle: AcdbTunerDraftBundle) {

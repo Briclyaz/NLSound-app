@@ -325,19 +325,44 @@ class PcmTruthAnalyzerTest {
     }
 
     @Test
-    fun `XML containing 32000 Hz does NOT falsely unlock 32-bit PCM`() {
+    fun `unverified routes stay unlocked up to 32-bit and 384 kHz regardless of stock XML or ALSA enums`() {
         val policyXml = """
             <audioPolicyConfiguration>
                 <mixPorts>
                     <mixPort name="deep_buffer" role="source">
-                        <profile name="" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="32000,48000"/>
+                        <profile name="" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="48000"/>
                     </mixPort>
                 </mixPorts>
             </audioPolicyConfiguration>
         """.trimIndent()
-        val report = PcmTruthAnalyzer.analyze(audioPolicyXmlSamples = listOf(policyXml))
-        assertFalse(BitDepthOption.BIT_32 in report.overallSupportedBitDepths())
-        assertTrue(BitDepthOption.BIT_16 in report.overallSupportedBitDepths())
+        val probes = PcmTruthAnalyzer.parseProbeTsv(
+            listOf(
+                "0\t1\tTDM-LPAIF-RX-SECONDARY multicodec-1\tBUSY\t0\t0\t0\t0\t0\t\t",
+                "0\t2\tUSB_AUDIO-RX snd-soc-dummy-dai-2\tOK\t8000\t48000\t16\t16\t2\tS16_LE\t48000",
+            ),
+        )
+        val alsaControls = listOf(
+            AlsaControlInfo(
+                name = "TDM_RX_0 SampleRate",
+                type = AlsaControlType.ENUM,
+                enumOptions = listOf("KHZ_48", "S16_LE"),
+            ),
+        )
+        val report = PcmTruthAnalyzer.analyze(
+            kernelPcmProbes = probes,
+            alsaControls = alsaControls,
+            audioPolicyXmlSamples = listOf(policyXml),
+            halSupportsPlaybackFloat = false,
+        )
+        for (route in PcmOutputRoute.entries) {
+            val cap = report.route(route)!!
+            assertEquals(PcmProofConfidence.FE_GENERIC_UNVERIFIED, cap.confidence)
+            assertEquals(BitDepthOption.BIT_32, cap.maxBitDepth)
+            assertEquals(SampleRateOption.HZ_384000, cap.maxSampleRate)
+            assertFalse(BitDepthOption.FLOAT in cap.supportedBitDepths)
+            assertEquals(SampleRateOption.HZ_384000, report.effectiveSampleRate(SampleRateOption.HZ_384000, route))
+            assertFalse(report.isClampedSampleRate(SampleRateOption.HZ_384000, route))
+        }
     }
 
     @Test

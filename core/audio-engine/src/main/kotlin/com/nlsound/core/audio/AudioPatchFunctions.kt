@@ -1356,8 +1356,7 @@ object AudioPatchFunctions {
         if (hw == null) return VENDOR_AUDIO_FEATURE_NAMES
         val provenRoutes = hw.capabilities.pcmTruth.routes.values.filter {
             it.confidence == PcmProofConfidence.KERNEL_BE_PROVEN ||
-                it.confidence == PcmProofConfidence.USB_DESCRIPTOR_PROVEN ||
-                it.confidence == PcmProofConfidence.ALSA_ENUM_PROVEN
+                it.confidence == PcmProofConfidence.USB_DESCRIPTOR_PROVEN
         }
         val maxProvenHz = provenRoutes.mapNotNull { it.maxSampleRate.hz }.maxOrNull()
         val hasDolby = hw.capabilities.halTruth.hasDolbyStack

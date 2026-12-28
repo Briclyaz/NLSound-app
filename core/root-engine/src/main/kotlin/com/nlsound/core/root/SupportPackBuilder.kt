@@ -64,7 +64,7 @@ class SupportPackBuilder(
                 appendLine()
                 appendLine("[HAL_BINARY_TRUTH]")
                 appendLine("  complete=${ht.isComplete} arch=${ht.architecture} libs=${ht.scannedLibraries.size} (${ht.scannedLibraries.joinToString(", ")})")
-                appendLine("  float=${ht.halSupportsPlaybackFloat ?: "-"} palOdmEtc=${ht.palReadsOdmEtc ?: "-"} ioPolicy=${ht.readsIoPolicyConf} audioConfigs=${ht.readsAudioConfigsXml} audioPro=${ht.hasFeatureAudioPro ?: "-"} dolby=${ht.hasDolbyStack ?: "-"}")
+                appendLine("  float=${ht.halSupportsPlaybackFloat ?: "-"} palOdmEtc=${ht.palReadsOdmEtc ?: "-"} ioPolicy=${ht.readsIoPolicyConf} audioConfigs=${ht.readsAudioConfigsXml} audioPro=${ht.hasFeatureAudioPro ?: "-"} dolby=${ht.hasDolbyStack ?: "-"} dolbySwMax=${ht.dolbySwDapMaxSampleRateHz ?: "-"} dolbyHwOnly=${ht.dolbyIsHardwareOnly}")
                 appendLine("  aliveKeys(${ht.aliveKeys.size}): ${ht.aliveKeys.sorted().joinToString(", ")}")
             }
 

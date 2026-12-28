@@ -171,6 +171,7 @@ data class AudioFileInventory(
     val acdbFiles: List<String> = emptyList(),
     val kvManagerXmls: List<String> = emptyList(),
     val tfaContainers: List<String> = emptyList(),
+    val smartPaFirmwares: List<String> = emptyList(),
     val substreamsSysfs: List<String> = emptyList(),
     val highPerfSysfs: List<String> = emptyList(),
 ) {
@@ -180,8 +181,14 @@ data class AudioFileInventory(
                 mediaCodecs + dolbyCodecs + ioPolicies + outputPolicies + resourceManagers +
                 dolbyDax + mixerPaths + platformInfos + audioEffectsConf + audioEffectsXml +
                 micCharacteristics + audioDevices + aurisysConfigs + audioParamOptions +
-                backendConfs + acdbFiles + kvManagerXmls + tfaContainers
+                backendConfs + acdbFiles + kvManagerXmls + tfaContainers + smartPaFirmwares
             ).toSet().size
+
+    val allSmartPaFirmwares: List<String>
+        get() = (tfaContainers + smartPaFirmwares).distinct().sorted()
+
+    val hasSmartPaFirmwares: Boolean
+        get() = tfaContainers.isNotEmpty() || smartPaFirmwares.isNotEmpty()
 
     val hasVendorFeatures: Boolean
         get() = deviceFeatures.isNotEmpty() || deviceFeaturesNew.isNotEmpty()

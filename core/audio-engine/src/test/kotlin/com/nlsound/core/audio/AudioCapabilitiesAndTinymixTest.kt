@@ -102,7 +102,7 @@ class AudioCapabilitiesAndTinymixTest {
         assertEquals(4, caps.stockHeadsetCurve.size)
         assertTrue(BitDepthOption.BIT_32 in caps.supportedBitDepths)
         assertTrue(SampleRateOption.HZ_192000 in caps.supportedSampleRates)
-        assertFalse(SampleRateOption.HZ_384000 in caps.supportedSampleRates)
+        assertTrue(SampleRateOption.HZ_384000 in caps.supportedSampleRates)
         assertTrue(caps.supportsPrePatchedAcdb)
     }
 

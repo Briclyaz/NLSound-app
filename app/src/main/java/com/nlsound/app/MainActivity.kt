@@ -116,6 +116,7 @@ import com.nlsound.app.ui.components.NavDestinationItem
 import com.nlsound.app.ui.components.PredictiveBackConfig
 import com.nlsound.app.ui.components.PredictiveBackDrillHost
 import com.nlsound.app.ui.components.LocalPredictiveBackConfig
+import com.nlsound.app.ui.infographics.LocalShowStockCurve
 import com.nlsound.app.ui.components.materialBackReveal
 import com.nlsound.app.ui.components.expressive.ExpressiveBottomBar
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
@@ -123,6 +124,8 @@ import com.nlsound.app.ui.components.rememberWindowWidthClass
 import com.nlsound.app.ui.screens.AboutScreen
 import com.nlsound.app.ui.screens.AcdbGraphInspectorScreen
 import com.nlsound.app.ui.screens.AcdbTunerScreen
+import com.nlsound.app.ui.screens.AmpInspectorScreen
+import com.nlsound.app.ui.screens.AmpTunerScreen
 import com.nlsound.app.ui.screens.DiagnosticsScreen
 import com.nlsound.app.ui.screens.TinymixManagerScreen
 import com.nlsound.app.ui.screens.DolbyTuningContent
@@ -158,6 +161,8 @@ private enum class SubRoute {
     TINYMIX_MANAGER,
     ACDB_TUNER,
     ACDB_GRAPH_INSPECTOR,
+    AMP_TUNER,
+    AMP_INSPECTOR,
 }
 
 private enum class RootGateState {
@@ -776,6 +781,7 @@ private fun NLSoundAppRoot(
             style = dax.predictiveBackStyle,
             scrimEnabled = dax.predictiveBackScrim,
         ),
+        LocalShowStockCurve provides dax.showStockCurve,
     ) {
     AnimatedContent(
         targetState = gateState,
@@ -932,6 +938,15 @@ private fun NLSoundAppRoot(
                                                     inspectorParentRoute = null
                                                     viewModel.openAcdbGraphInspector()
                                                     subRoute = SubRoute.ACDB_GRAPH_INSPECTOR
+                                                },
+                                                onOpenAmpTuner = {
+                                                    viewModel.openAmpTuner()
+                                                    subRoute = SubRoute.AMP_TUNER
+                                                },
+                                                onOpenAmpInspector = {
+                                                    inspectorParentRoute = null
+                                                    viewModel.openAmpTuner()
+                                                    subRoute = SubRoute.AMP_INSPECTOR
                                                 },
                                             )
 
@@ -1283,12 +1298,14 @@ private fun NLSoundAppRoot(
                     PredictiveBackDrillHost(
                         current = subRoute,
                         canGoBack = subRoute != null,
-                        backTarget = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR) inspectorParentRoute else null,
+                        backTarget = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR || subRoute == SubRoute.AMP_INSPECTOR) inspectorParentRoute else null,
                         onBackCommit = {
-                            subRoute = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR) inspectorParentRoute else null
+                            subRoute = if (subRoute == SubRoute.ACDB_GRAPH_INSPECTOR || subRoute == SubRoute.AMP_INSPECTOR) inspectorParentRoute else null
                         },
                         isForward = { from, to ->
-                            to != null && !(from == SubRoute.ACDB_GRAPH_INSPECTOR && to == SubRoute.ACDB_TUNER)
+                            to != null &&
+                                !(from == SubRoute.ACDB_GRAPH_INSPECTOR && to == SubRoute.ACDB_TUNER) &&
+                                !(from == SubRoute.AMP_INSPECTOR && to == SubRoute.AMP_TUNER)
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) { activeSubRoute ->
@@ -1311,6 +1328,45 @@ private fun NLSoundAppRoot(
                                     onTogglePinRule = viewModel::togglePinTinymixRule,
                                     onStageAndSave = viewModel::stageAllLiveTinymixChangesToModule,
                                     onClearAll = { viewModel.clearCustomTinymixRules(restoreLive = true) },
+                                )
+                            }
+                            SubRoute.AMP_TUNER -> {
+                                val ampState by viewModel.ampTunerState.collectAsStateWithLifecycle()
+                                AmpTunerScreen(
+                                    state = ampState,
+                                    currentRecipe = uiState.draftConfig.smartPaRecipe,
+                                    hasPendingChanges = uiState.hasPendingSmartPaChanges,
+                                    detailedMode = uiState.detailedMode,
+                                    onBack = { subRoute = null },
+                                    onRefresh = { viewModel.openAmpTuner(forceReload = true) },
+                                    onSelectProfile = viewModel::selectAmpProfile,
+                                    onSelectChip = viewModel::selectAmpChip,
+                                    onUpdateFirmwareParam = viewModel::updateAmpFirmwareParam,
+                                    onUpdateLiveParam = viewModel::updateAmpLiveParam,
+                                    onUpdateBqfbBand = viewModel::updateAmpBqfbBand,
+                                    onFlattenBqfbChannel = viewModel::flattenAmpBqfbChannel,
+                                    onResetBqfbChannel = viewModel::resetAmpBqfbChannel,
+                                    onUpdateSpeakerProtFlag = viewModel::updateAmpSpeakerProtFlag,
+                                    onUpdateSpeakerProtWord = viewModel::updateAmpSpeakerProtWord,
+                                    onResetSpeakerProtBlock = viewModel::resetAmpSpeakerProtBlock,
+                                    onApplyLiveNow = viewModel::applyAmpLiveNow,
+                                    onResetAll = viewModel::resetAmpTunerAll,
+                                    onReviewAndApply = {
+                                        subRoute = null
+                                        viewModel.openPlanReviewSheet()
+                                    },
+                                    onOpenInspector = {
+                                        inspectorParentRoute = SubRoute.AMP_TUNER
+                                        subRoute = SubRoute.AMP_INSPECTOR
+                                    },
+                                )
+                            }
+                            SubRoute.AMP_INSPECTOR -> {
+                                val ampState by viewModel.ampTunerState.collectAsStateWithLifecycle()
+                                AmpInspectorScreen(
+                                    state = ampState,
+                                    onBack = { subRoute = inspectorParentRoute },
+                                    onRefresh = { viewModel.openAmpTuner(forceReload = true) },
                                 )
                             }
                             SubRoute.ACDB_TUNER -> {

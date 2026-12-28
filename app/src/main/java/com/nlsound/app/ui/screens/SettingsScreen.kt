@@ -276,6 +276,13 @@ fun SettingsScreen(
                             checked = dax.predictiveBackFullScreenSwipe,
                             onCheckedChange = dax::updatePredictiveBackFullScreenSwipe,
                         )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.dsp_settings_show_stock_curve),
+                            subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
+                            checked = dax.showStockCurve,
+                            onCheckedChange = { dax.updateShowStockCurve(it) },
+                        )
                     }
                 }
             }
@@ -363,13 +370,6 @@ fun SettingsScreen(
                                 subtitle = stringResource(R.string.settings_dax_unused_profiles_desc),
                                 checked = dax.showUnusedProfiles,
                                 onCheckedChange = { dax.updateShowUnusedProfiles(it) },
-                            )
-                            SettingsGroupDivider()
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.dsp_settings_show_stock_curve),
-                                subtitle = stringResource(R.string.dsp_settings_show_stock_curve_desc),
-                                checked = dax.showStockCurve,
-                                onCheckedChange = { dax.updateShowStockCurve(it) },
                             )
                         }
                     }

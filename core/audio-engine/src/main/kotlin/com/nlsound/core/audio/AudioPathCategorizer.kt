@@ -25,6 +25,35 @@ object AudioPathCategorizer {
         RegexOption.IGNORE_CASE,
     )
 
+    fun isSmartPaFirmwareFile(nameLower: String, pathLower: String): Boolean {
+        if (nameLower.startsWith("tfa") && nameLower.endsWith(".cnt")) return true
+        if ((nameLower.contains("cs35l") || nameLower.contains("cs40l")) &&
+            (nameLower.endsWith(".bin") || nameLower.endsWith(".wmfw"))
+        ) {
+            return true
+        }
+        if ((nameLower.contains("aw88") || nameLower.contains("aw87") || nameLower.startsWith("aw_dsp") ||
+                nameLower.contains("awinic") || pathLower.contains("/smartpa_param/")) &&
+            nameLower.endsWith(".bin")
+        ) {
+            return true
+        }
+        if ((nameLower.contains("tas25") || nameLower.contains("tas27") || nameLower.contains("ti_smartpa")) &&
+            nameLower.endsWith(".bin")
+        ) {
+            return true
+        }
+        if ((nameLower.contains("sipa") || nameLower.contains("sia81") || nameLower.contains("sia91") ||
+                nameLower.contains("fs16") || nameLower.contains("fs18") || nameLower.contains("fs19") ||
+                nameLower.contains("max983")) &&
+            nameLower.endsWith(".bin")
+        ) {
+            return true
+        }
+        if (nameLower.startsWith("smartpa_") && nameLower.endsWith(".xml")) return true
+        return false
+    }
+
     fun isAudioCandidateName(nameLower: String, pathLower: String): Boolean {
         if (pathLower.contains("/etc/permissions/")) return false
         // Never touch media_codecs_*audio.xml or microphone_characteristics*.xml (breaks Camera/MediaRecorder on HyperOS 3 / Android 15-16)
@@ -46,7 +75,7 @@ object AudioPathCategorizer {
             nameLower.contains("kvh2xml") ||
             nameLower.contains("usecasekv") ||
             nameLower.endsWith(".acdb") ||
-            (nameLower.startsWith("tfa") && nameLower.endsWith(".cnt")) ||
+            isSmartPaFirmwareFile(nameLower, pathLower) ||
             pathLower.contains("/device_features/")
     }
 
@@ -87,6 +116,7 @@ object AudioPathCategorizer {
         val acdbFiles = mutableListOf<String>()
         val kvManagerXmls = mutableListOf<String>()
         val tfaContainers = mutableListOf<String>()
+        val smartPaFirmwares = mutableListOf<String>()
         val substreamsSysfs = mutableListOf<String>()
         val highPerfSysfs = mutableListOf<String>()
 
@@ -120,6 +150,7 @@ object AudioPathCategorizer {
                     name.endsWith(".xml", ignoreCase = true) -> kvManagerXmls += file
                 name.endsWith(".acdb", ignoreCase = true) -> acdbFiles += file
                 name.startsWith("tfa") && name.endsWith(".cnt") -> tfaContainers += file
+                isSmartPaFirmwareFile(name.lowercase(), file.lowercase()) -> smartPaFirmwares += file
                 name == "maximum_substreams" -> substreamsSysfs += file
                 name == "high_perf_mode" || name == "impedance_detect_en" -> highPerfSysfs += file
             }
@@ -149,6 +180,7 @@ object AudioPathCategorizer {
             acdbFiles = acdbFiles.distinct().sorted(),
             kvManagerXmls = kvManagerXmls.distinct().sorted(),
             tfaContainers = tfaContainers.distinct().sorted(),
+            smartPaFirmwares = smartPaFirmwares.distinct().sorted(),
             substreamsSysfs = substreamsSysfs.distinct().sorted(),
             highPerfSysfs = highPerfSysfs.distinct().sorted(),
         )

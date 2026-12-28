@@ -117,7 +117,7 @@ fun DspCurveCanvas(
     showHeader: Boolean = true,
     externalLocked: Boolean? = null,
     modifier: Modifier = Modifier,
-    showBaseCurve: Boolean = true,
+    showBaseCurve: Boolean = LocalShowStockCurve.current,
     companionPoints: List<CurvePoint> = emptyList(),
     fillCorridorToCompanion: Boolean = false,
     onSelectedBandChanged: ((Int) -> Unit)? = null,

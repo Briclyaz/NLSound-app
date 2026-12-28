@@ -482,6 +482,26 @@ class NLSoundRootClient(private val context: Context) {
         }
     }
 
+    suspend fun probeSmartPaRuntime(
+        pcmProbeBin: String?,
+        cardId: Int = 0,
+    ): Result<com.nlsound.core.smartpa.model.AmpProbeInput> {
+        val req = Bundle().apply {
+            putInt(NLSoundRootService.KEY_ALSA_CARD_ID, cardId)
+            if (!pcmProbeBin.isNullOrBlank()) {
+                putString(NLSoundRootService.KEY_PCM_PROBE_BIN, pcmProbeBin)
+            }
+        }
+        return sendRequest(NLSoundRootService.MSG_PROBE_SMARTPA_RUNTIME, req).mapCatching { b ->
+            val raw = b.getString(NLSoundRootService.KEY_JSON_PAYLOAD, "")
+            if (raw.isNotBlank()) {
+                json.decodeFromString(com.nlsound.core.smartpa.model.AmpProbeInput.serializer(), raw)
+            } else {
+                com.nlsound.core.smartpa.model.AmpProbeInput(cardId = cardId)
+            }
+        }
+    }
+
     suspend fun verifyAcdbBytes(
         acdbProbeBin: String?,
         acdbBytes: ByteArray,

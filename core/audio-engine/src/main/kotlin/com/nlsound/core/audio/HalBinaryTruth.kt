@@ -22,9 +22,20 @@ data class HalBinaryTruthReport(
     val palReadsOdmEtc: Boolean? = null,
     val hasFeatureAudioPro: Boolean? = null,
     val hasDolbyStack: Boolean? = null,
+    val dolbySwDapLibraryPath: String? = null,
+    val dolbySwDapMaxSampleRateHz: Int? = null,
+    val dolbyIsHardwareOnly: Boolean = false,
 ) {
     /** Fail-open when HAL scan has not completed so legacy/unscanned ROMs keep full behavior. */
     fun isKeyAlive(key: String): Boolean = !isComplete || key in aliveKeys
+
+    val effectiveDolbySwMaxSampleRateHz: Int?
+        get() = when {
+            dolbyIsHardwareOnly -> null
+            dolbySwDapMaxSampleRateHz != null -> dolbySwDapMaxSampleRateHz
+            hasDolbyStack == true -> DolbySampleRateProbe.DEFAULT_SW_DAP_MAX_SAMPLE_RATE_HZ
+            else -> null
+        }
 
     val readsIoPolicyConf: Boolean
         get() = !isComplete || "audio_io_policy.conf" in aliveKeys || "audio_output_policy.conf" in aliveKeys

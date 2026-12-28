@@ -157,6 +157,8 @@ fun SystemTuningContent(
     onOpenTinymixManager: () -> Unit = {},
     onOpenAcdbTuner: () -> Unit = {},
     onOpenAcdbGraphInspector: () -> Unit = {},
+    onOpenAmpTuner: () -> Unit = {},
+    onOpenAmpInspector: () -> Unit = {},
 ) {
     val haptics = rememberAppHaptics()
     val palette = LocalStatusPalette.current
@@ -220,6 +222,7 @@ fun SystemTuningContent(
     val showTinymix = isCheckVisible(TweakCheckId.HARDWARE_TINYMIX, active.hardwareTinymixTweaks, draft.hardwareTinymixTweaks)
     val showVendorFeat = hw.inventory.hasVendorFeatures && isCheckVisible(TweakCheckId.VENDOR_FEATURES, active.unlockVendorFeatures, draft.unlockVendorFeatures)
     val showAcdb = hw.inventory.acdbFiles.isNotEmpty() || hw.supportsPrePatchedAcdb
+    val showSmartPa = hw.ampVendor != com.nlsound.core.audio.AmpVendor.NONE || hw.inventory.hasSmartPaFirmwares
 
     // Build visible categories
     val volTotal = listOf(showRxGain, showMicGain, showVolSteps).count { it }
@@ -1057,6 +1060,17 @@ fun SystemTuningContent(
                                             detailedMode = detailedMode,
                                             onOpenAcdbTuner = onOpenAcdbTuner,
                                             onOpenAcdbGraphInspector = onOpenAcdbGraphInspector,
+                                        )
+                                    }
+                                }
+                                if (showSmartPa) {
+                                    item(key = "smartpa") {
+                                        SmartPaTuningCard(
+                                            hw = hw,
+                                            draft = draft,
+                                            detailedMode = detailedMode,
+                                            onOpenAmpTuner = onOpenAmpTuner,
+                                            onOpenAmpInspector = onOpenAmpInspector,
                                         )
                                     }
                                 }

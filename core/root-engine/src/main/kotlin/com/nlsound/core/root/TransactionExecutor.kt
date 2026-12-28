@@ -9,6 +9,7 @@ import com.nlsound.core.audio.PropChangeRecord
 import com.nlsound.core.audio.SysfsChangeRecord
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.audio.TweakConfig
+import com.nlsound.core.smartpa.adapter.AmpEngineRegistry
 import kotlinx.serialization.json.Json
 
 fun interface AuditTransactionRecorder {
@@ -176,8 +177,8 @@ class TransactionExecutor(
 
         baselineStore.saveMeta(backend, meta)
 
-        // 1b. Mandatory pre-flight ACDB verification (native libacdb_probe.so + vendor libar-acdb.so on AudioReach)
-        // BEFORE staging any rebuilt calibration binary into `/data/adb/modules/nlsound_engine`.
+        // 1b. Mandatory pre-flight ACDB / SmartPA verification BEFORE staging any rebuilt binary
+        // into `/data/adb/modules/nlsound_engine`.
         for (sf in plan.targetState.files.values) {
             if (sf.action == FilePatchAction.DECLARATIVE_ACDB) {
                 val report = backend.verifyAcdbBytes(
@@ -191,6 +192,16 @@ class TransactionExecutor(
                     return ExecutionResult(
                         success = false,
                         errorMessage = "ACDB_VERIFY_FAILED ($fileName): $reason",
+                    )
+                }
+            } else if (sf.action == FilePatchAction.DECLARATIVE_SMARTPA) {
+                val report = AmpEngineRegistry.verifyFirmwareBytes(sf.originalPath, sf.patchedBytes)
+                if (!report.ok) {
+                    val fileName = sf.originalPath.substringAfterLast('/')
+                    val reason = report.error.ifBlank { "SmartPA firmware rejected by verifier" }
+                    return ExecutionResult(
+                        success = false,
+                        errorMessage = "SMARTPA_VERIFY_FAILED ($fileName): $reason",
                     )
                 }
             }

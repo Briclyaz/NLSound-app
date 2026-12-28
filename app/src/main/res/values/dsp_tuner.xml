@@ -39,7 +39,7 @@
     <string name="dsp_regulator_threshold_low">Low</string>
     <string name="dsp_regulator_thresholds">Thresholds (dBFS)</string>
     <string name="dsp_settings_show_stock_curve">Show stock curve</string>
-    <string name="dsp_settings_show_stock_curve_desc">Dashed reference curve on EQ and PEQ graphs.</string>
+    <string name="dsp_settings_show_stock_curve_desc">Dashed reference curve on audio graphs.</string>
     <string name="dsp_stage_angle_value">%1$d°</string>
     <string name="dsp_stage_bin_hz">#%1$d · %2$s Hz</string>
     <string name="dsp_stage_bin_khz">#%1$d · %2$s kHz</string>

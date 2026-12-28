@@ -98,7 +98,7 @@ fun ComplexEqEditorCanvas(
     legendRangeText: String? = null,
     isClipping: Boolean = false,
     oemRightDb: List<Float> = emptyList(),
-    showOemCurve: Boolean = true
+    showOemCurve: Boolean = LocalShowStockCurve.current
 ) {
     val haptics = rememberAppHaptics()
     val currentHaptics by rememberUpdatedState(haptics)

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,9 @@ import com.nlsound.app.ui.theme.ExpressiveTypography
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.tabularMono
+
+/** Global toggle controlling whether factory/stock reference curves are drawn on charts. */
+val LocalShowStockCurve = compositionLocalOf { false }
 
 /** Numeric labels keep the chart dimensions and use NLSound's tabular font. */
 internal object DaxTextStyles {
