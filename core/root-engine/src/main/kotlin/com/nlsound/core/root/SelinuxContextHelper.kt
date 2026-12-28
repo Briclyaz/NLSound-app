@@ -133,74 +133,101 @@ object SelinuxContextHelper {
                 chcon "${'$'}_fb" "${'$'}_dst" 2>/dev/null || true
               fi
             }
+            nl_apply_meta() {
+              _ref="${'$'}1"
+              _dst="${'$'}2"
+              _fb="${'$'}3"
+              _uid=""
+              _gid=""
+              _mode=""
+              if [ -n "${'$'}_ref" ] && [ -e "${'$'}_ref" ]; then
+                _uid=${'$'}(stat -c '%u' "${'$'}_ref" 2>/dev/null)
+                _gid=${'$'}(stat -c '%g' "${'$'}_ref" 2>/dev/null)
+                _mode=${'$'}(stat -c '%a' "${'$'}_ref" 2>/dev/null)
+              fi
+              case "${'$'}_uid" in ''|*[!0-9]*) _uid="0" ;; esac
+              case "${'$'}_gid" in ''|*[!0-9]*) _gid="0" ;; esac
+              chown "${'$'}_uid:${'$'}_gid" "${'$'}_dst" 2>/dev/null || chown 0:0 "${'$'}_dst" 2>/dev/null || true
+              case "${'$'}_mode" in
+                [0-7][0-7][0-7]|[0-7][0-7][0-7][0-7])
+                  chmod "${'$'}_mode" "${'$'}_dst" 2>/dev/null || true ;;
+                *)
+                  if [ -d "${'$'}_dst" ]; then
+                    chmod 0755 "${'$'}_dst" 2>/dev/null || true
+                  else
+                    chmod 0644 "${'$'}_dst" 2>/dev/null || true
+                  fi
+                  ;;
+              esac
+              nl_apply_ctx "${'$'}_ref" "${'$'}_dst" "${'$'}_fb"
+            }
         """.trimIndent()
+    }
+
+    /**
+     * Builds a shell command that clones [referencePath]'s ownership, permissions, and SELinux
+     * context 1:1 onto every target path without using `chcon --reference`.
+     */
+    fun buildClonePermissionsAndContextCommand(referencePath: String, vararg targetPaths: String): String {
+        if (targetPaths.isEmpty()) return "true"
+        val fb = fallbackContextForPath(referencePath)
+        val applyCalls = targetPaths.joinToString("\n") { dst ->
+            "nl_apply_meta ${shellQuote(referencePath)} ${shellQuote(dst)} ${shellQuote(fb)}"
+        }
+        return "${shellFunctions()}\n$applyCalls"
     }
 
     /**
      * Builds a shell command that clones [referencePath]'s SELinux context onto every target path
      * without using `chcon --reference`.
      */
-    fun buildCloneContextCommand(referencePath: String, vararg targetPaths: String): String {
-        if (targetPaths.isEmpty()) return "true"
-        val fb = fallbackContextForPath(referencePath)
-        val applyCalls = targetPaths.joinToString("\n") { dst ->
-            "nl_apply_ctx ${shellQuote(referencePath)} ${shellQuote(dst)} ${shellQuote(fb)}"
-        }
-        return "${shellFunctions()}\n$applyCalls"
-    }
+    fun buildCloneContextCommand(referencePath: String, vararg targetPaths: String): String =
+        buildClonePermissionsAndContextCommand(referencePath, *targetPaths)
 
     /**
-     * Builds a shell script that prunes empty overlay directories and repairs ownership,
-     * permissions, and SELinux contexts on EVERY directory and file inside `$modDir/system`
-     * and `$modDir/extra_partitions`.
+     * Builds a shell script that prunes empty overlay directories and repairs ownership (`uid:gid`),
+     * permissions (`mode`), and SELinux contexts 1:1 from live system targets on EVERY directory
+     * and file inside `$modDir/system`, `$modDir/extra_partitions`, and `$modDir/vfs_payload`.
+     *
+     * This ensures full compatibility with `meta-overlayfs`, `mountify`, `meta-hybrid`, and
+     * `magic_mount_rs` (preserving e.g. `/vendor` `0:2000` ownership and Treble vendor contexts).
      */
     fun buildRelabelOverlayTreeCommand(modDir: String): String {
         val sysDir = "$modDir/system"
         val extraDir = "$modDir/extra_partitions"
+        val vfsDir = "$modDir/vfs_payload"
         return """
             ${shellFunctions()}
-            find ${shellQuote(sysDir)} ${shellQuote(extraDir)} -type d -empty -delete 2>/dev/null || true
+            find ${shellQuote(sysDir)} ${shellQuote(extraDir)} ${shellQuote(vfsDir)} -type d -empty -delete 2>/dev/null || true
             if [ -d ${shellQuote(sysDir)} ]; then
               find ${shellQuote(sysDir)} 2>/dev/null | while IFS= read -r p; do
-                chown 0:0 "${'$'}p" 2>/dev/null
                 rel="${'$'}{p#${sysDir}}"
-                if [ -d "${'$'}p" ]; then
-                  chmod 0755 "${'$'}p" 2>/dev/null
-                else
-                  case "${'$'}rel" in
-                    /bin/*|/xbin/*|/vendor/bin/*|/product/bin/*|/system_ext/bin/*)
-                      chmod 0755 "${'$'}p" 2>/dev/null ;;
-                    *)
-                      chmod 0644 "${'$'}p" 2>/dev/null ;;
-                  esac
-                fi
                 if [ -z "${'$'}rel" ]; then
-                  nl_apply_ctx "/system" "${'$'}p" "u:object_r:system_file:s0"
+                  nl_apply_meta "/system" "${'$'}p" "u:object_r:system_file:s0"
                 elif [ -e "${'$'}rel" ]; then
-                  nl_apply_ctx "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                  nl_apply_meta "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
                 elif [ -e "/system${'$'}rel" ]; then
-                  nl_apply_ctx "/system${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                  nl_apply_meta "/system${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "/system${'$'}rel")"
                 else
-                  nl_apply_ctx "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                  nl_apply_meta "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
                 fi
               done
             fi
-            if [ -d ${shellQuote(extraDir)} ]; then
-              find ${shellQuote(extraDir)} 2>/dev/null | while IFS= read -r p; do
-                chown 0:0 "${'$'}p" 2>/dev/null
-                if [ -d "${'$'}p" ]; then
-                  chmod 0755 "${'$'}p" 2>/dev/null
-                else
-                  chmod 0644 "${'$'}p" 2>/dev/null
-                fi
-                rel="${'$'}{p#${extraDir}}"
-                if [ -n "${'$'}rel" ] && [ -e "${'$'}rel" ]; then
-                  nl_apply_ctx "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
-                elif [ -n "${'$'}rel" ]; then
-                  nl_apply_ctx "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
-                fi
-              done
-            fi
+            for _base in ${shellQuote(extraDir)} ${shellQuote(vfsDir)}; do
+              if [ -d "${'$'}_base" ]; then
+                find "${'$'}_base" 2>/dev/null | while IFS= read -r p; do
+                  rel="${'$'}{p#${'$'}_base}"
+                  if [ -n "${'$'}rel" ] && [ -e "${'$'}rel" ]; then
+                    nl_apply_meta "${'$'}rel" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                  elif [ -n "${'$'}rel" ]; then
+                    nl_apply_meta "" "${'$'}p" "${'$'}(nl_fallback_ctx "${'$'}rel")"
+                  else
+                    chown 0:0 "${'$'}p" 2>/dev/null || true
+                    chmod 0755 "${'$'}p" 2>/dev/null || true
+                  fi
+                done
+              fi
+            done
         """.trimIndent()
     }
 }

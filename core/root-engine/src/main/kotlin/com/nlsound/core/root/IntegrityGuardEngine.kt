@@ -3,6 +3,8 @@ package com.nlsound.core.root
 import com.nlsound.core.audio.AudioPatchFunctions
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DolbyPropSafetyEvaluator
+import com.nlsound.core.audio.MountEnvironment
+import com.nlsound.core.audio.MountStrategy
 import com.nlsound.core.audio.PatchPlanner
 import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.PropValueOrigin
@@ -120,12 +122,13 @@ class IntegrityGuardEngine(
         }
 
         // Managed Dolby DAX3 XML target
+        val mountEnv = readPersistedMountEnv(backend)
         val dolbyTarget = backend.readText(RootPaths.DOLBY_TARGET_PATH_FILE)?.trim().orEmpty()
         val dolbyPayloadBytes = backend.readBytes(RootPaths.DOLBY_PAYLOAD_FILE)
         val hasDolbyOverlay = dolbyTarget.isNotEmpty() && dolbyPayloadBytes != null && dolbyPayloadBytes.isNotEmpty()
         if (hasDolbyOverlay) {
             val dolbySha = dolbyPayloadBytes.sha256Hex()
-            val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget).first.removePrefix("/")
+            val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget, mountEnv).first.removePrefix("/")
             moduleFiles[RootPaths.DOLBY_PAYLOAD_BASENAME] = dolbySha
             if (backend.exists("$modDir/$normalizedRel")) {
                 moduleFiles[normalizedRel] = dolbySha
@@ -374,6 +377,8 @@ class IntegrityGuardEngine(
             ).withComputedFingerprint()
         }
 
+        val mountEnv = readPersistedMountEnv(backend)
+
         // 5. Companion module directory & control flags (ALWAYS checked, even before reboot!)
         val hasDisable = backend.exists("$modDir/disable")
         val hasRemove = backend.exists("$modDir/remove")
@@ -407,7 +412,9 @@ class IntegrityGuardEngine(
                     culpritModuleId = amlModule.moduleId,
                     culpritModuleName = amlModule.name,
                 ).withComputedFingerprint()
-            } else {
+            } else if (mountEnv.strategy != MountStrategy.NOMOUNT_VFS) {
+                // On NOMOUNT_VFS, `$modDir/skip_mount` is intentionally created by NLSound so Magisk/KSU
+                // does not touch the module while NoMount VFS handles path redirections.
                 rawIssues += IntegrityIssue(
                     kind = IntegrityIssueKind.MODULE_SKIP_MOUNT,
                     pathOrKey = "$modDir/skip_mount",
@@ -490,6 +497,18 @@ class IntegrityGuardEngine(
                     ""
                 }
 
+                val attrSource = attr?.sourceType.orEmpty()
+                val resolvedSourceType = if (
+                    mountEnv.strategy == MountStrategy.METAMODULE &&
+                    modId.isEmpty() &&
+                    (attrSource.isEmpty() || attrSource == "OEM_STOCK")
+                ) {
+                    val metaLabel = mountEnv.metamoduleName ?: mountEnv.metamoduleId ?: "metamodule"
+                    "METAMODULE_UNMOUNTED:$metaLabel"
+                } else {
+                    attrSource
+                }
+
                 rawIssues += IntegrityIssue(
                     kind = IntegrityIssueKind.TARGET_FILE_SHADOWED,
                     pathOrKey = entry.targetPath,
@@ -497,7 +516,7 @@ class IntegrityGuardEngine(
                     actualValue = liveSha.take(12),
                     culpritModuleId = modId,
                     culpritModuleName = modName,
-                    sourceType = attr?.sourceType.orEmpty(),
+                    sourceType = resolvedSourceType,
                     unifiedDiff = diff,
                     isDolby = entry.isDolby,
                 ).withComputedFingerprint()
@@ -663,8 +682,14 @@ class IntegrityGuardEngine(
             }
         }
 
-        // 2. Clean external tamper flags on nlsound_engine
-        backend.deleteRecursive("$modDir/skip_mount")
+        val mountEnv = backend.detectMountEnvironment()
+        val canHotApply = mountEnv.strategy == MountStrategy.NOMOUNT_VFS ||
+            mountEnv.strategy == MountStrategy.BIND_FALLBACK
+
+        // 2. Clean external tamper flags on nlsound_engine (preserve skip_mount on NOMOUNT_VFS)
+        if (mountEnv.strategy != MountStrategy.NOMOUNT_VFS) {
+            backend.deleteRecursive("$modDir/skip_mount")
+        }
         backend.deleteRecursive("$modDir/disable")
         backend.deleteRecursive("$modDir/remove")
         backend.deleteRecursive(RootPaths.INTEGRITY_BOOT_ALERT_FILE)
@@ -684,6 +709,7 @@ class IntegrityGuardEngine(
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = false) },
             sysfsReader = { path -> backend.readText(path) },
+            mountEnv = mountEnv,
         )
 
         val execRes = executor.execute(
@@ -695,7 +721,7 @@ class IntegrityGuardEngine(
                 if (disabledModules.isNotEmpty()) append(" · disabled ${disabledModules.joinToString(", ")}")
                 if (enableForcePriority) append(" · boot priority enforced")
             },
-            hotRestartAudio = true,
+            hotRestartAudio = canHotApply,
         )
         if (!execRes.success) {
             return IntegrityRepairResult(success = false, errorMessage = execRes.errorMessage ?: "REPAIR_FAILED")
@@ -703,15 +729,41 @@ class IntegrityGuardEngine(
 
         // 4. Restore Dolby XML overlay & Dolby props if Dolby overlay was active
         var repairedFiles = plan.targetState.files.size
+        var dolbyHotApplied = false
         val dolbyTarget = backend.readText(RootPaths.DOLBY_TARGET_PATH_FILE)?.trim().orEmpty()
         val dolbyPayload = backend.readBytes(RootPaths.DOLBY_PAYLOAD_FILE)
         if (dolbyTarget.isNotEmpty() && dolbyPayload != null && dolbyPayload.isNotEmpty()) {
-            val normalizedRel = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget).first.removePrefix("/")
+            val (rawRel, dolbyIsExtra) = AudioPatchFunctions.normalizeOverlayPath(dolbyTarget, mountEnv)
+            val normalizedRel = rawRel.removePrefix("/")
             val overlayPath = "$modDir/$normalizedRel"
             backend.writeBytes(overlayPath, dolbyPayload, "0644")
-            companionManager.unmountTarget(backend, dolbyTarget)
-            backend.cloneSelinuxContext(dolbyTarget, overlayPath)
-            companionManager.bindMount(backend, overlayPath, dolbyTarget)
+            when (mountEnv.strategy) {
+                MountStrategy.NOMOUNT_VFS -> {
+                    backend.cloneSelinuxContext(dolbyTarget, overlayPath)
+                    dolbyHotApplied = companionManager.applyNoMountRule(
+                        backend,
+                        mountEnv,
+                        AudioPatchFunctions.canonicalTargetPath(dolbyTarget),
+                        overlayPath,
+                    )
+                }
+                MountStrategy.METAMODULE -> {
+                    // 0% bind mount: metamodule will mount `$modDir/system/...` on reboot
+                    backend.cloneSelinuxContext(dolbyTarget, overlayPath)
+                }
+                MountStrategy.MAGISK_NATIVE -> {
+                    backend.cloneSelinuxContext(dolbyTarget, overlayPath)
+                    if (dolbyIsExtra && canHotApply) {
+                        companionManager.unmountTarget(backend, dolbyTarget)
+                        dolbyHotApplied = companionManager.bindMount(backend, overlayPath, dolbyTarget, mountEnv.susfsBinaryPath)
+                    }
+                }
+                MountStrategy.BIND_FALLBACK -> {
+                    companionManager.unmountTarget(backend, dolbyTarget)
+                    backend.cloneSelinuxContext(dolbyTarget, overlayPath)
+                    dolbyHotApplied = companionManager.bindMount(backend, overlayPath, dolbyTarget, mountEnv.susfsBinaryPath)
+                }
+            }
             repairedFiles++
         }
 
@@ -728,10 +780,14 @@ class IntegrityGuardEngine(
         }
 
         // 6. Refresh manifest so verification immediately reflects the repaired state
-        val hotMounted = plan.targetState.files.values
-            .filter { !it.isBinary }
-            .mapTo(HashSet()) { it.originalPath }
-            .apply { if (dolbyTarget.isNotEmpty()) add(dolbyTarget) }
+        val hotMounted = if (canHotApply) {
+            plan.targetState.files.values
+                .filter { !it.isBinary }
+                .mapTo(HashSet()) { it.originalPath }
+                .apply { if (dolbyTarget.isNotEmpty() && dolbyHotApplied) add(dolbyTarget) }
+        } else {
+            emptySet()
+        }
 
         captureAndSaveManifest(
             backend = backend,
@@ -743,6 +799,7 @@ class IntegrityGuardEngine(
         )
 
         val needsReboot = plan.requiresReboot ||
+            (!canHotApply && repairedFiles > 0) ||
             disabledModules.isNotEmpty() ||
             allProps.keys.any { it.startsWith("ro.") || it.startsWith("aaudio.") }
 
@@ -774,10 +831,18 @@ class IntegrityGuardEngine(
         val meta = baselineStore.loadMeta(backend)
         val manifest = loadManifest(backend)
 
+        val mountEnv = backend.detectMountEnvironment()
+        val canHotApply = mountEnv.strategy == MountStrategy.NOMOUNT_VFS ||
+            mountEnv.strategy == MountStrategy.BIND_FALLBACK
+
         // 1. Capture fresh OEM stock originals for all previously backed-up paths
         val pathsToRefresh = (meta.fileSha256.keys + manifest.managedTargets.filter { !it.isDolby }.map { it.targetPath }).distinct()
         for (path in pathsToRefresh) {
-            companionManager.unmountTarget(backend, path)
+            if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS) {
+                companionManager.removeNoMountRule(backend, mountEnv, AudioPatchFunctions.canonicalTargetPath(path))
+            } else if (!mountEnv.usesZeroBindMounts) {
+                companionManager.unmountTarget(backend, path)
+            }
             val freshOem = trueOemStockReader(path) ?: backend.readBytes(path) ?: continue
             baselineStore.overwriteOriginalBytes(backend, path, freshOem, meta)
         }
@@ -794,6 +859,7 @@ class IntegrityGuardEngine(
             expertMode = expertMode,
             stockReader = { path -> baselineStore.readPristineOriginalBytes(backend, path, captureIfMissing = true, meta = meta) },
             sysfsReader = { path -> backend.readText(path) },
+            mountEnv = mountEnv,
         )
 
         val execRes = executor.execute(
@@ -801,15 +867,19 @@ class IntegrityGuardEngine(
             plan = plan,
             trigger = TransactionTrigger.OTA_REBASE,
             summary = "OTA rebase (${currentRomFingerprint.take(32)})",
-            hotRestartAudio = true,
+            hotRestartAudio = canHotApply,
         )
         if (!execRes.success) {
             return IntegrityRepairResult(success = false, errorMessage = execRes.errorMessage ?: "OTA_REBASE_FAILED")
         }
 
-        val hotMounted = plan.targetState.files.values
-            .filter { !it.isBinary }
-            .mapTo(HashSet()) { it.originalPath }
+        val hotMounted = if (canHotApply) {
+            plan.targetState.files.values
+                .filter { !it.isBinary }
+                .mapTo(HashSet()) { it.originalPath }
+        } else {
+            emptySet()
+        }
 
         captureAndSaveManifest(
             backend = backend,
@@ -851,4 +921,10 @@ class IntegrityGuardEngine(
 
     private suspend fun readBootId(backend: RootBackend): String =
         backend.readText("/proc/sys/kernel/random/boot_id")?.trim().orEmpty()
+
+    private suspend fun readPersistedMountEnv(backend: RootBackend): MountEnvironment {
+        val raw = backend.readText(RootPaths.MOUNT_MODE_CONF_FILE)
+        return raw?.let { MountEnvironment.parseShellConfig(it) }
+            ?: MountEnvironment(strategy = MountStrategy.BIND_FALLBACK)
+    }
 }

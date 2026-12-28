@@ -1477,4 +1477,12 @@
     <string name="amp_bf_opt_ipm_deep">Глубокий сон</string>
     <string name="amp_bf_opt_inplev_speaker">Динамик (0 дБ)</string>
     <string name="amp_bf_opt_inplev_receiver">Разговорный (-6 дБ)</string>
+    <string name="mount_strategy_nomount_badge">NoMount VFS — стелс без перезагрузки для XML</string>
+    <string name="mount_strategy_metamodule_badge">Метамодуль (%1$s) — системное монтирование, нужен ребут для файлов</string>
+    <string name="mount_strategy_magisk_badge">%1$s — нативное монтирование, нужен ребут для файлов</string>
+    <string name="mount_strategy_bind_fallback_badge">Резервный bind mount (без метамодуля)</string>
+    <string name="mount_warn_magisk_oem_bind">OEM-разделы вне /system смонтированы через bind mount — установите метамодуль для скрытия.</string>
+    <string name="mount_warn_bind_fallback">Резервный bind mount: авторазмонтирование и скрытие не работают. Рекомендуется установить NoMount или метамодуль.</string>
+    <string name="mount_hot_apply_nomount_desc">Инжектит XML-файлы на лету через NoMount VFS и перезапускает audioserver без bind mount.</string>
+    <string name="integrity_metamodule_unmounted">Метамодуль %1$s не смонтировал этот раздел после перезагрузки.</string>
 </resources>

@@ -1893,22 +1893,96 @@ object AudioPatchFunctions {
         "fonts", "media", "usr", "apex", "data-app",
     )
 
-    fun normalizeOverlayPath(originalPath: String): Pair<String, Boolean> {
-        val clean = originalPath.replace(Regex("/+"), "/")
-        return when {
-            clean.startsWith("/system/") -> {
-                val afterSystem = clean.removePrefix("/system/")
-                val secondSeg = afterSystem.substringBefore('/', "")
-                if (secondSeg.isNotEmpty() && secondSeg !in SYSTEM_INTERNAL_DIRS && afterSystem.contains('/')) {
-                    "/extra_partitions/$afterSystem" to true
+    /**
+     * Resolves an absolute Android path into a canonical partition + relative subpath pair:
+     * - `/system/vendor/etc/a.xml` -> `"vendor"` to `"etc/a.xml"`
+     * - `/system/etc/a.xml` -> `"system"` to `"etc/a.xml"`
+     * - `/my_product/etc/a.xml` -> `"my_product"` to `"etc/a.xml"`
+     */
+    fun splitPartitionPath(originalPath: String): Pair<String, String> {
+        val clean = originalPath.replace(Regex("/+"), "/").trimStart('/')
+        if (clean.startsWith("system/")) {
+            val afterSystem = clean.removePrefix("system/")
+            val secondSeg = afterSystem.substringBefore('/', "")
+            if (secondSeg.isNotEmpty() && secondSeg !in SYSTEM_INTERNAL_DIRS && afterSystem.contains('/')) {
+                return secondSeg to afterSystem.substringAfter('/')
+            }
+            return "system" to afterSystem
+        }
+        val firstSeg = clean.substringBefore('/', "")
+        val rest = clean.substringAfter('/', "")
+        return firstSeg to rest
+    }
+
+    /**
+     * Returns the canonical target path on the live root filesystem (collapsing `/system/<part>/...`
+     * into `/<part>/...` for non-internal partitions).
+     */
+    fun canonicalTargetPath(originalPath: String): String {
+        val (part, rest) = splitPartitionPath(originalPath)
+        if (part.isEmpty()) return originalPath
+        return if (rest.isEmpty()) "/$part" else "/$part/$rest"
+    }
+
+    /**
+     * Legacy 1-arg overload preserved for backwards compatibility with existing callers/tests
+     * (defaults to [MountStrategy.BIND_FALLBACK] -> `/extra_partitions/...`).
+     */
+    fun normalizeOverlayPath(originalPath: String): Pair<String, Boolean> =
+        normalizeOverlayPath(originalPath, MountEnvironment(strategy = MountStrategy.BIND_FALLBACK))
+
+    /**
+     * Maps an absolute system path into a module-relative overlay path according to the active
+     * 4-tier [MountEnvironment.strategy] and dynamically discovered `/system/<part>` symlinks:
+     * - [MountStrategy.NOMOUNT_VFS]: `/vfs_payload/<part>/<rest>` (isExtra = false, 0% bind mount)
+     * - [MountStrategy.METAMODULE]: `/system/<rest>` or `/system/<part>/<rest>` (isExtra = false, 0% bind mount)
+     * - [MountStrategy.MAGISK_NATIVE]: `/system/...` for `/system` and symlinked partitions (`/vendor`,
+     *   `/product`, `/system_ext`, `/odm`, or `/vendor/odm` when symlinked); `/extra_partitions/<part>/<rest>`
+     *   ONLY for standalone OEM partitions outside `/system` (`/my_product`, `/my_stock`, `/mi_ext`)
+     * - [MountStrategy.BIND_FALLBACK]: `/extra_partitions/<part>/<rest>` (isExtra = true)
+     */
+    fun normalizeOverlayPath(
+        originalPath: String,
+        mountEnv: MountEnvironment,
+    ): Pair<String, Boolean> {
+        val (part, rest) = splitPartitionPath(originalPath)
+        if (part.isEmpty()) {
+            val clean = originalPath.replace(Regex("/+"), "/").trimStart('/')
+            return when (mountEnv.strategy) {
+                MountStrategy.NOMOUNT_VFS -> "/vfs_payload/$clean" to false
+                MountStrategy.METAMODULE -> "/system/$clean" to false
+                MountStrategy.MAGISK_NATIVE, MountStrategy.BIND_FALLBACK -> "/extra_partitions/$clean" to true
+            }
+        }
+        val canonicalRel = if (rest.isEmpty()) part else "$part/$rest"
+
+        return when (mountEnv.strategy) {
+            MountStrategy.NOMOUNT_VFS ->
+                "/vfs_payload/$canonicalRel" to false
+
+            MountStrategy.METAMODULE -> {
+                if (part == "system") {
+                    "/system/$rest" to false
                 } else {
-                    "/extra_partitions$clean" to true
+                    "/system/$canonicalRel" to false
                 }
             }
-            clean.startsWith("/") ->
-                "/extra_partitions$clean" to true
-            else ->
-                "/extra_partitions/$clean" to true
+
+            MountStrategy.MAGISK_NATIVE -> {
+                when {
+                    part == "system" ->
+                        "/system/$rest" to false
+                    part in mountEnv.systemSymlinkedPartitions ->
+                        "/system/$canonicalRel" to false
+                    part == "odm" && mountEnv.vendorOdmSymlink && "vendor" in mountEnv.systemSymlinkedPartitions ->
+                        "/system/vendor/odm/$rest" to false
+                    else ->
+                        "/extra_partitions/$canonicalRel" to true
+                }
+            }
+
+            MountStrategy.BIND_FALLBACK ->
+                "/extra_partitions/$canonicalRel" to true
         }
     }
 }

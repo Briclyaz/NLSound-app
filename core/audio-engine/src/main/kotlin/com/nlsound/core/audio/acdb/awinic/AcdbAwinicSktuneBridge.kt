@@ -282,8 +282,8 @@ object AcdbAwinicSktuneBridge {
     ): Pair<String, Boolean> {
         if (keyVector.isEmpty()) return "default" to false
         for (kv in keyVector) {
-            val resolved = dict.resolveValueName(kv.keyId, kv.valueId)
-            if (resolved.isNotBlank() && !resolved.startsWith("0x", ignoreCase = true)) {
+            val resolved = dict.resolveDeviceValueName(kv.keyId, kv.valueId)
+            if (!resolved.isNullOrBlank() && !resolved.startsWith("0x", ignoreCase = true)) {
                 return AcdbKeyCatalog.normalizeVendorScenarioName(resolved)
             }
         }
@@ -296,6 +296,12 @@ object AcdbAwinicSktuneBridge {
                 4u -> "ringtone" to false
                 5u -> "voip" to false
                 else -> "scenario_${kv.valueId.toInt() + 1}" to false
+            }
+        }
+        for (kv in keyVector) {
+            val resolved = dict.resolveValueName(kv.keyId, kv.valueId)
+            if (resolved.isNotBlank() && !resolved.startsWith("0x", ignoreCase = true)) {
+                return AcdbKeyCatalog.normalizeVendorScenarioName(resolved)
             }
         }
         return "scenario_${keyVector.first().valueId.toInt() + 1}" to false

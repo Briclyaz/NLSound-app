@@ -182,7 +182,30 @@ private fun ApplyReviewPhase(
         plan.alsaChanges.size +
         plan.sysfsChanges.size +
         plan.packageChanges.size
-    val showHotRestartToggle = expertMode || !plan.requiresReboot
+    val mountEnv = plan.mountEnv
+    val showHotRestartToggle = plan.fileChanges.isEmpty() ||
+        mountEnv.supportsHotApplyXml ||
+        (expertMode && mountEnv.allowsLiveBindMount)
+    val mountWarningText: String? = when (mountEnv.strategy) {
+        com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
+            if (plan.fileChanges.isNotEmpty()) stringResource(R.string.mount_warn_bind_fallback) else null
+        com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE ->
+            if (plan.hasExtraPartitionBindMounts) stringResource(R.string.mount_warn_magisk_oem_bind) else null
+        else -> null
+    }
+    val mountStrategyBadge: String = when (mountEnv.strategy) {
+        com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS ->
+            stringResource(R.string.mount_strategy_nomount_badge)
+        com.nlsound.core.audio.MountStrategy.METAMODULE ->
+            stringResource(
+                R.string.mount_strategy_metamodule_badge,
+                mountEnv.metamoduleName ?: mountEnv.metamoduleId ?: "Metamodule",
+            )
+        com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE ->
+            stringResource(R.string.mount_strategy_magisk_badge, mountEnv.rootType.ifBlank { "Magisk" })
+        com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
+            stringResource(R.string.mount_strategy_bind_fallback_badge)
+    }
 
     Column(
         modifier = Modifier
@@ -236,6 +259,60 @@ private fun ApplyReviewPhase(
                 .weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (plan.fileChanges.isNotEmpty()) {
+                item(key = "mount_strategy_badge") {
+                    val isOkTone = mountEnv.strategy == com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS ||
+                        mountEnv.strategy == com.nlsound.core.audio.MountStrategy.METAMODULE
+                    val isWarnTone = mountEnv.strategy == com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ||
+                        (mountEnv.strategy == com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE && plan.hasExtraPartitionBindMounts)
+                    val bgColor = when {
+                        isWarnTone -> palette.warnContainer
+                        isOkTone -> palette.okContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val iconTint = when {
+                        isWarnTone -> palette.warn
+                        isOkTone -> palette.ok
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = bgColor,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (isWarnTone) AppIcons.Warning else AppIcons.Shield,
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = mountStrategyBadge,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            if (mountWarningText != null) {
+                                Text(
+                                    text = mountWarningText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (plan.warnings.isNotEmpty()) {
                 item(key = "warnings") {
                     Surface(
@@ -437,7 +514,13 @@ private fun ApplyReviewPhase(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = stringResource(R.string.plan_hot_restart_desc),
+                        text = stringResource(
+                            if (mountEnv.supportsHotApplyXml) {
+                                R.string.mount_hot_apply_nomount_desc
+                            } else {
+                                R.string.plan_hot_restart_desc
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

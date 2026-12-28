@@ -3,6 +3,7 @@ package com.nlsound.core.root
 import com.nlsound.core.audio.AlsaChangeRecord
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.FilePatchAction
+import com.nlsound.core.audio.MountStrategy
 import com.nlsound.core.audio.PackageChangeRecord
 import com.nlsound.core.audio.PatchPlan
 import com.nlsound.core.audio.PropChangeRecord
@@ -209,6 +210,7 @@ class TransactionExecutor(
 
         // 2. Stage unified companion module overlays & scripts
         onStage(TransactionStage.DEPLOYING_OVERLAYS)
+        val mountEnv = plan.mountEnv
         val deployed = companionManager.deploySynthesizedState(
             backend = backend,
             state = plan.targetState,
@@ -216,6 +218,7 @@ class TransactionExecutor(
             hotBindMountXml = hotRestartAudio,
             cleanStaleOverlays = cleanRebuild,
             obsoleteOverlayPaths = plan.obsoleteOverlayPaths,
+            mountEnv = mountEnv,
         )
         if (!deployed) {
             return ExecutionResult(false, errorMessage = "STAGE_FAILED")
@@ -280,7 +283,14 @@ class TransactionExecutor(
         saveActiveConfig(backend, plan.targetConfig)
 
         val hotMountedPaths = if (hotRestartAudio) {
-            plan.targetState.files.values.filter { !it.isBinary }.mapTo(HashSet()) { it.originalPath }
+            when (mountEnv.strategy) {
+                MountStrategy.NOMOUNT_VFS, MountStrategy.BIND_FALLBACK ->
+                    plan.targetState.files.values.filter { !it.isBinary }.mapTo(HashSet()) { it.originalPath }
+                MountStrategy.MAGISK_NATIVE ->
+                    plan.targetState.files.values.filter { !it.isBinary && it.isExtraPartition }.mapTo(HashSet()) { it.originalPath }
+                MountStrategy.METAMODULE ->
+                    emptySet()
+            }
         } else {
             emptySet()
         }

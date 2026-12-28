@@ -20,6 +20,7 @@ interface RootBackend {
 
     // --- Environment & Shell ---
     suspend fun detectRootStatus(): RootStatus
+    suspend fun detectMountEnvironment(): com.nlsound.core.audio.MountEnvironment = detectRootStatus().mountEnv
     suspend fun exec(command: String): ShellExecResult
     suspend fun execLines(commands: List<String>): ShellExecResult
     suspend fun getProp(key: String): String

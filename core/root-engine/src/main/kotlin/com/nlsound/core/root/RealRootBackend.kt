@@ -49,6 +49,8 @@ class RealRootBackend(
 
     private val client = NLSoundRootClient(context)
     private val configJson = Json { ignoreUnknownKeys = true }
+    @Volatile
+    private var cachedMountEnv: com.nlsound.core.audio.MountEnvironment? = null
 
     override val tinymixPath: String by lazy { resolveTinymixBinary() }
     override val overridifyScannerPath: String by lazy {
@@ -124,6 +126,16 @@ class RealRootBackend(
             null
         }
         val conflicts = withTimeoutOrNull(14_000L) { client.detectConflictingModules() }.orEmpty()
+        val mountEnv = withTimeoutOrNull(6_000L) {
+            MountEnvironmentDetector.detect(this@RealRootBackend, mgrType, mgrVer)
+        } ?: com.nlsound.core.audio.MountEnvironment(
+            strategy = if (mgrType == RootManagerType.MAGISK) {
+                com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE
+            } else {
+                com.nlsound.core.audio.MountStrategy.BIND_FALLBACK
+            },
+        )
+        cachedMountEnv = mountEnv
 
         RootStatus(
             isRootGranted = true,
@@ -133,7 +145,19 @@ class RealRootBackend(
             companionModuleDisabled = compDisabled,
             watchdogTriggeredReason = watchdog,
             conflictingModules = conflicts,
+            mountEnv = mountEnv,
         )
+    }
+
+    override suspend fun detectMountEnvironment(): com.nlsound.core.audio.MountEnvironment {
+        cachedMountEnv?.let { return it }
+        val (mgrType, mgrVer) = withTimeoutOrNull(6_000L) { detectRootManager() }
+            ?: (RootManagerType.SU_GENERIC to "")
+        val env = withTimeoutOrNull(6_000L) {
+            MountEnvironmentDetector.detect(this@RealRootBackend, mgrType, mgrVer)
+        } ?: com.nlsound.core.audio.MountEnvironment()
+        cachedMountEnv = env
+        return env
     }
 
     private suspend fun detectRootManager(): Pair<RootManagerType, String> {
