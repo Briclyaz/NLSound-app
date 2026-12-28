@@ -126,6 +126,16 @@ object AmpPureKotlinVerifier {
 
     private fun verifyAwinicAcf(path: String, bytes: ByteArray): AmpVerificationReport {
         val res = AwinicAcfCodec.verify(bytes)
+        if (!res.ok && com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.parseRawFile(bytes, path) != null) {
+            return AmpVerificationReport(
+                ok = true,
+                family = AmpFamily.AWINIC_AW88X,
+                filePath = path,
+                formatTag = "SKTune v1",
+                sizeBytes = bytes.size,
+                checksumValid = true,
+            )
+        }
         return AmpVerificationReport(
             ok = res.ok,
             family = AmpFamily.AWINIC_AW88X,

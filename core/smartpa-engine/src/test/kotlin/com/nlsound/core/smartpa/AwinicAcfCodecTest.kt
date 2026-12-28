@@ -307,6 +307,96 @@ class AwinicAcfCodecTest {
         assertTrue(cat.specsFor("aw88271").any { it.semanticKey == "AW_BST_MODE" })
     }
 
+    @Test
+    fun `parses and round-trip patches raw SKTune v1 rosemary AW_DSP`() {
+        val file = File("/data/data/com.termux/files/home/device_dumps/redmi_note_10s_rosemary_mt6785/AW_DSP.bin")
+        if (!file.isFile) return
+        val stock = file.readBytes()
+        val path = file.absolutePath
+
+        val parsed = com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.parseRawFile(stock, path)
+        assertNotNull("Expected valid raw SKTune v1 parse", parsed)
+        val eq = parsed!!.eqBank!!
+        assertEquals(2, eq.channelCount)
+        assertEquals(12, eq.totalSlotsPerChannel)
+        val ch0 = eq.bands.filter { it.channelBank == 0 }
+        val ch1 = eq.bands.filter { it.channelBank == 1 }
+        assertTrue("Expected >= 6 bands on ch0 (pure All-Pass skipped), got ${ch0.size}", ch0.size >= 6)
+        assertTrue("Expected >= 6 bands on ch1 (pure All-Pass skipped), got ${ch1.size}", ch1.size >= 6)
+
+        val prot = parsed.speakerProt!!
+        assertEquals(2, prot.channels.size)
+        val pL = prot.channels[0]
+        val pR = prot.channels[1]
+        assertEquals(0.294, pL.xmaxMm!!, 0.01)
+        assertEquals(0.435, pR.xmaxMm!!, 0.01)
+        assertEquals(93, pL.tmaxC)
+        assertEquals(93, pR.tmaxC)
+        assertEquals(-3.0, pL.exGainLimitDb!!, 0.05)
+        assertEquals(3, prot.flags.size)
+        assertTrue(prot.flags.all { it.enabled })
+
+        val exFlag = prot.flags.first { it.labelKey == "excursion_limiter" }
+        val ops = listOf(
+            AmpBinaryOperation(
+                id = "v1_bq0",
+                targetPath = path,
+                family = AmpFamily.AWINIC_AW88X,
+                kind = AmpBinaryOpKind.SET_COEFF_BLOCK,
+                key = "bqfb:0:slot:0",
+                bytesHex = "type=PEAKING;freq=500.00;q=2.0000;gain=3.00;pb=0.00;bypass=0",
+            ),
+            AmpBinaryOperation(
+                id = "v1_xm",
+                targetPath = path,
+                family = AmpFamily.AWINIC_AW88X,
+                kind = AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "ls:0:word:${pL.xmaxWordIndex}",
+                intValue = (0.40 * 1_048_576.0).toLong(),
+            ),
+            AmpBinaryOperation(
+                id = "v1_tm",
+                targetPath = path,
+                family = AmpFamily.AWINIC_AW88X,
+                kind = AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "sb:0:word:${pL.tmaxWordIndex}",
+                intValue = 105L,
+            ),
+            AmpBinaryOperation(
+                id = "v1_lm",
+                targetPath = path,
+                family = AmpFamily.AWINIC_AW88X,
+                kind = AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "sb:0:word:${pL.exGainLimitWordIndex}",
+                intValue = (-1.0 * 32_768.0).toLong(),
+            ),
+            AmpBinaryOperation(
+                id = exFlag.id,
+                targetPath = path,
+                family = AmpFamily.AWINIC_AW88X,
+                kind = AmpBinaryOpKind.SET_DSP_PARAM,
+                key = "sb:0:word:${exFlag.wordIndex}",
+                intValue = 0L,
+            ),
+        )
+
+        val outcome = AwinicAdapter.applyBinaryOperations(path, stock, ops)
+        assertTrue("Expected Applied outcome, got $outcome", outcome is AmpBinaryApplyOutcome.Applied)
+        val patched = (outcome as AmpBinaryApplyOutcome.Applied).patchedBytes
+        val report = AmpPureKotlinVerifier.verifyBytes(path, patched)
+        assertTrue(report.ok)
+        assertEquals("SKTune v1", report.formatTag)
+
+        val after = com.nlsound.core.smartpa.codec.awinic.AwinicSktuneCodec.parseRawFile(patched, path)!!
+        val b0 = after.eqBank!!.bands.first { it.slotIndex == 0 }
+        assertEquals(500.0, b0.frequencyHz, 5.0)
+        assertEquals(3.0, b0.gainDb, 0.2)
+        assertEquals(0.40, after.speakerProt!!.channels[0].xmaxMm!!, 0.01)
+        assertEquals(105, after.speakerProt.channels[0].tmaxC)
+        assertEquals(-1.0, after.speakerProt.channels[0].exGainLimitDb!!, 0.05)
+        assertFalse(after.speakerProt.flags.first { it.labelKey == "excursion_limiter" }.enabled)
+    }
+
     private fun assertEquals(expected: Int, actual: Int, delta: Int) {
         assertTrue("Expected $expected ± $delta, got $actual", kotlin.math.abs(expected - actual) <= delta)
     }
