@@ -163,9 +163,10 @@ class UnifiedCompanionModuleManager(
         sb.appendLine("if [ \"${'$'}RESTARTS\" -ge 2 ]; then")
         sb.appendLine("  touch \"${'$'}MODDIR/disable\"")
         sb.appendLine("  echo \"AUDIO_HAL_CRASHLOOP (audioserver_restarts=${'$'}RESTARTS, ts=${'$'}(date +%s))\" > \"${'$'}WATCHDOG_FILE\"")
-        sb.appendLine("""  if [ "${'$'}MOUNT_STRATEGY" = "NOMOUNT_VFS" ] && [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}MODDIR/vfs_payload" ]; then""")
-        sb.appendLine("""    find "${'$'}MODDIR/vfs_payload" -type f 2>/dev/null | while IFS= read -r src; do""")
-        sb.appendLine("""      target="/${'$'}{src#${'$'}MODDIR/vfs_payload/}" """)
+        sb.appendLine("""  if [ "${'$'}MOUNT_STRATEGY" = "NOMOUNT_VFS" ] && [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}MODDIR/system" ]; then""")
+        sb.appendLine("""    find "${'$'}MODDIR/system" -type f 2>/dev/null | while IFS= read -r src; do""")
+        sb.appendLine("""      rel="/${'$'}{src#${'$'}MODDIR/system/}" """)
+        sb.appendLine("""      case "${'$'}rel" in /etc/*|/bin/*|/xbin/*|/lib/*|/lib64/*|/framework/*|/app/*|/priv-app/*|/fonts/*|/media/*|/usr/*|/apex/*|/data-app/*) target="/system${'$'}rel" ;; *) target="${'$'}rel" ;; esac""")
         sb.appendLine("""      if [ "${'$'}NM_USES_RULE" = "1" ]; then "${'$'}NM_BIN" rule del "${'$'}target" 2>/dev/null; else "${'$'}NM_BIN" del "${'$'}target" 2>/dev/null; fi""")
         sb.appendLine("    done")
         sb.appendLine("  fi")
@@ -276,22 +277,15 @@ class UnifiedCompanionModuleManager(
             }
         }
 
-        // Prune inactive staging roots so only the active strategy's tree exists inside `$modDir`.
+        // Prune inactive staging roots (+ remove any legacy vfs_payload directory).
+        backend.deleteRecursive("$modDir/vfs_payload")
         when (mountEnv.strategy) {
-            MountStrategy.NOMOUNT_VFS -> {
-                backend.deleteRecursive("$modDir/system")
+            MountStrategy.NOMOUNT_VFS, MountStrategy.METAMODULE -> {
                 backend.deleteRecursive("$modDir/extra_partitions")
             }
-            MountStrategy.METAMODULE -> {
-                backend.deleteRecursive("$modDir/extra_partitions")
-                backend.deleteRecursive("$modDir/vfs_payload")
-            }
-            MountStrategy.MAGISK_NATIVE -> {
-                backend.deleteRecursive("$modDir/vfs_payload")
-            }
+            MountStrategy.MAGISK_NATIVE -> Unit
             MountStrategy.BIND_FALLBACK -> {
                 backend.deleteRecursive("$modDir/system")
-                backend.deleteRecursive("$modDir/vfs_payload")
             }
         }
 
@@ -304,7 +298,7 @@ class UnifiedCompanionModuleManager(
             } else {
                 ""
             }
-            val activeRoots = listOf("$modDir/system", "$modDir/extra_partitions", "$modDir/vfs_payload")
+            val activeRoots = listOf("$modDir/system", "$modDir/extra_partitions")
             for (root in activeRoots) {
                 val existingOverlayFiles = collectFilesRecursively(backend, root)
                 for (overlayFile in existingOverlayFiles) {
@@ -312,11 +306,12 @@ class UnifiedCompanionModuleManager(
                     if (relFromMod in desiredRelPaths || (protectedDolbyRel.isNotEmpty() && relFromMod == protectedDolbyRel)) {
                         continue
                     }
-                    val origPath = overlayFile.removePrefix(root)
-                    if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS && origPath.startsWith("/")) {
-                        removeNoMountRule(backend, mountEnv, origPath)
-                    } else if (root.endsWith("/extra_partitions") && origPath.startsWith("/")) {
-                        unmountTarget(backend, origPath)
+                    val relPath = overlayFile.removePrefix(root)
+                    if (mountEnv.strategy == MountStrategy.NOMOUNT_VFS && relPath.startsWith("/")) {
+                        val canonTarget = AudioPatchFunctions.canonicalTargetPath("/system$relPath")
+                        removeNoMountRule(backend, mountEnv, canonTarget)
+                    } else if (root.endsWith("/extra_partitions") && relPath.startsWith("/")) {
+                        unmountTarget(backend, relPath)
                     }
                     backend.deleteRecursive(overlayFile)
                 }
@@ -327,7 +322,7 @@ class UnifiedCompanionModuleManager(
         // Heal any legacy camera/codec/FTM overlays (media_codecs*audio.xml, microphone_characteristics*.xml, ftm_mixer_paths*.xml):
         backend.exec(
             """
-            for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")} ${shellQuote("$modDir/vfs_payload")}; do
+            for _root in ${shellQuote("$modDir/system")} ${shellQuote("$modDir/extra_partitions")}; do
               if [ -d "${'$'}_root" ]; then
                 find "${'$'}_root" -type f \( -name 'media_codecs_*audio.xml' -o -name 'microphone_characteristics*.xml' -o -name 'ftm_mixer_paths*.xml' \) 2>/dev/null | while IFS= read -r _f; do
                   _rel="${'$'}{_f#${'$'}_root}"
@@ -391,6 +386,15 @@ class UnifiedCompanionModuleManager(
         // Ensure every overlay directory & file has valid ownership, permissions, and partition-correct SELinux context
         // (never `adb_data_file` and never `system_file` on `/vendor` or `/odm`, which breaks Camera/Media HALs).
         backend.exec(SelinuxContextHelper.buildRelabelOverlayTreeCommand(modDir))
+
+        // On METAMODULE: mirror standalone OEM partitions (e.g. `my_product`, `mi_ext`) via root-level
+        // symlinks `$MODDIR/<part> -> system/<part>` while keeping real files inside `$MODDIR/system/<part>`
+        // (required by mountify's `cp -af`). Prunes stale symlinks on all other strategies.
+        val allManagedPaths = buildList {
+            addAll(state.files.keys)
+            if (protectedDolbyTarget.isNotEmpty()) add(protectedDolbyTarget)
+        }
+        syncRootOemPartitionSymlinks(backend, modDir, mountEnv, allManagedPaths)
 
         val hasDolbyOverlay = backend.exists(RootPaths.DOLBY_PAYLOAD_FILE)
         backend.writeText("$modDir/module.prop", buildModuleProp(state.config.activeCount, hasDolbyOverlay), "0644")
@@ -463,6 +467,36 @@ class UnifiedCompanionModuleManager(
         return backend.exec(cmd).isSuccess
     }
 
+    private suspend fun syncRootOemPartitionSymlinks(
+        backend: RootBackend,
+        modDir: String,
+        mountEnv: MountEnvironment,
+        managedOriginalPaths: Collection<String>,
+    ) {
+        val desiredParts = if (mountEnv.usesZeroBindMounts) {
+            managedOriginalPaths
+                .map { AudioPatchFunctions.splitPartitionPath(it).first }
+                .filter { AudioPatchFunctions.isStandaloneOemPartition(it, mountEnv) }
+                .distinct()
+        } else {
+            emptyList()
+        }
+        val qMod = shellQuote(modDir)
+        val sb = StringBuilder()
+        sb.appendLine("for _ln in $qMod/*; do")
+        sb.appendLine("  [ -L \"${'$'}_ln\" ] || continue")
+        sb.appendLine("  _t=${'$'}(readlink \"${'$'}_ln\" 2>/dev/null)")
+        sb.appendLine("  case \"${'$'}_t\" in system/*) rm -f \"${'$'}_ln\" 2>/dev/null || true ;; esac")
+        sb.appendLine("done")
+        for (part in desiredParts) {
+            val qSysPart = shellQuote("$modDir/system/$part")
+            val qLinkTarget = shellQuote("system/$part")
+            val qLinkPath = shellQuote("$modDir/$part")
+            sb.appendLine("[ -d $qSysPart ] && ln -sfn $qLinkTarget $qLinkPath 2>/dev/null || true")
+        }
+        backend.exec(sb.toString().trimEnd())
+    }
+
     private fun candidateOverlayRelPaths(origPath: String, mountEnv: MountEnvironment): List<String> = listOf(
         AudioPatchFunctions.normalizeOverlayPath(origPath, mountEnv).first,
         AudioPatchFunctions.normalizeOverlayPath(origPath, MountEnvironment(strategy = MountStrategy.NOMOUNT_VFS)).first,
@@ -479,10 +513,11 @@ class UnifiedCompanionModuleManager(
         val persistedEnv = backend.readText(RootPaths.MOUNT_MODE_CONF_FILE)
             ?.let { MountEnvironment.parseShellConfig(it) }
         if (persistedEnv?.strategy == MountStrategy.NOMOUNT_VFS) {
-            val vfsFiles = collectFilesRecursively(backend, "$modDir/vfs_payload")
-            for (vf in vfsFiles) {
-                val target = vf.removePrefix("$modDir/vfs_payload")
-                if (target.startsWith("/")) {
+            val sysFiles = collectFilesRecursively(backend, "$modDir/system")
+            for (sf in sysFiles) {
+                val rel = sf.removePrefix("$modDir/system")
+                if (rel.startsWith("/")) {
+                    val target = AudioPatchFunctions.canonicalTargetPath("/system$rel")
                     removeNoMountRule(backend, persistedEnv, target)
                 }
             }
@@ -502,6 +537,7 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive("$modDir/vfs_payload")
         backend.deleteRecursive("$modDir/skip_mount")
         backend.deleteRecursive("$modDir/skip_mountify")
+        syncRootOemPartitionSymlinks(backend, modDir, MountEnvironment(strategy = MountStrategy.BIND_FALLBACK), emptyList())
         backend.deleteRecursive(RootPaths.USB_MIC_STATE_FILE)
         backend.deleteRecursive(RootPaths.USB_MIC_MOUNTS_FILE)
         backend.saveSystemPropsAndRebuildMerged(emptyMap())

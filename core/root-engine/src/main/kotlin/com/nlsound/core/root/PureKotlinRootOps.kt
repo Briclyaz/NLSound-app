@@ -1565,13 +1565,26 @@ object PureKotlinRootOps {
                     "# No active Dolby DAX XML overlay"
                 }
                 """
-                # --- Tier 1: NoMount VFS path redirection (0% bind mount) ---
+                # --- Tier 1: NoMount VFS path redirection from ${'$'}MODDIR/system (0% bind mount) ---
                 NM_BIN="$nmBin"
-                VFS_DIR="${'$'}MODDIR/vfs_payload"
-                if [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}VFS_DIR" ]; then
-                  find "${'$'}VFS_DIR" -type f 2>/dev/null | while IFS= read -r src; do
-                    target="/${'$'}{src#${'$'}VFS_DIR/}"
-                    if [ -e "${'$'}target" ]; then
+                SYS_DIR="${'$'}MODDIR/system"
+                if [ -n "${'$'}NM_BIN" ] && [ -x "${'$'}NM_BIN" ] && [ -d "${'$'}SYS_DIR" ]; then
+                  find "${'$'}SYS_DIR" -type f 2>/dev/null | while IFS= read -r src; do
+                    rel="/${'$'}{src#${'$'}SYS_DIR/}"
+                    case "${'$'}rel" in
+                      /etc/*|/bin/*|/xbin/*|/lib/*|/lib64/*|/framework/*|/app/*|/priv-app/*|/fonts/*|/media/*|/usr/*|/apex/*|/data-app/*)
+                        target="/system${'$'}rel" ;;
+                      *)
+                        if [ -e "${'$'}rel" ]; then
+                          target="${'$'}rel"
+                        elif [ -e "/system${'$'}rel" ]; then
+                          target="/system${'$'}rel"
+                        else
+                          target=""
+                        fi
+                        ;;
+                    esac
+                    if [ -n "${'$'}target" ] && [ -e "${'$'}target" ]; then
                       nl_apply_meta "${'$'}target" "${'$'}src" "${'$'}(nl_fallback_ctx "${'$'}target")"
                       "${'$'}NM_BIN" $nmDel "${'$'}target" 2>/dev/null || true
                       "${'$'}NM_BIN" $nmAdd "${'$'}target" "${'$'}src" 2>/dev/null || true
@@ -2078,22 +2091,17 @@ object PureKotlinRootOps {
             overlayTarget.parentFile?.mkdirs()
             overlayTarget.writeBytes(content)
 
-            // Clean only trees that do NOT belong to the active strategy.
+            // Clean only trees that do NOT belong to the active strategy (+ prune any legacy vfs_payload).
+            File(modRoot, "vfs_payload").deleteRecursively()
             when (mountEnv.strategy) {
-                com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS -> {
-                    File(modRoot, "system").deleteRecursively()
+                com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS,
+                com.nlsound.core.audio.MountStrategy.METAMODULE,
+                -> {
                     File(modRoot, "extra_partitions").deleteRecursively()
                 }
-                com.nlsound.core.audio.MountStrategy.METAMODULE -> {
-                    File(modRoot, "extra_partitions").deleteRecursively()
-                    File(modRoot, "vfs_payload").deleteRecursively()
-                }
-                com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE -> {
-                    File(modRoot, "vfs_payload").deleteRecursively()
-                }
+                com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE -> Unit
                 com.nlsound.core.audio.MountStrategy.BIND_FALLBACK -> {
                     File(modRoot, "system").deleteRecursively()
-                    File(modRoot, "vfs_payload").deleteRecursively()
                 }
             }
 
@@ -2117,6 +2125,16 @@ object PureKotlinRootOps {
                     runShell("$qNm rule del $qv 2>/dev/null || true; $qNm rule add $qv $qr 2>/dev/null || true")
                 } else {
                     runShell("$qNm del $qv 2>/dev/null || true; $qNm add $qv $qr 2>/dev/null || true")
+                }
+            }
+
+            if (mountEnv.usesZeroBindMounts) {
+                val part = com.nlsound.core.audio.AudioPatchFunctions.splitPartitionPath(targetXmlPath).first
+                if (com.nlsound.core.audio.AudioPatchFunctions.isStandaloneOemPartition(part, mountEnv)) {
+                    val sysPartDir = File(modRoot, "system/$part")
+                    if (sysPartDir.isDirectory) {
+                        runShell("ln -sfn ${shellQuote("system/$part")} ${shellQuote(File(modRoot, part).absolutePath)} 2>/dev/null || true")
+                    }
                 }
             }
 
@@ -2167,6 +2185,21 @@ object PureKotlinRootOps {
 
             // Clear Dolby-specific persisted props while keeping NLSound system props intact
             saveAndRebuildMergedSystemProp(updatedDolbyProps = emptyMap())
+
+            // Remove dangling root OEM partition symlinks if their target under system/ was pruned
+            runShell(
+                """
+                for _ln in ${shellQuote(RootPaths.COMPANION_DIR)}/*; do
+                  [ -L "${'$'}_ln" ] || continue
+                  _t=${'$'}(readlink "${'$'}_ln" 2>/dev/null)
+                  case "${'$'}_t" in
+                    system/*)
+                      [ -d "${RootPaths.COMPANION_DIR}/${'$'}_t" ] || rm -f "${'$'}_ln" 2>/dev/null || true
+                      ;;
+                  esac
+                done
+                """.trimIndent(),
+            )
 
             val postFs = File(RootPaths.COMPANION_DIR, "post-fs-data.sh")
             if (postFs.exists()) {

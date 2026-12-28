@@ -41,7 +41,6 @@ object RootPaths {
 
     // Companion module markers & hooks
     const val SYSTEM_PROP_FILE = "$COMPANION_DIR/system.prop"
-    const val VFS_PAYLOAD_DIR = "$COMPANION_DIR/vfs_payload"
     const val USB_MIC_STATE_FILE = "$COMPANION_DIR/.usb_mic_fix_active"
     const val USB_MIC_MOUNTS_FILE = "$COMPANION_DIR/.usb_mic_mounts"
     const val DOLBY_PAYLOAD_BASENAME = ".dolby_payload.xml"
