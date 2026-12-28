@@ -753,7 +753,19 @@ object AcdbKeyCatalog {
     }
 
     private val USECASE_KV_LINE_REGEX = Regex(
-        """<graph_kv\b[^>]*\bkey\s*=\s*["'](0x[0-9a-fA-F]+|\d+)["'][^>]*\bvalue\s*=\s*["'](0x[0-9a-fA-F]+|\d+)["'][^>]*/?>\s*(?:<!--\s*([^-]+?)\s*-->)?""",
+        """<(?:graph_kv|cal_kv|kv)\b[^>]*\bkey\s*=\s*["'](0x[0-9a-fA-F]+|\d+)["'][^>]*\bvalue\s*=\s*["'](0x[0-9a-fA-F]+|\d+)["'][^>]*/?>\s*(?:<!--\s*([^-]+?)\s*-->)?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NAMED_CUSTOM_CONFIG_REGEX = Regex(
+        """<custom-config\b[^>]*\bkey\s*=\s*["']([^"']+)["'][^>]*>(.*?)</custom-config>""",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+    )
+    private val NAMED_USECASE_BLOCK_REGEX = Regex(
+        """<(?:usecase|mode|config|profile)\b[^>]*\bname\s*=\s*["']([^"']+)["'][^>]*>(.*?)</(?:usecase|mode|config|profile)>""",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+    )
+    private val VENDOR_SCENARIO_PREFIX_REGEX = Regex(
+        """^(?:aw_|awinic_|spkr_|speaker_|mode_|scene_|prof_|profile_|cal_|ckv_)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -771,7 +783,59 @@ object AcdbKeyCatalog {
                 if (vId > 0xFFFFu) flatValues.putIfAbsent(vId, cleanLabel)
             }
         }
+        fun processNamedBlocks(regex: Regex) {
+            for (block in regex.findAll(xml)) {
+                val rawName = block.groupValues[1].trim()
+                if (rawName.isEmpty() || rawName.length > 64) continue
+                val body = block.groupValues[2]
+                for (kv in USECASE_KV_LINE_REGEX.findAll(body)) {
+                    val kId = parseFlexibleUInt(kv.groupValues[1]) ?: continue
+                    val vId = parseFlexibleUInt(kv.groupValues[2]) ?: continue
+                    if (kId < 0xC0000000u && kId in DEFAULT_PAL_KEY_NAMES) continue
+                    valueNames.getOrPut(kId) { LinkedHashMap() }.putIfAbsent(vId, rawName)
+                }
+            }
+        }
+        processNamedBlocks(NAMED_CUSTOM_CONFIG_REGEX)
+        processNamedBlocks(NAMED_USECASE_BLOCK_REGEX)
         return AcdbExternalDictionary(valueNames = valueNames, flatValueNames = flatValues)
+    }
+
+    fun normalizeVendorScenarioName(rawName: String): Pair<String, Boolean> {
+        val clean = rawName.trim()
+        if (clean.isEmpty()) return "default" to false
+        val low = clean.lowercase()
+        if (low.contains("mmi") || low.contains("factory") || low.contains("cali")) {
+            return if (low.contains("receiver") || low.contains("handset") || low.contains("earpiece")) {
+                "mmi_receiver" to true
+            } else {
+                "mmi_playback" to true
+            }
+        }
+        return when {
+            low.contains("voip") || low.contains("comm") -> "voip" to false
+            low.contains("ring") -> "ringtone" to false
+            low.contains("voice") || low.contains("incall") || low.contains("call") -> "voice" to false
+            low.contains("movie") || low.contains("video") || low.contains("cinema") -> "movie" to false
+            low.contains("game") || low.contains("gaming") -> "game" to false
+            low.contains("music") || low.contains("media") || low.contains("playback") ||
+                low.contains("normal") || low.contains("default") -> "media" to false
+            low.contains("receiver") || low.contains("handset") || low.contains("earpiece") -> "receiver" to false
+            low.contains("safe") -> "speaker_safe" to false
+            low.contains("reverse") -> "speaker_reverse" to false
+            low.contains("protect") -> "speaker_protected" to false
+            else -> {
+                val stripped = clean.replace(VENDOR_SCENARIO_PREFIX_REGEX, "")
+                    .ifBlank { clean }
+                    .replace('_', ' ')
+                    .replace('-', ' ')
+                    .trim()
+                val pretty = stripped.split(Regex("\\s+"))
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercaseChar() } }
+                pretty to false
+            }
+        }
     }
 
     private val ACDB_IDS_BLOCK_REGEX = Regex(

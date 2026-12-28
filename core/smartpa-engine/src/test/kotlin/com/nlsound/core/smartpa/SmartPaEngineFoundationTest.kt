@@ -88,10 +88,16 @@ class SmartPaEngineFoundationTest {
 
     @Test
     fun verifierValidatesAwinicAndCirrusHeaders() {
-        val acf = ByteArray(96)
+        val acf = ByteArray(80 + 64 + 8)
         writeU32Le(acf, 0, 0x0A15F908)
-        writeU32Le(acf, 52, 16)
-        writeU32Le(acf, 60, 80)
+        writeU32Le(acf, 52, 64) // ddt_size (1 entry * 64 B)
+        writeU32Le(acf, 56, 1)  // ddt_num
+        writeU32Le(acf, 60, 80) // hdr_offset
+        writeU32Le(acf, 64, 0x00000001) // ACF v1
+        writeU32Le(acf, 80 + 32, 8)     // data_size
+        writeU32Le(acf, 80 + 36, 144)   // data_offset
+        val crc = com.nlsound.core.smartpa.codec.awinic.AwinicAcfCodec.crc8Maxim(acf, 144, 8)
+        writeU32Le(acf, 80 + 40, crc)
         assertTrue(AmpPureKotlinVerifier.verifyBytes("/vendor/firmware/aw882xx_acf.bin", acf).ok)
 
         val wmdr = ByteArray(64)

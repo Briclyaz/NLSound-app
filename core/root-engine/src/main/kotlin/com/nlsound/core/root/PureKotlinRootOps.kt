@@ -875,13 +875,14 @@ object PureKotlinRootOps {
             }
 
         val chipRecords = mutableListOf<com.nlsound.core.smartpa.model.AmpChipProbeRecord>()
+        val tfaKeys = listOf("version", "fw-state", "dsp-state", "cali_info", "R", "FRES", "TEMP", "r_impedance", "re25", "range")
         val procRoot = File("/proc")
         procRoot.listFiles { f -> f.isDirectory && f.name.startsWith("tfa98xx-") }
             ?.sortedBy { it.name }
             ?.forEach { dir ->
                 val addr = "0x" + dir.name.substringAfter("tfa98xx-")
                 val entries = LinkedHashMap<String, String>()
-                for (key in listOf("version", "fw-state", "dsp-state", "cali_info", "R", "FRES", "TEMP", "r_impedance", "range")) {
+                for (key in tfaKeys) {
                     val f = File(dir, key)
                     if (f.isFile && f.canRead()) {
                         val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
@@ -896,6 +897,114 @@ object PureKotlinRootOps {
                     procEntries = entries,
                 )
             }
+
+        if (chipRecords.isEmpty()) {
+            for (dbgPath in listOf("/sys/kernel/debug", "/d")) {
+                val dbgRoot = File(dbgPath)
+                if (!dbgRoot.isDirectory) continue
+                dbgRoot.listFiles { f -> f.isDirectory && f.name.startsWith("tfa98xx-") }
+                    ?.sortedBy { it.name }
+                    ?.forEach { dir ->
+                        val addr = "0x" + dir.name.substringAfter("tfa98xx-")
+                        val entries = LinkedHashMap<String, String>()
+                        for (key in tfaKeys) {
+                            val f = File(dir, key)
+                            if (f.isFile && f.canRead()) {
+                                val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                                if (txt.isNotEmpty()) entries[key] = txt
+                            }
+                        }
+                        chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
+                            busType = com.nlsound.core.smartpa.model.AmpBusType.I2C,
+                            busAddress = addr,
+                            driverName = "tfa98xx",
+                            compatible = "nxp,tfa98xx",
+                            procEntries = entries,
+                        )
+                    }
+                if (chipRecords.isNotEmpty()) break
+            }
+        }
+
+        if (chipRecords.isEmpty()) {
+            val i2cDir = File("/sys/bus/i2c/devices")
+            i2cDir.listFiles()?.sortedBy { it.name }?.forEach { dev ->
+                if (!dev.isDirectory) return@forEach
+                val nameText = runCatching { File(dev, "name").readText().trim() }.getOrDefault("")
+                val compatText = runCatching {
+                    val cf = File(dev, "of_node/compatible")
+                    if (cf.isFile) cf.readBytes().toString(Charsets.UTF_8).replace('\u0000', ' ').trim() else ""
+                }.getOrDefault("")
+                val tok = "$nameText $compatText".lowercase()
+                val isAwinic = tok.contains("aw88") || tok.contains("aw87")
+                val isTfa = tok.contains("tfa98") || tok.contains("tfa99")
+                if (!isAwinic && !isTfa) return@forEach
+                val keys = if (isTfa) {
+                    tfaKeys
+                } else {
+                    listOf("re_show", "f0_show", "re_range", "dsp_re", "q", "te", "monitor", "fade_step", "vmax", "drv_ver", "dev_info")
+                }
+                val entries = LinkedHashMap<String, String>()
+                for (key in keys) {
+                    val f = File(dev, key)
+                    if (f.isFile && f.canRead()) {
+                        val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                        if (txt.isNotEmpty()) entries[key] = txt
+                    }
+                }
+                if (isAwinic && entries["re_show"].isNullOrBlank()) {
+                    for (fallbackPath in listOf(
+                        "/sys/class/smartpa/re_show",
+                        "/mnt/vendor/persist/factory/audio/aw_cali.bin",
+                        "/mnt/vendor/persist/audio/aw_cali.bin",
+                        "/persist/factory/audio/aw_cali.bin",
+                    )) {
+                        val ff = File(fallbackPath)
+                        if (ff.isFile && ff.canRead()) {
+                            val txt = runCatching { ff.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                            if (txt.isNotEmpty()) {
+                                entries["re_show"] = txt
+                                break
+                            }
+                        }
+                    }
+                }
+                if (isAwinic && entries["re_range"].isNullOrBlank()) {
+                    val rf = File("/sys/class/smartpa/re_range")
+                    if (rf.isFile && rf.canRead()) {
+                        val txt = runCatching { rf.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                        if (txt.isNotEmpty()) entries["re_range"] = txt
+                    }
+                }
+                val normAddr = if (isTfa && dev.name.contains('-')) {
+                    "0x" + dev.name.substringAfter('-').trimStart('0').ifEmpty { "0" }
+                } else {
+                    dev.name
+                }
+                if (isTfa && entries.isEmpty()) {
+                    val hexPart = normAddr.removePrefix("0x")
+                    for (dbgPath in listOf("/sys/kernel/debug/tfa98xx-$hexPart", "/d/tfa98xx-$hexPart")) {
+                        val dbgDir = File(dbgPath)
+                        if (!dbgDir.isDirectory) continue
+                        for (key in tfaKeys) {
+                            val f = File(dbgDir, key)
+                            if (f.isFile && f.canRead()) {
+                                val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                                if (txt.isNotEmpty()) entries[key] = txt
+                            }
+                        }
+                        if (entries.isNotEmpty()) break
+                    }
+                }
+                chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
+                    busType = com.nlsound.core.smartpa.model.AmpBusType.I2C,
+                    busAddress = normAddr,
+                    driverName = nameText.ifBlank { if (isTfa) "tfa98xx" else "aw882xx" },
+                    compatible = compatText,
+                    procEntries = entries,
+                )
+            }
+        }
 
         if (chipRecords.isEmpty()) {
             val smartPas = LinkedHashSet<String>()

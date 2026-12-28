@@ -1349,6 +1349,13 @@ private fun NLSoundAppRoot(
                                     onUpdateSpeakerProtFlag = viewModel::updateAmpSpeakerProtFlag,
                                     onUpdateSpeakerProtWord = viewModel::updateAmpSpeakerProtWord,
                                     onResetSpeakerProtBlock = viewModel::resetAmpSpeakerProtBlock,
+                                    onUpdateDspModuleToggle = viewModel::updateAmpDspModuleToggle,
+                                    onOpenAcdbTuner = {
+                                        viewModel.openAcdbTuner()
+                                        subRoute = SubRoute.ACDB_TUNER
+                                    },
+                                    onUpdateMonitorFlag = viewModel::updateAmpMonitorFlag,
+                                    onUpdateMonitorZoneField = viewModel::updateAmpMonitorZoneField,
                                     onApplyLiveNow = viewModel::applyAmpLiveNow,
                                     onResetAll = viewModel::resetAmpTunerAll,
                                     onReviewAndApply = {
@@ -1388,6 +1395,18 @@ private fun NLSoundAppRoot(
                                     onResetTract = viewModel::resetAcdbTunerTract,
                                     onResetAll = viewModel::resetAcdbTunerAll,
                                     hasPendingChanges = uiState.hasPendingAcdbChanges,
+                                    smartPaRecipe = uiState.draftConfig.smartPaRecipe,
+                                    onUpdateBqfbBand = viewModel::updateAmpBqfbBand,
+                                    onFlattenBqfbChannel = viewModel::flattenAmpBqfbChannel,
+                                    onResetBqfbChannel = viewModel::resetAmpBqfbChannel,
+                                    onUpdateSpeakerProtFlag = viewModel::updateAmpSpeakerProtFlag,
+                                    onUpdateSpeakerProtWord = viewModel::updateAmpSpeakerProtWord,
+                                    onResetSpeakerProtBlock = viewModel::resetAmpSpeakerProtBlock,
+                                    onUpdateDspModuleToggle = viewModel::updateAmpDspModuleToggle,
+                                    onUpdatePostEffectU32 = viewModel::updateAmpPostEffectU32,
+                                    onUpdatePostEffectF32 = viewModel::updateAmpPostEffectF32,
+                                    onUpdatePostEffectBiquad = viewModel::updateAmpPostEffectBiquad,
+                                    onResetPostEffectProfile = viewModel::resetAmpPostEffectProfile,
                                     onReviewAndApply = {
                                         subRoute = null
                                         viewModel.openPlanReviewSheet()

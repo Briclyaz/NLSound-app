@@ -1,5 +1,6 @@
 package com.nlsound.core.audio.acdb.tuner
 
+import com.nlsound.core.smartpa.model.AmpWorkspaceSnapshot
 import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.acdb.AcdbGeneration
 import com.nlsound.core.audio.acdb.AcdbKeyCatalog
@@ -515,6 +516,7 @@ data class AcdbTractSnapshot(
     val devicePipelineBlocks: List<AcdbPipelineBlockSummary> = emptyList(),
     val vendorModules: List<AcdbVendorModuleSummary> = emptyList(),
     val oemCloneProfiles: List<AcdbOemCloneProfileOption> = emptyList(),
+    val vendorSmartPaDsp: AmpWorkspaceSnapshot? = null,
     val totalMatchedRecords: Int = 0,
 ) {
     val hasAnyDsp: Boolean
@@ -522,7 +524,7 @@ data class AcdbTractSnapshot(
             pbe != null || mfc != null || speakerProtection != null ||
             audioSphere != null || aig != null || msppEnabled != null ||
             noiseReductionModules.isNotEmpty() || voiceEnhancementModules.isNotEmpty() ||
-            vendorModules.isNotEmpty()
+            vendorModules.isNotEmpty() || vendorSmartPaDsp != null
 
     val hasSplitStereoChannels: Boolean
         get() = AcdbChannelScope.CHANNEL_L_PRIMARY in availableChannelScopes ||

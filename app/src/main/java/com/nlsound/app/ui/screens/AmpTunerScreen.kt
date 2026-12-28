@@ -77,12 +77,22 @@ import com.nlsound.core.audio.acdb.codec.RbjFilterSpec
 import com.nlsound.core.audio.acdb.codec.RbjFilterType
 import com.nlsound.core.audio.acdb.tuner.AcdbEqChartModel
 import com.nlsound.core.audio.acdb.tuner.AcdbSpeakerProtChartModel
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.nlsound.app.ui.infographics.LocalShowStockCurve
+import com.nlsound.core.smartpa.model.AmpMonitorProfile
+import com.nlsound.core.smartpa.model.AmpMonitorZone
+import com.nlsound.core.smartpa.codec.awinic.AwinicAcfCodec
 import com.nlsound.core.smartpa.codec.tfa.TfaSpeakerBoostCodec
 import com.nlsound.core.smartpa.model.AmpBiquadBand
 import com.nlsound.core.smartpa.model.AmpCapabilityCategory
 import com.nlsound.core.smartpa.model.AmpChannelRole
 import com.nlsound.core.smartpa.model.AmpControlValueType
 import com.nlsound.core.smartpa.model.AmpDspEqBank
+import com.nlsound.core.smartpa.model.AmpDspModuleToggle
 import com.nlsound.core.smartpa.model.AmpFilterType
 import com.nlsound.core.smartpa.model.AmpSpeakerProtFlag
 import com.nlsound.core.smartpa.model.AmpSpeakerProtSummary
@@ -131,6 +141,10 @@ fun AmpTunerScreen(
     onUpdateSpeakerProtFlag: (AmpSpeakerProtSummary, AmpSpeakerProtFlag, Boolean) -> Unit,
     onUpdateSpeakerProtWord: (sourcePath: String, poolHex: String, keyPrefix: String, wordIndex: Int, newValue: Int, stockValue: Int) -> Unit,
     onResetSpeakerProtBlock: (AmpSpeakerProtSummary) -> Unit,
+    onUpdateDspModuleToggle: (AmpDspModuleToggle, Boolean) -> Unit = { _, _ -> },
+    onOpenAcdbTuner: () -> Unit = {},
+    onUpdateMonitorFlag: (AmpMonitorProfile, Int, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onUpdateMonitorZoneField: (AmpMonitorProfile, Boolean, Int, String, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
     onApplyLiveNow: () -> Unit,
     onResetAll: () -> Unit,
     onReviewAndApply: () -> Unit,
@@ -361,6 +375,32 @@ fun AmpTunerScreen(
                         }
                     }
 
+                    // 1b. Hint card when vendor SmartPA DSP lives inside ACDB (split architecture)
+                    if (state.hasAcdbSmartPaDsp) {
+                        item(key = "acdb_smartpa_redirect") {
+                            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.amp_tuner_acdb_redirect_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = cs.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { haptics.click(); onOpenAcdbTuner() },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(stringResource(R.string.amp_tuner_acdb_redirect_btn), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 2. Canonical Parametric Equalizer Card (BQFB)
                     if (ws.dspEqBanks.isNotEmpty()) {
                         item(key = "speaker_peq") {
@@ -387,6 +427,62 @@ fun AmpTunerScreen(
                                 onUpdateWord = onUpdateSpeakerProtWord,
                                 onUpdateBqfbBand = onUpdateBqfbBand,
                                 onResetBlock = onResetSpeakerProtBlock,
+                            )
+                        }
+                    }
+
+                    // 3a. Secondary DSP Post-Effect Module Toggles (e.g., afe_aw_rx_module)
+                    if (ws.dspModuleToggles.isNotEmpty()) {
+                        item(key = "dsp_module_toggles") {
+                            BentoCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ws.dspModuleToggles.forEach { toggle ->
+                                        val effectiveEnabled = currentRecipe?.binaryOps
+                                            ?.firstOrNull { it.id == toggle.id && it.enabled }
+                                            ?.let { (it.intValue ?: 0L) != 0L }
+                                            ?: toggle.enabled
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.amp_tuner_post_effect_title),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = cs.onSurface,
+                                                )
+                                                if (detailedMode) {
+                                                    Text(
+                                                        text = "${toggle.moduleHex} · ${toggle.paramHex}",
+                                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                        color = cs.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            ExpressiveSwitch(
+                                                checked = effectiveEnabled,
+                                                onCheckedChange = { checked ->
+                                                    haptics.toggle(checked)
+                                                    onUpdateDspModuleToggle(toggle, checked)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3b. Power & Thermal Derating Card (Awinic Monitor VBAT / Temp)
+                    if (ws.monitorProfiles.isNotEmpty()) {
+                        item(key = "monitor_derating") {
+                            AmpMonitorDeratingCard(
+                                profiles = ws.monitorProfiles,
+                                chips = ws.chips,
+                                currentRecipe = currentRecipe,
+                                onUpdateFlag = onUpdateMonitorFlag,
+                                onUpdateZoneField = onUpdateMonitorZoneField,
                             )
                         }
                     }
@@ -625,7 +721,7 @@ private data class EffectivePeqBand(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SpeakerParametricEqCard(
+internal fun SpeakerParametricEqCard(
     banks: List<AmpDspEqBank>,
     currentRecipe: AmpPatchRecipe?,
     detailedMode: Boolean,
@@ -811,27 +907,20 @@ private fun SpeakerParametricEqCard(
                 title = stringResource(R.string.amp_tuner_peq_title),
                 subtitle = null,
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (hasBankChanges) {
-                            IconButton(onClick = { haptics.click(); onResetChannel(bank, null) }) {
-                                Icon(AppIcons.Restore, contentDescription = stringResource(R.string.amp_tuner_reset_param))
+                    ExpressiveSwitch(
+                        checked = eqMasterOn,
+                        onCheckedChange = { on ->
+                            haptics.click()
+                            if (on) {
+                                eqForceExpanded = true
+                                if (bankActiveCount == 0) onResetChannel(bank, null)
+                            } else {
+                                eqForceExpanded = false
+                                selectedSlotIndex = null
+                                onFlattenChannel(bank, null)
                             }
-                        }
-                        ExpressiveSwitch(
-                            checked = eqMasterOn,
-                            onCheckedChange = { on ->
-                                haptics.click()
-                                if (on) {
-                                    eqForceExpanded = true
-                                    if (bankActiveCount == 0) onResetChannel(bank, null)
-                                } else {
-                                    eqForceExpanded = false
-                                    selectedSlotIndex = null
-                                    onFlattenChannel(bank, null)
-                                }
-                            },
-                        )
-                    }
+                        },
+                    )
                 },
             )
 
@@ -1176,7 +1265,7 @@ private fun SpeakerParametricEqCard(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SpeakerProtCard(
+internal fun SpeakerProtCard(
     blocks: List<AmpSpeakerProtSummary>,
     eqBanks: List<AmpDspEqBank>,
     currentRecipe: AmpPatchRecipe?,
@@ -1229,7 +1318,7 @@ private fun SpeakerProtCard(
     val protFlag = block.flags.firstOrNull { it.labelKey == "speaker_protection" }
     val exFlag = block.flags.firstOrNull { it.labelKey == "excursion_limiter" }
     val subFlags = block.flags.filterNot { it.labelKey == "speaker_protection" }
-    val masterOn = protFlag?.let { effectiveFlag(it) } ?: true
+    val masterOn = protFlag?.let { effectiveFlag(it) } ?: subFlags.any { effectiveFlag(it) }
     val exActiveInChain = masterOn && (exFlag?.let { effectiveFlag(it) } ?: true)
 
     val chCount = block.channels.size.coerceAtLeast(1)
@@ -1274,18 +1363,22 @@ private fun SpeakerProtCard(
         eqBanks.firstOrNull { it.profileGroupKey == block.profileGroupKey }
             ?: eqBanks.firstOrNull { it.isMono == block.isMono }
     }
-    val stockHpfBand = remember(linkedBank, safeCh) {
-        linkedBank?.bands?.firstOrNull { it.channelBank == safeCh && it.filterType == AmpFilterType.HPF }
+    val stockHpfBands = remember(linkedBank, safeCh) {
+        linkedBank?.bands?.filter { it.channelBank == safeCh && it.filterType == AmpFilterType.HPF }.orEmpty()
     }
-    val bqfbOp = remember(currentRecipe, linkedBank, stockHpfBand) {
-        if (linkedBank != null && stockHpfBand != null) {
+    val stockHpfBand = stockHpfBands.firstOrNull()
+    val bqfbOpMap = remember(currentRecipe, linkedBank, stockHpfBands) {
+        if (linkedBank != null && stockHpfBands.isNotEmpty()) {
             val pHex = linkedBank.sourceId.substringAfterLast(':')
-            val opId = "bqfb:${linkedBank.sourcePath}:$pHex:slot:${stockHpfBand.slotIndex}"
-            currentRecipe?.binaryOps?.firstOrNull { it.id == opId && it.enabled }
+            stockHpfBands.mapNotNull { b ->
+                val opId = "bqfb:${linkedBank.sourcePath}:$pHex:slot:${b.slotIndex}"
+                currentRecipe?.binaryOps?.firstOrNull { it.id == opId && it.enabled }?.let { b.slotIndex to it }
+            }.toMap()
         } else {
-            null
+            emptyMap()
         }
     }
+    val bqfbOp = stockHpfBand?.let { bqfbOpMap[it.slotIndex] }
     val hpfKv = remember(bqfbOp) {
         bqfbOp?.bytesHex?.split(';')?.mapNotNull { seg ->
             val eq = seg.indexOf('=')
@@ -1294,11 +1387,12 @@ private fun SpeakerProtCard(
     }
     val effHpfFreqHz = hpfKv["freq"]?.toDoubleOrNull() ?: stockHpfBand?.frequencyHz
     val effHpfQ = hpfKv["q"]?.toDoubleOrNull() ?: stockHpfBand?.q ?: 0.707
-    val effHpfBypass = hpfKv["bypass"] == "1" || stockHpfBand?.bypassed == true
-    val hpfActiveInChain = masterOn && stockHpfBand != null && !effHpfBypass && effHpfFreqHz != null
+    val effHpfBypass = hpfKv["bypass"] == "1" || (stockHpfBands.isNotEmpty() && stockHpfBands.all { it.bypassed })
+    val hpfActiveInChain = masterOn && stockHpfBands.isNotEmpty() && !effHpfBypass && effHpfFreqHz != null
 
     val chartModel = remember(
-        stockHpfBand,
+        stockHpfBands,
+        bqfbOpMap,
         effHpfFreqHz,
         effHpfQ,
         hpfActiveInChain,
@@ -1314,44 +1408,58 @@ private fun SpeakerProtCard(
         val minLog = ln(20.0)
         val maxLog = ln(4_000.0)
         val freqs = DoubleArray(count) { i -> exp(minLog + (maxLog - minLog) * i / (count - 1)) }
-        val stockHpfDb = if (stockHpfBand != null) {
-            val pb = stockHpfBand.passbandGainDb
-            TfaSpeakerBoostCodec.evaluateBankResponseDb(listOf(stockHpfBand), freqs, sr)
+        val stockHpfDb = if (stockHpfBands.isNotEmpty()) {
+            val pb = stockHpfBands.sumOf { it.passbandGainDb }
+            TfaSpeakerBoostCodec.evaluateBankResponseDb(stockHpfBands, freqs, sr)
                 .map { (it - pb).coerceIn(-48.0, 6.0) }
         } else {
             List(count) { 0.0 }
         }
-        val activeHpfDb = if (hpfActiveInChain) {
-            val encoded = TfaSpeakerBoostCodec.encodeBiquadSlot(
-                filterType = AmpFilterType.HPF,
-                frequencyHz = effHpfFreqHz,
-                q = effHpfQ,
-                gainDb = 0.0,
-                passbandGainDb = 0.0,
-                sampleRateHz = sr,
-            )
-            if (encoded != null && encoded[0] >= 0) {
-                val scale = (1 shl (23 - encoded[0])).toDouble()
-                val synth = AmpBiquadBand(
-                    slotIndex = stockHpfBand.slotIndex,
-                    channelBank = safeCh,
+        val activeHpfBands = if (hpfActiveInChain) {
+            stockHpfBands.mapNotNull { band ->
+                val op = bqfbOpMap[band.slotIndex]
+                val kv = op?.bytesHex?.split(';')?.mapNotNull { seg ->
+                    val eq = seg.indexOf('=')
+                    if (eq > 0) seg.substring(0, eq) to seg.substring(eq + 1) else null
+                }?.toMap().orEmpty()
+                if (kv["bypass"] == "1") return@mapNotNull null
+                val fHz = kv["freq"]?.toDoubleOrNull() ?: band.frequencyHz
+                val qVal = kv["q"]?.toDoubleOrNull() ?: band.q
+                val encoded = TfaSpeakerBoostCodec.encodeBiquadSlot(
                     filterType = AmpFilterType.HPF,
-                    bypassed = false,
-                    frequencyHz = effHpfFreqHz,
-                    q = effHpfQ,
+                    frequencyHz = fHz,
+                    q = qVal,
                     gainDb = 0.0,
                     passbandGainDb = 0.0,
-                    a2 = -encoded[1] / scale,
-                    a1 = -encoded[2] / scale,
-                    b2 = encoded[3] / scale,
-                    b1 = encoded[4] / scale,
-                    b0 = encoded[5] / scale,
+                    sampleRateHz = sr,
                 )
-                TfaSpeakerBoostCodec.evaluateBankResponseDb(listOf(synth), freqs, sr)
-                    .map { it.coerceIn(-48.0, 6.0) }
-            } else {
-                stockHpfDb
+                if (encoded != null && encoded[0] >= 0) {
+                    val scale = (1 shl (23 - encoded[0])).toDouble()
+                    AmpBiquadBand(
+                        slotIndex = band.slotIndex,
+                        channelBank = safeCh,
+                        filterType = AmpFilterType.HPF,
+                        bypassed = false,
+                        frequencyHz = fHz,
+                        q = qVal,
+                        gainDb = 0.0,
+                        passbandGainDb = 0.0,
+                        a2 = -encoded[1] / scale,
+                        a1 = -encoded[2] / scale,
+                        b2 = encoded[3] / scale,
+                        b1 = encoded[4] / scale,
+                        b0 = encoded[5] / scale,
+                    )
+                } else {
+                    band
+                }
             }
+        } else {
+            emptyList()
+        }
+        val activeHpfDb = if (activeHpfBands.isNotEmpty()) {
+            TfaSpeakerBoostCodec.evaluateBankResponseDb(activeHpfBands, freqs, sr)
+                .map { it.coerceIn(-48.0, 6.0) }
         } else {
             List(count) { 0.0 }
         }
@@ -1380,7 +1488,7 @@ private fun SpeakerProtCard(
             activeExcursionDb = activeExDb,
             stockCutoffHz = stockHpfBand?.frequencyHz,
             activeCutoffHz = if (hpfActiveInChain) effHpfFreqHz else null,
-            activeOrder = if (hpfActiveInChain) 2 else 0,
+            activeOrder = if (activeHpfBands.isNotEmpty()) activeHpfBands.size * 2 else 0,
             resonancePeakHz = f0,
             hpfActiveInChain = hpfActiveInChain,
             excursionActiveInChain = exActiveInChain,
@@ -1393,21 +1501,21 @@ private fun SpeakerProtCard(
                 title = stringResource(R.string.amp_tuner_sp_title),
                 subtitle = null,
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (hasBlockChanges) {
-                            IconButton(onClick = { haptics.click(); onResetBlock(block) }) {
-                                Icon(AppIcons.Restore, contentDescription = stringResource(R.string.amp_tuner_reset_param))
-                            }
-                        }
-                        if (protFlag != null) {
-                            ExpressiveSwitch(
-                                checked = masterOn,
-                                onCheckedChange = { on ->
-                                    haptics.click()
+                    if (protFlag != null || subFlags.isNotEmpty()) {
+                        ExpressiveSwitch(
+                            checked = masterOn,
+                            onCheckedChange = { on ->
+                                haptics.click()
+                                if (protFlag != null) {
                                     onUpdateFlag(block, protFlag, on)
-                                },
-                            )
-                        }
+                                } else {
+                                    val restoreStock = on && subFlags.any { it.stockEnabled }
+                                    subFlags.forEach { flag ->
+                                        onUpdateFlag(block, flag, if (restoreStock) flag.stockEnabled else on)
+                                    }
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -1455,18 +1563,20 @@ private fun SpeakerProtCard(
                         model = chartModel,
                         isEditable = hpfActiveInChain && linkedBank != null,
                         onCutoffFreqChange = { snappedHz ->
-                            if (linkedBank != null && stockHpfBand != null) {
-                                onUpdateBqfbBand(
-                                    linkedBank,
-                                    stockHpfBand.slotIndex,
-                                    safeCh,
-                                    stockHpfBand,
-                                    AmpFilterType.HPF,
-                                    snappedHz,
-                                    0.0,
-                                    effHpfQ,
-                                    false,
-                                )
+                            if (linkedBank != null && stockHpfBands.isNotEmpty()) {
+                                stockHpfBands.forEach { hpfBand ->
+                                    onUpdateBqfbBand(
+                                        linkedBank,
+                                        hpfBand.slotIndex,
+                                        safeCh,
+                                        hpfBand,
+                                        AmpFilterType.HPF,
+                                        snappedHz,
+                                        0.0,
+                                        hpfBand.q,
+                                        false,
+                                    )
+                                }
                             }
                         },
                     )
@@ -1538,6 +1648,7 @@ private fun SpeakerProtCard(
                         subFlags.forEach { flag ->
                             val titleRes = when (flag.labelKey) {
                                 "excursion_limiter" -> R.string.amp_tuner_sp_flag_excur
+                                "output_limiter" -> R.string.amp_tuner_sp_flag_limiter
                                 else -> R.string.amp_tuner_sp_flag_thermal
                             }
                             AmpSwitchRow(
@@ -1558,14 +1669,20 @@ private fun SpeakerProtCard(
 }
 
 @Composable
-private fun formatProfileOptionLabel(
+internal fun formatProfileOptionLabel(
     isMono: Boolean,
     scenarioTag: String,
 ): String {
     val mode = stringResource(if (isMono) R.string.amp_tuner_mode_mono else R.string.amp_tuner_mode_stereo)
     val scenario = when {
         scenarioTag == "media" -> stringResource(R.string.amp_tuner_scenario_media)
+        scenarioTag == "speaker_protected" -> stringResource(R.string.amp_tuner_scenario_speaker_protected)
+        scenarioTag == "speaker_reverse" -> stringResource(R.string.amp_tuner_scenario_speaker_reverse)
+        scenarioTag == "speaker_safe" -> stringResource(R.string.amp_tuner_scenario_speaker_safe)
+        scenarioTag == "receiver" -> stringResource(R.string.amp_tuner_scenario_receiver)
         scenarioTag == "voice" -> stringResource(R.string.amp_tuner_scenario_voice)
+        scenarioTag == "movie" -> stringResource(R.string.amp_tuner_scenario_movie)
+        scenarioTag == "game" -> stringResource(R.string.amp_tuner_scenario_game)
         scenarioTag == "ringtone" -> stringResource(R.string.amp_tuner_scenario_ringtone)
         scenarioTag == "voip" -> stringResource(R.string.amp_tuner_scenario_voip)
         scenarioTag == "mmi_receiver" -> stringResource(R.string.amp_tuner_scenario_mmi_rx)
@@ -1676,7 +1793,329 @@ private fun AmpLabeledSliderRow(
     }
 }
 
+@Composable
+private fun localizedAmpParamTitle(param: AmpTunableParam): String = when (param.semanticKey) {
+    "TDMSPKG" -> stringResource(R.string.amp_bf_tdmspkg)
+    "TDMDCG" -> stringResource(R.string.amp_bf_tdmdcg)
+    "AMPGAIN" -> stringResource(R.string.amp_bf_ampgain)
+    "VOL" -> stringResource(R.string.amp_bf_vol)
+    "HPFBYP" -> stringResource(R.string.amp_bf_hpfbyp)
+    "DCVOS" -> stringResource(R.string.amp_bf_dcvos)
+    "DCVOF" -> stringResource(R.string.amp_bf_dcvof)
+    "DCMCC" -> stringResource(R.string.amp_bf_dcmcc)
+    "DCA" -> stringResource(R.string.amp_bf_dca)
+    "DCIE" -> stringResource(R.string.amp_bf_dcie)
+    "LNMODE" -> stringResource(R.string.amp_bf_lnmode)
+    "LNM" -> stringResource(R.string.amp_bf_lnm)
+    "LPM1MODE" -> stringResource(R.string.amp_bf_lpm1mode)
+    "IPM" -> stringResource(R.string.amp_bf_ipm)
+    "INPLEV" -> stringResource(R.string.amp_bf_inplev)
+    "DCTRIP" -> stringResource(R.string.amp_bf_dctrip)
+    "DCTRIP2" -> stringResource(R.string.amp_bf_dctrip2)
+    "DCTRIPT" -> stringResource(R.string.amp_bf_dctript)
+    "AUDFS" -> stringResource(R.string.amp_bf_audfs)
+    "FRACTDEL" -> stringResource(R.string.amp_bf_fractdel)
+    "PWMFREQ" -> stringResource(R.string.amp_bf_pwmfreq)
+    "TROS" -> stringResource(R.string.amp_bf_tros)
+    "TDMDCE" -> stringResource(R.string.amp_bf_tdmdce)
+    "AW_VOL" -> stringResource(R.string.amp_bf_aw_vol)
+    "AW_IPEAK" -> stringResource(R.string.amp_bf_aw_ipeak)
+    "AW_BST_VOUT" -> stringResource(R.string.amp_bf_aw_bst_vout)
+    "AW_BST_MODE" -> stringResource(R.string.amp_bf_aw_bst_mode)
+    "AW_RCV_MODE" -> stringResource(R.string.amp_bf_aw_rcv_mode)
+    "AW_HMUTE" -> stringResource(R.string.amp_bf_aw_hmute)
+    "AW_I2SSR" -> stringResource(R.string.amp_bf_aw_i2ssr)
+    "AW_I2SFS" -> stringResource(R.string.amp_bf_aw_i2sfs)
+    "AW_CHSEL" -> stringResource(R.string.amp_bf_aw_chsel)
+    else -> param.title
+}
+
+@Composable
+private fun localizedAmpEnumOption(param: AmpTunableParam, option: String): String {
+    val key = param.semanticKey
+    if (key != "DCA" && key != "LNMODE" && key != "LPM1MODE" && key != "IPM" && key != "INPLEV" &&
+        key != "AW_RCV_MODE" && key != "AW_BST_MODE" && key != "AW_CHSEL"
+    ) {
+        return option
+    }
+    return when (option) {
+        "Off (Follower)" -> stringResource(R.string.amp_bf_opt_dca_follower)
+        "Active Boost" -> stringResource(R.string.amp_bf_opt_dca_active)
+        "Standard" -> stringResource(R.string.amp_bf_opt_ln_standard)
+        "Low-Noise" -> stringResource(R.string.amp_bf_opt_ln_low)
+        "Ultra Low-Noise" -> stringResource(R.string.amp_bf_opt_ln_ultra)
+        "Reserved" -> stringResource(R.string.amp_bf_opt_reserved)
+        "Auto" -> stringResource(R.string.amp_bf_opt_auto)
+        "Forced Off" -> stringResource(R.string.amp_bf_opt_forced_off)
+        "Forced On" -> stringResource(R.string.amp_bf_opt_forced_on)
+        "Mode 3" -> stringResource(R.string.amp_bf_opt_mode3)
+        "Normal" -> stringResource(R.string.amp_bf_opt_ipm_normal)
+        "Idle Saver" -> stringResource(R.string.amp_bf_opt_ipm_saver)
+        "Deep Idle" -> stringResource(R.string.amp_bf_opt_ipm_deep)
+        "Speaker (0 dB)" -> stringResource(R.string.amp_bf_opt_inplev_speaker)
+        "Receiver (-6 dB)" -> stringResource(R.string.amp_bf_opt_inplev_receiver)
+        "Speaker" -> stringResource(R.string.amp_bf_opt_aw_speaker)
+        "Receiver" -> stringResource(R.string.amp_bf_opt_aw_receiver)
+        "Transparent" -> stringResource(R.string.amp_bf_opt_aw_bst_transparent)
+        "Force Boost" -> stringResource(R.string.amp_bf_opt_aw_bst_force)
+        "Smart Boost 1" -> stringResource(R.string.amp_bf_opt_aw_bst_smart1)
+        "Smart Boost 2" -> stringResource(R.string.amp_bf_opt_aw_bst_smart2)
+        "Left" -> stringResource(R.string.amp_bf_opt_aw_ch_left)
+        "Right" -> stringResource(R.string.amp_bf_opt_aw_ch_right)
+        "Mono" -> stringResource(R.string.amp_bf_opt_aw_ch_mono)
+        else -> option
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AmpMonitorDeratingCard(
+    profiles: List<AmpMonitorProfile>,
+    chips: List<com.nlsound.core.smartpa.model.AmpChipNode>,
+    currentRecipe: AmpPatchRecipe?,
+    onUpdateFlag: (AmpMonitorProfile, Int, Boolean, Boolean) -> Unit,
+    onUpdateZoneField: (AmpMonitorProfile, Boolean, Int, String, Int, Int) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val showStock = LocalShowStockCurve.current
+    val opMap = remember(currentRecipe) {
+        currentRecipe?.binaryOps?.associateBy { it.id }.orEmpty()
+    }
+    var selectedChipPos by remember(profiles) { mutableStateOf(0) }
+    val profile = profiles.getOrElse(selectedChipPos.coerceIn(0, profiles.lastIndex)) { profiles.first() }
+    val hasVol = profile.volZones.isNotEmpty()
+    val hasTemp = profile.tempZones.isNotEmpty()
+    var showTemp by remember(profile.id, hasVol, hasTemp) { mutableStateOf(!hasVol && hasTemp) }
+    var selectedZoneIdx by remember(profile.id, showTemp) { mutableStateOf(0) }
+
+    fun effFlag(bit: Int, stock: Boolean): Boolean =
+        opMap["${profile.id}:flag:$bit"]?.intValue?.let { it != 0L } ?: stock
+
+    val masterEnabled = effFlag(0, profile.monitorEnabled)
+    val ipeakEnabled = effFlag(2, profile.ipeakEnabled)
+    val gainEnabled = effFlag(3, profile.gainEnabled)
+    val vmaxEnabled = effFlag(4, profile.vmaxEnabled)
+    val tempEnabled = effFlag(5, profile.tempEnabled)
+    val volEnabled = effFlag(6, profile.volEnabled)
+
+    val stockZones = if (showTemp) profile.tempZones else profile.volZones
+    val tableTag = if (showTemp) "temp" else "vol"
+    val effectiveZones = stockZones.map { z ->
+        val gRaw = opMap["${profile.id}:zone:$tableTag:${z.index}:gain"]?.intValue?.toInt() ?: z.gainRaw
+        val vRaw = opMap["${profile.id}:zone:$tableTag:${z.index}:vmax"]?.intValue?.toInt() ?: z.vmaxRaw
+        val iRaw = opMap["${profile.id}:zone:$tableTag:${z.index}:ipeak"]?.intValue?.toInt() ?: z.ipeakRaw
+        z.copy(
+            gainRaw = gRaw,
+            vmaxRaw = vRaw,
+            ipeakRaw = iRaw,
+            gainDb = -(gRaw * profile.gainStepDb),
+            vmaxDb = vRaw / AwinicAcfCodec.VMAX_Q20_SCALE,
+        )
+    }
+
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmpSectionHeader(
+                title = stringResource(R.string.amp_monitor_title),
+                subtitle = null,
+                trailing = {
+                    ExpressiveSwitch(
+                        checked = masterEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 0, it, profile.monitorEnabled) },
+                    )
+                },
+            )
+            AnimatedVisibility(
+                visible = masterEnabled,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (profiles.size > 1) {
+                        val chipLabels = profiles.map { p ->
+                            val role = chips.firstOrNull { it.chipIndex == p.chipIndex }?.channelRole ?: AmpChannelRole.ALL
+                            stringResource(channelRoleLabelRes(role))
+                        }
+                        ExpressiveConnectedToggleGroup(
+                            options = chipLabels,
+                            selectedIndex = selectedChipPos.coerceIn(0, profiles.lastIndex),
+                            onSelected = { selectedChipPos = it },
+                        )
+                    }
+                    if (hasVol && hasTemp) {
+                        ExpressiveConnectedToggleGroup(
+                            options = listOf(
+                                stringResource(R.string.amp_monitor_tab_vbat),
+                                stringResource(R.string.amp_monitor_tab_temp),
+                            ),
+                            selectedIndex = if (showTemp) 1 else 0,
+                            onSelected = { showTemp = it == 1 },
+                        )
+                    }
+                    if (effectiveZones.isNotEmpty()) {
+                        val primaryColor = cs.primary
+                        val tertiaryColor = cs.tertiary
+                        val stockColor = cs.onSurfaceVariant.copy(alpha = 0.55f)
+                        val gridColor = cs.outlineVariant.copy(alpha = 0.45f)
+                        val highlightColor = cs.primary.copy(alpha = 0.14f)
+                        val safeZoneIdx = selectedZoneIdx.coerceIn(0, effectiveZones.lastIndex)
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().height(150.dp),
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val minDb = -12.0
+                                val maxDb = 0.0
+                                fun dbToY(db: Double): Float {
+                                    val t = ((maxDb - db.coerceIn(minDb, maxDb)) / (maxDb - minDb)).toFloat()
+                                    return t * h
+                                }
+                                for (g in listOf(0.0, -3.0, -6.0, -9.0, -12.0)) {
+                                    val y = dbToY(g)
+                                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                                }
+                                val stepW = w / effectiveZones.size.toFloat()
+                                drawRect(
+                                    color = highlightColor,
+                                    topLeft = Offset(safeZoneIdx * stepW, 0f),
+                                    size = androidx.compose.ui.geometry.Size(stepW, h),
+                                )
+                                fun buildStepPath(zones: List<AmpMonitorZone>, valueOf: (AmpMonitorZone) -> Double): Path {
+                                    val p = Path()
+                                    zones.forEachIndexed { idx, z ->
+                                        val x0 = idx * stepW
+                                        val x1 = (idx + 1) * stepW
+                                        val y = dbToY(valueOf(z))
+                                        if (idx == 0) p.moveTo(x0, y) else p.lineTo(x0, y)
+                                        p.lineTo(x1, y)
+                                    }
+                                    return p
+                                }
+                                if (showStock) {
+                                    drawPath(
+                                        path = buildStepPath(stockZones) { it.gainDb },
+                                        color = stockColor,
+                                        style = Stroke(
+                                            width = 2.5f,
+                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                                        ),
+                                    )
+                                }
+                                drawPath(
+                                    path = buildStepPath(effectiveZones) { it.vmaxDb },
+                                    color = tertiaryColor,
+                                    style = Stroke(width = 3f),
+                                )
+                                drawPath(
+                                    path = buildStepPath(effectiveZones) { it.gainDb },
+                                    color = primaryColor,
+                                    style = Stroke(width = 4f),
+                                )
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            effectiveZones.forEachIndexed { idx, z ->
+                                val label = if (showTemp) {
+                                    "${z.minVal}..${z.maxVal}°C"
+                                } else {
+                                    String.format(Locale.US, "%.1f–%.1fV", z.minVal / 1000f, z.maxVal / 1000f)
+                                }
+                                FilterChip(
+                                    selected = idx == safeZoneIdx,
+                                    onClick = { selectedZoneIdx = idx },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall.tabularMono()) },
+                                )
+                            }
+                        }
+
+                        val curZone = effectiveZones[safeZoneIdx]
+                        val stockZone = stockZones[safeZoneIdx]
+                        val curGainDb = curZone.gainDb.toFloat().coerceIn(-12f, 0f)
+                        val curVmaxDb = curZone.vmaxDb.toFloat().coerceIn(-6f, 0f)
+                        val curIpeakLvl = (curZone.ipeakRaw ushr profile.ipeakShift).coerceIn(0, 15)
+
+                        AmpLabeledSliderRow(
+                            label = stringResource(R.string.amp_monitor_gain_label),
+                            valueText = String.format(Locale.US, "%.2f dB", curGainDb),
+                            value = curGainDb,
+                            range = -12f..0f,
+                            onValueChange = { newDb ->
+                                val raw = ((-newDb) / profile.gainStepDb).roundToInt().coerceIn(0, 96)
+                                onUpdateZoneField(profile, showTemp, curZone.index, "gain", raw, stockZone.gainRaw)
+                            },
+                        )
+                        AmpLabeledSliderRow(
+                            label = stringResource(R.string.amp_monitor_vmax_label),
+                            valueText = String.format(Locale.US, "%.2f dB", curVmaxDb),
+                            value = curVmaxDb,
+                            range = -6f..0f,
+                            onValueChange = { newDb ->
+                                val raw = (newDb.toDouble() * AwinicAcfCodec.VMAX_Q20_SCALE).roundToInt()
+                                onUpdateZoneField(profile, showTemp, curZone.index, "vmax", raw, stockZone.vmaxRaw)
+                            },
+                        )
+                        AmpLabeledSliderRow(
+                            label = stringResource(R.string.amp_monitor_ipeak_label),
+                            valueText = curIpeakLvl.toString(),
+                            value = curIpeakLvl.toFloat(),
+                            range = 0f..15f,
+                            onValueChange = { newLvl ->
+                                val raw = (newLvl.roundToInt().coerceIn(0, 15)) shl profile.ipeakShift
+                                onUpdateZoneField(profile, showTemp, curZone.index, "ipeak", raw, stockZone.ipeakRaw)
+                            },
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.amp_monitor_subsystems_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
+                    )
+                    AmpSwitchRow(
+                        title = stringResource(R.string.amp_monitor_flag_vbat),
+                        subtitle = "",
+                        checked = volEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 6, it, profile.volEnabled) },
+                    )
+                    AmpSwitchRow(
+                        title = stringResource(R.string.amp_monitor_flag_temp),
+                        subtitle = "",
+                        checked = tempEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 5, it, profile.tempEnabled) },
+                    )
+                    AmpSwitchRow(
+                        title = stringResource(R.string.amp_monitor_flag_gain),
+                        subtitle = "",
+                        checked = gainEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 3, it, profile.gainEnabled) },
+                    )
+                    AmpSwitchRow(
+                        title = stringResource(R.string.amp_monitor_flag_vmax),
+                        subtitle = "",
+                        checked = vmaxEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 4, it, profile.vmaxEnabled) },
+                    )
+                    AmpSwitchRow(
+                        title = stringResource(R.string.amp_monitor_flag_ipeak),
+                        subtitle = "",
+                        checked = ipeakEnabled,
+                        onCheckedChange = { onUpdateFlag(profile, 2, it, profile.ipeakEnabled) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AmpParamControlRow(
     param: AmpTunableParam,
@@ -1685,7 +2124,7 @@ private fun AmpParamControlRow(
     onChange: (String) -> Unit,
 ) {
     val isModified = effectiveValue != param.stockValue
-    val haptics = rememberAppHaptics()
+    val displayTitle = localizedAmpParamTitle(param)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (param.valueType) {
             AmpControlValueType.BOOL -> {
@@ -1698,7 +2137,7 @@ private fun AmpParamControlRow(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = param.title,
+                            text = displayTitle,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (isModified) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
@@ -1714,68 +2153,103 @@ private fun AmpParamControlRow(
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isModified) {
-                            IconButton(onClick = { haptics.click(); onChange(param.stockValue) }) {
-                                Icon(AppIcons.Restore, contentDescription = stringResource(R.string.amp_tuner_reset_param), modifier = Modifier.size(18.dp))
+                    ExpressiveSwitch(
+                        checked = checked,
+                        onCheckedChange = { onChange(if (it) "1" else "0") },
+                    )
+                }
+            }
+            AmpControlValueType.ENUM -> {
+                val offTokens = setOf("disable", "disabled", "off", "false", "0")
+                val onTokens = setOf("enable", "enabled", "on", "true", "1")
+                val binaryEnumPair: Pair<String, String>? = if (param.enumOptions.size == 2) {
+                    val a = param.enumOptions[0].trim().lowercase()
+                    val b = param.enumOptions[1].trim().lowercase()
+                    when {
+                        a in offTokens && b in onTokens -> param.enumOptions[0] to param.enumOptions[1]
+                        b in offTokens && a in onTokens -> param.enumOptions[1] to param.enumOptions[0]
+                        else -> null
+                    }
+                } else {
+                    null
+                }
+                if (binaryEnumPair != null) {
+                    val (offOpt, onOpt) = binaryEnumPair
+                    val checked = effectiveValue.equals(onOpt, ignoreCase = true)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isModified) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (detailedMode) {
+                                Text(
+                                    text = param.rawName,
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         ExpressiveSwitch(
                             checked = checked,
-                            onCheckedChange = { onChange(if (it) "1" else "0") },
+                            onCheckedChange = { onChange(if (it) onOpt else offOpt) },
                         )
                     }
-                }
-            }
-            AmpControlValueType.ENUM -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = param.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isModified) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (detailedMode) {
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = param.rawName,
-                                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = displayTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isModified) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (detailedMode) {
+                                Text(
+                                    text = param.rawName,
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                    if (isModified) {
-                        IconButton(onClick = { haptics.click(); onChange(param.stockValue) }) {
-                            Icon(AppIcons.Restore, contentDescription = stringResource(R.string.amp_tuner_reset_param), modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-                if (param.enumOptions.size in 2..4) {
-                    val selectedIdx = param.enumOptions.indexOf(effectiveValue).coerceAtLeast(0)
-                    ExpressiveConnectedToggleGroup(
-                        options = param.enumOptions,
-                        selectedIndex = selectedIdx,
-                        onSelected = { idx -> onChange(param.enumOptions[idx]) },
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        param.enumOptions.forEach { opt ->
-                            FilterChip(
-                                selected = effectiveValue == opt,
-                                onClick = { onChange(opt) },
-                                label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
+                    if (param.enumOptions.size in 2..4) {
+                        val selectedIdx = param.enumOptions.indexOf(effectiveValue).coerceAtLeast(0)
+                        ExpressiveConnectedToggleGroup(
+                            options = param.enumOptions.map { localizedAmpEnumOption(param, it) },
+                            selectedIndex = selectedIdx,
+                            onSelected = { idx -> onChange(param.enumOptions[idx]) },
+                        )
+                    } else if (param.enumOptions.isNotEmpty()) {
+                        val selectedIdx = param.enumOptions.indexOf(effectiveValue).coerceAtLeast(0)
+                        val dropdownOptions = param.enumOptions.mapIndexed { idx, opt ->
+                            ExpressiveDropdownOption(
+                                value = idx,
+                                label = localizedAmpEnumOption(param, opt),
                             )
                         }
+                        ExpressiveDropdownSelector(
+                            options = dropdownOptions,
+                            selectedValue = selectedIdx,
+                            onSelected = { idx -> onChange(param.enumOptions[idx]) },
+                            monoValue = param.semanticKey == "AUDFS",
+                        )
                     }
                 }
             }
@@ -1792,7 +2266,7 @@ private fun AmpParamControlRow(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = param.title,
+                                text = displayTitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isModified) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
@@ -1815,14 +2289,6 @@ private fun AmpParamControlRow(
                             maxLines = 1,
                             softWrap = false,
                         )
-                        if (isModified) {
-                            IconButton(
-                                onClick = { haptics.click(); onChange(param.stockValue) },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(AppIcons.Restore, contentDescription = stringResource(R.string.amp_tuner_reset_param), modifier = Modifier.size(16.dp))
-                            }
-                        }
                     }
                     ExpressiveSlider(
                         value = curV,

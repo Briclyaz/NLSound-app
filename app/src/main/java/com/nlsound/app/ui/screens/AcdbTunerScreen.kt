@@ -157,6 +157,28 @@ fun AcdbTunerScreen(
     onResetTract: () -> Unit,
     onResetAll: () -> Unit,
     hasPendingChanges: Boolean = false,
+    smartPaRecipe: com.nlsound.core.smartpa.recipe.AmpPatchRecipe? = null,
+    onUpdateBqfbBand: (
+        bank: com.nlsound.core.smartpa.model.AmpDspEqBank,
+        slotIndex: Int,
+        channelBank: Int,
+        stockBand: com.nlsound.core.smartpa.model.AmpBiquadBand?,
+        newType: com.nlsound.core.smartpa.model.AmpFilterType,
+        newFreqHz: Double,
+        newGainDb: Double,
+        newQ: Double,
+        newBypassed: Boolean,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onFlattenBqfbChannel: (com.nlsound.core.smartpa.model.AmpDspEqBank, Int?) -> Unit = { _, _ -> },
+    onResetBqfbChannel: (com.nlsound.core.smartpa.model.AmpDspEqBank, Int?) -> Unit = { _, _ -> },
+    onUpdateSpeakerProtFlag: (com.nlsound.core.smartpa.model.AmpSpeakerProtSummary, com.nlsound.core.smartpa.model.AmpSpeakerProtFlag, Boolean) -> Unit = { _, _, _ -> },
+    onUpdateSpeakerProtWord: (sourcePath: String, poolHex: String, keyPrefix: String, wordIndex: Int, newValue: Int, stockValue: Int) -> Unit = { _, _, _, _, _, _ -> },
+    onResetSpeakerProtBlock: (com.nlsound.core.smartpa.model.AmpSpeakerProtSummary) -> Unit = {},
+    onUpdateDspModuleToggle: (com.nlsound.core.smartpa.model.AmpDspModuleToggle, Boolean) -> Unit = { _, _ -> },
+    onUpdatePostEffectU32: (sourcePath: String, poolHex: String, offsets: List<Int>, newValue: Int, stockValue: Int) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePostEffectF32: (sourcePath: String, poolHex: String, offsets: List<Int>, newValue: Double, stockValue: Double) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePostEffectBiquad: (sourcePath: String, poolHex: String, entryOff: Int, filterTypeName: String, freqHz: Double, gainDb: Double, q: Double, bypassed: Boolean, isStock: Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onResetPostEffectProfile: (com.nlsound.core.smartpa.model.AmpPostEffectProfile) -> Unit = {},
     onReviewAndApply: () -> Unit,
     detailedMode: Boolean = false,
     onOpenGraphInspector: (() -> Unit)? = null,
@@ -576,6 +598,76 @@ fun AcdbTunerScreen(
                                             onUpdateDraft = onUpdateTractDraft,
                                             detailedMode = detailedMode,
                                         )
+                                    }
+                                }
+                            }
+
+                            // 4A.6. Vendor SmartPA DSP embedded inside ACDB (TFA2 SpeakerBoost / Awinic SKTune v6/v7)
+                            tractSnap.vendorSmartPaDsp?.let { vendorWs ->
+                                if (vendorWs.dspEqBanks.isNotEmpty()) {
+                                    item(key = "acdb_vendor_smartpa_eq") {
+                                        Box(modifier = cardPad) {
+                                            SpeakerParametricEqCard(
+                                                banks = vendorWs.dspEqBanks,
+                                                currentRecipe = smartPaRecipe,
+                                                detailedMode = detailedMode,
+                                                onUpdateBand = onUpdateBqfbBand,
+                                                onFlattenChannel = onFlattenBqfbChannel,
+                                                onResetChannel = onResetBqfbChannel,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (vendorWs.speakerProtBlocks.isNotEmpty()) {
+                                    item(key = "acdb_vendor_smartpa_prot") {
+                                        Box(modifier = cardPad) {
+                                            SpeakerProtCard(
+                                                blocks = vendorWs.speakerProtBlocks,
+                                                eqBanks = vendorWs.dspEqBanks,
+                                                currentRecipe = smartPaRecipe,
+                                                detailedMode = detailedMode,
+                                                onUpdateFlag = onUpdateSpeakerProtFlag,
+                                                onUpdateWord = onUpdateSpeakerProtWord,
+                                                onUpdateBqfbBand = onUpdateBqfbBand,
+                                                onResetBlock = onResetSpeakerProtBlock,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (vendorWs.postEffectProfiles.isNotEmpty()) {
+                                    item(key = "acdb_vendor_smartpa_post_effect") {
+                                        Box(modifier = cardPad) {
+                                            DspPostEffectCard(
+                                                profiles = vendorWs.postEffectProfiles,
+                                                moduleToggles = vendorWs.dspModuleToggles,
+                                                currentRecipe = smartPaRecipe,
+                                                detailedMode = detailedMode,
+                                                onUpdateModuleToggle = onUpdateDspModuleToggle,
+                                                onUpdateU32 = onUpdatePostEffectU32,
+                                                onUpdateF32 = onUpdatePostEffectF32,
+                                                onUpdateBiquad = onUpdatePostEffectBiquad,
+                                                onResetProfile = onResetPostEffectProfile,
+                                            )
+                                        }
+                                    }
+                                } else if (vendorWs.dspModuleToggles.isNotEmpty()) {
+                                    item(key = "acdb_vendor_smartpa_toggles") {
+                                        BentoCard(modifier = cardPad.fillMaxWidth()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                vendorWs.dspModuleToggles.forEach { toggle ->
+                                                    val effOn = smartPaRecipe?.binaryOps
+                                                        ?.firstOrNull { it.id == toggle.id && it.enabled }
+                                                        ?.let { (it.intValue ?: 0L) != 0L }
+                                                        ?: toggle.enabled
+                                                    SwitchRow(
+                                                        title = stringResource(R.string.amp_tuner_post_effect_title),
+                                                        subtitle = if (detailedMode) "${toggle.moduleHex} · ${toggle.paramHex}" else "",
+                                                        checked = effOn,
+                                                        onCheckedChange = { onUpdateDspModuleToggle(toggle, it) },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

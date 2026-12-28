@@ -33,7 +33,7 @@ object AudioPathCategorizer {
             return true
         }
         if ((nameLower.contains("aw88") || nameLower.contains("aw87") || nameLower.startsWith("aw_dsp") ||
-                nameLower.contains("awinic") || pathLower.contains("/smartpa_param/")) &&
+                nameLower.startsWith("aw_skt") || nameLower.contains("awinic") || pathLower.contains("/smartpa_param/")) &&
             nameLower.endsWith(".bin")
         ) {
             return true

@@ -140,6 +140,33 @@ object AcdbTunerInspector {
         val globalResampler = if (arDbs.isNotEmpty()) inspectGlobalPlaybackResamplers(arDbs) else null
         val tractAliases = detectLegacyTractAliases(tracts, legDbs, legacyDictionary)
 
+        val acdbSmartPaBase = com.nlsound.core.smartpa.model.AmpWorkspaceSnapshot(
+            family = com.nlsound.core.smartpa.model.AmpFamily.UNKNOWN,
+        )
+        val withTfa = com.nlsound.core.audio.acdb.tfa.AcdbTfaSpeakerBoostBridge.enrichWorkspaceWithAcdbTfaDsp(
+            workspace = acdbSmartPaBase,
+            acdbFiles = stockFiles,
+            audioReachDictionary = audioReachDictionary,
+        )
+        val withAwinic = com.nlsound.core.audio.acdb.awinic.AcdbAwinicSktuneBridge.enrichWorkspaceWithAcdbAwinicSktune(
+            workspace = withTfa,
+            acdbFiles = stockFiles,
+            audioReachDictionary = audioReachDictionary,
+        )
+        val hasVendorSmartPa = withAwinic.dspEqBanks.isNotEmpty() ||
+            withAwinic.speakerProtBlocks.isNotEmpty() ||
+            withAwinic.dspModuleToggles.isNotEmpty() ||
+            withAwinic.postEffectProfiles.isNotEmpty()
+        if (hasVendorSmartPa) {
+            val existingSpk = tracts[AcdbTractCategory.SPEAKER]
+            tracts[AcdbTractCategory.SPEAKER] = existingSpk?.copy(vendorSmartPaDsp = withAwinic)
+                ?: AcdbTractSnapshot(
+                    category = AcdbTractCategory.SPEAKER,
+                    availableChannelScopes = listOf(AcdbChannelScope.ALL_CHANNELS),
+                    vendorSmartPaDsp = withAwinic,
+                )
+        }
+
         return AcdbTunerWorkspaceSnapshot(
             generation = detectedGen,
             parsedFileCount = parsedFileNames.size,

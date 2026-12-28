@@ -63,7 +63,15 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
         "adsp working mode",
     )
 
-    private val PRIM_OHM_REGEX = Regex("""Prim\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val NON_SMARTPA_CALIB_KEYWORDS = listOf(
+        "ultrasound", "hph", "headphone", "headset", "mic", "adc",
+        "proximity", "compass", "gyro", "accel",
+    )
+
+    private val PRIM_OHM_REGEX = Regex("""Prim\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val AW_NAMED_RE_REGEX = Regex("""(?:pri_l|pri_r|sec_l|sec_r|dev\[\d+])\s*:\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val AW_RANGE_MIN_REGEX = Regex("""re_min(?:\s+value)?\s*:\s*\[?(\d+)\]?""", RegexOption.IGNORE_CASE)
+    private val AW_RANGE_MAX_REGEX = Regex("""re_max(?:\s+value)?\s*:\s*\[?(\d+)\]?""", RegexOption.IGNORE_CASE)
     private val RANGE_OHM_REGEX = Regex("""Min\s*:\s*(\d+).*?Max\s*:\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val FRES_REGEX = Regex("""(\d+(?:\.\d+)?)""")
 
@@ -173,16 +181,42 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
         proc: Map<String, String>,
     ): AmpLiveTelemetry? {
         if (proc.isEmpty()) return null
-        val impRaw = proc["r_impedance"].orEmpty()
-        val re0 = PRIM_OHM_REGEX.find(impRaw)?.groupValues?.get(1)?.toIntOrNull()
-        val rangeRaw = proc["range"].orEmpty()
+        val re0 = parseImpedanceForChip(proc["r_impedance"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["re_show"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["R"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["re25"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["dsp_re"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["cali_re"].orEmpty(), chipIndex)
+            ?: parseImpedanceForChip(proc["cali_info"].orEmpty(), chipIndex)
+        val rangeRaw = proc["range"].orEmpty().ifBlank { proc["re_range"].orEmpty() }
         val rangeMatch = RANGE_OHM_REGEX.find(rangeRaw)
+        val awMinMatches = if (rangeMatch == null) AW_RANGE_MIN_REGEX.findAll(rangeRaw).mapNotNull { it.groupValues[1].toIntOrNull() }.toList() else emptyList()
+        val awMaxMatches = if (rangeMatch == null) AW_RANGE_MAX_REGEX.findAll(rangeRaw).mapNotNull { it.groupValues[1].toIntOrNull() }.toList() else emptyList()
+        val rangeNums = if (rangeMatch == null && awMinMatches.isEmpty() && rangeRaw.isNotBlank()) {
+            FRES_REGEX.findAll(rangeRaw).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+        } else {
+            emptyList()
+        }
         val reMin = rangeMatch?.groupValues?.get(1)?.toIntOrNull()
+            ?: awMinMatches.getOrNull(chipIndex)
+            ?: awMinMatches.firstOrNull()
+            ?: rangeNums.getOrNull(0)
         val reMax = rangeMatch?.groupValues?.get(2)?.toIntOrNull()
+            ?: awMaxMatches.getOrNull(chipIndex)
+            ?: awMaxMatches.firstOrNull()
+            ?: rangeNums.getOrNull(1)
         val f0 = proc["FRES"]?.let { FRES_REGEX.find(it)?.groupValues?.get(1)?.toFloatOrNull() }
             ?.takeIf { it > 0f }
+            ?: proc["f0"]?.let { FRES_REGEX.find(it)?.groupValues?.get(1)?.toFloatOrNull() }
+                ?.takeIf { it > 0f }
+            ?: proc["f0_show"]?.let { raw ->
+                AW_NAMED_RE_REGEX.findAll(raw).mapNotNull { it.groupValues[1].toFloatOrNull() }.toList()
+                    .getOrNull(chipIndex)?.takeIf { it > 50f }
+                    ?: FRES_REGEX.find(raw)?.groupValues?.get(1)?.toFloatOrNull()?.takeIf { it > 50f }
+            }
         val temp = proc["TEMP"]?.trim()?.toFloatOrNull()
-        val q = proc["q"]?.trim()?.toFloatOrNull()
+            ?: proc["te"]?.let { FRES_REGEX.find(it)?.groupValues?.get(1)?.toFloatOrNull() }
+        val q = proc["q"]?.let { FRES_REGEX.find(it)?.groupValues?.get(1)?.toFloatOrNull() }
         if (re0 == null && reMin == null && f0 == null && temp == null && q == null) return null
         return AmpLiveTelemetry(
             chipIndex = chipIndex,
@@ -197,9 +231,33 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
         )
     }
 
+    private fun parseImpedanceForChip(raw: String, chipIndex: Int): Int? {
+        if (raw.isBlank()) return null
+        val named = AW_NAMED_RE_REGEX.findAll(raw)
+            .mapNotNull { it.groupValues[1].toDoubleOrNull()?.let(::normalizeImpedanceNum) }
+            .toList()
+        if (named.isNotEmpty()) {
+            return named.getOrNull(chipIndex) ?: named.firstOrNull()
+        }
+        val prim = PRIM_OHM_REGEX.find(raw)?.groupValues?.get(1)?.toDoubleOrNull()?.let(::normalizeImpedanceNum)
+        if (prim != null) return prim
+        val nums = FRES_REGEX.findAll(raw)
+            .mapNotNull { it.groupValues[1].toDoubleOrNull()?.let(::normalizeImpedanceNum) }
+            .toList()
+        return nums.getOrNull(chipIndex) ?: nums.firstOrNull()
+    }
+
+    private fun normalizeImpedanceNum(num: Double): Int? = when {
+        num in 0.5..64.0 -> (num * 1000.0).toInt()
+        num in 500.0..64000.0 -> num.toInt()
+        else -> null
+    }
+
     fun isSmartPaControlName(name: String): Boolean {
-        val low = name.lowercase()
-        return SMARTPA_CTL_KEYWORDS.any { low.contains(it) }
+        val low = name.lowercase().trim()
+        if (SMARTPA_CTL_KEYWORDS.any { low.contains(it) }) return true
+        if (low.endsWith(" calibration") && NON_SMARTPA_CALIB_KEYWORDS.none { low.contains(it) }) return true
+        return false
     }
 
     private val SERVICE_CTL_KEYWORDS = listOf(
@@ -224,10 +282,13 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
                 low.contains("bypass") || low.contains("feedback") || low.contains("ramp") -> AmpCapabilityCategory.DYNAMICS_AND_PROTECTION
             else -> AmpCapabilityCategory.DRIVER_LIVE
         }
-        val valueType = when (ctl.type.uppercase()) {
-            "BOOL" -> AmpControlValueType.BOOL
-            "ENUM" -> AmpControlValueType.ENUM
-            "BYTE", "BYTES" -> AmpControlValueType.BYTES_HEX
+        val typeUpper = ctl.type.uppercase()
+        val isBinaryInt = (typeUpper == "INT" || typeUpper == "INTEGER" || typeUpper == "INT64") &&
+            ctl.count <= 1 && ctl.min == 0L && ctl.max == 1L
+        val valueType = when {
+            typeUpper == "BOOL" || isBinaryInt -> AmpControlValueType.BOOL
+            typeUpper == "ENUM" -> AmpControlValueType.ENUM
+            typeUpper == "BYTE" || typeUpper == "BYTES" -> AmpControlValueType.BYTES_HEX
             else -> AmpControlValueType.INT
         }
         return AmpTunableParam(
@@ -255,6 +316,7 @@ object AmpEngineRegistry {
 
     init {
         register(Tfa98xxAdapter)
+        register(AwinicAdapter)
     }
 
     fun register(adapter: AmpVendorAdapter) {

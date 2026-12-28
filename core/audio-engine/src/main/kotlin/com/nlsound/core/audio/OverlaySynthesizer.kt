@@ -3,6 +3,7 @@ package com.nlsound.core.audio
 import com.nlsound.core.audio.acdb.AcdbContainerParser
 import com.nlsound.core.audio.acdb.recipe.AcdbRecipeApplyOutcome
 import com.nlsound.core.audio.acdb.recipe.AcdbRecipeEngine
+import com.nlsound.core.audio.acdb.awinic.AcdbAwinicSktuneBridge
 import com.nlsound.core.audio.acdb.tfa.AcdbTfaSpeakerBoostBridge
 import com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome
 import com.nlsound.core.smartpa.adapter.AmpEngineRegistry
@@ -536,25 +537,38 @@ class OverlaySynthesizer {
                     continue
                 }
                 val baseBytes = existing?.patchedBytes ?: origStockBytes
-                val rebuild = AcdbTfaSpeakerBoostBridge.applySmartPaAcdbOperations(
+                val tfaRebuild = AcdbTfaSpeakerBoostBridge.applySmartPaAcdbOperations(
                     baseAcdbBytes = baseBytes,
                     sourcePath = acdbPath,
                     ops = smartPaRecipe.binaryOps,
-                ) ?: continue
+                )
+                val afterTfaBytes = tfaRebuild?.bytes ?: baseBytes
+                val awRebuild = AcdbAwinicSktuneBridge.applySmartPaAcdbOperations(
+                    baseAcdbBytes = afterTfaBytes,
+                    sourcePath = acdbPath,
+                    ops = smartPaRecipe.binaryOps,
+                )
+                val finalRebuild = awRebuild ?: tfaRebuild ?: continue
                 val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
                 val diffAppend = buildString {
                     if (existing?.binarySummaryDiff?.isNotBlank() == true) {
                         appendLine(existing.binarySummaryDiff)
                     }
-                    appendLine("@@ SmartPA TFA2 SpeakerBoost (ACDB CoW) @@")
-                    appendLine("+ rebuiltSize: ${rebuild.stats.rebuiltSizeBytes} B (+${rebuild.stats.appendedPoolBytes} B pool, ${rebuild.stats.appliedDotUpdateCount} ptr updates)")
+                    if (tfaRebuild != null) {
+                        appendLine("@@ SmartPA TFA2 SpeakerBoost (ACDB CoW) @@")
+                        appendLine("+ rebuiltSize: ${tfaRebuild.stats.rebuiltSizeBytes} B (+${tfaRebuild.stats.appendedPoolBytes} B pool, ${tfaRebuild.stats.appliedDotUpdateCount} ptr updates)")
+                    }
+                    if (awRebuild != null) {
+                        appendLine("@@ SmartPA Awinic SKTune v6/v7 (ACDB CoW) @@")
+                        appendLine("+ rebuiltSize: ${awRebuild.stats.rebuiltSizeBytes} B (+${awRebuild.stats.appendedPoolBytes} B pool, ${awRebuild.stats.appliedDotUpdateCount} ptr updates)")
+                    }
                 }.trimEnd()
                 synthesizedFiles[acdbPath] = SynthesizedFile(
                     originalPath = acdbPath,
                     overlayRelPath = relOverlay,
                     isExtraPartition = isExtra,
                     originalBytes = origStockBytes,
-                    patchedBytes = rebuild.bytes,
+                    patchedBytes = finalRebuild.bytes,
                     isBinary = true,
                     action = FilePatchAction.DECLARATIVE_ACDB,
                     binarySummaryDiff = diffAppend,

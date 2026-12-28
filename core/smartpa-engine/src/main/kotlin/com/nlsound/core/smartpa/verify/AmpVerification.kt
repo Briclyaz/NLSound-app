@@ -1,5 +1,6 @@
 package com.nlsound.core.smartpa.verify
 
+import com.nlsound.core.smartpa.codec.awinic.AwinicAcfCodec
 import com.nlsound.core.smartpa.model.AmpFamily
 import com.nlsound.core.smartpa.model.AmpFirmwareRole
 import kotlinx.serialization.Serializable
@@ -19,8 +20,6 @@ data class AmpVerificationReport(
 
 object AmpPureKotlinVerifier {
 
-    private const val AWINIC_ACF_MAGIC = 0x0A15F908
-
     fun detectFamilyByPath(path: String): AmpFamily {
         val name = path.substringAfterLast('/').lowercase()
         val low = path.lowercase()
@@ -28,7 +27,7 @@ object AmpPureKotlinVerifier {
             name.startsWith("tfa") && name.endsWith(".cnt") -> AmpFamily.TFA98XX
             name.contains("cs35l") || name.contains("cs40l") || name.endsWith(".wmfw") -> AmpFamily.CIRRUS_CS35L
             name.contains("aw88") || name.contains("aw87") || name.startsWith("aw_dsp") ||
-                name.contains("awinic") || low.contains("/smartpa_param/") -> AmpFamily.AWINIC_AW88X
+                name.startsWith("aw_skt") || name.contains("awinic") || low.contains("/smartpa_param/") -> AmpFamily.AWINIC_AW88X
             name.contains("tas25") || name.contains("tas27") || name.contains("ti_smartpa") -> AmpFamily.TI_TAS25X_27X
             name.contains("sipa") || name.contains("sia81") || name.contains("sia91") -> AmpFamily.SIPA
             name.contains("fs16") || name.contains("fs18") || name.contains("fs19") -> AmpFamily.FOURSEMI
@@ -126,36 +125,16 @@ object AmpPureKotlinVerifier {
     }
 
     private fun verifyAwinicAcf(path: String, bytes: ByteArray): AmpVerificationReport {
-        if (bytes.size < 80) {
-            return AmpVerificationReport(
-                ok = false,
-                family = AmpFamily.AWINIC_AW88X,
-                filePath = path,
-                sizeBytes = bytes.size,
-                error = "Awinic ACF too small (${bytes.size} B < 80 B)",
-            )
-        }
-        val magic = readU32Le(bytes, 0)
-        if (magic != AWINIC_ACF_MAGIC) {
-            return AmpVerificationReport(
-                ok = false,
-                family = AmpFamily.AWINIC_AW88X,
-                filePath = path,
-                sizeBytes = bytes.size,
-                error = "Invalid Awinic ACF magic: 0x${magic.toUInt().toString(16)}",
-            )
-        }
-        val ddtSize = readU32Le(bytes, 52).toLong() and 0xFFFF_FFFFL
-        val hdrOffset = readU32Le(bytes, 60).toLong() and 0xFFFF_FFFFL
-        val boundsOk = hdrOffset <= bytes.size && ddtSize <= bytes.size && (hdrOffset + ddtSize) <= bytes.size
+        val res = AwinicAcfCodec.verify(bytes)
         return AmpVerificationReport(
-            ok = boundsOk,
+            ok = res.ok,
             family = AmpFamily.AWINIC_AW88X,
             filePath = path,
-            formatTag = "ACF",
+            formatTag = if (res.version == 2) "ACF v2" else "ACF v1",
             sizeBytes = bytes.size,
-            checksumValid = null,
-            error = if (!boundsOk) "Awinic ACF table bounds exceed file size (hdr=$hdrOffset, ddt=$ddtSize, size=${bytes.size})" else "",
+            checksumValid = res.allChecksumsValid,
+            error = res.error,
+            warnings = res.warnings,
         )
     }
 
