@@ -136,7 +136,7 @@ class PatchPlanner(
             if (explicitBefore != null && explicitBefore == after) continue
             if (equivalentAlreadyInSystem) continue
             val isPersist = key.startsWith("persist.")
-            val requiresReboot = key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.")
+            val requiresReboot = key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.") || key.startsWith("af.")
             propRecords += PropChangeRecord(
                 key = key,
                 beforeValue = before,

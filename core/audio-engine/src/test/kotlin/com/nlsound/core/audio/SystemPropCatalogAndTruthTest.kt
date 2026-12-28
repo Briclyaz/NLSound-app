@@ -375,4 +375,103 @@ class SystemPropCatalogAndTruthTest {
         )
         assertEquals(TweakComplianceState.ALREADY_DONE, done.getValue(TweakCheckId.DRC_LIMITERS).state)
     }
+
+    @Test
+    fun `resampler props only upgrade upward, include quality and halflength, and respect per-route sample rate`() {
+        val entries = mapOf(
+            "af.resampler.quality" to PropTruthEntry(
+                key = "af.resampler.quality",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "0",
+            ),
+            "ro.audio.resampler.psd.halflength" to PropTruthEntry(
+                key = "ro.audio.resampler.psd.halflength",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "32",
+            ),
+            "ro.audio.resampler.psd.stopband" to PropTruthEntry(
+                key = "ro.audio.resampler.psd.stopband",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "90",
+            ),
+            "ro.audio.resampler.psd.cutoff_percent" to PropTruthEntry(
+                key = "ro.audio.resampler.psd.cutoff_percent",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "100",
+            ),
+            "ro.audio.resampler.psd.enable_at_samplerate" to PropTruthEntry(
+                key = "ro.audio.resampler.psd.enable_at_samplerate",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "48000",
+            ),
+            "ro.audio.resampler.psd.tbwcheat" to PropTruthEntry(
+                key = "ro.audio.resampler.psd.tbwcheat",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "0",
+            ),
+            "ro.audio.flinger_standbytime_ms" to PropTruthEntry(
+                key = "ro.audio.flinger_standbytime_ms",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_INT,
+                compiledDefault = "3000",
+            ),
+            "vendor.audio.flac.sw.decoder.24bit" to PropTruthEntry(
+                key = "vendor.audio.flac.sw.decoder.24bit",
+                isAlive = true,
+                primaryVerdict = PropVerdictKind.DEFAULT_BOOL,
+                compiledDefault = "false",
+            ),
+        )
+        val hw = DeviceHardwareProfile(propTruth = PropTruthReport(isComplete = true, entries = entries))
+
+        // 1. Default AOSP values get upgraded (including quality=7, halflength=128, stopband=144 even at BIT_16,
+        //    and cutoff=93 from per-route usbSampleRate=HZ_192000 while master sampleRate=STOCK).
+        val upgradeRes = SystemPropCatalog.resolve(
+            config = TweakConfig(
+                buildPropEngineTweaks = true,
+                bitDepth = BitDepthOption.BIT_16,
+                sampleRate = SampleRateOption.STOCK,
+                usbSampleRate = SampleRateOption.HZ_192000,
+            ),
+            hw = hw,
+            liveProps = mapOf("ro.audio.flinger_standbytime_ms" to "2000"),
+        )
+        assertEquals("7", upgradeRes.propsToApply["af.resampler.quality"])
+        assertEquals("128", upgradeRes.propsToApply["ro.audio.resampler.psd.halflength"])
+        assertEquals("144", upgradeRes.propsToApply["ro.audio.resampler.psd.stopband"])
+        assertEquals("93", upgradeRes.propsToApply["ro.audio.resampler.psd.cutoff_percent"])
+        assertEquals("0", upgradeRes.propsToApply["ro.audio.resampler.psd.enable_at_samplerate"])
+        assertEquals("3000", upgradeRes.propsToApply["ro.audio.flinger_standbytime_ms"])
+        assertEquals("true", upgradeRes.propsToApply["vendor.audio.flac.sw.decoder.24bit"])
+        // tbwcheat compiled default is already 0 -> skipped
+        assertFalse(upgradeRes.propsToApply.containsKey("ro.audio.resampler.psd.tbwcheat"))
+        assertTrue(upgradeRes.decisions.first { it.key == "af.resampler.quality" }.requiresReboot)
+
+        // 2. Superior OEM values are NEVER downgraded.
+        val noDowngradeRes = SystemPropCatalog.resolve(
+            config = TweakConfig(
+                buildPropEngineTweaks = true,
+                bitDepth = BitDepthOption.BIT_16,
+                sampleRate = SampleRateOption.HZ_48000,
+            ),
+            hw = hw,
+            liveProps = mapOf(
+                "af.resampler.quality" to "7",
+                "ro.audio.resampler.psd.halflength" to "256",
+                "ro.audio.resampler.psd.stopband" to "160",
+                "ro.audio.resampler.psd.cutoff_percent" to "95",
+                "ro.audio.resampler.psd.enable_at_samplerate" to "0",
+                "ro.audio.resampler.psd.tbwcheat" to "0",
+                "ro.audio.flinger_standbytime_ms" to "5000",
+                "vendor.audio.flac.sw.decoder.24bit" to "true",
+            ),
+        )
+        assertTrue("No superior OEM prop should be downgraded: ${noDowngradeRes.propsToApply}", noDowngradeRes.propsToApply.isEmpty())
+    }
 }
