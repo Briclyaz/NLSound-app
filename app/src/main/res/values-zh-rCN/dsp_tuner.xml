@@ -39,7 +39,7 @@
     <string name="dsp_regulator_threshold_low">低</string>
     <string name="dsp_regulator_thresholds">阈值 (dBFS)</string>
     <string name="dsp_settings_show_stock_curve">显示原厂曲线</string>
-    <string name="dsp_settings_show_stock_curve_desc">在均衡器和 PEQ 图表上以虚线显示原厂参考曲线。</string>
+    <string name="dsp_settings_show_stock_curve_desc">在音频图表上以虚线显示原厂参考曲线。</string>
     <string name="dsp_stage_angle_value">%1$d°</string>
     <string name="dsp_stage_bin_hz">#%1$d · %2$s Hz</string>
     <string name="dsp_stage_bin_khz">#%1$d · %2$s kHz</string>

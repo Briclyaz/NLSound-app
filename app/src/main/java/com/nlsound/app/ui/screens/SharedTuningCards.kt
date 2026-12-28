@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -455,7 +456,16 @@ internal fun PcmFormatTuningCard(
                 }
             },
             selectedIndex = bitsList.indexOf(draft.bitDepth).coerceAtLeast(0),
-            onSelected = { idx -> onUpdateDraft { it.copy(bitDepth = bitsList[idx]) } },
+            onSelected = { idx ->
+                onUpdateDraft {
+                    it.copy(
+                        bitDepth = bitsList[idx],
+                        wiredBitDepth = null,
+                        speakerBitDepth = null,
+                        usbBitDepth = null,
+                    )
+                }
+            },
             height = 40.dp,
         )
 
@@ -491,10 +501,84 @@ internal fun PcmFormatTuningCard(
         ExpressiveDropdownSelector(
             options = sampleRateOptions,
             selectedValue = draft.sampleRate,
-            onSelected = { rate -> onUpdateDraft { it.copy(sampleRate = rate) } },
+            onSelected = { rate ->
+                onUpdateDraft {
+                    it.copy(
+                        sampleRate = rate,
+                        wiredSampleRate = null,
+                        speakerSampleRate = null,
+                        usbSampleRate = null,
+                    )
+                }
+            },
             leadingIcon = AppIcons.GraphicEq,
             monoValue = true,
         )
+
+        val dolbyMaxHz = caps.halTruth.effectiveDolbySwMaxSampleRateHz
+        val requestedMaxRateHz = listOfNotNull(
+            draft.sampleRate.hz,
+            draft.wiredSampleRate?.hz,
+            draft.usbSampleRate?.hz,
+            draft.speakerSampleRate?.hz,
+        ).maxOrNull()
+        val showDolbyRateCompatWarn = dolbyMaxHz != null &&
+            !draft.isDisableAllEffects &&
+            requestedMaxRateHz != null &&
+            requestedMaxRateHz > dolbyMaxHz
+
+        if (showDolbyRateCompatWarn) {
+            val dolbyMaxKhzLabel = if (dolbyMaxHz % 1000 == 0) {
+                "${dolbyMaxHz / 1000}"
+            } else {
+                String.format(java.util.Locale.US, "%.1f", dolbyMaxHz / 1000f)
+            }
+            val isBypassed = draft.bypassDolbySampleRateGuard
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = if (isBypassed) {
+                    palette.warn.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (isBypassed) R.string.pcm_dolby_compat_bypassed else R.string.pcm_dolby_compat_active,
+                            dolbyMaxKhzLabel,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isBypassed) {
+                            palette.warn
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            onUpdateDraft { it.copy(bypassDolbySampleRateGuard = !isBypassed) }
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (isBypassed) R.string.pcm_dolby_compat_restore else R.string.pcm_dolby_compat_disable,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
 
         // Compact per-output summary ("How it will apply")
         if (pcmTruth.routes.isNotEmpty()) {
@@ -518,20 +602,22 @@ internal fun PcmFormatTuningCard(
                         PcmOutputRoute.SPEAKER -> draft.speakerSampleRate
                         PcmOutputRoute.USB -> draft.usbSampleRate
                     } ?: draft.sampleRate
-                    val effBit = if (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null) {
-                        pcmTruth.runtimeBitDepthFor(requestedBit, route)
-                    } else {
-                        draft.resolvedBitDepthFor(route, pcmTruth)
-                    }
-                    val effRate = if (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null) {
-                        pcmTruth.runtimeSampleRateFor(requestedRate, route)
-                    } else {
-                        draft.resolvedSampleRateFor(route, pcmTruth)
-                    }
+                    val effBit = draft.resolvedBitDepthFor(route, pcmTruth)
+                    val effRate = draft.resolvedSampleRateFor(route, pcmTruth)
                     val clampedRate = pcmTruth.isClampedSampleRate(requestedRate, route) ||
-                        (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null && effRate != requestedRate && requestedRate != SampleRateOption.STOCK)
+                        (
+                            route == PcmOutputRoute.USB &&
+                                rCap.connectedDeviceName != null &&
+                                requestedRate != SampleRateOption.STOCK &&
+                                pcmTruth.runtimeSampleRateFor(requestedRate, route) != requestedRate
+                            )
                     val clampedBit = pcmTruth.isClampedBitDepth(requestedBit, route) ||
-                        (route == PcmOutputRoute.USB && rCap.connectedDeviceName != null && effBit != requestedBit && requestedBit != BitDepthOption.STOCK)
+                        (
+                            route == PcmOutputRoute.USB &&
+                                rCap.connectedDeviceName != null &&
+                                requestedBit != BitDepthOption.STOCK &&
+                                pcmTruth.runtimeBitDepthFor(requestedBit, route) != requestedBit
+                            )
                     val routeLabel = when (route) {
                         PcmOutputRoute.WIRED -> stringResource(R.string.pcm_route_wired)
                         PcmOutputRoute.SPEAKER -> stringResource(R.string.pcm_route_speaker)
@@ -803,6 +889,54 @@ internal fun PcmFormatTuningCard(
             selectedBitDepth = draft.bitDepth,
             drcDisabled = isDrcEffectivelyOff,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SmartPaTuningCard(
+    hw: DeviceHardwareProfile,
+    draft: TweakConfig,
+    detailedMode: Boolean,
+    onOpenAmpTuner: () -> Unit,
+    onOpenAmpInspector: () -> Unit,
+) {
+    val haptics = rememberAppHaptics()
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = stringResource(R.string.tweak_smartpa_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val tunerInteraction = remember { MutableInteractionSource() }
+                Button(
+                    onClick = { haptics.click(); onOpenAmpTuner() },
+                    interactionSource = tunerInteraction,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .expressivePressScale(tunerInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                ) {
+                    Text(stringResource(R.string.tweak_smartpa_open_tuner), style = MaterialTheme.typography.labelMedium)
+                }
+                if (detailedMode) {
+                    val inspInteraction = remember { MutableInteractionSource() }
+                    OutlinedButton(
+                        onClick = { haptics.click(); onOpenAmpInspector() },
+                        interactionSource = inspInteraction,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.expressivePressScale(inspInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                    ) {
+                        Text(stringResource(R.string.tweak_smartpa_open_inspector), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
     }
 }
 

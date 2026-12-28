@@ -1,6 +1,7 @@
 package com.nlsound.core.audio
 
 import com.nlsound.core.audio.acdb.recipe.AcdbPatchRecipe
+import com.nlsound.core.smartpa.recipe.AmpPatchRecipe
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -68,6 +69,7 @@ data class TweakConfig(
     val micSensitivityGain: Int? = null,
     val bitDepth: BitDepthOption = BitDepthOption.STOCK,
     val sampleRate: SampleRateOption = SampleRateOption.STOCK,
+    val bypassDolbySampleRateGuard: Boolean = false,
     val speakerBitDepth: BitDepthOption? = null,
     val speakerSampleRate: SampleRateOption? = null,
     val wiredBitDepth: BitDepthOption? = null,
@@ -105,6 +107,7 @@ data class TweakConfig(
     val customTinymixRules: List<TinymixRule> = emptyList(),
     val acdbMode: AcdbModeOption = AcdbModeOption.STOCK,
     val acdbRecipe: AcdbPatchRecipe? = null,
+    val smartPaRecipe: AmpPatchRecipe? = null,
     val usbDacMicFix: Boolean = false,
 ) {
     val effectiveDisableSpatializer: Boolean
@@ -171,6 +174,7 @@ data class TweakConfig(
             customTinymixRules.isNotEmpty(),
             acdbMode != AcdbModeOption.STOCK &&
                 (acdbMode != AcdbModeOption.DECLARATIVE_RECIPE || acdbRecipe?.hasActiveOperations == true),
+            smartPaRecipe?.hasActiveOperations == true,
             usbDacMicFix,
         ).count { it }
 
@@ -241,10 +245,16 @@ data class TweakConfig(
         }
 
         fun clampRouteBit(opt: BitDepthOption?, route: PcmOutputRoute): BitDepthOption? =
-            opt?.let { cap.pcmTruth.effectiveBitDepth(it, route) }
+            opt?.let { orig ->
+                val clamped = cap.pcmTruth.effectiveBitDepth(orig, route)
+                if (orig == BitDepthOption.STOCK) BitDepthOption.STOCK else clamped.takeIf { it != BitDepthOption.STOCK }
+            }
 
         fun clampRouteRate(opt: SampleRateOption?, route: PcmOutputRoute): SampleRateOption? =
-            opt?.let { cap.pcmTruth.effectiveSampleRate(it, route) }
+            opt?.let { orig ->
+                val clamped = cap.pcmTruth.effectiveSampleRate(orig, route)
+                if (orig == SampleRateOption.STOCK) SampleRateOption.STOCK else clamped.takeIf { it != SampleRateOption.STOCK }
+            }
 
         val primaryCardId = hw.activeAlsaCardId.toIntOrNull() ?: 0
         val primaryControlsByName = hw.alsaControls.associateBy { it.name }
@@ -313,6 +323,11 @@ data class TweakConfig(
             customTinymixRules = sanitizedCustomRules.values.toList(),
             usbDacMicFix = usbDacMicFix && isAvailable(TweakCheckId.USB_DAC_MIC_FIX),
             acdbMode = safeAcdb,
+            smartPaRecipe = smartPaRecipe?.takeIf {
+                hw.ampVendor != AmpVendor.NONE ||
+                    hw.inventory.hasSmartPaFirmwares ||
+                    hw.alsaControls.isNotEmpty()
+            },
         )
     }
 
@@ -323,6 +338,7 @@ data class TweakConfig(
         if (micSensitivityGain != other.micSensitivityGain) count++
         if (bitDepth != other.bitDepth) count++
         if (sampleRate != other.sampleRate) count++
+        if (bypassDolbySampleRateGuard != other.bypassDolbySampleRateGuard) count++
         if (speakerBitDepth != other.speakerBitDepth) count++
         if (speakerSampleRate != other.speakerSampleRate) count++
         if (wiredBitDepth != other.wiredBitDepth) count++
@@ -349,6 +365,9 @@ data class TweakConfig(
         if (acdbMode != other.acdbMode ||
             (acdbMode == AcdbModeOption.DECLARATIVE_RECIPE && acdbRecipe != other.acdbRecipe)
         ) {
+            count++
+        }
+        if (smartPaRecipe != other.smartPaRecipe) {
             count++
         }
         if (usbDacMicFix != other.usbDacMicFix) count++

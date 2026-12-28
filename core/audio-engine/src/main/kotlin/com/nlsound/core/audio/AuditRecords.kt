@@ -22,6 +22,7 @@ object FilePatchAction {
     const val ZEROED_ACDB = "ZEROED_ACDB"
     const val PREPATCHED_ACDB = "PREPATCHED_ACDB"
     const val DECLARATIVE_ACDB = "DECLARATIVE_ACDB"
+    const val DECLARATIVE_SMARTPA = "DECLARATIVE_SMARTPA"
     const val BINARY_TFA = "BINARY_TFA"
     const val DOLBY_XML = "DOLBY_XML"
 }

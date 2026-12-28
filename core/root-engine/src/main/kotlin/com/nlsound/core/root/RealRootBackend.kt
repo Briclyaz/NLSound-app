@@ -19,6 +19,7 @@ import com.nlsound.core.audio.CodecVendor
 import com.nlsound.core.audio.ConfigAlignmentCheck
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
+import com.nlsound.core.audio.DolbySampleRateProbe
 import com.nlsound.core.audio.EffectChainStatus
 import com.nlsound.core.audio.HardwareNameFormatter
 import com.nlsound.core.audio.RomFamily
@@ -458,16 +459,26 @@ class RealRootBackend(
             val hasFeatureAudioPro = runCatching {
                 context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUDIO_PRO)
             }.getOrNull()
-            val hasDolbyStack = inventory.hasDolbyFiles ||
+            val activeEffectsXmlMap = LinkedHashMap<String, String>()
+            for (p in inventory.audioEffectsXml) {
+                (audioEffectsXmlByPath[p] ?: readText(p))?.let { activeEffectsXmlMap[p] = it }
+            }
+            val dolbyProbe = DolbySampleRateProbe.probe(activeEffectsXmlMap) { path -> readBytes(path) }
+            val hasDolbyStack = dolbyProbe.hasSwDap ||
+                dolbyProbe.isHardwareOnly ||
+                inventory.hasDolbyFiles ||
                 installedEffects.any {
                     it.contains("dax", ignoreCase = true) ||
                         it.contains("dolby", ignoreCase = true) ||
                         it.contains("dap", ignoreCase = true)
                 } ||
-                liveEffectUuids.any { it.equals("9d4921da-8225-4f29-aefa-39537a04bcaa", ignoreCase = true) }
+                liveEffectUuids.any { it.equals(DolbySampleRateProbe.DOLBY_DAP_UUID, ignoreCase = true) }
             val enrichedHalTruth = scanPayload.halBinaryTruth.copy(
                 hasFeatureAudioPro = hasFeatureAudioPro,
                 hasDolbyStack = hasDolbyStack,
+                dolbySwDapLibraryPath = dolbyProbe.swLibraryPath,
+                dolbySwDapMaxSampleRateHz = dolbyProbe.maxSafeMixerRateHz,
+                dolbyIsHardwareOnly = dolbyProbe.isHardwareOnly,
             )
 
             val capabilities = AudioCapabilityExtractor.extract(
@@ -1129,6 +1140,38 @@ class RealRootBackend(
                 error = err.message ?: "IPC verifyAcdbBytes failed",
             )
         }
+
+    override suspend fun probeSmartPaRuntime(cardId: Int): com.nlsound.core.smartpa.model.AmpProbeInput =
+        client.probeSmartPaRuntime(alsaProbePath, cardId).getOrElse {
+            com.nlsound.core.smartpa.model.AmpProbeInput(cardId = cardId)
+        }
+
+    override suspend fun applySmartPaLiveOverrides(
+        liveControls: List<com.nlsound.core.smartpa.recipe.AmpLiveControlOverride>,
+        sysfsOverrides: List<com.nlsound.core.smartpa.recipe.AmpSysfsOverride>,
+    ): List<String> {
+        val failures = mutableListOf<String>()
+        for (lc in liveControls) {
+            val res = writeLiveAlsaControl(
+                cardId = lc.cardId,
+                controlId = -1,
+                controlName = lc.controlName,
+                value = lc.value,
+            )
+            if (!res.ok) {
+                failures += "ALSA ${lc.controlName}: ${res.errorMessage.ifBlank { "write failed" }}"
+            }
+        }
+        for (so in sysfsOverrides) {
+            val quotedPath = "'" + so.path.replace("'", "'\"'\"'") + "'"
+            val quotedVal = "'" + so.value.replace("'", "'\"'\"'") + "'"
+            val execRes = exec("[ -f $quotedPath ] && echo $quotedVal > $quotedPath")
+            if (execRes.exitCode != 0) {
+                failures += "sysfs ${so.path}: exit=${execRes.exitCode}"
+            }
+        }
+        return failures
+    }
 
     override fun release() {
         client.release()

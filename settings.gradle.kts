@@ -87,6 +87,7 @@ android {
 
 rootProject.name = "NLSound"
 include(":core:dax-model")
+include(":core:smartpa-engine")
 include(":core:audio-engine")
 include(":core:root-engine")
 include(":app")

@@ -171,6 +171,9 @@ class PatchPlanner(
                     it.originalPath.contains("DeviceFeatures") ||
                     it.originalPath.endsWith(".acdb") ||
                     it.originalPath.endsWith(".cnt") ||
+                    it.originalPath.endsWith(".wmfw") ||
+                    it.originalPath.endsWith(".bin") ||
+                    it.action == FilePatchAction.DECLARATIVE_SMARTPA ||
                     it.originalPath.contains("volume_tables") ||
                     it.originalPath.contains("audio_policy_volumes") ||
                     it.isExtraPartition

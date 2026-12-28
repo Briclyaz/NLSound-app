@@ -88,6 +88,7 @@ fun AcdbDynamicsTransferChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
     val axisStyle = rememberChartAxisLabelStyle()
     val density = LocalDensity.current
     val insets = with(density) { daxPlotInsetsPx() }
@@ -274,22 +275,24 @@ fun AcdbDynamicsTransferChart(
                     )
 
                     // Stock reference curve (dashed)
-                    stockPath.rewind()
-                    model.stockCurve.forEachIndexed { idx, pt ->
-                        val x = dbToX(pt.inputDbfs.toFloat())
-                        val y = dbToY(pt.outputDbfs.toFloat())
-                        if (idx == 0) stockPath.moveTo(x, y) else stockPath.lineTo(x, y)
+                    if (showStockCurve) {
+                        stockPath.rewind()
+                        model.stockCurve.forEachIndexed { idx, pt ->
+                            val x = dbToX(pt.inputDbfs.toFloat())
+                            val y = dbToY(pt.outputDbfs.toFloat())
+                            if (idx == 0) stockPath.moveTo(x, y) else stockPath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = stockPath,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.58f),
+                            style = Stroke(
+                                width = 1.5.dp.toPx(),
+                                pathEffect = stockDash,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
                     }
-                    drawPath(
-                        path = stockPath,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.58f),
-                        style = Stroke(
-                            width = 1.5.dp.toPx(),
-                            pathEffect = stockDash,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
-                    )
 
                     // Active curve + fill toward unity diagonal
                     activePath.rewind()
@@ -438,6 +441,7 @@ fun AcdbMbdrcBandsChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
     val axisStyle = rememberChartAxisLabelStyle()
     val density = LocalDensity.current
     val insets = with(density) { daxPlotInsetsPx() }
@@ -685,21 +689,23 @@ fun AcdbMbdrcBandsChart(
                             plotBottom,
                             faderRadiusPx,
                         )
-                        val stockY = valueToFaderY(
-                            band.stockMakeupDb.toFloat().coerceIn(MAKEUP_MIN_DB, MAKEUP_MAX_DB),
-                            MAKEUP_MIN_DB,
-                            MAKEUP_MAX_DB,
-                            plotTop,
-                            plotBottom,
-                            faderRadiusPx,
-                        )
                         // Stock makeup tick
-                        drawLine(
-                            color = colors.onSurfaceVariant.copy(alpha = 0.55f),
-                            start = Offset(cx - 10.dp.toPx(), stockY),
-                            end = Offset(cx + 10.dp.toPx(), stockY),
-                            strokeWidth = 1.3.dp.toPx(),
-                        )
+                        if (showStockCurve) {
+                            val stockY = valueToFaderY(
+                                band.stockMakeupDb.toFloat().coerceIn(MAKEUP_MIN_DB, MAKEUP_MAX_DB),
+                                MAKEUP_MIN_DB,
+                                MAKEUP_MAX_DB,
+                                plotTop,
+                                plotBottom,
+                                faderRadiusPx,
+                            )
+                            drawLine(
+                                color = colors.onSurfaceVariant.copy(alpha = 0.55f),
+                                start = Offset(cx - 10.dp.toPx(), stockY),
+                                end = Offset(cx + 10.dp.toPx(), stockY),
+                                strokeWidth = 1.3.dp.toPx(),
+                            )
+                        }
                         val fillColor = when {
                             band.activeMuted -> colors.statusError
                             !band.activeDrcEnabled -> colors.secondary
@@ -820,6 +826,7 @@ fun AcdbIirResponseChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
     val axisStyle = rememberChartAxisLabelStyle()
     val nodeLabelStyle = remember(axisStyle) {
         axisStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -832,10 +839,11 @@ fun AcdbIirResponseChart(
     var draggingIndex by remember { mutableIntStateOf(-1) }
     var hudOverride by remember { mutableStateOf<String?>(null) }
 
-    val peakAbsDb = remember(model) {
+    val peakAbsDb = remember(model, showStockCurve) {
         val stockMax = model.stockDb.maxOfOrNull { abs(it) } ?: 0.0
         val activeMax = model.activeTotalDb.maxOfOrNull { abs(it) } ?: 0.0
-        maxOf(stockMax, activeMax).toFloat().coerceAtLeast(3f)
+        val maxPeak = if (showStockCurve) maxOf(stockMax, activeMax) else activeMax
+        maxPeak.toFloat().coerceAtLeast(3f)
     }
     val axisState = rememberAdaptiveAxisBound(
         peakValue = peakAbsDb,
@@ -915,6 +923,7 @@ fun AcdbIirResponseChart(
                             var hitIdx = -1
                             var bestDist = hitRadiusPx
                             latestBands.forEachIndexed { idx, spec ->
+                                if (spec.type == RbjFilterType.BYPASS) return@forEachIndexed
                                 val nx = hzToX(spec.frequencyHz)
                                 val ny = dbToY(spec.gainDb.toFloat())
                                 val d = hypot(down.position.x - nx, down.position.y - ny)
@@ -1017,7 +1026,7 @@ fun AcdbIirResponseChart(
                     }
 
                     // 1. Factory stock response (dashed)
-                    if (model.frequenciesHz.size == model.stockDb.size && model.frequenciesHz.size >= 2) {
+                    if (showStockCurve && model.frequenciesHz.size == model.stockDb.size && model.frequenciesHz.size >= 2) {
                         stockPath.rewind()
                         model.frequenciesHz.forEachIndexed { i, hz ->
                             val x = hzToX(hz)
@@ -1095,6 +1104,7 @@ fun AcdbIirResponseChart(
                 // Interactive user filter nodes
                 if (isEditable) {
                     userBands.forEachIndexed { idx, spec ->
+                        if (spec.type == RbjFilterType.BYPASS) return@forEachIndexed
                         val nx = hzToX(spec.frequencyHz)
                         val ny = dbToY(spec.gainDb.toFloat())
                         val isSelected = idx == selectedBandIndex
@@ -1138,22 +1148,15 @@ fun AcdbIirResponseChart(
                 }
             }
 
-            // Top-right HUD pill
-            DaxChartHud(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = DaxChartTokens.HudTopPadding, end = DaxChartTokens.HudEndPadding),
-            ) {
-                val activeHud = hudOverride
-                if (activeHud != null) {
+            // Top-right HUD pill (shown while dragging a node)
+            hudOverride?.let { activeHud ->
+                DaxChartHud(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = DaxChartTokens.HudTopPadding, end = DaxChartTokens.HudEndPadding),
+                ) {
                     DaxChartHudDot(colors.primary)
                     DaxChartHudText(activeHud, color = colors.onSurface)
-                } else {
-                    DaxChartHudDot(colors.primary)
-                    val srText = formatFrequencyValue(model.sampleRateHz.toFloat(), decimals = 1, trimWholeKhz = true)
-                    DaxChartHudText(srText, color = colors.onSurface)
-                    DaxChartHudDot(colors.onSurfaceVariant.copy(alpha = 0.55f))
-                    DaxChartHudText(stringResource(R.string.acdb_tuner_hud_stock_ref))
                 }
             }
         }
@@ -1174,6 +1177,7 @@ fun AcdbVolumeStepsChart(
     if (stepCount < 2) return
 
     val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
     val axisStyle = rememberChartAxisLabelStyle()
     val density = LocalDensity.current
     val insets = with(density) { daxPlotInsetsPx() }
@@ -1364,16 +1368,18 @@ fun AcdbVolumeStepsChart(
                 }
 
                 clipRect(plotLeft, plotTop, plotRight, plotBottom) {
-                    stockPath.reset()
-                    model.stockStepsDb.forEachIndexed { idx, db ->
-                        val p = Offset(idxToX(idx), dbToY(db.toFloat()))
-                        if (idx == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
+                    if (showStockCurve) {
+                        stockPath.reset()
+                        model.stockStepsDb.forEachIndexed { idx, db ->
+                            val p = Offset(idxToX(idx), dbToY(db.toFloat()))
+                            if (idx == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
+                        }
+                        drawPath(
+                            path = stockPath,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.50f),
+                            style = Stroke(width = 1.6.dp.toPx(), pathEffect = stockDash, cap = StrokeCap.Round),
+                        )
                     }
-                    drawPath(
-                        path = stockPath,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.50f),
-                        style = Stroke(width = 1.6.dp.toPx(), pathEffect = stockDash, cap = StrokeCap.Round),
-                    )
 
                     activePath.reset()
                     fillPath.reset()
@@ -1474,8 +1480,6 @@ fun AcdbVolumeStepsChart(
                         stringResource(R.string.acdb_tuner_vol_curve_hud_steps, stepCount),
                         color = colors.onSurface,
                     )
-                    DaxChartHudDot(colors.onSurfaceVariant.copy(alpha = 0.55f))
-                    DaxChartHudText(stringResource(R.string.acdb_tuner_hud_stock_ref))
                 }
             }
         }
@@ -1510,6 +1514,7 @@ fun AcdbSpeakerProtectionChart(
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
     val axisStyle = rememberChartAxisLabelStyle()
     val density = LocalDensity.current
     val insets = with(density) { daxPlotInsetsPx() }
@@ -1711,7 +1716,7 @@ fun AcdbSpeakerProtectionChart(
                     }
 
                     // 2. Stock HPF dashed reference
-                    if (freqs.size >= 2 && model.stockHpfDb.size == freqs.size) {
+                    if (showStockCurve && freqs.size >= 2 && model.stockHpfDb.size == freqs.size) {
                         stockHpfPath.reset()
                         for (i in freqs.indices) {
                             val x = freqToX(freqs[i])

@@ -9,6 +9,7 @@ java {
 }
 
 dependencies {
+    api(project(":core:smartpa-engine"))
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
 

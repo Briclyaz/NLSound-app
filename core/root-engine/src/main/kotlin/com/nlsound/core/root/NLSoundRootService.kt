@@ -309,6 +309,22 @@ class NLSoundRootService : RootService() {
                 }
             }
 
+            MSG_PROBE_SMARTPA_RUNTIME -> {
+                val cardId = req.getInt(KEY_ALSA_CARD_ID, 0)
+                val pcmProbeBin = req.getString(KEY_PCM_PROBE_BIN, null)
+                val input = PureKotlinRootOps.probeSmartPaRuntime(
+                    pcmProbeBinaryPath = pcmProbeBin,
+                    cardId = cardId,
+                )
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(
+                        KEY_JSON_PAYLOAD,
+                        json.encodeToString(com.nlsound.core.smartpa.model.AmpProbeInput.serializer(), input),
+                    )
+                }
+            }
+
             // --- Dolby Atmos DAX3 Commands ---
             MSG_PROBE_DOLBY -> {
                 val (liveDapVer, effectErr) = effectTransport.probeEffectStatus()
@@ -574,6 +590,7 @@ class NLSoundRootService : RootService() {
         const val MSG_SCAN_AUDIO_PROP_TRUTH = 124
         const val MSG_SCAN_AUDIO_PROP_TRUTH_PROGRESS = 125
         const val MSG_VERIFY_ACDB_CONTAINER = 126
+        const val MSG_PROBE_SMARTPA_RUNTIME = 127
 
         const val KEY_PROGRESS_FRACTION = "progress_fraction"
         const val KEY_PROGRESS_STAGE = "progress_stage"

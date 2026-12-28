@@ -3,6 +3,9 @@ package com.nlsound.core.audio
 import com.nlsound.core.audio.acdb.AcdbContainerParser
 import com.nlsound.core.audio.acdb.recipe.AcdbRecipeApplyOutcome
 import com.nlsound.core.audio.acdb.recipe.AcdbRecipeEngine
+import com.nlsound.core.audio.acdb.tfa.AcdbTfaSpeakerBoostBridge
+import com.nlsound.core.smartpa.adapter.AmpBinaryApplyOutcome
+import com.nlsound.core.smartpa.adapter.AmpEngineRegistry
 
 data class SynthesizedFile(
     val originalPath: String,
@@ -146,8 +149,17 @@ class OverlaySynthesizer {
             val wiredHz = wiredRate.hz
             val speakerHz = speakerRate.hz
             val usbHz = usbRate.hz
-            val mixerHz = listOfNotNull(wiredHz, usbHz, speakerHz).maxOrNull()
-            val primaryHz = mixerHz ?: wiredHz ?: usbHz ?: speakerHz
+            val rawMixerHz = listOfNotNull(wiredHz, usbHz, speakerHz).maxOrNull()
+            val dolbyMaxHz = hw.capabilities.halTruth.effectiveDolbySwMaxSampleRateHz
+            val dolbyGuardActive = dolbyMaxHz != null &&
+                !config.isDisableAllEffects &&
+                !config.bypassDolbySampleRateGuard
+            val mixerHz = if (dolbyGuardActive && rawMixerHz != null) {
+                rawMixerHz.coerceAtMost(dolbyMaxHz)
+            } else {
+                rawMixerHz
+            }
+            val primaryHz = rawMixerHz ?: wiredHz ?: usbHz ?: speakerHz
             if (primaryHz != null) {
                 for (f in inv.platformInfos) editText(f) { AudioPatchFunctions.patchPlatformInfoSampleRate(it, primaryHz) }
                 for (f in (inv.ioPolicies + inv.outputPolicies).distinct()) {
@@ -294,10 +306,76 @@ class OverlaySynthesizer {
             )
         }
 
+        // Declarative SmartPA recipe (live ALSA/sysfs overrides + binary firmware ops)
+        val smartPaRecipe = config.smartPaRecipe?.normalized()?.takeIf { it.hasActiveOperations }
+        val effectiveTinymixRules = if (smartPaRecipe != null && smartPaRecipe.liveControls.isNotEmpty()) {
+            val merged = LinkedHashMap<String, TinymixRule>()
+            for (rule in tinymixRules) merged[rule.control] = rule
+            for (lc in smartPaRecipe.liveControls) {
+                merged[lc.controlName] = TinymixRule(
+                    control = lc.controlName,
+                    value = lc.value,
+                    cardId = lc.cardId,
+                )
+            }
+            merged.values.toList()
+        } else {
+            tinymixRules
+        }
+        val effectiveSysfsWrites = if (smartPaRecipe != null && smartPaRecipe.sysfsOverrides.isNotEmpty()) {
+            LinkedHashMap(sysfsWrites).also { map ->
+                for (so in smartPaRecipe.sysfsOverrides) {
+                    map[so.path] = so.value
+                }
+            }
+        } else {
+            sysfsWrites
+        }
+        val smartPaSynthesizedPaths = HashSet<String>()
+        if (smartPaRecipe != null && smartPaRecipe.hasBinaryOperations) {
+            val targetPaths = smartPaRecipe.binaryOps
+                .filter { it.enabled && it.targetPath.isNotBlank() && !it.targetPath.endsWith(".acdb", ignoreCase = true) }
+                .map { it.targetPath }
+                .distinct()
+            for (targetPath in targetPaths) {
+                val origBytes = readStockBytes(targetPath)
+                if (origBytes == null) {
+                    warnings += "$targetPath: skipped declarative SmartPA synthesis (stock baseline unavailable)"
+                    continue
+                }
+                when (val outcome = AmpEngineRegistry.applyRecipeToFile(targetPath, origBytes, smartPaRecipe)) {
+                    is AmpBinaryApplyOutcome.Applied -> {
+                        outcome.warnings.forEach { w -> warnings += "$targetPath: $w" }
+                        if (outcome.modified) {
+                            val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(targetPath)
+                            synthesizedFiles[targetPath] = SynthesizedFile(
+                                originalPath = targetPath,
+                                overlayRelPath = relOverlay,
+                                isExtraPartition = isExtra,
+                                originalBytes = origBytes,
+                                patchedBytes = outcome.patchedBytes,
+                                isBinary = true,
+                                action = FilePatchAction.DECLARATIVE_SMARTPA,
+                                binarySummaryDiff = outcome.summaryDiff,
+                            )
+                            smartPaSynthesizedPaths += targetPath
+                        }
+                    }
+                    is AmpBinaryApplyOutcome.SkippedUnsupported -> {
+                        warnings += "$targetPath: skipped declarative SmartPA patch (${outcome.reason})"
+                    }
+                    is AmpBinaryApplyOutcome.Failed -> {
+                        warnings += "$targetPath: declarative SmartPA patch failed (${outcome.error})"
+                    }
+                }
+            }
+        }
+
         // Binary TFA98xx container patching
-        val tfaAnaVal = tinymixRules.firstOrNull { it.control == "TFA98XX ANA Volume" }?.value?.toIntOrNull()
+        val tfaAnaVal = effectiveTinymixRules.firstOrNull { it.control == "TFA98XX ANA Volume" }?.value?.toIntOrNull()
         if (tfaAnaVal != null) {
             for (cntPath in inv.tfaContainers) {
+                if (cntPath in smartPaSynthesizedPaths) continue
                 val origBytes = readStockBytes(cntPath) ?: continue
                 val res = TfaCntPatcher.patch(origBytes, tfaAnaVal)
                 if (res.modified) {
@@ -444,6 +522,46 @@ class OverlaySynthesizer {
             AcdbModeOption.STOCK -> Unit
         }
 
+        // Stack SmartPA TFA2 SpeakerBoost ops targeting ACDB containers cleanly on top of any ACDB edits
+        if (smartPaRecipe != null && smartPaRecipe.hasBinaryOperations) {
+            val acdbTargets = smartPaRecipe.binaryOps
+                .filter { it.enabled && it.targetPath.endsWith(".acdb", ignoreCase = true) }
+                .map { it.targetPath }
+                .distinct()
+            for (acdbPath in acdbTargets) {
+                val existing = synthesizedFiles[acdbPath]
+                val origStockBytes = existing?.originalBytes ?: readStockBytes(acdbPath)
+                if (origStockBytes == null) {
+                    warnings += "$acdbPath: skipped SmartPA SpeakerBoost ACDB patch (stock baseline unavailable)"
+                    continue
+                }
+                val baseBytes = existing?.patchedBytes ?: origStockBytes
+                val rebuild = AcdbTfaSpeakerBoostBridge.applySmartPaAcdbOperations(
+                    baseAcdbBytes = baseBytes,
+                    sourcePath = acdbPath,
+                    ops = smartPaRecipe.binaryOps,
+                ) ?: continue
+                val (relOverlay, isExtra) = AudioPatchFunctions.normalizeOverlayPath(acdbPath)
+                val diffAppend = buildString {
+                    if (existing?.binarySummaryDiff?.isNotBlank() == true) {
+                        appendLine(existing.binarySummaryDiff)
+                    }
+                    appendLine("@@ SmartPA TFA2 SpeakerBoost (ACDB CoW) @@")
+                    appendLine("+ rebuiltSize: ${rebuild.stats.rebuiltSizeBytes} B (+${rebuild.stats.appendedPoolBytes} B pool, ${rebuild.stats.appliedDotUpdateCount} ptr updates)")
+                }.trimEnd()
+                synthesizedFiles[acdbPath] = SynthesizedFile(
+                    originalPath = acdbPath,
+                    overlayRelPath = relOverlay,
+                    isExtraPartition = isExtra,
+                    originalBytes = origStockBytes,
+                    patchedBytes = rebuild.bytes,
+                    isBinary = true,
+                    action = FilePatchAction.DECLARATIVE_ACDB,
+                    binarySummaryDiff = diffAppend,
+                )
+            }
+        }
+
         val propResolution = AudioPatchFunctions.resolveSystemProps(config, hw)
 
         return SynthesizedState(
@@ -451,8 +569,8 @@ class OverlaySynthesizer {
             files = synthesizedFiles,
             systemProps = propResolution.propsToApply,
             propDecisions = propResolution.decisions,
-            tinymixRules = tinymixRules,
-            sysfsWrites = sysfsWrites,
+            tinymixRules = effectiveTinymixRules,
+            sysfsWrites = effectiveSysfsWrites,
             packagesToDisable = packagesToDisable,
             warnings = warnings,
         )

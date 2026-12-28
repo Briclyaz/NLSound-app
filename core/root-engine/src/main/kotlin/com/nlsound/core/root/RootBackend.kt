@@ -116,6 +116,15 @@ interface RootBackend {
     ): com.nlsound.core.audio.acdb.AcdbVerificationReport =
         com.nlsound.core.audio.acdb.AcdbPureKotlinVerifier.verifyBytes(acdbBytes, "in-memory.acdb")
 
+    // --- SmartPA Unified Engine ---
+    suspend fun probeSmartPaRuntime(cardId: Int = 0): com.nlsound.core.smartpa.model.AmpProbeInput =
+        com.nlsound.core.smartpa.model.AmpProbeInput(cardId = cardId)
+
+    suspend fun applySmartPaLiveOverrides(
+        liveControls: List<com.nlsound.core.smartpa.recipe.AmpLiveControlOverride>,
+        sysfsOverrides: List<com.nlsound.core.smartpa.recipe.AmpSysfsOverride>,
+    ): List<String> = emptyList()
+
     // --- Dolby Atmos DAX3 Engine ---
     suspend fun probeDolbyEnvironment(): Result<DolbyDeviceEnvironment>
     suspend fun loadDolbyXmlLayers(activeXmlPath: String): Result<XmlLayersResult>

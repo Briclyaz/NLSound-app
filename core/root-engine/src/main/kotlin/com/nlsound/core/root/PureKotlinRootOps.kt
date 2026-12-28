@@ -88,6 +88,12 @@ object PureKotlinRootOps {
             walkAudioDir(root, depth = 0, maxDepth = 5, visitedDirs = visitedDirs, out = discovered)
         }
 
+        // SmartPA calibration files under /mnt/vendor/persist/audio
+        val persistAudioDir = File("/mnt/vendor/persist/audio")
+        if (persistAudioDir.isDirectory) {
+            walkAudioDir(persistAudioDir, depth = 0, maxDepth = 2, visitedDirs = visitedDirs, out = discovered)
+        }
+
         // Dynamic sysfs discovery (zero bash `find`)
         val substreams = mutableListOf<String>()
         val highPerf = mutableListOf<String>()
@@ -831,8 +837,106 @@ object PureKotlinRootOps {
     private fun isRelevantAudioConfig(path: String): Boolean {
         val name = path.substringAfterLast('/').lowercase()
         val ext = name.substringAfterLast('.', "")
-        if (ext !in setOf("xml", "conf", "acdb", "cnt")) return false
+        if (ext !in setOf("xml", "conf", "acdb", "cnt", "bin", "wmfw")) return false
         return AudioPathCategorizer.isAudioCandidateName(name, path.lowercase())
+    }
+
+    /**
+     * Collects live SmartPA hardware topology, firmware paths, procfs/sysfs telemetry,
+     * and SmartPA-related ALSA controls by reusing `libalsa_pcm_probe.so --ctl`.
+     */
+    fun probeSmartPaRuntime(
+        pcmProbeBinaryPath: String?,
+        cardId: Int = 0,
+        discoveredPaths: List<String> = emptyList(),
+    ): com.nlsound.core.smartpa.model.AmpProbeInput {
+        val alsaControls = probeKernelAlsaControls(pcmProbeBinaryPath, cardId)
+            .filter { com.nlsound.core.smartpa.adapter.GenericLiveAlsaAmpAdapter.isSmartPaControlName(it.name) }
+            .map { ctl ->
+                val tlvDesc = when {
+                    ctl.tlvMinCentibel != null && ctl.tlvStepCentibel != null ->
+                        "SCALE:${ctl.tlvMinCentibel}:${ctl.tlvStepCentibel}:${if (ctl.tlvMuteAtMin) 1 else 0}"
+                    ctl.tlvMinCentibel != null && ctl.tlvMaxCentibel != null ->
+                        "MINMAX:${ctl.tlvMinCentibel}:${ctl.tlvMaxCentibel}:${if (ctl.tlvMuteAtMin) 1 else 0}"
+                    else -> ""
+                }
+                com.nlsound.core.smartpa.model.AmpAlsaControlSnapshot(
+                    numId = ctl.id,
+                    name = ctl.name,
+                    type = ctl.type.name,
+                    count = ctl.valueCount,
+                    accessMask = ctl.accessFlags,
+                    value = ctl.currentValue,
+                    min = ctl.minInt?.toLong(),
+                    max = ctl.maxInt?.toLong(),
+                    enumItems = ctl.enumOptions,
+                    tlv = tlvDesc,
+                )
+            }
+
+        val chipRecords = mutableListOf<com.nlsound.core.smartpa.model.AmpChipProbeRecord>()
+        val procRoot = File("/proc")
+        procRoot.listFiles { f -> f.isDirectory && f.name.startsWith("tfa98xx-") }
+            ?.sortedBy { it.name }
+            ?.forEach { dir ->
+                val addr = "0x" + dir.name.substringAfter("tfa98xx-")
+                val entries = LinkedHashMap<String, String>()
+                for (key in listOf("version", "fw-state", "dsp-state", "cali_info", "R", "FRES", "TEMP", "r_impedance", "range")) {
+                    val f = File(dir, key)
+                    if (f.isFile && f.canRead()) {
+                        val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                        if (txt.isNotEmpty()) entries[key] = txt
+                    }
+                }
+                chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
+                    busType = com.nlsound.core.smartpa.model.AmpBusType.I2C,
+                    busAddress = addr,
+                    driverName = "tfa98xx",
+                    compatible = "nxp,tfa98xx",
+                    procEntries = entries,
+                )
+            }
+
+        if (chipRecords.isEmpty()) {
+            val smartPas = LinkedHashSet<String>()
+            val codecs = LinkedHashSet<String>()
+            scanKernelBusNames(File("/sys/bus/i2c/devices"), codecs, smartPas)
+            scanKernelBusNames(File("/sys/bus/soundwire/devices"), codecs, smartPas)
+            scanKernelBusNames(File("/sys/bus/spi/devices"), codecs, smartPas)
+            scanKernelBusNames(File("/sys/bus/platform/devices"), codecs, smartPas)
+            smartPas.forEach { name ->
+                chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
+                    busType = com.nlsound.core.smartpa.model.AmpBusType.UNKNOWN,
+                    driverName = name,
+                )
+            }
+        }
+
+        val fwPaths = if (discoveredPaths.isNotEmpty()) {
+            discoveredPaths.filter {
+                val n = it.substringAfterLast('/').lowercase()
+                AudioPathCategorizer.isSmartPaFirmwareFile(n, it.lowercase())
+            }.distinct().sorted()
+        } else {
+            val found = LinkedHashSet<String>()
+            val visited = HashSet<String>()
+            for (rootPath in audioScanRoots() + listOf("/mnt/vendor/persist/audio")) {
+                val root = File(rootPath)
+                if (!root.isDirectory) continue
+                walkAudioDir(root, depth = 0, maxDepth = 4, visitedDirs = visited, out = found)
+            }
+            found.filter {
+                val n = it.substringAfterLast('/').lowercase()
+                AudioPathCategorizer.isSmartPaFirmwareFile(n, it.lowercase())
+            }.distinct().sorted()
+        }
+
+        return com.nlsound.core.smartpa.model.AmpProbeInput(
+            cardId = cardId,
+            detectedChips = chipRecords,
+            firmwarePaths = fwPaths,
+            alsaControls = alsaControls,
+        )
     }
 
     private fun scanKernelBusNames(

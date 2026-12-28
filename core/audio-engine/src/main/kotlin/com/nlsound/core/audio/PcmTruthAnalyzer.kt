@@ -2,9 +2,11 @@ package com.nlsound.core.audio
 
 /**
  * Ground-truth PCM resolution analyzer.
- * Correlates ResourceManager `<out-device>` `<back_end_name>` mappings with real kernel
- * `SNDRV_PCM_IOCTL_HW_REFINE` probes, USB Audio Class stream descriptors, legacy ALSA ENUMs,
- * and strictly playback-only (`role="source"` / `AUDIO_DEVICE_OUT_*`) policy profiles.
+ * Hardware ceilings are derived strictly from unforgeable kernel sources:
+ * `SNDRV_PCM_IOCTL_HW_REFINE` probes on real (non-dummy) Back-End DAIs and
+ * USB Audio Class stream descriptors in `/proc/asound/cardX/stream*`.
+ * When no reliable ceiling is found for a route, it stays unrestricted
+ * (`FE_GENERIC_UNVERIFIED`, up to 32-bit / 384 kHz).
  */
 object PcmTruthAnalyzer {
 
@@ -14,15 +16,6 @@ object PcmTruthAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val PLAYBACK_FLOAT_REGEX = Regex("""\bAUDIO_FORMAT_PCM_FLOAT\b""")
-    private val EXACT_32BIT_TOKEN_REGEX = Regex(
-        """\bAUDIO_FORMAT_PCM_32_BIT\b|\bPAL_AUDIO_FMT_PCM_S32_LE\b|\bS32_LE\b|<bit_width>\s*32\s*</bit_width>""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val EXACT_24BIT_TOKEN_REGEX = Regex(
-        """\bAUDIO_FORMAT_PCM_24_BIT_PACKED\b|\bAUDIO_FORMAT_PCM_8_24_BIT\b|\bPAL_AUDIO_FMT_PCM_S24(?:_3)?LE\b|\bS24(?:_3)?LE\b|<bit_width>\s*24\s*</bit_width>""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val SAMPLING_RATES_ATTR_REGEX = Regex("""samplingRates="([^"]*)"""")
     private val RATE_NUM_REGEX = Regex("""\b([0-9]{4,6})\b""")
 
     private data class PalDeviceMapping(
@@ -172,6 +165,7 @@ object PcmTruthAnalyzer {
         )
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun analyze(
         kernelPcmProbes: List<KernelPcmProbeEntry> = emptyList(),
         usbDacDescriptors: List<UsbDacStreamDescriptor> = emptyList(),
@@ -190,7 +184,6 @@ object PcmTruthAnalyzer {
         val okProbes = kernelPcmProbes.filter { it.isOk }
         val busyCount = kernelPcmProbes.count { it.isBusy }
 
-        val allAlsaEnums = alsaControls.flatMap { it.enumOptions }
         val routes = LinkedHashMap<PcmOutputRoute, PcmRouteCapability>()
 
         for (route in PcmOutputRoute.entries) {
@@ -204,43 +197,15 @@ object PcmTruthAnalyzer {
                     val matched = findProbeByBackend(okProbes, mapping.backEndName)
                     if (matched != null && !matched.isDummyDai) {
                         buildFromKernelProbe(route, matched, mapping, playbackFloatSupported)
-                    } else if (matched != null && route == PcmOutputRoute.USB) {
-                        buildFromKernelProbe(
-                            route = route,
-                            probe = matched,
-                            mapping = mapping,
-                            playbackFloatSupported = playbackFloatSupported,
-                            overrideConfidence = PcmProofConfidence.FE_GENERIC_UNVERIFIED,
-                        )
                     } else {
-                        buildFromLegacyOrPolicy(
-                            route = route,
-                            mapping = mapping,
-                            alsaEnums = allAlsaEnums,
-                            playbackXmlBlocks = playbackXmlBlocks,
-                            resourceManagerXmlSamples = resourceManagerXmlSamples,
-                            backendConfXmlSamples = backendConfXmlSamples,
-                            platformInfoXmlSamples = platformInfoXmlSamples,
-                            playbackFloatSupported = playbackFloatSupported,
-                        )
+                        buildUnverifiedFullRange(route, mapping, playbackFloatSupported)
                     }
                 }
                 else -> {
-                    buildFromLegacyOrPolicy(
-                        route = route,
-                        mapping = mapping,
-                        alsaEnums = allAlsaEnums,
-                        playbackXmlBlocks = playbackXmlBlocks,
-                        resourceManagerXmlSamples = resourceManagerXmlSamples,
-                        backendConfXmlSamples = backendConfXmlSamples,
-                        platformInfoXmlSamples = platformInfoXmlSamples,
-                        playbackFloatSupported = playbackFloatSupported,
-                    )
+                    buildUnverifiedFullRange(route, mapping, playbackFloatSupported)
                 }
             }
-            if (cap != null) {
-                routes[route] = cap
-            }
+            routes[route] = cap
         }
 
         return PcmTruthReport(
@@ -353,7 +318,6 @@ object PcmTruthAnalyzer {
         probe: KernelPcmProbeEntry,
         mapping: PalDeviceMapping,
         playbackFloatSupported: Boolean,
-        overrideConfidence: PcmProofConfidence = PcmProofConfidence.KERNEL_BE_PROVEN,
     ): PcmRouteCapability {
         val bits = buildList {
             add(BitDepthOption.STOCK)
@@ -385,7 +349,7 @@ object PcmTruthAnalyzer {
             maxBitDepth = maxBit,
             maxSampleRate = maxRate,
             supportsNative441k = 44100 in ratesHz,
-            confidence = overrideConfidence,
+            confidence = PcmProofConfidence.KERNEL_BE_PROVEN,
             evidenceSummary = "${probe.pcmDeviceId} (${mapping.backEndName}) max ${maxRate.hz ?: 48000} Hz",
             mappedBackendName = mapping.backEndName,
             mappedPcmDevice = probe.pcmDeviceId,
@@ -402,17 +366,18 @@ object PcmTruthAnalyzer {
         playbackFloatSupported: Boolean,
     ): PcmRouteCapability {
         // Host ceiling keeps saved Hi-Res USB preferences intact even when a 16/48 dongle is plugged in.
+        val realHostProbe = hostProbe?.takeIf { !it.isDummyDai }
         val hostBits = buildList {
             add(BitDepthOption.STOCK)
             add(BitDepthOption.BIT_16)
-            if (hostProbe == null || hostProbe.bitsMax >= 24) add(BitDepthOption.BIT_24)
-            if (hostProbe == null || hostProbe.bitsMax >= 32) add(BitDepthOption.BIT_32)
+            if (realHostProbe == null || realHostProbe.bitsMax >= 24) add(BitDepthOption.BIT_24)
+            if (realHostProbe == null || realHostProbe.bitsMax >= 32) add(BitDepthOption.BIT_32)
             if (playbackFloatSupported) add(BitDepthOption.FLOAT)
         }
-        val hostRatesHz = if (hostProbe != null && hostProbe.discreteRates.isNotEmpty()) {
-            STANDARD_RATES.filter { it in hostProbe.discreteRates }
-        } else if (hostProbe != null && hostProbe.rateMax > 0) {
-            STANDARD_RATES.filter { it in hostProbe.rateMin..hostProbe.rateMax }
+        val hostRatesHz = if (realHostProbe != null && realHostProbe.discreteRates.isNotEmpty()) {
+            STANDARD_RATES.filter { it in realHostProbe.discreteRates }
+        } else if (realHostProbe != null && realHostProbe.rateMax > 0) {
+            STANDARD_RATES.filter { it in realHostProbe.rateMin..realHostProbe.rateMax }
         } else {
             STANDARD_RATES
         }
@@ -461,99 +426,37 @@ object PcmTruthAnalyzer {
         )
     }
 
-    private fun buildFromLegacyOrPolicy(
+    private fun buildUnverifiedFullRange(
         route: PcmOutputRoute,
         mapping: PalDeviceMapping?,
-        alsaEnums: List<String>,
-        playbackXmlBlocks: List<String>,
-        resourceManagerXmlSamples: List<String>,
-        backendConfXmlSamples: List<String>,
-        platformInfoXmlSamples: List<String>,
         playbackFloatSupported: Boolean,
-    ): PcmRouteCapability? {
-        val hasAnySource = alsaEnums.isNotEmpty() ||
-            playbackXmlBlocks.isNotEmpty() ||
-            resourceManagerXmlSamples.isNotEmpty() ||
-            backendConfXmlSamples.isNotEmpty() ||
-            platformInfoXmlSamples.isNotEmpty()
-
-        val hasEnumProof = alsaEnums.any {
-            it.equals("S32_LE", ignoreCase = true) ||
-                it.equals("S24_LE", ignoreCase = true) ||
-                it.startsWith("KHZ_", ignoreCase = true)
-        }
-        val combinedXml = (playbackXmlBlocks + resourceManagerXmlSamples + backendConfXmlSamples + platformInfoXmlSamples)
-            .joinToString("\n")
-        val enumText = alsaEnums.joinToString(" ")
-
-        val has32 = if (!hasAnySource) {
-            true
-        } else {
-            EXACT_32BIT_TOKEN_REGEX.containsMatchIn(combinedXml) ||
-                EXACT_32BIT_TOKEN_REGEX.containsMatchIn(enumText)
-        }
-        val has24 = if (!hasAnySource) {
-            true
-        } else {
-            EXACT_24BIT_TOKEN_REGEX.containsMatchIn(combinedXml) ||
-                EXACT_24BIT_TOKEN_REGEX.containsMatchIn(enumText) ||
-                has32
-        }
-
-        val xmlRates = LinkedHashSet<Int>()
-        for (block in playbackXmlBlocks) {
-            SAMPLING_RATES_ATTR_REGEX.findAll(block).forEach { m ->
-                RATE_NUM_REGEX.findAll(m.groupValues[1]).forEach { rm ->
-                    rm.groupValues[1].toIntOrNull()?.let { xmlRates += it }
-                }
-            }
-        }
-        val enumRates = LinkedHashSet<Int>()
-        for (e in alsaEnums) {
-            when {
-                e.equals("KHZ_44P1", ignoreCase = true) -> enumRates += 44100
-                e.equals("KHZ_48", ignoreCase = true) -> enumRates += 48000
-                e.equals("KHZ_96", ignoreCase = true) -> enumRates += 96000
-                e.equals("KHZ_192", ignoreCase = true) -> enumRates += 192000
-                e.equals("KHZ_384", ignoreCase = true) -> enumRates += 384000
-            }
-        }
-        val detectedRates = xmlRates + enumRates
-        val supports192 = !hasAnySource || 192000 in detectedRates
-        val supports384 = !hasAnySource || 384000 in detectedRates
-
+    ): PcmRouteCapability {
         val bits = buildList {
             add(BitDepthOption.STOCK)
             add(BitDepthOption.BIT_16)
-            if (has24) add(BitDepthOption.BIT_24)
-            if (has32) add(BitDepthOption.BIT_32)
+            add(BitDepthOption.BIT_24)
+            add(BitDepthOption.BIT_32)
             if (playbackFloatSupported) add(BitDepthOption.FLOAT)
         }
-        val rates = buildList {
-            add(SampleRateOption.STOCK)
-            add(SampleRateOption.HZ_44100)
-            add(SampleRateOption.HZ_48000)
-            add(SampleRateOption.HZ_96000)
-            if (supports192) add(SampleRateOption.HZ_192000)
-            if (supports384) add(SampleRateOption.HZ_384000)
-        }
-        val confidence = when {
-            hasEnumProof -> PcmProofConfidence.ALSA_ENUM_PROVEN
-            hasAnySource -> PcmProofConfidence.HAL_POLICY_PROVEN
-            else -> PcmProofConfidence.FE_GENERIC_UNVERIFIED
-        }
-        val maxBit = bits.filter { it != BitDepthOption.STOCK }.lastOrNull() ?: BitDepthOption.BIT_16
-        val maxRate = rates.filter { it != SampleRateOption.STOCK }.lastOrNull() ?: SampleRateOption.HZ_48000
+        val rates = listOf(
+            SampleRateOption.STOCK,
+            SampleRateOption.HZ_44100,
+            SampleRateOption.HZ_48000,
+            SampleRateOption.HZ_96000,
+            SampleRateOption.HZ_192000,
+            SampleRateOption.HZ_384000,
+        )
+        val maxBit = bits.filter { it != BitDepthOption.STOCK }.lastOrNull() ?: BitDepthOption.BIT_32
         return PcmRouteCapability(
             route = route,
             available = true,
             supportedBitDepths = bits,
             supportedSampleRates = rates,
             maxBitDepth = maxBit,
-            maxSampleRate = maxRate,
+            maxSampleRate = SampleRateOption.HZ_384000,
             supportsNative441k = true,
-            confidence = confidence,
-            evidenceSummary = mapping?.backEndName.orEmpty().ifBlank { confidence.name },
+            confidence = PcmProofConfidence.FE_GENERIC_UNVERIFIED,
+            evidenceSummary = mapping?.backEndName.orEmpty().ifBlank { PcmProofConfidence.FE_GENERIC_UNVERIFIED.name },
             mappedBackendName = mapping?.backEndName.orEmpty(),
             mappedPcmDevice = "",
             currentXmlBitDepth = mapping?.xmlBitDepth,

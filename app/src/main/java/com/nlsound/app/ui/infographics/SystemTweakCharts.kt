@@ -137,6 +137,7 @@ fun VolumeCurveChart(
             val patchFillBrush = remember(accent) {
                 Brush.verticalGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent))
             }
+            val showStockCurve = LocalShowStockCurve.current
             val patchReveal by animateFloatAsState(
                 targetValue = if (isPatchedActive) 1f else 0f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
@@ -198,20 +199,22 @@ fun VolumeCurveChart(
                 )
 
                 // Stock curve (dashed)
-                stockPath.reset()
-                sortedStock.forEachIndexed { i, pt ->
-                    val p = mapPt(pt)
-                    if (i == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
+                if (!isPatchedActive || showStockCurve) {
+                    stockPath.reset()
+                    sortedStock.forEachIndexed { i, pt ->
+                        val p = mapPt(pt)
+                        if (i == 0) stockPath.moveTo(p.x, p.y) else stockPath.lineTo(p.x, p.y)
+                    }
+                    drawPath(
+                        path = stockPath,
+                        color = stockColor,
+                        style = Stroke(
+                            width = 2.dp.toPx(),
+                            pathEffect = stockDash,
+                            cap = StrokeCap.Round,
+                        ),
+                    )
                 }
-                drawPath(
-                    path = stockPath,
-                    color = stockColor,
-                    style = Stroke(
-                        width = 2.dp.toPx(),
-                        pathEffect = stockDash,
-                        cap = StrokeCap.Round,
-                    ),
-                )
 
                 // Patched curve (solid + soft gradient with spring reveal)
                 if (patchReveal > 0.02f && sortedPatched.size >= 2) {
@@ -328,6 +331,7 @@ fun HpfResponseChart(
             val hpfFillBrush = remember(accent) {
                 Brush.verticalGradient(listOf(accent.copy(alpha = 0.25f), Color.Transparent))
             }
+            val showStockCurve = LocalShowStockCurve.current
             val activeMorph by animateFloatAsState(
                 targetValue = if (is4HzActive) 1f else 0f,
                 animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
@@ -360,20 +364,22 @@ fun HpfResponseChart(
                 }
 
                 // Stock 25 Hz curve
-                path25.reset()
-                curve25.forEachIndexed { idx, (f, db) ->
-                    val p = mapPoint(f, db)
-                    if (idx == 0) path25.moveTo(p.x, p.y) else path25.lineTo(p.x, p.y)
+                if (!is4HzActive || showStockCurve) {
+                    path25.reset()
+                    curve25.forEachIndexed { idx, (f, db) ->
+                        val p = mapPoint(f, db)
+                        if (idx == 0) path25.moveTo(p.x, p.y) else path25.lineTo(p.x, p.y)
+                    }
+                    drawPath(
+                        path = path25,
+                        color = warnColor.copy(alpha = 1f - 0.45f * activeMorph),
+                        style = Stroke(
+                            width = (2.6f - 0.6f * activeMorph).dp.toPx(),
+                            pathEffect = if (is4HzActive) hpfDash else null,
+                            cap = StrokeCap.Round,
+                        ),
+                    )
                 }
-                drawPath(
-                    path = path25,
-                    color = warnColor.copy(alpha = 1f - 0.45f * activeMorph),
-                    style = Stroke(
-                        width = (2.6f - 0.6f * activeMorph).dp.toPx(),
-                        pathEffect = if (is4HzActive) hpfDash else null,
-                        cap = StrokeCap.Round,
-                    ),
-                )
 
                 // Patched 4 Hz curve
                 path4.reset()
