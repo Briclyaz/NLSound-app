@@ -41,7 +41,7 @@ object SystemPropCatalog {
     }
 
     private fun defaultRequiresReboot(key: String): Boolean =
-        key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.")
+        key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.") || key.startsWith("af.")
 
     private val staticRules: List<PropRuleCandidate> = listOf(
         // LIMITERS_DRC (MTK BesLoudness only; SafeMedia & AAC DRC are separate)
@@ -57,15 +57,27 @@ object SystemPropCatalog {
         PropRuleCandidate("aac_drc_enc_target_level", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "0"),
         PropRuleCandidate("aac_drc_reference_level", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "-1"),
 
-        // RESAMPLER_ENGINE (static subset; stopband/cutoff depend on config)
-        PropRuleCandidate("ro.audio.resampler.psd.enable_at_samplerate", PropTweakGroup.RESAMPLER_ENGINE, "0"),
-        PropRuleCandidate("ro.audio.resampler.psd.tbwcheat", PropTweakGroup.RESAMPLER_ENGINE, "0"),
-        PropRuleCandidate("ro.audio.flinger_standbytime_ms", PropTweakGroup.RESAMPLER_ENGINE, "3000"),
+        // RESAMPLER_ENGINE (static subset; cutoff_percent depends on active output sample rate).
+        // Verified against AOSP AudioResampler.cpp / AudioResamplerDyn.cpp (libaudioprocessing.so):
+        // - af.resampler.quality: 0..7 (default 6 = DYN_MED, >=8 resets to 0; 7 = DYN_HIGH with 131 MHz CPU guard)
+        // - halflength: default 32 (multiple of 4 for NEON); 128 matches 144 dB stopband + 90-93% cutoff (~7.4% TBW)
+        // - stopband: default 90 dB; 144 dB matches float32 mixer precision (24-bit mantissa = 144.5 dB), upgrade-only
+        // - enable_at_samplerate: default 48000 (<0 disables PSD, 0 enables PSD at all sample rates)
+        // - tbwcheat: default 0 (non-zero overrides cutoff_percent and allows aliasing past Nyquist)
+        PropRuleCandidate("af.resampler.quality", PropTweakGroup.RESAMPLER_ENGINE, "7", alreadySatisfiedPredicate = { it.toIntOrNull() == 7 }),
+        PropRuleCandidate("ro.audio.resampler.psd.enable_at_samplerate", PropTweakGroup.RESAMPLER_ENGINE, "0", alreadySatisfiedPredicate = { it.toIntOrNull() == 0 }),
+        PropRuleCandidate("ro.audio.resampler.psd.halflength", PropTweakGroup.RESAMPLER_ENGINE, "128", alreadySatisfiedPredicate = { (it.toIntOrNull() ?: 0) >= 128 }),
+        PropRuleCandidate("ro.audio.resampler.psd.stopband", PropTweakGroup.RESAMPLER_ENGINE, "144", alreadySatisfiedPredicate = { (it.toIntOrNull() ?: 0) >= 144 }),
+        PropRuleCandidate("ro.audio.resampler.psd.tbwcheat", PropTweakGroup.RESAMPLER_ENGINE, "0", alreadySatisfiedPredicate = { it.toIntOrNull() == 0 }),
+        PropRuleCandidate("ro.audio.flinger_standbytime_ms", PropTweakGroup.RESAMPLER_ENGINE, "3000", alreadySatisfiedPredicate = { (it.toIntOrNull() ?: 0) >= 3000 }),
         PropRuleCandidate("media.stagefright.audio.cbk", PropTweakGroup.RESAMPLER_ENGINE, "true"),
         PropRuleCandidate("vendor.audio.feature.extn_formats.enable", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
         PropRuleCandidate("vendor.audio.feature.extn_flac_decoder.enable", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
         PropRuleCandidate("vendor.audio.feature.extn_resampler.enable", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
         PropRuleCandidate("vendor.qc2audio.per_frame.flac.dec.enabled", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
+        PropRuleCandidate("vendor.audio.flac.sw.decoder.24bit", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
+        PropRuleCandidate("vendor.audio.use.sw.alac.decoder", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
+        PropRuleCandidate("vendor.audio.use.sw.ape.decoder", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
         PropRuleCandidate("vendor.audio.usb.disable.sidetone", PropTweakGroup.RESAMPLER_ENGINE, "true", legacyPlatformGuard = { it.isQualcomm }),
         PropRuleCandidate("ro.vendor.mtk_hifiaudio_support", PropTweakGroup.RESAMPLER_ENGINE, "1", legacyPlatformGuard = { it.isMtk }),
         PropRuleCandidate("ro.vendor.mtk_audio_alac_support", PropTweakGroup.RESAMPLER_ENGINE, "1", legacyPlatformGuard = { it.isMtk }),
@@ -148,7 +160,6 @@ object SystemPropCatalog {
                 put("persist.audio.format.${bw}bit", PropTweakGroup.BIT_DEPTH)
                 put("persist.vendor.audio.format.${bw}bit", PropTweakGroup.BIT_DEPTH)
             }
-            put("ro.audio.resampler.psd.stopband", PropTweakGroup.RESAMPLER_ENGINE)
             put("ro.audio.resampler.psd.cutoff_percent", PropTweakGroup.RESAMPLER_ENGINE)
             for (r in staticRules) {
                 put(r.key, r.group)
@@ -181,10 +192,20 @@ object SystemPropCatalog {
             out += staticRules.filter { it.group == PropTweakGroup.SAFE_VOLUME_AAC_DRC }
         }
         if (config.buildPropEngineTweaks) {
-            val stopband = if (config.bitDepth == BitDepthOption.BIT_16) "100" else "144"
-            val cutoff = config.sampleRate.cutoffPercent
-            out += PropRuleCandidate("ro.audio.resampler.psd.stopband", PropTweakGroup.RESAMPLER_ENGINE, stopband)
-            out += PropRuleCandidate("ro.audio.resampler.psd.cutoff_percent", PropTweakGroup.RESAMPLER_ENGINE, cutoff)
+            val effectiveCutoffOption = listOfNotNull(
+                config.sampleRate,
+                config.wiredSampleRate,
+                config.speakerSampleRate,
+                config.usbSampleRate,
+            ).maxByOrNull { it.hz ?: 0 } ?: config.sampleRate
+            val cutoffInt = effectiveCutoffOption.cutoffPercent.toIntOrNull() ?: 90
+            out += PropRuleCandidate(
+                key = "ro.audio.resampler.psd.cutoff_percent",
+                group = PropTweakGroup.RESAMPLER_ENGINE,
+                desiredValue = cutoffInt.toString(),
+                // Stock AOSP default is 100 (no transition margin); respect OEM PSD tuning already in [target..98].
+                alreadySatisfiedPredicate = { val v = it.toIntOrNull(); v != null && v in cutoffInt..98 },
+            )
             out += staticRules.filter { it.group == PropTweakGroup.RESAMPLER_ENGINE }
         }
         if (config.aaudioMmapLowLatency) {
