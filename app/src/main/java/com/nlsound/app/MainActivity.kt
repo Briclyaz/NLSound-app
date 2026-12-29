@@ -826,58 +826,78 @@ private fun NLSoundAppRoot(
                     val widthClass = rememberWindowWidthClass()
                     val useRail = widthClass != AppWindowWidthClass.COMPACT
                     val dolbyManualPending = if (showDolbyTab && !dax.autoPersistEnabled) dax.currentDiff.entries.size else 0
-                    val navItems = buildList {
-                        add(
-                            NavDestinationItem(
-                                id = MainTab.OVERVIEW.id,
-                                label = stringResource(R.string.nav_overview),
-                                icon = AppIcons.Overview,
-                            ),
-                        )
-                        add(
-                            NavDestinationItem(
-                                id = MainTab.SOUND.id,
-                                label = stringResource(R.string.nav_sound),
-                                icon = AppIcons.Tune,
-                                badgeCount = uiState.pendingSystemChangeCount,
-                            ),
-                        )
-                        if (showDolbyTab) {
+                    val integrityAlertCount = if (uiState.integrityReport.hasAlert) {
+                        uiState.integrityReport.totalActiveIssueCount.coerceAtLeast(1)
+                    } else {
+                        0
+                    }
+                    val navOverviewLabel = stringResource(R.string.nav_overview)
+                    val navSoundLabel = stringResource(R.string.nav_sound)
+                    val navDolbyLabel = stringResource(R.string.nav_dolby)
+                    val navDiagnosticsLabel = stringResource(R.string.nav_diagnostics)
+                    val navRecoveryLabel = stringResource(R.string.nav_recovery)
+                    val navSettingsLabel = stringResource(R.string.nav_settings)
+                    val navItems = remember(
+                        showDolbyTab,
+                        uiState.pendingSystemChangeCount,
+                        dolbyManualPending,
+                        integrityAlertCount,
+                        navOverviewLabel,
+                        navSoundLabel,
+                        navDolbyLabel,
+                        navDiagnosticsLabel,
+                        navRecoveryLabel,
+                        navSettingsLabel,
+                    ) {
+                        buildList {
                             add(
                                 NavDestinationItem(
-                                    id = MainTab.DOLBY.id,
-                                    label = stringResource(R.string.nav_dolby),
-                                    icon = AppIcons.SurroundSound,
-                                    badgeCount = dolbyManualPending,
+                                    id = MainTab.OVERVIEW.id,
+                                    label = navOverviewLabel,
+                                    icon = AppIcons.Overview,
+                                ),
+                            )
+                            add(
+                                NavDestinationItem(
+                                    id = MainTab.SOUND.id,
+                                    label = navSoundLabel,
+                                    icon = AppIcons.Tune,
+                                    badgeCount = uiState.pendingSystemChangeCount,
+                                ),
+                            )
+                            if (showDolbyTab) {
+                                add(
+                                    NavDestinationItem(
+                                        id = MainTab.DOLBY.id,
+                                        label = navDolbyLabel,
+                                        icon = AppIcons.SurroundSound,
+                                        badgeCount = dolbyManualPending,
+                                    ),
+                                )
+                            }
+                            add(
+                                NavDestinationItem(
+                                    id = MainTab.DIAGNOSTICS.id,
+                                    label = navDiagnosticsLabel,
+                                    icon = AppIcons.Diagnostics,
+                                ),
+                            )
+                            add(
+                                NavDestinationItem(
+                                    id = MainTab.RECOVERY.id,
+                                    label = navRecoveryLabel,
+                                    icon = AppIcons.Shield,
+                                    badgeCount = integrityAlertCount,
+                                ),
+                            )
+                            add(
+                                NavDestinationItem(
+                                    id = MainTab.SETTINGS.id,
+                                    label = navSettingsLabel,
+                                    icon = AppIcons.Settings,
                                 ),
                             )
                         }
-                        add(
-                            NavDestinationItem(
-                                id = MainTab.DIAGNOSTICS.id,
-                                label = stringResource(R.string.nav_diagnostics),
-                                icon = AppIcons.Diagnostics,
-                            ),
-                        )
-                        add(
-                            NavDestinationItem(
-                                id = MainTab.RECOVERY.id,
-                                label = stringResource(R.string.nav_recovery),
-                                icon = AppIcons.Shield,
-                                badgeCount = if (uiState.integrityReport.hasAlert) {
-                                    uiState.integrityReport.totalActiveIssueCount.coerceAtLeast(1)
-                                } else {
-                                    0
-                                },
-                            ),
-                        )
-                        add(
-                            NavDestinationItem(
-                                id = MainTab.SETTINGS.id,
-                                label = stringResource(R.string.nav_settings),
-                                icon = AppIcons.Settings,
-                            ),
-                        )
                     }
 
                     val usbMicSummary = stringResource(R.string.tx_trigger_usb_tile)
@@ -919,6 +939,7 @@ private fun NLSoundAppRoot(
 
                                             MainTab.SOUND -> SystemTuningContent(
                                                 uiState = uiState,
+                                                propTruthScanState = viewModel.propTruthScanState,
                                                 hasDolby = showDolbyTab,
                                                 onUpdateDraft = viewModel::updateDraft,
                                                 onResetDraftToStock = viewModel::resetDraftToStock,

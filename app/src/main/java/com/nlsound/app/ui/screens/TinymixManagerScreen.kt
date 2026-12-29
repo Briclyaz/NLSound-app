@@ -275,11 +275,8 @@ fun TinymixManagerScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 )
 
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val chips = listOf(
+                val filterChips = remember {
+                    listOf(
                         TinymixFilter.ALL to R.string.tinymix_mgr_filter_all,
                         TinymixFilter.MODIFIED to R.string.tinymix_mgr_filter_modified,
                         TinymixFilter.FAVORITES to R.string.tinymix_mgr_filter_favorites,
@@ -288,7 +285,12 @@ fun TinymixManagerScreen(
                         TinymixFilter.FILTERS to R.string.tinymix_mgr_filter_filters,
                         TinymixFilter.ROUTING to R.string.tinymix_mgr_filter_routing,
                     )
-                    items(chips, key = { it.first.name }) { (filter, labelRes) ->
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(filterChips, key = { it.first.name }, contentType = { "filter_chip" }) { (filter, labelRes) ->
                         FilterChip(
                             selected = activeFilter == filter,
                             onClick = {
@@ -339,7 +341,11 @@ fun TinymixManagerScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                items(filteredControls, key = { "${state.selectedCardId}:${it.id}:${it.name}" }) { ctrl ->
+                                items(
+                                    items = filteredControls,
+                                    key = { "${state.selectedCardId}:${it.id}:${it.name}" },
+                                    contentType = { "tinymix_control" },
+                                ) { ctrl ->
                                     val key = state.keyFor(state.selectedCardId, ctrl.name)
                                     val baseline = state.sessionBaselines[key]
                                     val isLiveModified = key in state.liveModified
@@ -408,7 +414,7 @@ fun TinymixManagerScreen(
                         .heightIn(max = 520.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(ctrl.enumOptions) { option ->
+                    items(ctrl.enumOptions, key = { it }, contentType = { "enum_option" }) { option ->
                         val isSelected = option.equals(currentSelection, ignoreCase = true)
                         val isStock = baseline != null && option.equals(baseline, ignoreCase = true)
                         val optInteraction = remember { MutableInteractionSource() }

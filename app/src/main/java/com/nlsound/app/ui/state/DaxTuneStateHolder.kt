@@ -38,9 +38,11 @@ import com.nlsound.core.root.DolbySystemProperty
 import com.nlsound.core.root.RootBackend
 import com.nlsound.core.root.TeeVerificationResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class QuickToggleId {
@@ -86,7 +88,7 @@ class DaxTuneStateHolder(
     private val prefs = appContext.getSharedPreferences(com.nlsound.app.AppPreferences.DAX_PREFS, Context.MODE_PRIVATE)
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val xmlAdapter = LosslessDax3XmlAdapter()
-    private val presetsDir = File(appContext.filesDir, "dax_presets").apply { mkdirs() }
+    private val presetsDir = File(appContext.filesDir, "dax_presets")
     private val peqStoreFile = File(appContext.filesDir, "dax_peq_profiles.dat")
 
     private var backend: RootBackend = initialBackend
@@ -151,7 +153,7 @@ class DaxTuneStateHolder(
         private set
     var workingDocument by mutableStateOf<DaxDocument?>(null)
         private set
-    var peqStates by mutableStateOf<Map<String, ComplexEqTuningState>>(loadPeqStore())
+    var peqStates by mutableStateOf<Map<String, ComplexEqTuningState>>(emptyMap())
         private set
 
     var selectedProfileId by mutableIntStateOf(2)
@@ -334,7 +336,17 @@ class DaxTuneStateHolder(
     }
 
     init {
-        reloadSavedPresets()
+        scope.launch(Dispatchers.IO) {
+            presetsDir.mkdirs()
+            val loadedPeq = loadPeqStore()
+            val loadedPresets = readSavedPresetsFromDisk()
+            withContext(Dispatchers.Main) {
+                if (peqStates.isEmpty() && loadedPeq.isNotEmpty()) {
+                    peqStates = loadedPeq
+                }
+                savedPresets = loadedPresets
+            }
+        }
         detectActiveAudioRoute(autoSelect = true)
         audioManager.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
     }
@@ -1540,6 +1552,7 @@ class DaxTuneStateHolder(
             return
         }
         val fileName = patch.name.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".json"
+        presetsDir.mkdirs()
         File(presetsDir, fileName).writeText(patch.toJson())
         reloadSavedPresets()
         applyPreset(patch, appliedBanner)
@@ -1551,12 +1564,15 @@ class DaxTuneStateHolder(
         reloadSavedPresets()
     }
 
-    fun reloadSavedPresets() {
-        savedPresets = presetsDir.listFiles()
+    private fun readSavedPresetsFromDisk(): List<SemanticPatch> =
+        presetsDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".json") }
             ?.sortedByDescending { it.lastModified() }
             ?.mapNotNull { runCatching { SemanticPatch.fromJson(it.readText()) }.getOrNull() }
             .orEmpty()
+
+    fun reloadSavedPresets() {
+        savedPresets = readSavedPresetsFromDisk()
     }
 
     fun showStatus(msg: String) = onBanner(msg)

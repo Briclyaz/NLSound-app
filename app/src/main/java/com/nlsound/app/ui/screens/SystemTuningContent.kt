@@ -63,9 +63,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlsound.app.R
 import com.nlsound.app.ui.AppUiState
+import com.nlsound.app.ui.PropTruthScanUiState
 import com.nlsound.app.ui.TweakInspectId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import com.nlsound.app.ui.components.AdaptiveBentoPair
 import com.nlsound.app.ui.components.AdaptiveContentContainer
 import com.nlsound.app.ui.components.AppIcons
@@ -146,6 +150,7 @@ private data class SoundCategoryMeta(
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
+    propTruthScanState: StateFlow<PropTruthScanUiState> = MutableStateFlow(PropTruthScanUiState()),
     hasDolby: Boolean = false,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
     onResetDraftToStock: () -> Unit,
@@ -424,10 +429,11 @@ fun SystemTuningContent(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                        // Live prop truth scan indicator with real progress
-                        item(key = "prop_truth_progress") {
-                            ExpressiveExpandable(visible = uiState.isScanningPropTruth) {
-                                val scanProgress = uiState.propTruthProgress
+                        // Live prop truth scan indicator with real progress (isolated StateFlow avoids root recompositions)
+                        item(key = "prop_truth_progress", contentType = "prop_truth_progress") {
+                            val propScan by propTruthScanState.collectAsStateWithLifecycle()
+                            ExpressiveExpandable(visible = propScan.isScanning) {
+                                val scanProgress = propScan.progress
                                 val rawFraction = (scanProgress?.fraction ?: 0.02f).coerceIn(0.02f, 1f)
                                 val animatedFraction by animateFloatAsState(
                                     targetValue = rawFraction,

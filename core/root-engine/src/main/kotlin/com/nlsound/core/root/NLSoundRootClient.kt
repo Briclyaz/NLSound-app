@@ -360,6 +360,36 @@ class NLSoundRootClient(private val context: Context) {
         }
     }
 
+    suspend fun readTextsBatch(paths: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        val unique = paths.distinct()
+        if (unique.isEmpty()) return@withContext emptyMap()
+        ipcDir.mkdirs()
+        val ipcOut = File(ipcDir, "rdb_${nextId.getAndIncrement()}.json")
+        val req = Bundle().apply {
+            putStringArrayList(NLSoundRootService.KEY_TARGET_PATHS, ArrayList(unique))
+            putString(NLSoundRootService.KEY_IPC_FILE, ipcOut.absolutePath)
+        }
+        try {
+            val ok = sendRequest(NLSoundRootService.MSG_FILE_READ_BATCH, req)
+                .getOrNull()?.getBoolean(NLSoundRootService.KEY_OK, false) == true
+            if (ok && ipcOut.isFile) {
+                runCatching {
+                    json.decodeFromString(
+                        kotlinx.serialization.builtins.MapSerializer(
+                            kotlinx.serialization.serializer<String>(),
+                            kotlinx.serialization.serializer<String>(),
+                        ),
+                        ipcOut.readText(),
+                    )
+                }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+        } finally {
+            ipcOut.delete()
+        }
+    }
+
     suspend fun writeBytes(path: String, bytes: ByteArray, mode: String): Boolean = withContext(Dispatchers.IO) {
         ipcDir.mkdirs()
         val ipcIn = File(ipcDir, "wr_${nextId.getAndIncrement()}.bin")

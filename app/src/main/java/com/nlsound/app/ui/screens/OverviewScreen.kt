@@ -270,7 +270,7 @@ fun OverviewScreen(
                 }
 
                 // 3. Customizable Interactive & Live-Telemetry Overview Cards
-                items(items = visibleCards, key = { it.name }) { cardId ->
+                items(items = visibleCards, key = { it.name }, contentType = { it.name }) { cardId ->
                     val itemMod = Modifier.animateItem()
                     when (cardId) {
                         OverviewCardId.DOLBY_STUDIO -> {

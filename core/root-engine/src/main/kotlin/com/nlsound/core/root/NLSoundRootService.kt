@@ -25,6 +25,7 @@ class NLSoundRootService : RootService() {
     private lateinit var workerThread: HandlerThread
     private lateinit var interactiveExecutor: ExecutorService
     private lateinit var telemetryExecutor: ExecutorService
+    private lateinit var readPoolExecutor: ExecutorService
     private lateinit var messenger: Messenger
     private val effectTransport = DapAudioEffectTransport()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -35,8 +36,11 @@ class NLSoundRootService : RootService() {
         interactiveExecutor = Executors.newSingleThreadExecutor { r ->
             Thread(r, "NLSoundRootInteractive").apply { isDaemon = true }
         }
-        telemetryExecutor = Executors.newSingleThreadExecutor { r ->
+        telemetryExecutor = Executors.newFixedThreadPool(2) { r ->
             Thread(r, "NLSoundRootTelemetry").apply { isDaemon = true }
+        }
+        readPoolExecutor = Executors.newFixedThreadPool(3) { r ->
+            Thread(r, "NLSoundRootReadPool").apply { isDaemon = true }
         }
         messenger = Messenger(object : Handler(workerThread.looper) {
             override fun handleMessage(msg: Message) {
@@ -44,7 +48,11 @@ class NLSoundRootService : RootService() {
                 val what = msg.what
                 val reqId = msg.arg1
                 val reqData = Bundle(msg.data)
-                val targetExecutor = if (isTelemetryCommand(what)) telemetryExecutor else interactiveExecutor
+                val targetExecutor = when {
+                    isReadOnlyCommand(what) -> readPoolExecutor
+                    isTelemetryCommand(what) -> telemetryExecutor
+                    else -> interactiveExecutor
+                }
                 targetExecutor.execute {
                     val replyBundle = try {
                         handleCommand(what, reqData, replyTo, reqId)
@@ -63,6 +71,16 @@ class NLSoundRootService : RootService() {
                 }
             }
         })
+    }
+
+    private fun isReadOnlyCommand(what: Int): Boolean = when (what) {
+        MSG_FILE_READ,
+        MSG_FILE_READ_BATCH,
+        MSG_FILE_STAT,
+        MSG_FILE_LIST,
+        MSG_READ_OEM_STOCK,
+        -> true
+        else -> false
     }
 
     private fun isTelemetryCommand(what: Int): Boolean = when (what) {
@@ -190,6 +208,34 @@ class NLSoundRootService : RootService() {
                         putBoolean(KEY_OK, true)
                         putString(KEY_IPC_FILE, ipcOut.absolutePath)
                     }
+                }
+            }
+
+            MSG_FILE_READ_BATCH -> {
+                val paths = req.getStringArrayList(KEY_TARGET_PATHS).orEmpty().distinct()
+                val ipcOut = File(req.getString(KEY_IPC_FILE, ""))
+                val maxBytes = 4L * 1024L * 1024L
+                val result = LinkedHashMap<String, String>(paths.size)
+                for (p in paths) {
+                    val f = File(p)
+                    if (f.isFile && f.length() <= maxBytes) {
+                        runCatching { f.readText(Charsets.UTF_8) }.getOrNull()?.let { result[p] = it }
+                    }
+                }
+                ipcOut.parentFile?.mkdirs()
+                ipcOut.writeText(
+                    json.encodeToString(
+                        kotlinx.serialization.builtins.MapSerializer(
+                            kotlinx.serialization.serializer<String>(),
+                            kotlinx.serialization.serializer<String>(),
+                        ),
+                        result,
+                    ),
+                )
+                PureKotlinRootOps.makeWorldReadableInAppDir(ipcOut)
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_IPC_FILE, ipcOut.absolutePath)
                 }
             }
 
@@ -561,6 +607,7 @@ class NLSoundRootService : RootService() {
         effectTransport.release()
         if (::interactiveExecutor.isInitialized) interactiveExecutor.shutdownNow()
         if (::telemetryExecutor.isInitialized) telemetryExecutor.shutdownNow()
+        if (::readPoolExecutor.isInitialized) readPoolExecutor.shutdownNow()
         if (::workerThread.isInitialized) workerThread.quitSafely()
         super.onDestroy()
     }
@@ -583,6 +630,7 @@ class NLSoundRootService : RootService() {
         const val MSG_FILE_MKDIRS = 113
         const val MSG_FILE_DELETE = 114
         const val MSG_FILE_LIST = 115
+        const val MSG_FILE_READ_BATCH = 116
         const val MSG_SAVE_MERGED_SYSTEM_PROPS = 120
         const val MSG_BUILD_UNIFIED_POST_FS = 121
         const val MSG_COLLECT_INTEGRITY_PROBE = 122

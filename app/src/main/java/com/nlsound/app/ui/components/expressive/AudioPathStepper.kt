@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -270,61 +271,67 @@ private fun AudioPathStepRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
+            .drawWithCache {
                 val cx = 10.dp.toPx()
                 val dotY = 12.dp.toPx()
                 val strokeW = 1.5.dp.toPx()
+                val pulseStrokeW = strokeW * 1.4f
+                val glowRadius = 6.5.dp.toPx()
+                val dotRadius = 3.2.dp.toPx()
+                val pulseColors = listOf(
+                    pulseTint.copy(alpha = 0f),
+                    pulseTint.copy(alpha = 0.78f),
+                    pulseTint.copy(alpha = 0f),
+                )
 
-                val lineTop = if (isFirst) dotY else 0f
-                val lineBottom = if (isLast) dotY else size.height
-                if (lineBottom > lineTop) {
-                    drawLine(
-                        color = spineColor,
-                        start = Offset(cx, lineTop),
-                        end = Offset(cx, lineBottom),
-                        strokeWidth = strokeW,
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                // Downward light pulse along spine during active playback
-                val pVal = pulseRef.value?.value
-                if (pVal != null && !isLast && size.height > dotY) {
-                    val segmentLen = (size.height - dotY) * 0.45f
-                    val pulseStart = dotY + (size.height - dotY) * pVal
-                    val pulseEnd = (pulseStart + segmentLen).coerceAtMost(size.height)
-                    if (pulseEnd > pulseStart) {
+                onDrawBehind {
+                    val lineTop = if (isFirst) dotY else 0f
+                    val lineBottom = if (isLast) dotY else size.height
+                    if (lineBottom > lineTop) {
                         drawLine(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    pulseTint.copy(alpha = 0f),
-                                    pulseTint.copy(alpha = 0.78f),
-                                    pulseTint.copy(alpha = 0f),
-                                ),
-                                startY = pulseStart,
-                                endY = pulseEnd,
-                            ),
-                            start = Offset(cx, pulseStart),
-                            end = Offset(cx, pulseEnd),
-                            strokeWidth = strokeW * 1.4f,
+                            color = spineColor,
+                            start = Offset(cx, lineTop),
+                            end = Offset(cx, lineBottom),
+                            strokeWidth = strokeW,
                             cap = StrokeCap.Round,
                         )
                     }
-                }
 
-                val dotAlpha = if (isNodeActive) (dotAlphaRef.value?.value ?: 1f) else 1f
-                if (isNodeActive) {
+                    // Downward light pulse along spine during active playback
+                    val pVal = pulseRef.value?.value
+                    if (pVal != null && !isLast && size.height > dotY) {
+                        val segmentLen = (size.height - dotY) * 0.45f
+                        val pulseStart = dotY + (size.height - dotY) * pVal
+                        val pulseEnd = (pulseStart + segmentLen).coerceAtMost(size.height)
+                        if (pulseEnd > pulseStart) {
+                            drawLine(
+                                brush = Brush.verticalGradient(
+                                    colors = pulseColors,
+                                    startY = pulseStart,
+                                    endY = pulseEnd,
+                                ),
+                                start = Offset(cx, pulseStart),
+                                end = Offset(cx, pulseEnd),
+                                strokeWidth = pulseStrokeW,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+
+                    val dotAlpha = if (isNodeActive) (dotAlphaRef.value?.value ?: 1f) else 1f
+                    if (isNodeActive) {
+                        drawCircle(
+                            color = dotColor.copy(alpha = 0.24f * dotAlpha),
+                            radius = glowRadius,
+                            center = Offset(cx, dotY),
+                        )
+                    }
                     drawCircle(
-                        color = dotColor.copy(alpha = 0.24f * dotAlpha),
-                        radius = 6.5.dp.toPx(),
+                        color = dotColor.copy(alpha = if (isNodeActive) dotAlpha else 1f),
+                        radius = dotRadius,
                         center = Offset(cx, dotY),
                     )
                 }
-                drawCircle(
-                    color = dotColor.copy(alpha = if (isNodeActive) dotAlpha else 1f),
-                    radius = 3.2.dp.toPx(),
-                    center = Offset(cx, dotY),
-                )
             }
             .padding(start = 28.dp, bottom = if (isLast) 0.dp else 7.dp),
     ) {

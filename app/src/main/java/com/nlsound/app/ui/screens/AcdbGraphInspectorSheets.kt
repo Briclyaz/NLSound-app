@@ -320,7 +320,11 @@ internal fun AcdbTypedBlobEditorSheet(
 
             // Interpretation Mode chips
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(availableModes.size) { i ->
+                items(
+                    count = availableModes.size,
+                    key = { i -> "${availableModes[i]::class.simpleName}_$i" },
+                    contentType = { "blob_mode_chip" },
+                ) { i ->
                     val m = availableModes[i]
                     val label = when (m) {
                         BlobViewMode.Schema -> stringResource(R.string.acdb_insp_mode_schema)

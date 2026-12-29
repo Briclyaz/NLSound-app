@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -165,6 +166,7 @@ enum class ApplyPipelineStep {
     FINALIZE,
 }
 
+@Immutable
 data class ApplyFlowState(
     val plan: PatchPlan,
     val phase: ApplyFlowPhase = ApplyFlowPhase.REVIEW,
@@ -200,6 +202,7 @@ enum class TweakInspectId {
     VENDOR_FEATURES,
 }
 
+@Immutable
 data class TweakInspectionState(
     val tweakId: TweakInspectId,
     val isLoading: Boolean = true,
@@ -217,6 +220,13 @@ enum class OnboardingLaunchMode {
     REOPENED_FROM_SETTINGS,
 }
 
+@Immutable
+data class PropTruthScanUiState(
+    val isScanning: Boolean = false,
+    val progress: com.nlsound.core.audio.PropScanProgress? = null,
+)
+
+@Immutable
 data class AppUiState(
     val isInitializing: Boolean = true,
     val splashStage: SplashStage = SplashStage.CHECKING_ROOT,
@@ -253,8 +263,6 @@ data class AppUiState(
     val detailedMode: Boolean = false,
     val languageTag: String = "en",
     val overviewCards: List<OverviewCardId> = DEFAULT_OVERVIEW_CARDS,
-    val isScanningPropTruth: Boolean = false,
-    val propTruthProgress: com.nlsound.core.audio.PropScanProgress? = null,
     val lastSupportPackFile: File? = null,
 ) {
     val pendingSystemChangeCount: Int
@@ -282,6 +290,7 @@ data class AppUiState(
         get() = !isInitializing && !rootStatus.isRootGranted
 }
 
+@Immutable
 data class TinymixManagerUiState(
     val isLoading: Boolean = false,
     val cards: List<AlsaCardInfo> = emptyList(),
@@ -352,6 +361,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(loadInitialPreferences())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
+
+    private val _propTruthScanState = MutableStateFlow(PropTruthScanUiState())
+    val propTruthScanState: StateFlow<PropTruthScanUiState> = _propTruthScanState.asStateFlow()
 
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 16)
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
@@ -467,39 +479,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
+                // Stage 1 (Fast Gate): unlock UI immediately after root check + tiny active_config read.
                 _uiState.update { it.copy(rootStatus = status, splashStage = SplashStage.CONNECTING_SERVICE) }
                 dax.attachBackend(backend)
 
-                _uiState.update { it.copy(splashStage = SplashStage.SCANNING_HARDWARE, isScanningHardware = true) }
-                val hw = backend.scanHardwareProfile(remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName)
+                val fastActiveCfg = withContext(Dispatchers.IO) {
+                    container.transactionExecutor.loadActiveConfig(backend)
+                }
+                _uiState.update {
+                    it.copy(
+                        rootStatus = status,
+                        activeConfig = fastActiveCfg,
+                        draftConfig = fastActiveCfg,
+                        isScanningHardware = true,
+                        isRefreshingDiagnostics = true,
+                        splashStage = SplashStage.READY,
+                        isInitializing = false,
+                    )
+                }
 
-                _uiState.update { it.copy(hardware = hw, splashStage = SplashStage.PROBING_DOLBY) }
-                val (activeCfg, backupStatus) = coroutineScope {
-                    val daxJob = async { dax.refreshAllAndAwait() }
-                    val activeJob = async(Dispatchers.IO) {
-                        container.transactionExecutor.loadActiveConfig(backend)
-                            .sanitizedForHardware(hw, _uiState.value.expertMode)
+                // Stage 2 (Background Hydration): scan hardware, Dolby, backup status, and conflicts in parallel.
+                val (hw, backupStatus, conflicts) = coroutineScope {
+                    val hwDeferred = async {
+                        backend.scanHardwareProfile(
+                            remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
+                        )
                     }
-                    val backupJob = async(Dispatchers.IO) {
+                    val daxJob = async { dax.refreshAllAndAwait() }
+                    val backupDeferred = async(Dispatchers.IO) {
                         container.publicBackupManager.inspectStatus(backend)
                     }
+                    val conflictsDeferred = async(Dispatchers.IO) {
+                        backend.detectConflictingModules()
+                    }
                     daxJob.await()
-                    _uiState.update { it.copy(splashStage = SplashStage.LOADING_CONFIG) }
-                    activeJob.await() to backupJob.await()
+                    Triple(hwDeferred.await(), backupDeferred.await(), conflictsDeferred.await())
                 }
+                val activeCfg = fastActiveCfg.sanitizedForHardware(hw, _uiState.value.expertMode)
                 val rules = withContext(Dispatchers.Default) {
                     AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
                 }
                 val diag = backend.collectDiagnostics(rules, activeCfg)
 
                 _uiState.update {
+                    val keepDraft = it.draftConfig != fastActiveCfg
                     it.copy(
                         isScanningHardware = false,
                         isRefreshingDiagnostics = false,
-                        rootStatus = status,
+                        rootStatus = status.copy(conflictingModules = conflicts),
                         hardware = hw,
                         activeConfig = activeCfg,
-                        draftConfig = activeCfg,
+                        draftConfig = if (keepDraft) it.draftConfig else activeCfg,
                         publicBackupStatus = backupStatus,
                         diagnostics = diag,
                         pendingPlan = null,
@@ -534,21 +564,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.hardware.propTruth?.isComplete == true) return
         if (coldPropScanJob?.isActive == true) return
         coldPropScanJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isScanningPropTruth = true,
-                    propTruthProgress = com.nlsound.core.audio.PropScanProgress(
-                        stage = com.nlsound.core.audio.PropScanStage.COLLECT,
-                        fraction = 0.02f,
-                    ),
-                )
-            }
+            _propTruthScanState.value = PropTruthScanUiState(
+                isScanning = true,
+                progress = com.nlsound.core.audio.PropScanProgress(
+                    stage = com.nlsound.core.audio.PropScanStage.COLLECT,
+                    fraction = 0.02f,
+                ),
+            )
             try {
                 val truth = backend.scanAudioPropTruth(
                     forceRescan = false,
                     cacheOnly = false,
                     onProgress = { progress ->
-                        _uiState.update { it.copy(propTruthProgress = progress) }
+                        _propTruthScanState.value = PropTruthScanUiState(isScanning = true, progress = progress)
                     },
                 )
                 if (truth.isComplete) {
@@ -566,7 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } finally {
-                _uiState.update { it.copy(isScanningPropTruth = false, propTruthProgress = null) }
+                _propTruthScanState.value = PropTruthScanUiState(isScanning = false, progress = null)
             }
         }
     }
@@ -1192,8 +1220,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         livePipelineJob?.cancel()
         if (foreground && pipelineScreenVisible) {
             livePipelineJob = viewModelScope.launch {
-                // Immediate catch-up on resume / tab switch
-                refreshLivePipelineSilently()
+                // Immediate catch-up only if snapshot is older than 2s (avoids duplicating bootstrap diagnostics).
+                val ageMs = System.currentTimeMillis() - _uiState.value.diagnostics.timestampMillis
+                if (ageMs >= 2_000L) {
+                    refreshLivePipelineSilently()
+                }
                 while (isActive) {
                     delay(2500L)
                     refreshLivePipelineSilently()

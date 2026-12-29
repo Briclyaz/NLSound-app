@@ -1,6 +1,6 @@
 pluginManagement {
     plugins {
-        id("com.android.settings") version "9.7.0-alpha01" apply false
+        id("com.android.settings") version "9.7.0-alpha02" apply false
     }
     repositories {
         google {
@@ -29,6 +29,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://androidx.dev/snapshots/builds/17344178/artifacts/repository") {
+            mavenContent {
+                snapshotsOnly()
+            }
+            content {
+                includeGroupByRegex("androidx\\..*")
+            }
+        }
         maven("https://packages.jetbrains.team/maven/p/kt/dev") {
             content {
                 includeGroupByRegex("org\\.jetbrains\\.kotlin.*")
@@ -45,7 +53,7 @@ dependencyResolutionManagement {
 android {
     // Track R8 alphas independently of the version bundled with AGP.
     r8 {
-        version = "9.7.0-alpha03"
+        version = "9.7.0-alpha04"
     }
 
     // Run R8 in its own JVM so its heap/GC do not compete with Gradle.

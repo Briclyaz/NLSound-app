@@ -25,9 +25,9 @@ runs:
       with:
         path: |
           ${{ steps.sdk-path.outputs.dir }}/platforms/android-37.2
-          ${{ steps.sdk-path.outputs.dir }}/build-tools/38.0.0-rc1
+          ${{ steps.sdk-path.outputs.dir }}/build-tools/38.0.0-rc2
           ${{ steps.sdk-path.outputs.dir }}/licenses
-        key: android-sdk-${{ runner.os }}-37.2-38.0.0-rc1
+        key: android-sdk-${{ runner.os }}-37.2-38.0.0-rc2
 
     - name: Install Android SDK packages
       if: steps.sdk-cache.outputs.cache-hit != 'true'
@@ -36,7 +36,7 @@ runs:
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
         # Only the producer may exit on SIGPIPE when sdkmanager finishes reading.
         { yes || true; } | "$sdkmanager" --licenses >/dev/null
-        "$sdkmanager" --install "platforms;android-37.2" "build-tools;38.0.0-rc1"
+        "$sdkmanager" --install "platforms;android-37.2" "build-tools;38.0.0-rc2"
 
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@v4
