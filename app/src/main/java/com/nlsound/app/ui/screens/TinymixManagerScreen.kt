@@ -1,15 +1,11 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +64,7 @@ import com.nlsound.app.ui.components.expressive.BadgeTone
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveLazyColumnScrollbar
 import com.nlsound.app.ui.components.ExpressiveLoadingIndicator
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSlider
@@ -486,14 +483,7 @@ private fun TinymixControlCard(
     val writable = control.isMutableByUserspace && control.type != AlsaControlType.BYTE && control.type != AlsaControlType.UNKNOWN
 
     BentoCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.85f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -808,58 +798,68 @@ private fun TinymixControlCard(
         }
 
         val isDeviatedFromStock = baselineValue != null && !displayValue.equals(baselineValue, ignoreCase = true)
-        if (deferredValue != null && !deferredReason.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.tinymix_mgr_deferred_note, deferredReason),
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant,
-            )
+        val showDeferredNote = deferredValue != null && !deferredReason.isNullOrBlank()
+        var lastDeferredReason by remember(control.id) { mutableStateOf(deferredReason.orEmpty()) }
+        if (!deferredReason.isNullOrBlank()) {
+            lastDeferredReason = deferredReason
         }
-        if (writable && (isLiveModified || deferredValue != null || pinnedRule != null || isDeviatedFromStock)) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        ExpressiveExpandable(visible = showDeferredNote) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (baselineValue != null) "$baselineValue → $displayValue" else displayValue,
-                    style = DaxTextStyles.monoLabelSmall,
+                    text = stringResource(R.string.tinymix_mgr_deferred_note, lastDeferredReason),
+                    style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val restoreInteraction = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = {
-                            haptics.click()
-                            onRestore()
-                        },
-                        interactionSource = restoreInteraction,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.expressivePressScale(restoreInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                    ) {
-                        Text(stringResource(R.string.tinymix_mgr_restore_stock), style = MaterialTheme.typography.labelSmall)
-                    }
-                    val pinInteraction = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = {
-                            haptics.click()
-                            onTogglePin()
-                        },
-                        interactionSource = pinInteraction,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.expressivePressScale(pinInteraction, pressedScale = ExpressivePressScale.COMPACT),
-                    ) {
-                        Text(
-                            text = stringResource(if (pinnedRule != null) R.string.tinymix_mgr_unpin else R.string.tinymix_mgr_pin),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+            }
+        }
+        val showActionRow = writable && (isLiveModified || deferredValue != null || pinnedRule != null || isDeviatedFromStock)
+        ExpressiveExpandable(visible = showActionRow) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (baselineValue != null) "$baselineValue → $displayValue" else displayValue,
+                        style = DaxTextStyles.monoLabelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val restoreInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onRestore()
+                            },
+                            interactionSource = restoreInteraction,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.expressivePressScale(restoreInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                        ) {
+                            Text(stringResource(R.string.tinymix_mgr_restore_stock), style = MaterialTheme.typography.labelSmall)
+                        }
+                        val pinInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.click()
+                                onTogglePin()
+                            },
+                            interactionSource = pinInteraction,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.expressivePressScale(pinInteraction, pressedScale = ExpressivePressScale.COMPACT),
+                        ) {
+                            Text(
+                                text = stringResource(if (pinnedRule != null) R.string.tinymix_mgr_unpin else R.string.tinymix_mgr_pin),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
             }

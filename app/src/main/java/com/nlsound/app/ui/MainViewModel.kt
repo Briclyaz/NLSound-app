@@ -1058,6 +1058,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun fullCleanWipe() {
+        runRollbackAction("full_clean_wipe", R.string.msg_clean_wipe_done) { st ->
+            container.rollbackCoordinator.fullCleanWipe(backend, st.hardware)
+        }
+    }
+
     private fun runRollbackAction(
         telemetryAction: String,
         @StringRes successMessageRes: Int,

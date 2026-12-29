@@ -227,15 +227,28 @@ object ActiveConfigGraphResolver {
         calfileProps: List<String> = emptyList(),
         deviceCodename: String = "",
         hwPlatform: String = "",
+        vendorSkuCandidates: List<String> = emptyList(),
     ): ActiveConfigGraphResult {
         val allExisting = (existingPaths + policyXmlByPath.keys).toSet()
         val cardVariants = extractCardVariantTokens(soundCardName)
+        val cardFirstToken = soundCardName.trim().lowercase()
+            .split('-', '_')
+            .firstOrNull { it.length >= 2 }
+            .orEmpty()
         val skuDirs = buildList {
+            for (cand in vendorSkuCandidates) {
+                val c = cand.trim().lowercase()
+                if (c.isNotEmpty()) add("/vendor/etc/audio/sku_$c")
+            }
             val sku = hardwareSku.trim().lowercase()
             val plat = boardPlatform.trim().lowercase()
             if (sku.isNotEmpty()) add("/vendor/etc/audio/sku_$sku")
+            if (cardFirstToken.isNotEmpty()) {
+                val cardSkuDir = "/vendor/etc/audio/sku_$cardFirstToken"
+                if (allExisting.any { it.startsWith("$cardSkuDir/") }) add(cardSkuDir)
+            }
             if (plat.isNotEmpty() && plat != sku) add("/vendor/etc/audio/sku_$plat")
-        }
+        }.distinct()
         val searchDirs = (listOf("/odm/etc", "/my_product/etc") + skuDirs + listOf("/vendor/etc", "/system/etc")).distinct()
 
         // 1. AudioPolicy + Volume Tables (dumpsys root + recursive xi:include graph)
@@ -283,14 +296,47 @@ object ActiveConfigGraphResolver {
             }
             walk(policyRoot, 0)
 
+            // AIDL Audio HAL primary module config (`audio_module_config_primary.xml`):
+            // On Android 14-16 AIDL HALs, `audio_policy_configuration.xml` omits `<module name="primary">`
+            // because the primary HAL ports (speaker, deep_buffer_out, usb_headset, usb_headset_mic)
+            // live in `audio_module_config_primary.xml`.
+            val preAidlPolicyXml = activePolicies.mapNotNull { policyXmlByPath[it] }
+                .joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
+            val hasLegacyPrimaryModule = Regex("""<module\b[^>]*\bname\s*=\s*"primary"""").containsMatchIn(preAidlPolicyXml)
+            if (!hasLegacyPrimaryModule) {
+                val aidlPrimaryDirs = (
+                    listOf("/odm/etc/audio", "/odm/etc", "/my_product/etc/audio", "/my_product/etc") +
+                        skuDirs +
+                        listOf("/vendor/etc/audio", "/vendor/etc", "/system/etc")
+                    ).distinct()
+                val aidlPrimary = aidlPrimaryDirs
+                    .map { "$it/audio_module_config_primary.xml" }
+                    .firstOrNull { it in allExisting }
+                    ?: rawInventory.audioPolicies.firstOrNull {
+                        it.substringAfterLast('/').equals("audio_module_config_primary.xml", ignoreCase = true)
+                    }
+                if (aidlPrimary != null) {
+                    activePolicies += aidlPrimary
+                }
+            }
+
             // USB safety guard: keep usb_audio_policy_configuration.xml if active policy lacks USB defs
             val combinedPolicyXml = activePolicies.mapNotNull { policyXmlByPath[it] }.joinToString("\n")
             val hasUsbInActive = combinedPolicyXml.contains("AUDIO_DEVICE_OUT_USB_") ||
-                combinedPolicyXml.contains("""<module name="usb"""")
+                combinedPolicyXml.contains("""connection="usb"""") ||
+                (combinedPolicyXml.contains("""<module name="usb"""") && combinedPolicyXml.contains("AUDIO_DEVICE_IN_USB_"))
             if (!hasUsbInActive) {
                 rawInventory.audioPolicies
                     .filter { it.substringAfterLast('/').contains("usb_audio_policy", ignoreCase = true) }
                     .forEach { activePolicies += it }
+            }
+        } else {
+            // Pure AIDL AOSP layouts without legacy audio_policy_configuration.xml
+            val aidlPrimary = rawInventory.audioPolicies.firstOrNull {
+                it.substringAfterLast('/').equals("audio_module_config_primary.xml", ignoreCase = true)
+            }
+            if (aidlPrimary != null) {
+                activePolicies += aidlPrimary
             }
         }
 

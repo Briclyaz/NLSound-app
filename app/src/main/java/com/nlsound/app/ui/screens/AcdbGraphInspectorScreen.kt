@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1295,15 +1294,14 @@ private fun ParamRecordRow(
     val isPatched = overlay.isPatchedByTypedBlob || overlay.isModuleEnableOverridden
 
     Surface(
+        onClick = onOpenEditor,
         shape = RoundedCornerShape(10.dp),
         color = if (isPatched) cs.primaryContainer.copy(alpha = 0.32f) else cs.surfaceContainerHigh,
         border = BorderStroke(
             width = 1.dp,
             color = if (isPatched) cs.primary.copy(alpha = 0.5f) else cs.outlineVariant.copy(alpha = 0.2f),
         ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpenEditor),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),

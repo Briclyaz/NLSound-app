@@ -978,6 +978,7 @@ private fun NLSoundAppRoot(
                                                 onReapplyAllTweaks = { viewModel.reapplyActiveTweaksFromScratch(cleanReapplySummary) },
                                                 onClearDolbyOnly = { dax.clearDolbyOverlayOnly() },
                                                 onFullStockRestore = viewModel::fullStockRestore,
+                                                onFullCleanWipe = viewModel::fullCleanWipe,
                                                 onRebootDevice = viewModel::rebootDevice,
                                                 onRunIntegrityCheck = { viewModel.runIntegrityCheck(silent = false) },
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,

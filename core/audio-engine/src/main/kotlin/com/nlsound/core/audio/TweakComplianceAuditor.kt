@@ -547,11 +547,16 @@ object TweakComplianceAuditor {
         for ((name, vals) in valuesByCtl) {
             val expected = targets.getValue(name)
             val type = alsaByName[name.lowercase()]?.type ?: AlsaControlType.UNKNOWN
-            val allMatch = vals.all { alsaValuesMatch(it, expected, type) }
+            val allMatch = vals.all {
+                alsaValuesMatch(it, expected, type) || AudioPatchFunctions.isAnalogHifiAtOrAbove(name, it, expected)
+            }
             if (allMatch) {
                 sat++
             } else if (pending.size < 3) {
-                pending += "$name=${vals.firstOrNull { !alsaValuesMatch(it, expected, type) }.orEmpty()}→$expected"
+                val firstMismatch = vals.firstOrNull {
+                    !alsaValuesMatch(it, expected, type) && !AudioPatchFunctions.isAnalogHifiAtOrAbove(name, it, expected)
+                }.orEmpty()
+                pending += "$name=$firstMismatch→$expected"
             }
         }
         val total = valuesByCtl.size
@@ -661,7 +666,9 @@ object TweakComplianceAuditor {
         if (policyClean.isBlank()) {
             return TweakComplianceItem(TweakCheckId.USB_DAC_MIC_FIX, TweakComplianceState.UNAVAILABLE)
         }
-        val occurrences = Regex("""type="AUDIO_DEVICE_IN_USB_HEADSET"""").findAll(policyClean).count()
+        val legacyOccurrences = Regex("""type="AUDIO_DEVICE_IN_USB_HEADSET"""").findAll(policyClean).count()
+        val aidlOccurrences = AudioPatchFunctions.AIDL_USB_HEADSET_MIC_TAG_REGEX.findAll(policyClean).count()
+        val occurrences = legacyOccurrences + aidlOccurrences
         if (occurrences > 0) {
             return TweakComplianceItem(
                 id = TweakCheckId.USB_DAC_MIC_FIX,
@@ -671,8 +678,9 @@ object TweakComplianceAuditor {
                 evidence = "USB_HEADSET entries: $occurrences",
             )
         }
-        val hasUsbLine = policyClean.contains("""type="AUDIO_DEVICE_IN_LINE"""") &&
-            policyClean.contains("usb", ignoreCase = true)
+        val hasUsbLine = (policyClean.contains("""type="AUDIO_DEVICE_IN_LINE"""") &&
+            policyClean.contains("usb", ignoreCase = true)) ||
+            AudioPatchFunctions.AIDL_USB_LINE_MIC_TAG_REGEX.containsMatchIn(policyClean)
         return if (inputs.activeConfig.usbDacMicFix || hasUsbLine) {
             TweakComplianceItem(
                 id = TweakCheckId.USB_DAC_MIC_FIX,

@@ -397,6 +397,50 @@ class AwinicAcfCodecTest {
         assertFalse(after.speakerProt.flags.first { it.labelKey == "excursion_limiter" }.enabled)
     }
 
+    @Test
+    fun `parses and round-trip patches real avr AW88271 MULTIBIN ACF container`() {
+        val acfFile = File("/data/data/com.termux/files/home/device_dumps/avr_SM8845/NLSound_ACDB_Dump_avr_SM8845_20261229_010018/fs/vendor/firmware/aw882xx_acf.bin")
+        if (!acfFile.isFile) return
+        val bytes = acfFile.readBytes()
+
+        val parsed = AwinicAcfCodec.parse(bytes, acfFile.absolutePath)
+        assertNotNull(parsed)
+        parsed!!
+        assertTrue("Expected all checksums valid", parsed.allChecksumsValid)
+        val multibins = parsed.sections.filter { it.dataType == AwinicAcfCodec.SEC_TYPE_MULTIBIN }
+        assertEquals(4, multibins.size)
+        for (mb in multibins) {
+            assertEquals("AW88271", mb.chipType)
+            assertEquals(70, mb.registers.size)
+            assertTrue("MULTIBIN sum32 + sub-bin sum32 must be valid", mb.sum32Valid == true)
+        }
+
+        // Round-trip register edit inside MULTIBIN updates inner sum32, outer sum32, and DDT crc8
+        val targetSec = multibins.first()
+        val firstReg = targetSec.registers.first()
+        val flipped = firstReg.value xor 0x0001
+        val op = AmpBinaryOperation(
+            id = "test:mb:reg",
+            targetPath = acfFile.absolutePath,
+            family = AmpFamily.AWINIC_AW88X,
+            kind = AmpBinaryOpKind.SET_REGISTER,
+            key = "@${targetSec.index}:reg=0x${firstReg.address.toString(16)}",
+            intValue = flipped.toLong(),
+        )
+        val outcome = AwinicAdapter.applyBinaryOperations(acfFile.absolutePath, bytes, listOf(op))
+        assertTrue("Expected Applied outcome, got $outcome", outcome is AmpBinaryApplyOutcome.Applied)
+        val applied = outcome as AmpBinaryApplyOutcome.Applied
+        assertTrue(applied.modified)
+        val reparsed = AwinicAcfCodec.parse(applied.patchedBytes, acfFile.absolutePath)!!
+        assertTrue(reparsed.allChecksumsValid)
+        assertEquals(
+            flipped,
+            reparsed.sections.first { it.index == targetSec.index }.registers.first { it.address == firstReg.address }.value,
+        )
+        val verified = AmpPureKotlinVerifier.verifyBytes(acfFile.absolutePath, applied.patchedBytes)
+        assertTrue(verified.error, verified.ok)
+    }
+
     private fun assertEquals(expected: Int, actual: Int, delta: Int) {
         assertTrue("Expected $expected ± $delta, got $actual", kotlin.math.abs(expected - actual) <= delta)
     }

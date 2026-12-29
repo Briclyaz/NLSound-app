@@ -144,7 +144,90 @@ class AudioCapabilitiesAndTinymixTest {
         assertEquals("MIN_3DB_4Hz", rules["RX0 HPF cut off"])
         assertEquals("S24_LE", rules["RX_CDC_DMA_RX_0 Format"])
         assertEquals("KHZ_96", rules["RX_CDC_DMA_RX_0 SampleRate"])
+        assertNull("TFA98XX ANA Volume must not be auto-emitted as passthrough", rules["TFA98XX ANA Volume"])
         assertNull(rules["NonExistent SmartPA"])
+    }
+
+    @Test
+    fun `zero-hardcode ALSA synthesizer covers TX MODE, RX_FIR, HPH Idle Detect, COMP switches, and mixer_paths sync skips comments and MMI paths`() {
+        val tsv = listOf(
+            "57\tENUM\t1\t0x3\tDEC0 MODE\tADC_DEFAULT\t\t\tADC_DEFAULT|ADC_LOW_PWR|ADC_HIGH_PERF",
+            "128\tENUM\t1\t0x3\tHPH Idle Detect\tOFF\t\t\tOFF|ON",
+            "130\tENUM\t1\t0x3\tRX_FIR Filter\tOFF\t\t\tOFF|ON",
+            "131\tENUM\t1\t0x3\tRX_HPH HD2 Mode\tOFF\t\t\tOFF|ON",
+            "132\tENUM\t1\t0x3\tRX_HPH_PWR_MODE\tULP\t\t\tULP|LOHIFI",
+            "206\tENUM\t1\t0x3\tRX HPH Mode\tCLS_H_ULP\t\t\tCLS_H_ULP|CLS_H_HIFI",
+            "207\tENUM\t1\t0x3\tTX0 MODE\tADC_NORMAL\t\t\tADC_INVALID|ADC_HIFI|ADC_LO_HIF|ADC_NORMAL|ADC_LP",
+            "214\tBOOL\t1\t0x3\tHPHL_COMP Switch\t1",
+            "238\tINT\t1\t0x3\tTFA98XX ANA Volume\t7\t0\t255",
+        )
+        val ctrls = TinymixParser.parseKernelCtlTsv(tsv)
+        val hw = DeviceHardwareProfile(alsaControls = ctrls)
+
+        val autoRules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(
+            config = TweakConfig(hardwareTinymixTweaks = true),
+            hw = hw,
+        ).associate { it.control to it.value }
+
+        assertEquals("ADC_HIGH_PERF", autoRules["DEC0 MODE"])
+        assertEquals("ADC_HIFI", autoRules["TX0 MODE"])
+        assertEquals("ON", autoRules["RX_FIR Filter"])
+        assertEquals("ON", autoRules["HPH Idle Detect"])
+        assertEquals("0", autoRules["HPHL_COMP Switch"])
+        assertNull(autoRules["TFA98XX ANA Volume"])
+
+        // When user explicitly pins TFA98XX ANA Volume = 3, mixer_paths sync updates speaker & headphones-and-haptics,
+        // skips XML comments, receiver, and mmi-* paths, and injects commented-out root controls cleanly.
+        val mixerXml = """
+            <mixer>
+                <!-- <ctl name="RX_HPH HD2 Mode" value="OFF" /> -->
+                <ctl name="RX_FIR Filter" value="OFF" />
+                <ctl name="HPHL_COMP Switch" value="1" />
+                <path name="speaker">
+                    <ctl name="TFA Profile" value="speaker" />
+                </path>
+                <path name="handset">
+                    <ctl name="TFA Profile" value="receiver" />
+                </path>
+                <path name="mmi-receiver">
+                    <ctl name="TFA Profile" value="receiver" />
+                </path>
+                <path name="mmi-speaker-right">
+                    <ctl name="TFA Profile" value="speaker" />
+                </path>
+                <path name="headphones-and-haptics">
+                    <ctl name="HPHL_COMP Switch" value="1" />
+                </path>
+                <path name="amic1">
+                    <ctl name="TX0 MODE" value="ADC_LP" />
+                </path>
+            </mixer>
+        """.trimIndent()
+
+        val pinnedRules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(
+            config = TweakConfig(
+                hardwareTinymixTweaks = true,
+                customTinymixRules = listOf(TinymixRule("TFA98XX ANA Volume", "3")),
+            ),
+            hw = hw,
+        )
+        val patched = AudioPatchFunctions.applyTinymixToMixerPaths(mixerXml, pinnedRules)
+
+        // Commented-out root ctl must remain untouched, and a real root ctl must be injected
+        assertTrue(patched.contains("""<!-- <ctl name="RX_HPH HD2 Mode" value="OFF" /> -->"""))
+        assertTrue(patched.contains("""    <ctl name="RX_HPH HD2 Mode" value="ON" />"""))
+        // Speaker gets TFA98XX ANA Volume=3; handset, mmi-receiver, mmi-speaker-right do NOT
+        val speakerBlock = patched.substringAfter("""<path name="speaker">""").substringBefore("</path>")
+        assertTrue(speakerBlock.contains("""<ctl name="TFA98XX ANA Volume" value="3" />"""))
+        val mmiRcvBlock = patched.substringAfter("""<path name="mmi-receiver">""").substringBefore("</path>")
+        assertFalse(mmiRcvBlock.contains("TFA98XX ANA Volume"))
+        val mmiSpkBlock = patched.substringAfter("""<path name="mmi-speaker-right">""").substringBefore("</path>")
+        assertFalse(mmiSpkBlock.contains("TFA98XX ANA Volume"))
+        // headphones-and-haptics disables compander; amic1 upgrades TX0 MODE to ADC_HIFI
+        val hhBlock = patched.substringAfter("""<path name="headphones-and-haptics">""").substringBefore("</path>")
+        assertTrue(hhBlock.contains("""<ctl name="HPHL_COMP Switch" value="0" />"""))
+        val amicBlock = patched.substringAfter("""<path name="amic1">""").substringBefore("</path>")
+        assertTrue(amicBlock.contains("""<ctl name="TX0 MODE" value="ADC_HIFI" />"""))
     }
 
     @Test

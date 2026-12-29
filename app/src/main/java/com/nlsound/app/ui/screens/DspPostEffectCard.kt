@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -667,11 +666,10 @@ internal fun DspPostEffectCard(
                     // Collapsible extra TLV sub-module toggles
                     if (profile.extraSubToggles.isNotEmpty()) {
                         Surface(
+                            onClick = { haptics.click(); extraExpanded = !extraExpanded },
                             shape = RoundedCornerShape(12.dp),
                             color = cs.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { haptics.click(); extraExpanded = !extraExpanded },
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                 Row(

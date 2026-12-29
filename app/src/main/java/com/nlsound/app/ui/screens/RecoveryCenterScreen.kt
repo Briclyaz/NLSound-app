@@ -99,6 +99,7 @@ fun RecoveryCenterScreen(
     onReapplyAllTweaks: () -> Unit,
     onClearDolbyOnly: () -> Unit,
     onFullStockRestore: () -> Unit,
+    onFullCleanWipe: () -> Unit,
     onRebootDevice: () -> Unit,
     onRunIntegrityCheck: () -> Unit,
     onOpenIntegritySheet: () -> Unit,
@@ -119,6 +120,7 @@ fun RecoveryCenterScreen(
     var showTxTechDetailsId by remember { mutableStateOf<Long?>(null) }
     var showReapplyAllDialog by remember { mutableStateOf(false) }
     var showFullStockDialog by remember { mutableStateOf(false) }
+    var showCleanWipeDialog by remember { mutableStateOf(false) }
     var showClearDolbyDialog by remember { mutableStateOf(false) }
     var showRebootDialog by remember { mutableStateOf(false) }
     var confirmUndoTx by remember { mutableStateOf<AuditTransactionDetail?>(null) }
@@ -155,6 +157,23 @@ fun RecoveryCenterScreen(
             dismissLabel = stringResource(R.string.action_cancel),
             onDismiss = { showFullStockDialog = false },
             icon = AppIcons.Warning,
+            isDestructive = true,
+        )
+    }
+
+    if (showCleanWipeDialog) {
+        AppAdaptiveDialog(
+            title = stringResource(R.string.recovery_clean_wipe_title),
+            text = stringResource(R.string.recovery_clean_wipe_confirm),
+            confirmLabel = stringResource(R.string.recovery_clean_wipe_action),
+            onConfirm = {
+                haptics.reset()
+                showCleanWipeDialog = false
+                onFullCleanWipe()
+            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showCleanWipeDialog = false },
+            icon = AppIcons.Delete,
             isDestructive = true,
         )
     }
@@ -714,6 +733,7 @@ fun RecoveryCenterScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(IntrinsicSize.Min)
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             haptics.tick()
                                             expandedTxId = if (expanded) null else tx.id
@@ -996,11 +1016,21 @@ fun RecoveryCenterScreen(
                     SettingsGroupDivider()
                     SettingsActionRow(
                         title = stringResource(R.string.recovery_full_stock_action),
-                        leadingIcon = AppIcons.Delete,
+                        leadingIcon = AppIcons.Restore,
                         enabled = !uiState.isApplying,
                         isDestructive = true,
                         showChevron = true,
                         onClick = { showFullStockDialog = true },
+                    )
+                    SettingsGroupDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.recovery_clean_wipe_action),
+                        subtitle = stringResource(R.string.recovery_clean_wipe_subtitle),
+                        leadingIcon = AppIcons.Delete,
+                        enabled = !uiState.isApplying,
+                        isDestructive = true,
+                        showChevron = true,
+                        onClick = { showCleanWipeDialog = true },
                     )
                 }
             }

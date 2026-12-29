@@ -154,12 +154,21 @@ class PatchPlanner(
 
         val prevAlsa = prevState.tinymixRules.associate { it.control to it.value }
         val nextAlsa = nextState.tinymixRules.associate { it.control to it.value }
+        val liveAlsaByName = hw.alsaControls.associateBy { it.name }
         val allAlsaKeys = (prevAlsa.keys + nextAlsa.keys).toCollection(LinkedHashSet())
         val alsaRecords = mutableListOf<AlsaChangeRecord>()
         for (ctrl in allAlsaKeys) {
-            val before = prevAlsa[ctrl] ?: baselineMeta.originalAlsa[ctrl]
+            val liveCtrl = liveAlsaByName[ctrl]
+            val before = prevAlsa[ctrl]
+                ?: liveCtrl?.currentValue?.takeIf { it.isNotBlank() }
+                ?: baselineMeta.originalAlsa[ctrl]
             val after = nextAlsa[ctrl]
             if (before == after) continue
+            if (before != null && after != null && liveCtrl?.type == AlsaControlType.BOOL) {
+                val bBool = TinymixParser.parseBool(before)
+                val aBool = TinymixParser.parseBool(after)
+                if (bBool != -1 && bBool == aBool) continue
+            }
             alsaRecords += AlsaChangeRecord(control = ctrl, beforeValue = before, afterValue = after)
         }
 

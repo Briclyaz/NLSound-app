@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -595,6 +596,7 @@ fun AmpTunerScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
                                                     .clickable {
                                                         haptics.click()
                                                         profileServiceExpanded = !profileServiceExpanded
@@ -658,6 +660,7 @@ fun AmpTunerScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
                                             .clickable {
                                                 haptics.click()
                                                 serviceCardExpanded = !serviceCardExpanded

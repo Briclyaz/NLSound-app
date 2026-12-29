@@ -15,7 +15,7 @@ object PcmTruthAnalyzer {
         """voice|voip|incall|haptic|spatial|sco|telephony""",
         RegexOption.IGNORE_CASE,
     )
-    private val PLAYBACK_FLOAT_REGEX = Regex("""\bAUDIO_FORMAT_PCM_FLOAT\b""")
+    private val PLAYBACK_FLOAT_REGEX = Regex("""\bAUDIO_FORMAT_PCM_FLOAT\b|\bpcmType\s*=\s*"FLOAT_32_BIT"""")
     private val RATE_NUM_REGEX = Regex("""\b([0-9]{4,6})\b""")
 
     private data class PalDeviceMapping(
@@ -249,7 +249,8 @@ object PcmTruthAnalyzer {
                 if (devMatch != null) {
                     val attrs = devMatch.groupValues[1]
                     val isSelfClosing = line.contains("/>")
-                    val isOut = attrs.contains("""type="AUDIO_DEVICE_OUT_""")
+                    val isOut = attrs.contains("""type="AUDIO_DEVICE_OUT_""") ||
+                        attrs.contains("""deviceType="OUT_""")
                     if (isSelfClosing) {
                         if (isOut) blocks += line
                         i++

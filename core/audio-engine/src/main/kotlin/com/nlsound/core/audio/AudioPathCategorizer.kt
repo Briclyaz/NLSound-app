@@ -17,7 +17,7 @@ object AudioPathCategorizer {
         ".*/(.*audio_policy_volumes.*|.*default_volume_tables.*|.*volume_tables.*)\\.xml$"
     )
     private val AUDIO_POLICY_REGEX = Regex(
-        ".*/(.*audio_policy_configuration.*|primary_audio_policy.*)\\.xml$"
+        ".*/(.*audio_policy_configuration.*|primary_audio_policy.*|audio_module_config.*)\\.xml$"
     )
     private val DOLBY_DAX_REGEX = Regex(".*/(dap-.*|dax-.*|.*dolby_dax.*)\\.xml$")
     val LEGACY_ACDB_REGEX = Regex(

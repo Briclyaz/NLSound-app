@@ -581,4 +581,152 @@ class Module2ConfigGraphAndCtlTruthTest {
             tieResolvedByPolicyDir.activeInventory.audioEffectsXml,
         )
     }
+
+    @Test
+    fun `resolves vendor SKU before platform and includes AIDL audio_module_config_primary`() {
+        val raw = AudioPathCategorizer.categorizeDiscoveredPaths(
+            paths = listOf(
+                "/vendor/etc/audio/audio_module_config_primary.xml",
+                "/vendor/etc/audio/sku_alor/audio_policy_configuration.xml",
+                "/vendor/etc/audio/sku_alor/audio_effects_config.xml",
+                "/vendor/etc/audio/sku_alor/resourcemanager_alor_qrd.xml",
+                "/vendor/etc/audio/sku_alor/mixer_paths_alor_qrd.xml",
+                "/vendor/etc/audio/sku_canoe/audio_policy_configuration.xml",
+                "/vendor/etc/audio/sku_canoe/audio_effects_config.xml",
+                "/vendor/etc/audio_policy_configuration.xml",
+                "/vendor/etc/usb_audio_policy_configuration.xml",
+            ),
+            deviceCodename = "avr",
+        )
+        assertTrue(
+            "/vendor/etc/audio/audio_module_config_primary.xml" in raw.audioPolicies,
+        )
+
+        val stubPolicyXml = """
+            <audioPolicyConfiguration version="7.0">
+                <globalConfiguration speaker_drc_enabled="true"/>
+                <modules>
+                    <!-- Primary Audio HAL is now hosted in audio_module_config_primary -->
+                    <module name="usb" halVersion="2.0">
+                        <mixPorts>
+                            <mixPort name="usb_accessory output" role="source">
+                                <profile name="" format="AUDIO_FORMAT_PCM_16_BIT" samplingRates="44100" channelMasks="AUDIO_CHANNEL_OUT_STEREO"/>
+                            </mixPort>
+                        </mixPorts>
+                    </module>
+                </modules>
+            </audioPolicyConfiguration>
+        """.trimIndent()
+
+        val aidlPrimaryXml = """
+            <modules>
+            <module name="default">
+                <mixPorts>
+                    <mixPort name="low_latency_out" role="source" flags="FAST PRIMARY">
+                        <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+                    </mixPort>
+                    <mixPort name="deep_buffer_out" role="source" flags="DEEP_BUFFER">
+                        <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+                    </mixPort>
+                    <mixPort name="direct_pcm_out" role="source" flags="DIRECT">
+                        <profile samplingRates="48000 96000 192000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="FLOAT_32_BIT" />
+                    </mixPort>
+                    <mixPort name="compress_offload_out" role="source" flags="DIRECT COMPRESS_OFFLOAD">
+                        <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="NON_PCM" encoding="audio/mpeg" />
+                    </mixPort>
+                </mixPorts>
+                <devicePorts>
+                    <devicePort tagName="speaker" role="sink" attached="true" deviceType="OUT_SPEAKER">
+                        <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+                    </devicePort>
+                    <devicePort tagName="bt_a2dp_speaker" role="sink" connection="bt-a2dp" deviceType="OUT_SPEAKER">
+                        <profile samplingRates="48000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+                    </devicePort>
+                    <devicePort tagName="usb_headset" deviceType="OUT_HEADSET" connection="usb" role="sink">
+                        <profile samplingRates="44100 48000 96000" channelLayouts="LAYOUT_STEREO" formatType="PCM" pcmType="INT_16_BIT" />
+                    </devicePort>
+                    <devicePort tagName="usb_headset_mic" deviceType="IN_HEADSET" connection="usb" role="source" >
+                    </devicePort>
+                </devicePorts>
+            </module>
+            </modules>
+        """.trimIndent()
+
+        val res = ActiveConfigGraphResolver.resolve(
+            rawInventory = raw,
+            audioPolicyConfigSource = null,
+            policyXmlByPath = mapOf(
+                "/vendor/etc/audio/sku_alor/audio_policy_configuration.xml" to stubPolicyXml,
+                "/vendor/etc/audio/sku_canoe/audio_policy_configuration.xml" to stubPolicyXml,
+                "/vendor/etc/audio/audio_module_config_primary.xml" to aidlPrimaryXml,
+            ),
+            existingPaths = (raw.audioPolicies + raw.audioEffectsXml + raw.resourceManagers + raw.mixerPaths).toSet(),
+            soundCardName = "alor-qrd-snd-card",
+            boardPlatform = "canoe",
+            hardwareSku = "XT2611-1",
+            isAidlEffectHal = true,
+            vendorSkuCandidates = listOf("alor", "XT2611-1"),
+        )
+
+        assertEquals("/vendor/etc/audio/sku_alor/audio_policy_configuration.xml", res.graph.audioPolicyRoot)
+        assertTrue("/vendor/etc/audio/sku_alor/audio_policy_configuration.xml" in res.activeInventory.audioPolicies)
+        assertTrue("/vendor/etc/audio/audio_module_config_primary.xml" in res.activeInventory.audioPolicies)
+        assertFalse("/vendor/etc/audio/sku_canoe/audio_policy_configuration.xml" in res.activeInventory.audioPolicies)
+        assertEquals(listOf("/vendor/etc/audio/sku_alor/audio_effects_config.xml"), res.activeInventory.audioEffectsXml)
+
+        // PCM Truth detects FLOAT_32_BIT in AIDL audio_module_config_primary.xml
+        val pcmReport = PcmTruthAnalyzer.analyze(audioPolicyXmlSamples = listOf(stubPolicyXml, aidlPrimaryXml))
+        assertTrue("AIDL FLOAT_32_BIT must be recognized", pcmReport.playbackFloatSupported)
+
+        // Bit-depth patcher updates AIDL deep_buffer_out/speaker/usb_headset, preserves low_latency_out PRIMARY guard,
+        // and does NOT corrupt usb_accessory output in stub policy
+        val bitPatchedStub = AudioPatchFunctions.patchAudioPolicyBitDepth(
+            stubPolicyXml, BitDepthOption.BIT_32, BitDepthOption.BIT_32, BitDepthOption.BIT_32,
+            192000, 96000, 192000, DeviceHardwareProfile(),
+        )
+        assertEquals("usb_accessory output must remain untouched", stubPolicyXml, bitPatchedStub)
+
+        val bitPatchedAidl = AudioPatchFunctions.patchAudioPolicyBitDepth(
+            aidlPrimaryXml, BitDepthOption.BIT_32, BitDepthOption.BIT_32, BitDepthOption.BIT_32,
+            192000, 96000, 192000, DeviceHardwareProfile(),
+        )
+        assertTrue("AIDL deep_buffer_out should get INT_32_BIT", bitPatchedAidl.contains("""pcmType="INT_32_BIT""""))
+        val lowLatBlock = bitPatchedAidl.substringAfter("""name="low_latency_out"""").substringBefore("</mixPort>")
+        assertFalse("AIDL PRIMARY/FAST low_latency_out must keep bootloop guard against INT_32_BIT", lowLatBlock.contains("INT_32_BIT"))
+        val btSpkBlock = bitPatchedAidl.substringAfter("""tagName="bt_a2dp_speaker"""").substringBefore("</devicePort>")
+        assertFalse("BT A2DP speaker must not be treated as built-in speaker", btSpkBlock.contains("INT_32_BIT"))
+
+        // Sample-rate patcher updates AIDL PCM profiles and skips NON_PCM compressed offload
+        val ratePatchedAidl = AudioPatchFunctions.patchAudioPolicySampleRate(
+            aidlPrimaryXml, wiredHz = 192000, speakerHz = 96000, usbHz = 192000, mixerHz = 192000,
+        )
+        val spkBlock = ratePatchedAidl.substringAfter("""tagName="speaker"""").substringBefore("</devicePort>")
+        assertTrue("AIDL speaker should get 96000", spkBlock.contains("96000"))
+        val usbBlock = ratePatchedAidl.substringAfter("""tagName="usb_headset"""").substringBefore("</devicePort>")
+        assertTrue("AIDL usb_headset should get 192000", usbBlock.contains("192000"))
+        val offloadBlock = ratePatchedAidl.substringAfter("""name="compress_offload_out"""").substringBefore("</mixPort>")
+        assertFalse("NON_PCM compress_offload_out must not be modified", offloadBlock.contains("192000"))
+
+        // USB DAC Mic Fix works on AIDL IN_HEADSET + connection="usb" -> IN_DEVICE + connection="analog"
+        val usbMicPatched = AudioPatchFunctions.patchUsbMicFix(aidlPrimaryXml)
+        assertTrue(usbMicPatched.contains("""tagName="usb_headset_mic" deviceType="IN_DEVICE" connection="analog" role="source""""))
+        assertFalse(usbMicPatched.contains("""deviceType="IN_HEADSET" connection="usb""""))
+
+        val beforeAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(),
+                audioPolicyXmlSamples = listOf(aidlPrimaryXml),
+            ),
+        )[TweakCheckId.USB_DAC_MIC_FIX]!!
+        assertEquals(TweakComplianceState.RECOMMENDED, beforeAudit.state)
+        assertEquals(1, beforeAudit.totalCount)
+
+        val afterAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = DeviceHardwareProfile(),
+                audioPolicyXmlSamples = listOf(usbMicPatched),
+            ),
+        )[TweakCheckId.USB_DAC_MIC_FIX]!!
+        assertEquals(TweakComplianceState.ALREADY_DONE, afterAudit.state)
+    }
 }

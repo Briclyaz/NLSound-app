@@ -145,6 +145,7 @@ object AwinicAdapter : AmpVendorAdapter {
             for (sec in cnt.sections) {
                 if (sec.dataType == AwinicAcfCodec.SEC_TYPE_HDR_REG ||
                     sec.dataType == AwinicAcfCodec.SEC_TYPE_REG ||
+                    sec.dataType == AwinicAcfCodec.SEC_TYPE_MULTIBIN ||
                     sec.dataType == AwinicAcfCodec.SEC_TYPE_MONITOR
                 ) {
                     devIndices += sec.devIndex
