@@ -774,4 +774,80 @@ class AudioPatcherAndPlannerTest {
             OverlaySynthesizer.resolvePrePatchedAcdbTargets("vendor/etc/acdbdata/IDP/New_cal.acdb", stock),
         )
     }
+
+    @Test
+    fun `analog hifi patching and tinymix sync are strictly upgrade-only and never downgrade HIFI to LOHIFI`() {
+        val mixerXml = """
+            <mixer>
+                <ctl name="RX_HPH_PWR_MODE" value="ULP" />
+                <ctl name="RX HPH Mode" value="CLS_H_ULP" />
+                <path name="headphones-hifi">
+                    <ctl name="RX_HPH_PWR_MODE" value="HIFI" />
+                    <ctl name="RX HPH Mode" value="CLS_AB_HIFI" />
+                </path>
+                <path name="headphones-lohifi">
+                    <ctl name="RX_HPH_PWR_MODE" value="LOHIFI" />
+                    <ctl name="RX HPH Mode" value="CLS_H_LOHIFI" />
+                </path>
+            </mixer>
+        """.trimIndent()
+        val hw = DeviceHardwareProfile(
+            alsaControls = listOf(
+                AlsaControlInfo(131, "RX_HPH_PWR_MODE", AlsaControlType.ENUM, "ULP", enumOptions = listOf("ULP", "LOHIFI"), fromKernelIoctl = true),
+                AlsaControlInfo(
+                    205,
+                    "RX HPH Mode",
+                    AlsaControlType.ENUM,
+                    "CLS_H_ULP",
+                    enumOptions = listOf("CLS_H_ULP", "CLS_H_LOHIFI", "CLS_H_HIFI", "CLS_AB_HIFI"),
+                    fromKernelIoctl = true,
+                ),
+            ),
+        )
+
+        val patched = AudioPatchFunctions.patchMixerPathsAnalogHifi(mixerXml, hw)
+        val rootPart = patched.substringBefore("<path ")
+        assertTrue(rootPart.contains("""name="RX_HPH_PWR_MODE" value="LOHIFI""""))
+        assertTrue(rootPart.contains("""name="RX HPH Mode" value="CLS_H_HIFI""""))
+
+        val hifiPath = patched.substringAfter("""<path name="headphones-hifi">""").substringBefore("</path>")
+        assertTrue("Must not downgrade HIFI -> LOHIFI", hifiPath.contains("""name="RX_HPH_PWR_MODE" value="HIFI""""))
+        assertTrue("Must not downgrade CLS_AB_HIFI -> CLS_H_HIFI", hifiPath.contains("""name="RX HPH Mode" value="CLS_AB_HIFI""""))
+
+        val lohifiPath = patched.substringAfter("""<path name="headphones-lohifi">""").substringBefore("</path>")
+        assertTrue(lohifiPath.contains("""name="RX_HPH_PWR_MODE" value="LOHIFI""""))
+        assertTrue("Must upgrade CLS_H_LOHIFI -> CLS_H_HIFI", lohifiPath.contains("""name="RX HPH Mode" value="CLS_H_HIFI""""))
+
+        // Auto tinymix sync must also never downgrade HIFI -> LOHIFI or CLS_AB_HIFI -> CLS_H_HIFI
+        val autoSynced = AudioPatchFunctions.applyTinymixToMixerPaths(
+            xml = patched,
+            rules = listOf(
+                TinymixRule("RX_HPH_PWR_MODE", "LOHIFI"),
+                TinymixRule("RX HPH Mode", "CLS_H_HIFI"),
+            ),
+        )
+        val hifiAfterAutoSync = autoSynced.substringAfter("""<path name="headphones-hifi">""").substringBefore("</path>")
+        assertTrue(hifiAfterAutoSync.contains("""name="RX_HPH_PWR_MODE" value="HIFI""""))
+        assertTrue(hifiAfterAutoSync.contains("""name="RX HPH Mode" value="CLS_AB_HIFI""""))
+
+        // Explicit custom user rule still wins when listed in allowDowngradeControls
+        val manualOverride = AudioPatchFunctions.applyTinymixToMixerPaths(
+            xml = patched,
+            rules = listOf(TinymixRule("RX_HPH_PWR_MODE", "ULP")),
+            allowDowngradeControls = setOf("RX_HPH_PWR_MODE"),
+        )
+        assertTrue(
+            manualOverride.substringAfter("""<path name="headphones-hifi">""").substringBefore("</path>")
+                .contains("""name="RX_HPH_PWR_MODE" value="ULP""""),
+        )
+
+        // Compliance auditor agrees: patched XML with HIFI and CLS_AB_HIFI is 100% APPLIED
+        val audit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(
+                hw = hw,
+                mixerXmlSamples = listOf(patched),
+            ),
+        )[TweakCheckId.HEADPHONE_ANALOG_HIFI]
+        assertEquals(TweakComplianceState.ALREADY_DONE, audit?.state)
+    }
 }

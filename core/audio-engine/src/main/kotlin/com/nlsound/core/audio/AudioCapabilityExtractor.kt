@@ -392,22 +392,44 @@ object AudioCapabilityExtractor {
                 low == "lpi enable" -> setIfValid(ctrl, "0")
                 Regex("""^playback\s+[0-9]+\s+compress$""", RegexOption.IGNORE_CASE).matches(name) -> setIfValid(ctrl, "0")
                 low == "compress gapless playback" -> setIfValid(ctrl, "0")
-                low.contains("compander") && !low.contains("rcv") -> setIfValid(ctrl, "0")
+                (low.contains("compander") ||
+                    Regex("""^(?:rx_|hph[lr]_|wsa_|spkr[a-z0-9_]*\s+)?comp[0-9]*\s+switch$""").matches(low)
+                    ) && !low.contains("rcv") -> setIfValid(ctrl, "0")
 
-                // HiFi filter & headphone power/interpolator modes
+                // HiFi filter & headphone power/interpolator modes (upgrade-only for ranked analog enums)
                 low == "hifi filter" -> setIfValid(ctrl, "1")
                 low == "hifi function" -> pickEnum(ctrl, "On", "ON", "1")?.let { ordered[name] = it }
-                low == "rx_hph_pwr_mode" -> pickEnum(ctrl, "HIFI", "LOHIFI")?.let { ordered[name] = it }
-                low == "rx hph mode" -> pickEnum(ctrl, "CLS_H_HIFI", "CLS_H_LOHIFI", "HD2")?.let { ordered[name] = it }
+                low == "rx_fir filter" -> pickEnum(ctrl, "ON", "On", "1")?.let { ordered[name] = it }
+                low == "rx_hph_pwr_mode" -> pickEnum(ctrl, "HIFI", "LOHIFI")?.let { target ->
+                    ordered[name] = if (AudioPatchFunctions.isAnalogHifiAtOrAbove(name, ctrl.currentValue, target) &&
+                        !ctrl.currentValue.equals(target, ignoreCase = true)
+                    ) ctrl.currentValue else target
+                }
+                low == "rx hph mode" -> pickEnum(ctrl, "CLS_H_HIFI", "CLS_H_LOHIFI", "HD2")?.let { target ->
+                    ordered[name] = if (AudioPatchFunctions.isAnalogHifiAtOrAbove(name, ctrl.currentValue, target) &&
+                        !ctrl.currentValue.equals(target, ignoreCase = true)
+                    ) ctrl.currentValue else target
+                }
                 low == "rx_hph hd2 mode" || low == "rx hph hd2 mode" -> pickEnum(ctrl, "ON", "On", "1")?.let { ordered[name] = it }
-                low == "hph interpolator mode" -> pickEnum(ctrl, "PURE_HIFI", "HIFI")?.let { ordered[name] = it }
-                low == "hph type" -> pickEnum(ctrl, "HQ", "HIFI")?.let { ordered[name] = it }
+                low == "hph idle detect" -> pickEnum(ctrl, "ON", "On", "1")?.let { ordered[name] = it }
+                low == "hph interpolator mode" -> pickEnum(ctrl, "PURE_HIFI", "HIFI")?.let { target ->
+                    ordered[name] = if (AudioPatchFunctions.isAnalogHifiAtOrAbove(name, ctrl.currentValue, target) &&
+                        !ctrl.currentValue.equals(target, ignoreCase = true)
+                    ) ctrl.currentValue else target
+                }
+                low == "hph type" -> pickEnum(ctrl, "HQ", "HIFI")?.let { target ->
+                    ordered[name] = if (AudioPatchFunctions.isAnalogHifiAtOrAbove(name, ctrl.currentValue, target) &&
+                        !ctrl.currentValue.equals(target, ignoreCase = true)
+                    ) ctrl.currentValue else target
+                }
                 low == "boost class-h tracking enable" -> setIfValid(ctrl, "1")
                 low == "dre dre switch" -> setIfValid(ctrl, "1")
 
                 // High-performance ADC microphone recording mode
                 Regex("""^(va_)?dec[0-7]\s+mode$""", RegexOption.IGNORE_CASE).matches(name) ->
                     pickEnum(ctrl, "ADC_HIGH_PERF")?.let { ordered[name] = it }
+                Regex("""^tx[0-7]\s+mode$""", RegexOption.IGNORE_CASE).matches(name) ->
+                    pickEnum(ctrl, "ADC_HIFI", "ADC_LO_HIF", "ADC_HIGH_PERF")?.let { ordered[name] = it }
 
                 // Headphone HPF 4Hz
                 HPF_CTRL_REGEX.matches(name) && config.headphoneHpf4Hz -> {
@@ -488,13 +510,6 @@ object AudioCapabilityExtractor {
             }
         }
 
-        // Preserve any TFA98XX ANA Volume if present on device and user enabled hardware tweaks
-        controlsByName["TFA98XX ANA Volume"]?.let { tfaCtrl ->
-            if (tfaCtrl.type == AlsaControlType.INT && tfaCtrl.isMutableByUserspace) {
-                val safeAna = (tfaCtrl.currentValue.toIntOrNull() ?: 7).coerceIn(tfaCtrl.minInt ?: 0, tfaCtrl.maxInt ?: 15)
-                ordered[tfaCtrl.name] = safeAna.toString()
-            }
-        }
         }
 
         val combined = LinkedHashMap<Pair<Int, String>, String>()

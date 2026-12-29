@@ -422,7 +422,7 @@ fun SettingsScreen(
                                     text = stringResource(R.string.settings_onboarding_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.secondaryText,
-                                    maxLines = 2,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

@@ -325,22 +325,31 @@ class RealRootBackend(
             lastDetectedCardId = cardId.toIntOrNull() ?: 0
             val alsaControls = scanPayload.kernelAlsaControls.ifEmpty { readLiveAlsaControls() }
 
-            // Build Active Config Graph: pre-read audio policy root & recursive xi:include targets
+            // Build Active Config Graph: pre-read audio policy root & recursive xi:include targets.
+            // QTI PAL (`libar-pal.so`) and AOSP vendor SKU audio configs prioritize `ro.boot.product.vendor.sku`
+            // (and `ro.vendor.qti.soc_name`) over `ro.boot.hardware.sku` (which on Motorola/OEMs is often the model code)
+            // and `ro.board.platform` (which can be a parent SoC family, e.g. `canoe` vs `alor`).
+            val vendorSku = prop("ro.boot.product.vendor.sku")
+            val qtiSocName = prop("ro.vendor.qti.soc_name")
             val skuHint = prop("ro.boot.hardware.sku")
+            val vendorSkuCandidates = listOf(vendorSku, qtiSocName, skuHint)
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .distinct()
             val existingPaths = scanPayload.discoveredPaths.toMutableSet()
             val policyXmlByPath = LinkedHashMap<String, String>()
             val policySeeds = buildList {
                 scanPayload.audioPolicyConfigSource?.let(::add)
                 addAll(rawInventory.audioPolicies)
             }.distinct()
-            val includeSearchDirs = listOfNotNull(
-                "/odm/etc",
-                "/my_product/etc",
-                skuHint.takeIf { it.isNotBlank() }?.let { "/vendor/etc/audio/sku_${it.lowercase()}" },
-                boardPlatform.takeIf { it.isNotBlank() }?.let { "/vendor/etc/audio/sku_${it.lowercase()}" },
-                "/vendor/etc",
-                "/system/etc",
-            ).distinct()
+            val includeSearchDirs = buildList {
+                add("/odm/etc")
+                add("/my_product/etc")
+                vendorSkuCandidates.forEach { add("/vendor/etc/audio/sku_$it") }
+                if (boardPlatform.isNotBlank()) add("/vendor/etc/audio/sku_${boardPlatform.lowercase()}")
+                add("/vendor/etc")
+                add("/system/etc")
+            }.distinct()
             val queue = ArrayDeque<Pair<String, Int>>()
             policySeeds.forEach { queue.addLast(it to 0) }
             val visitedPolicies = HashSet<String>()
@@ -412,6 +421,7 @@ class RealRootBackend(
                 calfileProps = calfileProps,
                 deviceCodename = device,
                 hwPlatform = scanPayload.hwPlatform.ifBlank { prop("ro.boot.hwc") },
+                vendorSkuCandidates = vendorSkuCandidates,
             )
             val inventory = graphResult.activeInventory
             val configGraph = graphResult.graph

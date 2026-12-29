@@ -39,6 +39,8 @@ data class AcfSectionParsed(
     val tempEntrySize: Int = 12,
     val volEntrySize: Int = 12,
     val sktune: SktuneSectionParsed? = null,
+    val subRegBinOffset: Int = 0,
+    val subRegBinSize: Int = 0,
 ) {
     val effectiveProfileKey: String
         get() = profileName.trim().lowercase().ifBlank { AwinicAcfCodec.profileKeyForId(devProfileId) }
@@ -86,6 +88,7 @@ object AwinicAcfCodec {
     const val SEC_TYPE_HDR_REG: Int = 4
     const val SEC_TYPE_HDR_DSP_CFG: Int = 5
     const val SEC_TYPE_HDR_DSP_FW: Int = 6
+    const val SEC_TYPE_MULTIBIN: Int = 7
     const val SEC_TYPE_MONITOR: Int = 10
 
     fun profileKeyForId(profileId: Int): String = when (profileId) {
@@ -111,7 +114,7 @@ object AwinicAcfCodec {
         SEC_TYPE_HDR_REG -> "HDR_REG"
         SEC_TYPE_HDR_DSP_CFG -> "HDR_DSP_CFG"
         SEC_TYPE_HDR_DSP_FW -> "HDR_DSP_FW"
-        7 -> "MULTIBIN"
+        SEC_TYPE_MULTIBIN -> "MULTIBIN"
         8 -> "SKT_PROJECT"
         9 -> "DSP_PROJECT"
         SEC_TYPE_MONITOR -> "MONITOR"
@@ -174,6 +177,8 @@ object AwinicAcfCodec {
             var tempEntrySz = 12
             var volEntrySz = 12
             var sktune: SktuneSectionParsed? = null
+            var subRegBinOff = 0
+            var subRegBinSz = 0
             val effectiveProfileKey = profileName.trim().lowercase().ifBlank { profileKeyForId(devProfileId) }
 
             when (dataType) {
@@ -206,6 +211,52 @@ object AwinicAcfCodec {
                 }
                 SEC_TYPE_REG -> {
                     regs = parseRegPairs(bytes, dataOffset, dataSize)
+                }
+                SEC_TYPE_MULTIBIN -> {
+                    if (dataSize >= BIN_HEADER_SIZE + 4) {
+                        val sSum = readU32Le(bytes, dataOffset)
+                        val cSum = sum32Body(bytes, dataOffset, dataSize)
+                        storedSum32 = sSum
+                        computedSum32 = cSum
+                        var allSumsOk = (sSum == cSum)
+                        val hdrChip = readFixedAscii(bytes, dataOffset + 24, 16)
+                        if (hdrChip.isNotBlank()) chipType = hdrChip
+                        val subBase = dataOffset + BIN_HEADER_SIZE
+                        val subCount = readU32Le(bytes, subBase)
+                        if (subCount in 1..32 && subBase + 4 + subCount * 8 <= dataOffset + dataSize) {
+                            for (subIdx in 0 until subCount) {
+                                val entryOff = subBase + 4 + subIdx * 8
+                                val relOff = readU32Le(bytes, entryOff)
+                                val subSize = readU32Le(bytes, entryOff + 4)
+                                val subOff = subBase + relOff
+                                if (relOff < 0 || subSize < BIN_HEADER_SIZE || subOff + subSize > dataOffset + dataSize) {
+                                    allSumsOk = false
+                                    break
+                                }
+                                val subStored = readU32Le(bytes, subOff)
+                                val subCalc = sum32Body(bytes, subOff, subSize)
+                                if (subStored != subCalc) allSumsOk = false
+                                val subDataType = readU32Le(bytes, subOff + 8)
+                                if (subDataType == 0 && regs.isEmpty()) {
+                                    val subPayloadLen = readU32Le(bytes, subOff + 16)
+                                    val maxPayload = (subSize - BIN_HEADER_SIZE).coerceAtLeast(0)
+                                    val effPayload = if (subPayloadLen in 4..maxPayload) subPayloadLen else maxPayload
+                                    val regStart = subOff + BIN_HEADER_SIZE
+                                    if (effPayload >= 8) {
+                                        val declaredCount = readU32Le(bytes, regStart)
+                                        if (declaredCount > 0 && declaredCount * 4 + 4 == effPayload) {
+                                            regs = parseRegPairs(bytes, regStart + 4, declaredCount * 4)
+                                        } else {
+                                            regs = parseRegPairs(bytes, regStart, effPayload)
+                                        }
+                                        subRegBinOff = subOff
+                                        subRegBinSz = subSize
+                                    }
+                                }
+                            }
+                        }
+                        sum32Valid = allSumsOk
+                    }
                 }
                 SEC_TYPE_MONITOR -> {
                     if (dataSize >= MONITOR_HDR_V011_SIZE) {
@@ -292,6 +343,8 @@ object AwinicAcfCodec {
                 tempEntrySize = tempEntrySz,
                 volEntrySize = volEntrySz,
                 sktune = sktune,
+                subRegBinOffset = subRegBinOff,
+                subRegBinSize = subRegBinSz,
             )
         }
 
@@ -474,7 +527,11 @@ object AwinicAcfCodec {
 
         for (secIdx in touchedSections) {
             val sec = parsed.sections.first { it.index == secIdx }
-            if (sec.dataType == SEC_TYPE_HDR_REG || sec.dataType == SEC_TYPE_MONITOR) {
+            if (sec.dataType == SEC_TYPE_MULTIBIN && sec.subRegBinSize >= BIN_HEADER_SIZE) {
+                val subSum = sum32Body(patched, sec.subRegBinOffset, sec.subRegBinSize)
+                writeU32Le(patched, sec.subRegBinOffset, subSum)
+            }
+            if (sec.dataType == SEC_TYPE_HDR_REG || sec.dataType == SEC_TYPE_MONITOR || sec.dataType == SEC_TYPE_MULTIBIN) {
                 val sum = sum32Body(patched, sec.dataOffset, sec.dataSize)
                 writeU32Le(patched, sec.dataOffset, sum)
             }

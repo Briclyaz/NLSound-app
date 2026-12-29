@@ -200,4 +200,28 @@ class RollbackCoordinator(
 
         return ExecutionResult(success = true, transaction = saved)
     }
+
+    /**
+     * Complete clean wipe for fresh reinstalls, ROM updates, or metamodule migrations:
+     * 1. Runs [fullStockRestore] to cleanly remove NoMount rules, bind-mounts, persist props,
+     *    ALSA overrides, sysfs values, and re-enable any disabled packages.
+     * 2. Permanently deletes `/data/adb/modules/nlsound_engine`, `/data/adb/modules_update/nlsound_engine`,
+     *    and `/data/adb/nlsound_state` (baseline originals, caches, mount_mode.conf, manifests).
+     *    User-exported JSON profiles in shared storage are never touched.
+     */
+    suspend fun fullCleanWipe(
+        backend: RootBackend,
+        hw: DeviceHardwareProfile,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): ExecutionResult {
+        val base = fullStockRestore(backend = backend, hw = hw, nowMillis = nowMillis)
+        backend.deleteRecursive(RootPaths.COMPANION_DIR)
+        backend.deleteRecursive("/data/adb/modules_update/${RootPaths.COMPANION_MODULE_ID}")
+        backend.deleteRecursive(RootPaths.STATE_DIR)
+        val tx = base.transaction?.copy(
+            summary = "Full clean wipe (module + state cache)",
+            requiresReboot = true,
+        )
+        return base.copy(transaction = tx)
+    }
 }

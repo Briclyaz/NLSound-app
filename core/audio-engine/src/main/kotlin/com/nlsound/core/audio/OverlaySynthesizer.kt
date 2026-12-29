@@ -271,9 +271,18 @@ class OverlaySynthesizer {
         val tinymixRules = AudioCapabilityExtractor.synthesizeDynamicAlsaRules(config, hw)
         val primaryCardId = hw.activeAlsaCardId.toIntOrNull() ?: 0
         val primaryMixerRules = tinymixRules.filter { it.cardId == primaryCardId }
+        val customPrimaryControls = config.customTinymixRules
+            .filter { it.cardId == primaryCardId }
+            .mapTo(HashSet()) { it.control }
         if (primaryMixerRules.isNotEmpty()) {
             for (f in inv.mixerPaths) {
-                editText(f) { AudioPatchFunctions.applyTinymixToMixerPaths(it, primaryMixerRules) }
+                editText(f) {
+                    AudioPatchFunctions.applyTinymixToMixerPaths(
+                        xml = it,
+                        rules = primaryMixerRules,
+                        allowDowngradeControls = customPrimaryControls,
+                    )
+                }
             }
         }
 

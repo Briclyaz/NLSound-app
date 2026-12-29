@@ -1404,6 +1404,7 @@ object PureKotlinRootOps {
                         val n = f.name.lowercase()
                         n.contains("mixer_paths") ||
                             n.contains("audio_policy") ||
+                            n.contains("audio_module_config") ||
                             n.contains("audio_effects") ||
                             (includeResourceManager && n.contains("resourcemanager")) ||
                             n.contains("dax-default") ||
