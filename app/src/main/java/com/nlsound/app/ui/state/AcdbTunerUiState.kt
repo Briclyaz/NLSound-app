@@ -1,5 +1,6 @@
 package com.nlsound.app.ui.state
 
+import androidx.compose.runtime.Immutable
 import com.nlsound.core.audio.acdb.AcdbTractCategory
 import com.nlsound.core.audio.acdb.recipe.AcdbChannelScope
 import com.nlsound.core.audio.acdb.tuner.AcdbTractSnapshot
@@ -7,6 +8,7 @@ import com.nlsound.core.audio.acdb.tuner.AcdbTractTunerDraft
 import com.nlsound.core.audio.acdb.tuner.AcdbTunerDraftBundle
 import com.nlsound.core.audio.acdb.tuner.AcdbTunerWorkspaceSnapshot
 
+@Immutable
 data class AcdbTunerUiState(
     val isLoading: Boolean = false,
     val workspace: AcdbTunerWorkspaceSnapshot? = null,

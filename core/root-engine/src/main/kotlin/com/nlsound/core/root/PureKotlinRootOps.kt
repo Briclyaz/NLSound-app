@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger
 object PureKotlinRootOps {
 
     private val oemPeekCounter = AtomicInteger(0)
+    @Volatile private var cachedDolbyOemStock: Triple<String, Long, ByteArray>? = null
 
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
@@ -1902,7 +1903,7 @@ object PureKotlinRootOps {
         val effectAttached = effectAttachError.isBlank()
         // Ground truth: if AudioEffect already attached to AudioFlinger, DAP is definitely registered in active effects config
         val effectsHasDap = effectAttached || checkAudioEffectsXmlHasDap()
-        val disabledPkgs = findDisabledDolbyPackages()
+        val disabledPkgs = if (effectAttached && xmlFound && halRunning) emptyList() else findDisabledDolbyPackages()
 
         val issues = mutableListOf<DolbyHealthIssue>()
 
@@ -2020,7 +2021,18 @@ object PureKotlinRootOps {
         activeOut.writeBytes(activeBytes)
         makeWorldReadableInAppDir(activeOut)
 
-        val oemBytes = runCatching { readTrueOemStockBytes(activeXmlPath) }.getOrNull()
+        val cachedOem = cachedDolbyOemStock
+        val oemBytes = if (
+            cachedOem != null &&
+            cachedOem.first == activeXmlPath &&
+            System.currentTimeMillis() - cachedOem.second < 30_000L
+        ) {
+            cachedOem.third
+        } else {
+            runCatching { readTrueOemStockBytes(activeXmlPath) }.getOrNull()?.also {
+                cachedDolbyOemStock = Triple(activeXmlPath, System.currentTimeMillis(), it)
+            }
+        }
         if (oemBytes != null && oemBytes.isNotEmpty()) {
             oemOut.writeBytes(oemBytes)
             makeWorldReadableInAppDir(oemOut)

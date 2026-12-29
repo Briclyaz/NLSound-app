@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,23 +63,27 @@ fun ExpressiveLazyColumnScrollbar(
     bottomPadding: Dp = 16.dp,
     topPadding: Dp = 8.dp,
 ) {
-    val scrollInfo by remember(totalCount) {
+    val metrics by remember(totalCount) {
+        derivedStateOf {
+            val visibleCount = listState.layoutInfo.visibleItemsInfo.size
+            val canScroll = totalCount > visibleCount && visibleCount > 0
+            canScroll to visibleCount
+        }
+    }
+    val scrollFractionState = remember(totalCount) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val visibleCount = layoutInfo.visibleItemsInfo.size
-            val canScroll = totalCount > visibleCount && visibleCount > 0
             val denom = (totalCount - visibleCount).coerceAtLeast(1)
             val firstIdx = listState.firstVisibleItemIndex
             val firstItemSize = layoutInfo.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
             val subOffset = (listState.firstVisibleItemScrollOffset.toFloat() / firstItemSize.toFloat()).coerceIn(0f, 1f)
-            val fraction = ((firstIdx + subOffset) / denom.toFloat()).coerceIn(0f, 1f)
-            Triple(canScroll, visibleCount, fraction)
+            ((firstIdx + subOffset) / denom.toFloat()).coerceIn(0f, 1f)
         }
     }
 
-    val canScroll = scrollInfo.first
-    val visibleCount = scrollInfo.second
-    val scrollFraction = scrollInfo.third
+    val canScroll = metrics.first
+    val visibleCount = metrics.second
     if (!canScroll) return
 
     val cs = MaterialTheme.colorScheme
@@ -123,10 +128,9 @@ fun ExpressiveLazyColumnScrollbar(
             .coerceIn(minThumbPx, maxThumbPx)
         val thumbHeightDp = with(density) { thumbHeightPx.toDp() }
         val scrollablePx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-
-        val displayFraction = if (isDragging) dragFraction else scrollFraction
-        val thumbOffsetY = (displayFraction * scrollablePx).coerceIn(0f, scrollablePx)
-        val activeIndex = (displayFraction * (totalCount - 1)).roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+        val latestTotalCount by rememberUpdatedState(totalCount)
+        val latestThumbHeightPx by rememberUpdatedState(thumbHeightPx)
+        val latestScrollablePx by rememberUpdatedState(scrollablePx)
 
         // Interactive drag zone along the right edge
         Box(
@@ -134,24 +138,28 @@ fun ExpressiveLazyColumnScrollbar(
                 .align(Alignment.TopEnd)
                 .width(28.dp)
                 .fillMaxHeight()
-                .pointerInput(totalCount, trackHeightPx, thumbHeightPx) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         try {
-                            val startFrac = ((down.position.y - thumbHeightPx / 2f) / scrollablePx).coerceIn(0f, 1f)
+                            val total = latestTotalCount
+                            val thumbH = latestThumbHeightPx
+                            val scrollSpan = latestScrollablePx
+                            val startFrac = ((down.position.y - thumbH / 2f) / scrollSpan).coerceIn(0f, 1f)
                             isDragging = true
                             isVisible = true
                             dragFraction = startFrac
-                            val startIdx = (startFrac * (totalCount - 1)).roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+                            val startIdx = (startFrac * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
                             lastTargetIndex = startIdx
                             haptics.tick()
                             scope.launch { listState.scrollToItem(startIdx) }
 
                             drag(down.id) { change ->
                                 change.consume()
-                                val nextFrac = ((change.position.y - thumbHeightPx / 2f) / scrollablePx).coerceIn(0f, 1f)
+                                val nextFrac = ((change.position.y - latestThumbHeightPx / 2f) / latestScrollablePx).coerceIn(0f, 1f)
                                 dragFraction = nextFrac
-                                val targetIdx = (nextFrac * (totalCount - 1)).roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+                                val curTotal = latestTotalCount
+                                val targetIdx = (nextFrac * (curTotal - 1)).roundToInt().coerceIn(0, (curTotal - 1).coerceAtLeast(0))
                                 if (targetIdx != lastTargetIndex) {
                                     lastTargetIndex = targetIdx
                                     scope.launch { listState.scrollToItem(targetIdx) }
@@ -168,7 +176,10 @@ fun ExpressiveLazyColumnScrollbar(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = 4.dp)
-                    .offset { IntOffset(0, thumbOffsetY.roundToInt()) }
+                    .offset {
+                        val frac = if (isDragging) dragFraction else scrollFractionState.value
+                        IntOffset(0, (frac * scrollablePx).coerceIn(0f, scrollablePx).roundToInt())
+                    }
                     .width(thumbWidth)
                     .height(thumbHeightDp)
                     .graphicsLayer { this.alpha = alpha }
@@ -185,8 +196,9 @@ fun ExpressiveLazyColumnScrollbar(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = 34.dp)
-                .offset { IntOffset(0, thumbOffsetY.roundToInt()) },
+                .offset { IntOffset(0, (dragFraction * scrollablePx).coerceIn(0f, scrollablePx).roundToInt()) },
         ) {
+            val activeIndex = (dragFraction * (totalCount - 1)).roundToInt().coerceIn(0, (totalCount - 1).coerceAtLeast(0))
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = cs.primaryContainer,

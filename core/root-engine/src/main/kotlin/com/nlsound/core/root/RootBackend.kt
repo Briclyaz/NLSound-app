@@ -28,6 +28,7 @@ interface RootBackend {
     suspend fun deleteProp(key: String): Boolean
     suspend fun cloneSelinuxContext(referencePath: String, targetPath: String)
     suspend fun disableConflictingModule(moduleId: String): Boolean
+    suspend fun detectConflictingModules(): List<ConflictingModuleInfo> = emptyList()
 
     // --- Pure-Kotlin Privileged File I/O ---
     suspend fun exists(path: String): Boolean

@@ -1,5 +1,6 @@
 package com.nlsound.app.ui.state
 
+import androidx.compose.runtime.Immutable
 import com.nlsound.core.audio.acdb.AcdbGeneration
 import com.nlsound.core.audio.acdb.AcdbTractCategory
 import com.nlsound.core.audio.acdb.AudioReachCalDomain
@@ -40,6 +41,7 @@ data class PublicAcdbRecipeFileEntry(
     val fullPath: String,
 )
 
+@Immutable
 data class AcdbGraphInspectorUiState(
     val isLoading: Boolean = false,
     val workspace: AcdbInspectorWorkspace? = null,

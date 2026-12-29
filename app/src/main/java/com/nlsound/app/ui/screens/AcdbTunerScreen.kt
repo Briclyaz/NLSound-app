@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -2184,8 +2185,11 @@ private fun IirEqEditorBody(
                             modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(eqBands.indices.toList(), key = { it }) { idx ->
-                                val spec = eqBands[idx]
+                            itemsIndexed(
+                                items = eqBands,
+                                key = { idx, _ -> "eq_band_$idx" },
+                                contentType = { _, _ -> "eq_band" },
+                            ) { idx, spec ->
                                 FilterChip(
                                     selected = idx == safeSelectedIdx,
                                     onClick = { haptics.tick(); onSelectBand(idx) },

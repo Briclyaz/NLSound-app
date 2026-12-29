@@ -1,7 +1,7 @@
 package com.nlsound.app.core.rollback
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
+import androidx.room3.Entity
+import androidx.room3.PrimaryKey
 
 /**
  * Room persistence entity matching schema v1 (`app/schemas/com.nlsound.app.core.rollback.AuditDatabase/1.json`).

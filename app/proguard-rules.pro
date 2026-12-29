@@ -30,8 +30,8 @@
 -keep class * implements com.nlsound.core.audio.acdb.recipe.AcdbRecipeOperation { *; }
 
 # Keep Room database & entities
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class * { *; }
+-keep class * extends androidx.room3.RoomDatabase
+-keep @androidx.room3.Entity class * { *; }
 
 # Keep Android AudioEffect reflection used by DapAudioEffectTransport
 -keep class android.media.audiofx.AudioEffect { *; }

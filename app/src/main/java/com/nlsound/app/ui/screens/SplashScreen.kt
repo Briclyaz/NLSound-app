@@ -28,8 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
@@ -66,18 +66,18 @@ fun SplashScreen(
         val jobN = launch {
             progressN.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
             )
         }
         val jobL = launch {
-            delay(160L)
+            delay(90L)
             progressL.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
             )
         }
         val jobDot = launch {
-            delay(400L)
+            delay(220L)
             dotScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
@@ -87,17 +87,16 @@ fun SplashScreen(
             )
         }
         val jobWord = launch {
-            delay(320L)
+            delay(160L)
             wordmarkAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320),
+                animationSpec = tween(durationMillis = 200),
             )
         }
         jobN.join()
         jobL.join()
         jobDot.join()
         jobWord.join()
-        delay(120L)
         onAnimationFinished()
     }
 
@@ -137,9 +136,9 @@ fun SplashScreen(
             ) {
                 NLMonogramLogo(
                     size = 90.dp,
-                    progressN = progressN.value,
-                    progressL = progressL.value,
-                    dotScale = dotScale.value,
+                    progressN = { progressN.value },
+                    progressL = { progressL.value },
+                    dotScale = { dotScale.value },
                     showBadgeBackground = false,
                     monogramColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     accentColor = MaterialTheme.colorScheme.primary,
@@ -151,7 +150,7 @@ fun SplashScreen(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.alpha(wordmarkAlpha.value),
+                modifier = Modifier.graphicsLayer { alpha = wordmarkAlpha.value },
             )
         }
 

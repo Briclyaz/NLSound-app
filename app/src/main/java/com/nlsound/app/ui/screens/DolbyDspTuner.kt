@@ -123,8 +123,11 @@ internal fun DolbyDspSubScreen(controller: DaxTuneStateHolder) {
     // compact/wide layout moves. No banking/restoring effects, no races.
     // The panel gets its own independent state for the wide split.
     val panelScrollState = rememberScrollState()
-    val mainScrollStates = TunerSection.entries.associateWith { sectionKey ->
+    val scrollStatesList = TunerSection.entries.map { sectionKey ->
         key(sectionKey.name) { rememberScrollState() }
+    }
+    val mainScrollStates = remember(scrollStatesList) {
+        TunerSection.entries.zip(scrollStatesList).toMap()
     }
     val mainScrollState = mainScrollStates.getValue(active)
 

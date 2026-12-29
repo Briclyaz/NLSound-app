@@ -1,7 +1,9 @@
 package com.nlsound.app.ui.state
 
+import androidx.compose.runtime.Immutable
 import com.nlsound.core.smartpa.model.AmpWorkspaceSnapshot
 
+@Immutable
 data class AmpTunerUiState(
     val isLoading: Boolean = false,
     val isApplyingLive: Boolean = false,
