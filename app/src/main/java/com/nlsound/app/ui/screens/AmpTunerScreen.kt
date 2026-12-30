@@ -66,6 +66,8 @@ import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.ExpressiveTopBarBackButton
 import com.nlsound.app.ui.components.ExpressiveTopBarIconButton
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.AcdbIirResponseChart
 import com.nlsound.app.ui.infographics.AcdbSpeakerProtectionChart
@@ -332,6 +334,36 @@ fun AmpTunerScreen(
                                                             fontWeight = FontWeight.Bold,
                                                             color = if (inRange) palette.ok else palette.warn,
                                                         )
+                                                    } else if (chip.fwState.isNotBlank()) {
+                                                        Text(
+                                                            text = chip.fwState,
+                                                            style = MaterialTheme.typography.labelMedium.tabularMono(),
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = cs.primary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    if (tel?.tempCelsius != null || tel?.f0Hz != null || tel?.maxExcursionMm != null) {
+                                                        val metrics = buildList {
+                                                            tel.f0Hz?.let { add(String.format(Locale.US, "F0 %.0f Hz", it)) }
+                                                            tel.tempCelsius?.let { add(String.format(Locale.US, "%.0f °C", it)) }
+                                                            tel.maxExcursionMm?.let { add(String.format(Locale.US, "%.2f mm", it)) }
+                                                        }.joinToString(" · ")
+                                                        Text(
+                                                            text = metrics,
+                                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                            color = cs.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    if (detailedMode && re0Val != null && chip.fwState.isNotBlank()) {
+                                                        Text(
+                                                            text = chip.fwState,
+                                                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                            color = cs.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
                                                     }
                                                     if (detailedMode && reMinVal != null && reMaxVal != null) {
                                                         Text(
@@ -362,8 +394,19 @@ fun AmpTunerScreen(
                                                 shape = RoundedCornerShape(10.dp),
                                                 color = if (fw.validHeader) palette.ok.copy(alpha = 0.14f) else palette.warn.copy(alpha = 0.14f),
                                             ) {
+                                                val badgeStatus = if (fw.validHeader) {
+                                                    if (fw.formatTag.isNotBlank() && !fw.formatTag.contains("CRC", ignoreCase = true) &&
+                                                        fw.family == com.nlsound.core.smartpa.model.AmpFamily.CIRRUS_CS35L
+                                                    ) {
+                                                        fw.formatTag
+                                                    } else {
+                                                        "CRC OK"
+                                                    }
+                                                } else {
+                                                    "CHECK"
+                                                }
                                                 Text(
-                                                    text = "${fw.path.substringAfterLast('/')} · ${if (fw.validHeader) "CRC OK" else "CHECK"}",
+                                                    text = "${fw.path.substringAfterLast('/')} · $badgeStatus",
                                                     style = MaterialTheme.typography.labelSmall.tabularMono(),
                                                     color = if (fw.validHeader) palette.ok else palette.warn,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -513,7 +556,32 @@ fun AmpTunerScreen(
                                             color = if (msg == "OK") palette.ok else palette.warn,
                                         )
                                     }
-                                    primaryLive.forEach { param ->
+                                    val liveChipIndices = remember(primaryLive) {
+                                        primaryLive.mapNotNull { it.chipIndex }.distinct().sorted()
+                                    }
+                                    var selectedLiveChipPos by remember(liveChipIndices) { mutableStateOf(0) }
+                                    val showLiveChipSelector = liveChipIndices.size > 1
+                                    val effectiveLiveChipIdx = if (showLiveChipSelector) {
+                                        liveChipIndices.getOrNull(selectedLiveChipPos.coerceIn(0, liveChipIndices.lastIndex))
+                                    } else {
+                                        null
+                                    }
+                                    if (showLiveChipSelector) {
+                                        val liveChipLabels = liveChipIndices.map { chipIdx ->
+                                            val role = ws.chips.firstOrNull { it.chipIndex == chipIdx }?.channelRole
+                                                ?: AmpChannelRole.ALL
+                                            stringResource(channelRoleLabelRes(role))
+                                        }
+                                        ExpressiveConnectedToggleGroup(
+                                            options = liveChipLabels,
+                                            selectedIndex = selectedLiveChipPos.coerceIn(0, liveChipIndices.lastIndex),
+                                            onSelected = { selectedLiveChipPos = it },
+                                        )
+                                    }
+                                    val visibleLiveParams = primaryLive.filter { p ->
+                                        effectiveLiveChipIdx == null || p.chipIndex == null || p.chipIndex == effectiveLiveChipIdx
+                                    }
+                                    visibleLiveParams.forEach { param ->
                                         val effectiveValue = param.alsaControlName
                                             ?.let { liveOverrideMap[it]?.value }
                                             ?: param.currentValue
@@ -612,17 +680,12 @@ fun AmpTunerScreen(
                                                     color = cs.onSurfaceVariant,
                                                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                                                 )
-                                                Icon(
-                                                    imageVector = if (profileServiceExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                                    contentDescription = null,
+                                                ExpressiveExpandChevron(
+                                                    expanded = profileServiceExpanded,
                                                     tint = cs.onSurfaceVariant,
                                                 )
                                             }
-                                            AnimatedVisibility(
-                                                visible = profileServiceExpanded,
-                                                enter = expandVertically() + fadeIn(),
-                                                exit = shrinkVertically() + fadeOut(),
-                                            ) {
+                                            ExpressiveExpandable(visible = profileServiceExpanded) {
                                                 Column(
                                                     modifier = Modifier.padding(top = 10.dp),
                                                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -675,17 +738,12 @@ fun AmpTunerScreen(
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                                         )
-                                        Icon(
-                                            imageVector = if (serviceCardExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                            contentDescription = null,
+                                        ExpressiveExpandChevron(
+                                            expanded = serviceCardExpanded,
                                             tint = cs.onSurfaceVariant,
                                         )
                                     }
-                                    AnimatedVisibility(
-                                        visible = serviceCardExpanded,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut(),
-                                    ) {
+                                    ExpressiveExpandable(visible = serviceCardExpanded) {
                                         Column(
                                             modifier = Modifier.padding(top = 12.dp),
                                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -933,8 +991,21 @@ internal fun SpeakerParametricEqCard(
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Separate profile dropdown when multiple EQ profiles exist (clear human labels)
-                    if (visibleBanks.size > 1) {
+                    // Split-mono stereo pair (e.g. dual Cirrus CS35L41B .bin files): show clean channel toggle instead of "Mono · Left/Right" dropdown
+                    val isSplitChannelBanks = visibleBanks.size in 2..4 &&
+                        visibleBanks.all { it.isMono && it.channelCount <= 1 && isChannelScenarioTag(it.scenarioTag) }
+                    if (isSplitChannelBanks) {
+                        val chLabels = visibleBanks.map { formatChannelTagLabel(it.scenarioTag) }
+                        ExpressiveConnectedToggleGroup(
+                            options = chLabels,
+                            selectedIndex = selectedBankIdx.coerceIn(visibleBanks.indices),
+                            onSelected = { idx ->
+                                selectedBankIdx = idx
+                                selectedCh = 0
+                                selectedSlotIndex = null
+                            },
+                        )
+                    } else if (visibleBanks.size > 1) {
                         val options = visibleBanks.mapIndexed { idx, b ->
                             ExpressiveDropdownOption(
                                 value = idx,
@@ -1529,7 +1600,19 @@ internal fun SpeakerProtCard(
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (visibleBlocks.size > 1) {
+                    val isSplitChannelBlocks = visibleBlocks.size in 2..4 &&
+                        visibleBlocks.all { it.isMono && it.channels.size <= 1 && isChannelScenarioTag(it.scenarioTag) }
+                    if (isSplitChannelBlocks) {
+                        val chLabels = visibleBlocks.map { formatChannelTagLabel(it.scenarioTag) }
+                        ExpressiveConnectedToggleGroup(
+                            options = chLabels,
+                            selectedIndex = selectedBlockIdx.coerceIn(visibleBlocks.indices),
+                            onSelected = { idx ->
+                                selectedBlockIdx = idx
+                                selectedCh = 0
+                            },
+                        )
+                    } else if (visibleBlocks.size > 1) {
                         val options = visibleBlocks.mapIndexed { idx, b ->
                             ExpressiveDropdownOption(
                                 value = idx,
@@ -1671,6 +1754,18 @@ internal fun SpeakerProtCard(
     }
 }
 
+private fun isChannelScenarioTag(tag: String): Boolean =
+    tag == "channel_bottom" || tag == "channel_top" || tag == "channel_left" || tag == "channel_right"
+
+@Composable
+private fun formatChannelTagLabel(tag: String): String = when (tag) {
+    "channel_bottom" -> stringResource(channelRoleLabelRes(AmpChannelRole.MAIN_BOTTOM))
+    "channel_top" -> stringResource(channelRoleLabelRes(AmpChannelRole.EARPIECE_TOP))
+    "channel_left" -> stringResource(channelRoleLabelRes(AmpChannelRole.LEFT))
+    "channel_right" -> stringResource(channelRoleLabelRes(AmpChannelRole.RIGHT))
+    else -> tag
+}
+
 @Composable
 internal fun formatProfileOptionLabel(
     isMono: Boolean,
@@ -1690,6 +1785,20 @@ internal fun formatProfileOptionLabel(
         scenarioTag == "voip" -> stringResource(R.string.amp_tuner_scenario_voip)
         scenarioTag == "mmi_receiver" -> stringResource(R.string.amp_tuner_scenario_mmi_rx)
         scenarioTag == "mmi_playback" -> stringResource(R.string.amp_tuner_scenario_mmi_spk)
+        scenarioTag == "channel_bottom" -> stringResource(channelRoleLabelRes(AmpChannelRole.MAIN_BOTTOM))
+        scenarioTag == "channel_top" -> stringResource(channelRoleLabelRes(AmpChannelRole.EARPIECE_TOP))
+        scenarioTag == "channel_left" -> stringResource(channelRoleLabelRes(AmpChannelRole.LEFT))
+        scenarioTag == "channel_right" -> stringResource(channelRoleLabelRes(AmpChannelRole.RIGHT))
+        scenarioTag.endsWith("_eq1") -> {
+            val baseRole = when (scenarioTag.removeSuffix("_eq1")) {
+                "channel_bottom" -> stringResource(channelRoleLabelRes(AmpChannelRole.MAIN_BOTTOM))
+                "channel_top" -> stringResource(channelRoleLabelRes(AmpChannelRole.EARPIECE_TOP))
+                "channel_left" -> stringResource(channelRoleLabelRes(AmpChannelRole.LEFT))
+                "channel_right" -> stringResource(channelRoleLabelRes(AmpChannelRole.RIGHT))
+                else -> stringResource(R.string.amp_tuner_scenario_default)
+            }
+            "$baseRole (EQ2)"
+        }
         scenarioTag.isBlank() || scenarioTag == "default" -> stringResource(R.string.amp_tuner_scenario_default)
         scenarioTag.startsWith("scenario_") -> {
             val num = scenarioTag.removePrefix("scenario_").toIntOrNull()
@@ -1830,6 +1939,25 @@ private fun localizedAmpParamTitle(param: AmpTunableParam): String = when (param
     "AW_I2SSR" -> stringResource(R.string.amp_bf_aw_i2ssr)
     "AW_I2SFS" -> stringResource(R.string.amp_bf_aw_i2sfs)
     "AW_CHSEL" -> stringResource(R.string.amp_bf_aw_chsel)
+    "CIRRUS_AMP_GAIN" -> stringResource(R.string.amp_bf_cirrus_amp_gain)
+    "CIRRUS_DIG_VOL" -> stringResource(R.string.amp_bf_cirrus_dig_vol)
+    "CIRRUS_SPK_SWITCH" -> stringResource(R.string.amp_bf_cirrus_spk_switch)
+    "CIRRUS_POSTURE" -> stringResource(R.string.amp_bf_cirrus_posture)
+    "CIRRUS_BST_VOUT" -> stringResource(R.string.amp_bf_cirrus_bst_vout)
+    "CIRRUS_BST_IPEAK" -> stringResource(R.string.amp_bf_cirrus_bst_ipeak)
+    "CIRRUS_CLASS_H" -> stringResource(R.string.amp_bf_cirrus_class_h)
+    "CIRRUS_DRE" -> stringResource(R.string.amp_bf_cirrus_dre)
+    "CIRRUS_PASSPORT" -> stringResource(R.string.amp_bf_cirrus_passport)
+    "CIRRUS_SOFT_RAMP" -> stringResource(R.string.amp_bf_cirrus_soft_ramp)
+    "CIRRUS_GAIN_ZC" -> stringResource(R.string.amp_bf_cirrus_gain_zc)
+    "CIRRUS_INVERT_CLASS_D" -> stringResource(R.string.amp_bf_cirrus_invert_class_d)
+    "CIRRUS_FAST_USECASE_EN" -> stringResource(R.string.amp_bf_cirrus_fast_usecase_en)
+    "CIRRUS_FAST_USECASE_FILE" -> stringResource(R.string.amp_bf_cirrus_fast_usecase_file)
+    "CIRRUS_DSP_FW" -> stringResource(R.string.amp_bf_cirrus_dsp_fw)
+    "CIRRUS_CSPL_ENABLE" -> stringResource(R.string.amp_bf_cirrus_cspl_enable)
+    "CIRRUS_REDUCE_POWER" -> stringResource(R.string.amp_bf_cirrus_reduce_power)
+    "CIRRUS_CH_BAL" -> stringResource(R.string.amp_bf_cirrus_ch_bal)
+    "CIRRUS_ATTENUATION" -> stringResource(R.string.amp_bf_cirrus_attenuation)
     else -> param.title
 }
 
@@ -2131,8 +2259,13 @@ private fun AmpParamControlRow(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (param.valueType) {
             AmpControlValueType.BOOL -> {
-                val checked = effectiveValue == "1" || effectiveValue.equals("true", ignoreCase = true) ||
-                    effectiveValue.equals("on", ignoreCase = true)
+                val isBe32BytesBool = param.tlvHint == com.nlsound.core.smartpa.codec.cirrus.CirrusControlCatalog.TLV_BE32_BYTES_BOOL
+                val checked = if (isBe32BytesBool) {
+                    (com.nlsound.core.smartpa.codec.cirrus.CirrusControlCatalog.parseBe32Value(effectiveValue) ?: 0) != 0
+                } else {
+                    effectiveValue == "1" || effectiveValue.equals("true", ignoreCase = true) ||
+                        effectiveValue.equals("on", ignoreCase = true)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2158,7 +2291,13 @@ private fun AmpParamControlRow(
                     }
                     ExpressiveSwitch(
                         checked = checked,
-                        onCheckedChange = { onChange(if (it) "1" else "0") },
+                        onCheckedChange = { enabled ->
+                            if (isBe32BytesBool) {
+                                onChange(if (enabled) "00 00 00 01" else "00 00 00 00")
+                            } else {
+                                onChange(if (enabled) "1" else "0")
+                            }
+                        },
                     )
                 }
             }
@@ -2260,7 +2399,12 @@ private fun AmpParamControlRow(
                 val minV = (param.minValue ?: 0.0).toFloat()
                 val maxV = (param.maxValue ?: 100.0).toFloat().coerceAtLeast(minV + 1f)
                 val curV = effectiveValue.toFloatOrNull()?.coerceIn(minV, maxV) ?: minV
-                val valueText = if (param.unit.isNotBlank()) "${curV.roundToInt()} ${param.unit}" else curV.roundToInt().toString()
+                val valueText = if (param.unit.isNotBlank()) {
+                    "${curV.roundToInt()} ${param.unit}"
+                } else {
+                    formatAlsaTlvDb(curV.roundToInt(), minV.roundToInt(), maxV.roundToInt(), param.tlvHint)
+                        ?: curV.roundToInt().toString()
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -2301,6 +2445,30 @@ private fun AmpParamControlRow(
                 }
             }
         }
+    }
+}
+
+private fun formatAlsaTlvDb(raw: Int, minRaw: Int, maxRaw: Int, tlvHint: String): String? {
+    if (tlvHint.isBlank()) return null
+    val parts = tlvHint.split(':')
+    if (parts.size < 4) return null
+    val muteFlag = parts[3].toIntOrNull() == 1
+    if (muteFlag && raw <= minRaw) return "Mute"
+    return when (parts[0]) {
+        "SCALE" -> {
+            val minCb = parts[1].toIntOrNull() ?: return null
+            val stepCb = parts[2].toIntOrNull() ?: return null
+            val db = (minCb + (raw - minRaw) * stepCb) / 100.0
+            formatSignedDbValue(db.toFloat())
+        }
+        "MINMAX" -> {
+            val minCb = parts[1].toIntOrNull() ?: return null
+            val maxCb = parts[2].toIntOrNull() ?: return null
+            val span = (maxRaw - minRaw).coerceAtLeast(1)
+            val db = (minCb + (raw - minRaw).toDouble() * (maxCb - minCb) / span) / 100.0
+            formatSignedDbValue(db.toFloat())
+        }
+        else -> null
     }
 }
 

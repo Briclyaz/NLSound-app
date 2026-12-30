@@ -94,6 +94,7 @@ data class AmpLiveTelemetry(
     val f0Hz: Float? = null,
     val qFactor: Float? = null,
     val tempCelsius: Float? = null,
+    val maxExcursionMm: Float? = null,
     val vbatMilliVolt: Int? = null,
     val calibrated: Boolean? = null,
     val bypassed: Boolean? = null,

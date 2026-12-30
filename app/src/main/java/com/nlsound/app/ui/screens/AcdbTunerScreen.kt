@@ -75,6 +75,7 @@ import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
@@ -1051,16 +1052,19 @@ private fun OemSmartPaSection(
                     fontWeight = FontWeight.SemiBold,
                 )
                 val stockLabel = stringResource(R.string.acdb_tuner_oem_clone_stock)
-                val cloneOptions = remember(tractSnap.oemCloneProfiles, stockLabel, detailedMode) {
+                val localizedCloneLabels = tractSnap.oemCloneProfiles.map { opt ->
+                    localizeOemCloneLabel(opt.displayLabel)
+                }
+                val cloneOptions = remember(tractSnap.oemCloneProfiles, stockLabel, localizedCloneLabels, detailedMode) {
                     listOf(
                         ExpressiveDropdownOption<String?>(
                             value = null,
                             label = stockLabel,
                         ),
-                    ) + tractSnap.oemCloneProfiles.map { opt ->
+                    ) + tractSnap.oemCloneProfiles.mapIndexed { idx, opt ->
                         ExpressiveDropdownOption<String?>(
                             value = opt.profileId,
-                            label = opt.displayLabel,
+                            label = localizedCloneLabels[idx],
                             subtitle = if (detailedMode) opt.subtitle else null,
                         )
                     }
@@ -3053,7 +3057,7 @@ private fun SharedDeepBufferSection(
                 )
             }
 
-            AnimatedVisibility(visible = expanded) {
+            ExpressiveExpandable(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val sharedGain = sharedSnap.sharedGain
                     if (sharedGain != null) {
@@ -3261,7 +3265,7 @@ private fun SharedStreamPpSection(
                 )
             }
 
-            AnimatedVisibility(visible = expanded) {
+            ExpressiveExpandable(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (detailedMode) {
                         FlowRow(
@@ -3865,6 +3869,30 @@ private fun specialModuleDesc(kind: com.nlsound.core.audio.acdb.tuner.AcdbSpecia
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.POP_SUPPRESSOR -> stringResource(R.string.acdb_tuner_mod_pop_suppressor_desc)
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.AVC_RX -> stringResource(R.string.acdb_tuner_mod_avc_rx_desc)
     }
+
+@Composable
+private fun localizeOemCloneLabel(rawLabel: String): String {
+    val suffixMatch = Regex("""\s*(#\d+)$""").find(rawLabel)
+    val base = if (suffixMatch != null) rawLabel.removeRange(suffixMatch.range).trim() else rawLabel.trim()
+    val suffix = suffixMatch?.groupValues?.get(1)?.let { " · $it" }.orEmpty()
+    val localizedBase = when (base) {
+        "Deep Buffer" -> stringResource(R.string.acdb_tuner_oem_mode_deep_buffer)
+        "Low Latency" -> stringResource(R.string.acdb_tuner_oem_mode_low_latency)
+        "Ultra Low Latency" -> stringResource(R.string.acdb_tuner_oem_mode_ultra_low_latency)
+        "Offload" -> stringResource(R.string.acdb_tuner_oem_mode_offload)
+        "VoIP" -> stringResource(R.string.acdb_tuner_oem_mode_voip)
+        "HFP" -> stringResource(R.string.acdb_tuner_oem_mode_hfp)
+        "Voice" -> stringResource(R.string.acdb_tuner_oem_mode_voice)
+        "Spatial" -> stringResource(R.string.acdb_tuner_oem_mode_spatial)
+        "RAW" -> stringResource(R.string.acdb_tuner_oem_mode_raw)
+        "Media" -> stringResource(R.string.acdb_tuner_oem_mode_media)
+        "Video" -> stringResource(R.string.acdb_tuner_oem_mode_video)
+        "Game" -> stringResource(R.string.acdb_tuner_oem_mode_game)
+        "OEM Profile" -> stringResource(R.string.acdb_tuner_oem_mode_generic)
+        else -> base
+    }
+    return localizedBase + suffix
+}
 
 private fun tractLabelRes(cat: AcdbTractCategory): Int = when (cat) {
     AcdbTractCategory.SPEAKER -> R.string.acdb_tuner_tract_speaker

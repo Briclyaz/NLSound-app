@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -69,9 +71,11 @@ import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveSwitch
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.state.AcdbGraphInspectorUiState
 import com.nlsound.app.ui.state.AcdbInspectorBrowseMode
 import com.nlsound.app.ui.state.AcdbLiveVerifyStatus
@@ -468,6 +472,7 @@ fun AcdbGraphInspectorScreen(
                                             domainFilter = state.selectedCalDomain,
                                             vendorOnly = state.vendorCustomOnly,
                                             currentRecipe = currentRecipe,
+                                            modifier = Modifier.animateItem(),
                                             onToggleExpand = {
                                                 haptics.tick()
                                                 expandedKeys[graph.key] = !isExpanded
@@ -495,6 +500,7 @@ fun AcdbGraphInspectorScreen(
                                             domainFilter = state.selectedCalDomain,
                                             vendorOnly = state.vendorCustomOnly,
                                             currentRecipe = currentRecipe,
+                                            modifier = Modifier.animateItem(),
                                             onToggleExpand = {
                                                 haptics.tick()
                                                 expandedKeys[sg.key] = !isExpanded
@@ -521,6 +527,7 @@ fun AcdbGraphInspectorScreen(
                                             expanded = isExpanded,
                                             tableFilter = state.selectedLegacyTable,
                                             currentRecipe = currentRecipe,
+                                            modifier = Modifier.animateItem(),
                                             onToggleExpand = {
                                                 haptics.tick()
                                                 expandedKeys[dev.key] = !isExpanded
@@ -546,7 +553,7 @@ fun AcdbGraphInspectorScreen(
                                             haptics.click()
                                             visibleItemCap += 100
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().animateItem(),
                                     ) {
                                         Text(stringResource(R.string.acdb_insp_show_more, totalMatched - visibleItemCap))
                                     }
@@ -899,9 +906,11 @@ private fun AudioReachGraphCard(
     onCloneSubgraph: (AcdbInspectorSubgraphNode) -> Unit,
     onToggleModuleEnable: (AcdbInspectorParamNode, Boolean) -> Unit,
     onOpenParamEditor: (AcdbInspectorParamNode) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     BentoCard(
+        modifier = modifier,
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
@@ -966,27 +975,29 @@ private fun AudioReachGraphCard(
                 ExpressiveExpandChevron(expanded = expanded)
             }
 
-            if (expanded) {
-                HorizontalDivider()
-                if (graph.connectionsSummary.isNotEmpty()) {
-                    Text(
-                        text = graph.connectionsSummary,
-                        style = MaterialTheme.typography.labelSmall.tabularMono(),
-                        color = cs.onSurfaceVariant,
-                    )
-                }
-                for (sgKey in graph.subgraphKeys) {
-                    val sg = workspace.subgraphsByKey[sgKey] ?: continue
-                    if (vendorOnly && sg.vendorCustomModuleCount == 0) continue
-                    SubgraphInlineBlock(
-                        subgraph = sg,
-                        domainFilter = domainFilter,
-                        vendorOnly = vendorOnly,
-                        currentRecipe = currentRecipe,
-                        onCloneSubgraph = { onCloneSubgraph(sg) },
-                        onToggleModuleEnable = onToggleModuleEnable,
-                        onOpenParamEditor = onOpenParamEditor,
-                    )
+            ExpressiveExpandable(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider()
+                    if (graph.connectionsSummary.isNotEmpty()) {
+                        Text(
+                            text = graph.connectionsSummary,
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    for (sgKey in graph.subgraphKeys) {
+                        val sg = workspace.subgraphsByKey[sgKey] ?: continue
+                        if (vendorOnly && sg.vendorCustomModuleCount == 0) continue
+                        SubgraphInlineBlock(
+                            subgraph = sg,
+                            domainFilter = domainFilter,
+                            vendorOnly = vendorOnly,
+                            currentRecipe = currentRecipe,
+                            onCloneSubgraph = { onCloneSubgraph(sg) },
+                            onToggleModuleEnable = onToggleModuleEnable,
+                            onOpenParamEditor = onOpenParamEditor,
+                        )
+                    }
                 }
             }
         }
@@ -1004,9 +1015,11 @@ private fun AudioReachSubgraphCard(
     onCloneSubgraph: () -> Unit,
     onToggleModuleEnable: (AcdbInspectorParamNode, Boolean) -> Unit,
     onOpenParamEditor: (AcdbInspectorParamNode) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     BentoCard(
+        modifier = modifier,
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
@@ -1062,16 +1075,18 @@ private fun AudioReachSubgraphCard(
                 ExpressiveExpandChevron(expanded = expanded)
             }
 
-            if (expanded) {
-                HorizontalDivider()
-                SubgraphModulesList(
-                    subgraph = subgraph,
-                    domainFilter = domainFilter,
-                    vendorOnly = vendorOnly,
-                    currentRecipe = currentRecipe,
-                    onToggleModuleEnable = onToggleModuleEnable,
-                    onOpenParamEditor = onOpenParamEditor,
-                )
+            ExpressiveExpandable(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider()
+                    SubgraphModulesList(
+                        subgraph = subgraph,
+                        domainFilter = domainFilter,
+                        vendorOnly = vendorOnly,
+                        currentRecipe = currentRecipe,
+                        onToggleModuleEnable = onToggleModuleEnable,
+                        onOpenParamEditor = onOpenParamEditor,
+                    )
+                }
             }
         }
     }
@@ -1203,9 +1218,11 @@ private fun LegacyDeviceCard(
     onCloneDevice: () -> Unit,
     onToggleModuleEnable: (AcdbInspectorParamNode, Boolean) -> Unit,
     onOpenParamEditor: (AcdbInspectorParamNode) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
     BentoCard(
+        modifier = modifier,
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
@@ -1252,24 +1269,26 @@ private fun LegacyDeviceCard(
                 ExpressiveExpandChevron(expanded = expanded)
             }
 
-            if (expanded) {
-                HorizontalDivider()
-                for (mod in device.modules) {
-                    val visibleParams = mod.parameters.filter { tableFilter == null || it.legacyTable == tableFilter }
-                    if (visibleParams.isEmpty()) continue
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "${mod.moduleName} (${mod.moduleHexId})",
-                            style = MaterialTheme.typography.bodySmall.tabularMono(),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        for (param in visibleParams) {
-                            ParamRecordRow(
-                                param = param,
-                                currentRecipe = currentRecipe,
-                                onToggleModuleEnable = onToggleModuleEnable,
-                                onOpenEditor = { onOpenParamEditor(param) },
+            ExpressiveExpandable(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HorizontalDivider()
+                    for (mod in device.modules) {
+                        val visibleParams = mod.parameters.filter { tableFilter == null || it.legacyTable == tableFilter }
+                        if (visibleParams.isEmpty()) continue
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${mod.moduleName} (${mod.moduleHexId})",
+                                style = MaterialTheme.typography.bodySmall.tabularMono(),
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            for (param in visibleParams) {
+                                ParamRecordRow(
+                                    param = param,
+                                    currentRecipe = currentRecipe,
+                                    onToggleModuleEnable = onToggleModuleEnable,
+                                    onOpenEditor = { onOpenParamEditor(param) },
+                                )
+                            }
                         }
                     }
                 }

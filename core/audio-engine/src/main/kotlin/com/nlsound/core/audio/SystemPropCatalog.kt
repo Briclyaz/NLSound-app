@@ -275,6 +275,7 @@ object SystemPropCatalog {
             val effDefault = if (liveVal == null) entry.effectiveCurrentValue() else entry.compiledDefault
             val hasConcreteDefault = entry.primaryVerdict == PropVerdictKind.DEFAULT_BOOL ||
                 entry.primaryVerdict == PropVerdictKind.DEFAULT_INT ||
+                entry.primaryVerdict == PropVerdictKind.DEFAULT_FLOAT ||
                 entry.primaryVerdict == PropVerdictKind.DEFAULT_STR
             val defaultSatisfies = hasConcreteDefault && effDefault != null && rule.isSatisfiedBy(effDefault)
             val liveSatisfies = liveVal == null || rule.isSatisfiedBy(liveVal)
@@ -309,6 +310,32 @@ object SystemPropCatalog {
                     requiresReboot = rule.requiresReboot,
                 )
             }
+        }
+
+        for ((rawKey, rawVal) in config.customSystemProps) {
+            val key = rawKey.trim()
+            val desired = rawVal.trim()
+            if (!OverridifyAudioClassifier.isValidPropertyKey(key)) continue
+            decisions.removeAll { it.key == key }
+            propsToApply[key] = desired
+            val truthEntry = if (useTruth) truth.lookup(key) else null
+            val liveVal = liveProps[key]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: truthEntry?.liveValue?.trim()?.takeIf { it.isNotEmpty() }
+            decisions += PropDecisionRecord(
+                key = key,
+                group = PropTweakGroup.CUSTOM_OVERRIDES,
+                desiredValue = desired,
+                currentValue = liveVal ?: truthEntry?.effectiveCurrentValue(),
+                compiledDefault = truthEntry?.compiledDefault,
+                status = PropResolutionStatus.APPLY,
+                hits = truthEntry?.hits.orEmpty(),
+                valueOrigin = truthEntry?.valueOrigin ?: PropValueOrigin.UNKNOWN,
+                originDetail = truthEntry?.originDetail.orEmpty(),
+                requiresReboot = key.startsWith("ro.") ||
+                    key.startsWith("aaudio.") ||
+                    key.startsWith("audio.") ||
+                    key.startsWith("af."),
+            )
         }
 
         return PropResolutionResult(propsToApply = propsToApply, decisions = decisions)

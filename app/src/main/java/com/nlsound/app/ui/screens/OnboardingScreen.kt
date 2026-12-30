@@ -745,11 +745,13 @@ private fun OnboardingHardwareAndGuideStep(
                     label = stringResource(R.string.onboarding_hw_amp),
                     value = hw.ampChip?.chipModel?.ifBlank { null } ?: stringResource(R.string.onboarding_hw_integrated),
                 )
-                OnboardingSpecRow(
-                    icon = AppIcons.SurroundSound,
-                    label = "Dolby Atmos",
-                    value = stringResource(if (isDolbyDetected) R.string.onboarding_hw_dolby_yes else R.string.onboarding_hw_dolby_no),
-                )
+                if (isDolbyDetected) {
+                    OnboardingSpecRow(
+                        icon = AppIcons.SurroundSound,
+                        label = "Dolby Atmos",
+                        value = stringResource(R.string.onboarding_hw_dolby_yes),
+                    )
+                }
                 OnboardingSpecRow(
                     icon = AppIcons.FileCode,
                     label = stringResource(R.string.onboarding_hw_configs),

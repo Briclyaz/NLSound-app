@@ -377,6 +377,12 @@ class AcdbStage51TunerFixesTest {
             val ishtarWs = AcdbTunerInspector.inspectFiles(mapOf(ishtarFile.absolutePath to ishtarBytes))
             val ishtarSpk = ishtarWs.tracts.getValue(AcdbTractCategory.SPEAKER)
             assertTrue("Expected >=2 multi-subgraph OEM clone options on ishtar Speaker", ishtarSpk.oemCloneProfiles.size >= 2)
+            for (opt in ishtarSpk.oemCloneProfiles) {
+                assertFalse("Friendly OEM label must not expose raw hex SG address: ${opt.displayLabel}", opt.displayLabel.contains("0x", ignoreCase = true))
+                assertFalse("Friendly OEM label must not expose raw _Instance suffix: ${opt.displayLabel}", opt.displayLabel.contains("instance", ignoreCase = true))
+                assertTrue("Detailed subtitle should retain SG hex address: ${opt.subtitle}", opt.subtitle.startsWith("SG 0x"))
+            }
+            assertEquals("OEM clone labels must be unique", ishtarSpk.oemCloneProfiles.size, ishtarSpk.oemCloneProfiles.map { it.displayLabel }.distinct().size)
             val ishtarOpt = ishtarSpk.oemCloneProfiles.first()
             val ishtarCloneRes = AcdbRecipeEngine.applyToBytes(
                 ishtarBytes,

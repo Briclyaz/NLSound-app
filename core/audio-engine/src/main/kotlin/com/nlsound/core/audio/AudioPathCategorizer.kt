@@ -20,6 +20,9 @@ object AudioPathCategorizer {
         ".*/(.*audio_policy_configuration.*|primary_audio_policy.*|audio_module_config.*)\\.xml$"
     )
     private val DOLBY_DAX_REGEX = Regex(".*/(dap-.*|dax-.*|.*dolby_dax.*)\\.xml$")
+    private val CIRRUS_DELTA_TXT_REGEX = Regex(
+        """^(?:[btlr]|left|right|rcv|spk)[-_](?:music|video|handfree|handsfree|voice|ringtone|call|game|movie|default|receiver|speaker|bypass|protection|calib)\.txt$""",
+    )
     val LEGACY_ACDB_REGEX = Regex(
         ".*/.*(Handset_cal|Headset_cal|Headphone_cal|Hdmi_cal|Bluetooth_cal|Speaker_cal|General_cal|Global_cal|Codec_cal|Soc_cal|Voice_cal|Usb_cal|Anc_cal|Fm_cal)\\.acdb$",
         RegexOption.IGNORE_CASE,
@@ -27,8 +30,15 @@ object AudioPathCategorizer {
 
     fun isSmartPaFirmwareFile(nameLower: String, pathLower: String): Boolean {
         if (nameLower.startsWith("tfa") && nameLower.endsWith(".cnt")) return true
-        if ((nameLower.contains("cs35l") || nameLower.contains("cs40l")) &&
-            (nameLower.endsWith(".bin") || nameLower.endsWith(".wmfw"))
+        if ((nameLower.contains("cs35l") || nameLower.contains("cs40l") ||
+                nameLower.contains("cirrus") || nameLower.contains("halo_cspl")) &&
+            (nameLower.endsWith(".bin") || nameLower.endsWith(".wmfw") || nameLower.endsWith(".bincfg"))
+        ) {
+            return true
+        }
+        if (nameLower.endsWith(".txt") && pathLower.contains("/firmware/") &&
+            (nameLower.contains("cs35l") || nameLower.contains("cs40l") || nameLower.contains("cirrus") ||
+                CIRRUS_DELTA_TXT_REGEX.matches(nameLower))
         ) {
             return true
         }

@@ -100,14 +100,25 @@ class SmartPaEngineFoundationTest {
         writeU32Le(acf, 80 + 40, crc)
         assertTrue(AmpPureKotlinVerifier.verifyBytes("/vendor/firmware/aw882xx_acf.bin", acf).ok)
 
-        val wmdr = ByteArray(64)
+        val wmdr = ByteArray(16 + 20 + 8)
         "WMDR".toByteArray(Charsets.US_ASCII).copyInto(wmdr, 0)
         writeU32Le(wmdr, 4, 16)
+        wmdr[11] = 1 // format v1
+        wmdr[15] = 4 // HALO core
+        wmdr[18] = 0x00 // NAME_TEXT type LE16 = 0xFE00
+        wmdr[19] = 0xFE.toByte()
+        writeU32Le(wmdr, 32, 8)
+        "test.bin".toByteArray(Charsets.US_ASCII).copyInto(wmdr, 36)
         assertTrue(AmpPureKotlinVerifier.verifyBytes("/odm/firmware/B-cs35l41-dsp1-spk-prot.bin", wmdr).ok)
 
-        val wmfw = ByteArray(64)
+        val wmfw = ByteArray(40 + 8 + 4)
         "WMFW".toByteArray(Charsets.US_ASCII).copyInto(wmfw, 0)
         writeU32Le(wmfw, 4, 40)
+        wmfw[10] = 4 // HALO core
+        wmfw[11] = 3 // format v3
+        writeU32Le(wmfw, 40, (0xFF shl 24)) // INFO_TEXT region
+        writeU32Le(wmfw, 44, 4)
+        "test".toByteArray(Charsets.US_ASCII).copyInto(wmfw, 48)
         assertTrue(AmpPureKotlinVerifier.verifyBytes("/odm/firmware/cs35l41-dsp1-spk-prot.wmfw", wmfw).ok)
     }
 

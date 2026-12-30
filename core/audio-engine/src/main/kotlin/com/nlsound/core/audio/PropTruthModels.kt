@@ -13,6 +13,7 @@ enum class PropHookSource {
 enum class PropVerdictKind {
     DEFAULT_BOOL,
     DEFAULT_INT,
+    DEFAULT_FLOAT,
     DEFAULT_STR,
     DYNAMIC_DEFAULT,
     DYNAMIC_SETTER,
@@ -44,6 +45,7 @@ enum class PropTweakGroup {
     SPATIALIZER,
     OEM_DSP_BYPASS,
     DISABLE_ALL_EFFECTS,
+    CUSTOM_OVERRIDES,
 }
 
 @Serializable
@@ -77,7 +79,7 @@ data class PropTruthEntry(
     /**
      * Effective current value visible to Android (strict Overridify Ground-Truth rules):
      * 1) live `getprop` value if present;
-     * 2) compiled ROM default (`DEFAULT_BOOL` / `DEFAULT_INT` / `DEFAULT_STR`, with empty string rendered as `""`);
+     * 2) compiled ROM default (`DEFAULT_BOOL` / `DEFAULT_INT` / `DEFAULT_FLOAT` / `DEFAULT_STR`, with empty string rendered as `""`);
      * 3) `null` for `DYNAMIC_DEFAULT` / `DYNAMIC_SETTER` / `INIT_RC_TRIGGER` (never guessing `false`).
      */
     fun effectiveCurrentValue(): String? {
@@ -87,6 +89,7 @@ data class PropTruthEntry(
         return when (primaryVerdict) {
             PropVerdictKind.DEFAULT_BOOL -> compiledDefault?.trim()?.takeIf { it.isNotEmpty() }
             PropVerdictKind.DEFAULT_INT -> compiledDefault?.trim()?.takeIf { it.isNotEmpty() }
+            PropVerdictKind.DEFAULT_FLOAT -> compiledDefault?.trim()?.takeIf { it.isNotEmpty() }
             PropVerdictKind.DEFAULT_STR -> {
                 val s = compiledDefault?.trim().orEmpty()
                 if (s.isNotEmpty()) s else "\"\""

@@ -119,6 +119,7 @@ internal fun WizardAudioStepContent(
                 draft = draft,
                 complianceMap = uiState.hardware.capabilities.compliance,
                 useTechnicalLabels = true,
+                hasDolby = isDolbyDetected,
                 onUpdateDraft = onUpdateDraft,
             )
             WizardAudioStepId.EFFECTS_DOLBY -> WizardEffectsStep(

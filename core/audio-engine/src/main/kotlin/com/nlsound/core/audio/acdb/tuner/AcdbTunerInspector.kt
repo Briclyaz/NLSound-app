@@ -1553,18 +1553,31 @@ object AcdbTunerInspector {
 
                 if (cloneOps.isNotEmpty() && hasAnyDiffPayload) {
                     val sampleAlias = cleanGraphsOfCat
-                        .firstOrNull { srcSg in it.subgraphIds }
-                        ?.displayAlias
-                        ?.let(::summarizeGraphUsecaseHint)
+                        .filter { srcSg in it.subgraphIds }
+                        .mapNotNull { g -> summarizeGraphUsecaseHint(g.displayAlias).takeIf { it.isNotBlank() } }
+                        .firstOrNull()
                     val sgHex = "0x${srcSg.toString(16)}"
-                    val label = if (!sampleAlias.isNullOrBlank()) "SG $sgHex · $sampleAlias" else "SG $sgHex"
+                    val label = sampleAlias ?: "OEM Profile"
                     val midsHex = srcRecs.map { "0x${it.moduleId.toString(16)}" }.distinct().joinToString(", ")
                     options += AcdbOemCloneProfileOption(
                         profileId = "sg_${fileName}_${srcSg.toString(16)}",
                         displayLabel = label,
-                        subtitle = "$midsHex → $targetSgHitCount SG",
+                        subtitle = "SG $sgHex · $midsHex → $targetSgHitCount SG",
                         operations = cloneOps,
                     )
+                }
+            }
+            // Disambiguate duplicate human labels (e.g. two OEM variants mapped to Deep Buffer)
+            val labelTotals = options.groupingBy { it.displayLabel }.eachCount()
+            if (labelTotals.values.any { it > 1 }) {
+                val seenCount = HashMap<String, Int>()
+                for (i in options.indices) {
+                    val opt = options[i]
+                    if ((labelTotals[opt.displayLabel] ?: 0) > 1) {
+                        val n = (seenCount[opt.displayLabel] ?: 0) + 1
+                        seenCount[opt.displayLabel] = n
+                        options[i] = opt.copy(displayLabel = "${opt.displayLabel} #$n")
+                    }
                 }
             }
         }
@@ -1648,20 +1661,50 @@ object AcdbTunerInspector {
     }
 
     private fun summarizeGraphUsecaseHint(alias: String): String {
-        val cleaned = alias
-            .replace("StreamRX_", "", ignoreCase = true)
-            .replace("DeviceRX_", "", ignoreCase = true)
-            .replace("DevicePP_Rx_", "", ignoreCase = true)
-            .replace("StreamPP_Rx_", "", ignoreCase = true)
-        val tokens = cleaned.split('_').filter { tok ->
-            tok.isNotBlank() &&
-                !tok.equals("Speaker", ignoreCase = true) &&
-                !tok.equals("Headphones", ignoreCase = true) &&
-                !tok.equals("Audio", ignoreCase = true) &&
-                !tok.equals("PCM", ignoreCase = true) &&
-                !tok.startsWith("0x", ignoreCase = true)
+        if (alias.isBlank()) return ""
+        val low = alias.lowercase(Locale.US)
+        return when {
+            low.contains("deep_buffer") || low.contains("deepbuffer") -> "Deep Buffer"
+            low.contains("compress_offload") || low.contains("offload") -> "Offload"
+            low.contains("ull_") || low.contains("_ull") || low.contains("ultra_low") -> "Ultra Low Latency"
+            low.contains("ll_playback") || low.contains("low_latency") || low.contains("_ll_") -> "Low Latency"
+            low.contains("voip") -> "VoIP"
+            low.contains("hfp") -> "HFP"
+            low.contains("spatial") -> "Spatial"
+            low.contains("mmap") -> "MMAP"
+            low.contains("hifi") -> "Hi-Fi"
+            low.contains("loopback") -> "Loopback"
+            low.contains("raw_playback") || low.contains("_raw_") -> "RAW"
+            low.contains("voice") || low.contains("incall") -> "Voice"
+            low.contains("video") || low.contains("movie") -> "Video"
+            low.contains("game") -> "Game"
+            low.contains("music") || low.contains("media") -> "Media"
+            else -> {
+                val cleaned = alias
+                    .replace("StreamRX_", "", ignoreCase = true)
+                    .replace("DeviceRX_", "", ignoreCase = true)
+                    .replace("DevicePP_Rx_", "", ignoreCase = true)
+                    .replace("StreamPP_Rx_", "", ignoreCase = true)
+                val ignored = setOf(
+                    "speaker", "headphones", "headset", "handset", "earpiece",
+                    "audio", "pcm", "instance", "playback", "default", "rx", "tx",
+                    "devicepp", "streampp", "sink", "gen", "dedicated", "usb", "hdmi", "proxy",
+                )
+                val tokens = cleaned.split('_')
+                    .filter { tok ->
+                        tok.isNotBlank() &&
+                            tok.lowercase(Locale.US) !in ignored &&
+                            !tok.all(Char::isDigit) &&
+                            !tok.startsWith("0x", ignoreCase = true)
+                    }
+                    .distinctBy { it.lowercase(Locale.US) }
+                tokens.take(2)
+                    .joinToString(" ") { tok ->
+                        tok.replaceFirstChar { c -> if (c.isLowerCase()) c.titlecase(Locale.US) else c.toString() }
+                    }
+                    .take(26)
+            }
         }
-        return tokens.take(3).joinToString("_").take(26)
     }
 
     private fun formatCkvShort(ckv: List<AcdbKeyVal>, dict: AcdbExternalDictionary): String {

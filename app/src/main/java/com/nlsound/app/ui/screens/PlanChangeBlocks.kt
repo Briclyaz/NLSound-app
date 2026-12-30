@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +42,7 @@ import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
+import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.components.ReadableDiffView
 import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.expressive.AdaptiveTokenFlowLayout
@@ -97,6 +101,7 @@ internal fun formatPlanSummary(plan: PatchPlan): String {
     return parts.joinToString(" · ")
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlanFileChangeGroupCard(
     group: FileChangeGroup,
@@ -109,6 +114,7 @@ internal fun PlanFileChangeGroupCard(
     val change = group.representative
     val isBatch = group.files.size > 1
     val haptics = rememberAppHaptics()
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = {
@@ -123,7 +129,15 @@ internal fun PlanFileChangeGroupCard(
             .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.CARD),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .padding(12.dp)
+                .animateContentSize(
+                    animationSpec = if (animationsEnabled) {
+                        MaterialTheme.motionScheme.defaultSpatialSpec()
+                    } else {
+                        snap()
+                    },
+                ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -156,7 +170,7 @@ internal fun PlanFileChangeGroupCard(
                     mono = true,
                 )
             }
-            if (isBatch && !expanded) {
+            ExpressiveExpandable(visible = isBatch && !expanded) {
                 Text(
                     text = stringResource(R.string.plan_file_batch_more, group.files.size - 1),
                     style = MaterialTheme.typography.labelSmall,
@@ -179,7 +193,7 @@ internal fun PlanFileChangeGroupCard(
                     ReadableDiffView(unifiedDiff = change.unifiedDiff, maxLines = 45)
                 }
             }
-            if (!expanded && showTapHint && change.unifiedDiff.isNotBlank()) {
+            ExpressiveExpandable(visible = !expanded && showTapHint && change.unifiedDiff.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.tweak_inspect_tap_diff_hint),
                     style = MaterialTheme.typography.labelSmall,
@@ -515,6 +529,7 @@ private fun propGroupTitle(group: PropTweakGroup?): String = when (group) {
     PropTweakGroup.SPATIALIZER -> stringResource(R.string.prop_group_spatializer)
     PropTweakGroup.OEM_DSP_BYPASS -> stringResource(R.string.prop_group_oem_dsp)
     PropTweakGroup.DISABLE_ALL_EFFECTS -> stringResource(R.string.prop_group_disable_all)
+    PropTweakGroup.CUSTOM_OVERRIDES -> stringResource(R.string.prop_group_custom_overrides)
     null -> stringResource(R.string.plan_section_props, 0).substringBefore(" (")
 }
 

@@ -59,6 +59,7 @@ interface RootBackend {
         com.nlsound.core.audio.PropTruthReport(isComplete = false, errorMessage = "Not implemented")
     suspend fun collectAudioPropRadar(forceRescan: Boolean = false): com.nlsound.core.audio.AudioPropRadarReport =
         com.nlsound.core.audio.AudioPropRadarReport(isComplete = false, errorMessage = "Not implemented")
+    suspend fun readAllLiveSystemProps(): Map<String, String> = emptyMap()
     suspend fun collectDiagnostics(
         expectedRules: List<TinymixRule>,
         activeConfig: TweakConfig,

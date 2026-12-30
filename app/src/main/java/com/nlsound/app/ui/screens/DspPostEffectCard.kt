@@ -39,6 +39,8 @@ import com.nlsound.app.ui.components.ExpressiveDropdownOption
 import com.nlsound.app.ui.components.ExpressiveDropdownSelector
 import com.nlsound.app.ui.components.ExpressiveSlider
 import com.nlsound.app.ui.components.ExpressiveSwitch
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.AcdbDynamicsTransferChart
 import com.nlsound.app.ui.infographics.AcdbIirResponseChart
@@ -682,12 +684,9 @@ internal fun DspPostEffectCard(
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    Icon(
-                                        imageVector = if (extraExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-                                        contentDescription = null,
-                                    )
+                                    ExpressiveExpandChevron(expanded = extraExpanded)
                                 }
-                                AnimatedVisibility(visible = extraExpanded) {
+                                ExpressiveExpandable(visible = extraExpanded) {
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(top = 8.dp),

@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +71,7 @@ import com.nlsound.app.ui.components.StatusPill
 import com.nlsound.app.ui.components.TonalIconContainer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.expressive.ExpressivePressScale
 import com.nlsound.app.ui.components.expressive.expressivePressScale
 import com.nlsound.app.ui.components.rememberAppHaptics
@@ -171,12 +173,17 @@ private fun ApplyReviewPhase(
 ) {
     val palette = LocalStatusPalette.current
     val haptics = rememberAppHaptics()
-    val animationsEnabled = rememberSystemAnimationsEnabled()
 
     var showTechDiff by remember(expertMode) { mutableStateOf(expertMode) }
     var expandedFilePath by remember { mutableStateOf<String?>(null) }
 
     val changes = collectTweakChangeItems(plan.previousConfig, plan.targetConfig)
+    val fileGroups = remember(plan.fileChanges) { groupIdenticalFileChanges(plan.fileChanges) }
+    val hasInactiveProps = remember(detailedMode, plan.targetState.propDecisions) {
+        detailedMode && plan.targetState.propDecisions.any {
+            it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
+        }
+    }
     val totalTouchPoints = plan.fileChanges.size +
         plan.propChanges.size +
         plan.alsaChanges.size +
@@ -186,26 +193,6 @@ private fun ApplyReviewPhase(
     val showHotRestartToggle = plan.fileChanges.isEmpty() ||
         mountEnv.supportsHotApplyXml ||
         (expertMode && mountEnv.allowsLiveBindMount)
-    val mountWarningText: String? = when (mountEnv.strategy) {
-        com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
-            if (plan.fileChanges.isNotEmpty()) stringResource(R.string.mount_warn_bind_fallback) else null
-        com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE ->
-            if (plan.hasExtraPartitionBindMounts) stringResource(R.string.mount_warn_magisk_oem_bind) else null
-        else -> null
-    }
-    val mountStrategyBadge: String = when (mountEnv.strategy) {
-        com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS ->
-            stringResource(R.string.mount_strategy_nomount_badge)
-        com.nlsound.core.audio.MountStrategy.METAMODULE ->
-            stringResource(
-                R.string.mount_strategy_metamodule_badge,
-                mountEnv.metamoduleName ?: mountEnv.metamoduleId ?: "Metamodule",
-            )
-        com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE ->
-            stringResource(R.string.mount_strategy_magisk_badge, mountEnv.rootType.ifBlank { "Magisk" })
-        com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ->
-            stringResource(R.string.mount_strategy_bind_fallback_badge)
-    }
 
     Column(
         modifier = Modifier
@@ -259,55 +246,30 @@ private fun ApplyReviewPhase(
                 .weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (plan.fileChanges.isNotEmpty()) {
-                item(key = "mount_strategy_badge") {
-                    val isOkTone = mountEnv.strategy == com.nlsound.core.audio.MountStrategy.NOMOUNT_VFS ||
-                        mountEnv.strategy == com.nlsound.core.audio.MountStrategy.METAMODULE
-                    val isWarnTone = mountEnv.strategy == com.nlsound.core.audio.MountStrategy.BIND_FALLBACK ||
-                        (mountEnv.strategy == com.nlsound.core.audio.MountStrategy.MAGISK_NATIVE && plan.hasExtraPartitionBindMounts)
-                    val bgColor = when {
-                        isWarnTone -> palette.warnContainer
-                        isOkTone -> palette.okContainer
-                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    }
-                    val iconTint = when {
-                        isWarnTone -> palette.warn
-                        isOkTone -> palette.ok
-                        else -> MaterialTheme.colorScheme.primary
-                    }
+            if (plan.fileChanges.any { it.action != com.nlsound.core.audio.FilePatchAction.REMOVED_OVERLAY }) {
+                item(key = "auto_backup_badge") {
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = bgColor,
+                        color = palette.okContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = if (isWarnTone) AppIcons.Warning else AppIcons.Shield,
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = mountStrategyBadge,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            if (mountWarningText != null) {
-                                Text(
-                                    text = mountWarningText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Icon(
+                                imageVector = AppIcons.Shield,
+                                contentDescription = null,
+                                tint = palette.ok,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.plan_auto_backup_note),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
@@ -370,30 +332,6 @@ private fun ApplyReviewPhase(
                 }
             }
 
-            if (plan.fileChanges.any { it.action != com.nlsound.core.audio.FilePatchAction.REMOVED_OVERLAY }) {
-                item(key = "backup_note") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Shield,
-                            contentDescription = null,
-                            tint = palette.ok,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.plan_auto_backup_note),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
             item(key = "tech_diff_toggle") {
                 val techInteraction = remember { MutableInteractionSource() }
                 Surface(
@@ -451,50 +389,49 @@ private fun ApplyReviewPhase(
                 }
             }
 
-            if (showTechDiff) {
-                val fileGroups = groupIdenticalFileChanges(plan.fileChanges)
-                items(fileGroups, key = { "fc_${it.groupKey}" }) { group ->
-                    val expanded = expandedFilePath == group.groupKey
-                    PlanFileChangeGroupCard(
-                        group = group,
-                        expanded = expanded,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        showTapHint = false,
-                        onClick = {
-                            haptics.tick()
-                            expandedFilePath = if (expanded) null else group.groupKey
-                        },
-                    )
-                }
+            item(key = "tech_diff_body") {
+                ExpressiveExpandable(visible = showTechDiff) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        fileGroups.forEach { group ->
+                            key(group.groupKey) {
+                                val expanded = expandedFilePath == group.groupKey
+                                PlanFileChangeGroupCard(
+                                    group = group,
+                                    expanded = expanded,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    showTapHint = false,
+                                    onClick = {
+                                        haptics.tick()
+                                        expandedFilePath = if (expanded) null else group.groupKey
+                                    },
+                                )
+                            }
+                        }
 
-                val hasInactiveProps = detailedMode && plan.targetState.propDecisions.any {
-                    it.status == com.nlsound.core.audio.PropResolutionStatus.SKIP_DEAD_PLACEBO
-                }
-                if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
-                    item(key = "props_block") {
-                        PlanPropChangesCard(
-                            plan = plan,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            showInactiveProps = detailedMode,
-                        )
-                    }
-                }
+                        if (plan.propChanges.isNotEmpty() || hasInactiveProps) {
+                            PlanPropChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                showInactiveProps = detailedMode,
+                            )
+                        }
 
-                if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
-                    item(key = "runtime_block") {
-                        PlanRuntimeChangesCard(
-                            plan = plan,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        )
-                    }
-                }
+                        if (plan.alsaChanges.isNotEmpty() || plan.sysfsChanges.isNotEmpty()) {
+                            PlanRuntimeChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        }
 
-                if (plan.packageChanges.isNotEmpty()) {
-                    item(key = "packages_block") {
-                        PlanPackageChangesCard(
-                            plan = plan,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        )
+                        if (plan.packageChanges.isNotEmpty()) {
+                            PlanPackageChangesCard(
+                                plan = plan,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -1303,6 +1240,16 @@ private fun collectTweakChangeItems(
                 beforeLabel = "${previous.customTinymixRules.size}",
                 afterLabel = "${target.customTinymixRules.size}",
                 icon = AppIcons.Tune,
+            ),
+        )
+    }
+    if (previous.customSystemProps != target.customSystemProps) {
+        items.add(
+            TweakChangeItem(
+                title = stringResource(R.string.prop_group_custom_overrides),
+                beforeLabel = "${previous.customSystemProps.size}",
+                afterLabel = "${target.customSystemProps.size}",
+                icon = AppIcons.Shield,
             ),
         )
     }

@@ -159,6 +159,7 @@ private enum class MainTab(val id: String) {
 private enum class SubRoute {
     ABOUT,
     TINYMIX_MANAGER,
+    OVERRIDIFY_CENTER,
     ACDB_TUNER,
     ACDB_GRAPH_INSPECTOR,
     AMP_TUNER,
@@ -416,6 +417,15 @@ private fun NLSoundAppRoot(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         if (uri != null) viewModel.exportSystemProfileToUri(uri)
+    }
+
+    var pendingOverridifyReportText by remember { mutableStateOf<String?>(null) }
+    val exportOverridifyReportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val text = pendingOverridifyReportText
+        pendingOverridifyReportText = null
+        if (uri != null && text != null) viewModel.exportOverridifyReportToUri(uri, text)
     }
 
     val importSystemProfileLauncher = rememberLauncherForActivityResult(
@@ -951,6 +961,10 @@ private fun NLSoundAppRoot(
                                                     viewModel.openTinymixManager()
                                                     subRoute = SubRoute.TINYMIX_MANAGER
                                                 },
+                                                onOpenOverridifyCenter = {
+                                                    viewModel.loadOverridifyCenter()
+                                                    subRoute = SubRoute.OVERRIDIFY_CENTER
+                                                },
                                                 onOpenAcdbTuner = {
                                                     viewModel.openAcdbTuner()
                                                     subRoute = SubRoute.ACDB_TUNER
@@ -1350,6 +1364,27 @@ private fun NLSoundAppRoot(
                                     onTogglePinRule = viewModel::togglePinTinymixRule,
                                     onStageAndSave = viewModel::stageAllLiveTinymixChangesToModule,
                                     onClearAll = { viewModel.clearCustomTinymixRules(restoreLive = true) },
+                                )
+                            }
+                            SubRoute.OVERRIDIFY_CENTER -> {
+                                val overridifyState by viewModel.overridifyCenterState.collectAsStateWithLifecycle()
+                                com.nlsound.app.ui.screens.OverridifyCenterScreen(
+                                    propTruth = uiState.hardware.propTruth,
+                                    propTruthScanState = viewModel.propTruthScanState,
+                                    centerState = overridifyState,
+                                    activeCustomProps = uiState.activeConfig.customSystemProps,
+                                    draftCustomProps = uiState.draftConfig.customSystemProps,
+                                    onBack = { subRoute = null },
+                                    onRescan = viewModel::rescanOverridifyEngine,
+                                    onSetCustomProp = viewModel::setCustomSystemProp,
+                                    onSetCustomPropsBatch = viewModel::setCustomSystemPropsBatch,
+                                    onRemoveCustomProp = viewModel::removeCustomSystemProp,
+                                    onClearCustomProps = viewModel::clearCustomSystemProps,
+                                    onOpenApplyPlan = viewModel::openPlanReviewSheet,
+                                    onExportReport = { text ->
+                                        pendingOverridifyReportText = text
+                                        exportOverridifyReportLauncher.launch("nlsound_overridify_report.txt")
+                                    },
                                 )
                             }
                             SubRoute.AMP_TUNER -> {

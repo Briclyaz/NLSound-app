@@ -105,6 +105,7 @@ data class TweakConfig(
     val effectsPolicy: EffectsPolicyOption = EffectsPolicyOption.STOCK,
     val hardwareTinymixTweaks: Boolean = false,
     val customTinymixRules: List<TinymixRule> = emptyList(),
+    val customSystemProps: Map<String, String> = emptyMap(),
     val acdbMode: AcdbModeOption = AcdbModeOption.STOCK,
     val acdbRecipe: AcdbPatchRecipe? = null,
     val smartPaRecipe: AmpPatchRecipe? = null,
@@ -172,6 +173,7 @@ data class TweakConfig(
             effectsPolicy != EffectsPolicyOption.STOCK,
             hardwareTinymixTweaks,
             customTinymixRules.isNotEmpty(),
+            customSystemProps.isNotEmpty(),
             acdbMode != AcdbModeOption.STOCK &&
                 (acdbMode != AcdbModeOption.DECLARATIVE_RECIPE || acdbRecipe?.hasActiveOperations == true),
             smartPaRecipe?.hasActiveOperations == true,
@@ -270,6 +272,14 @@ data class TweakConfig(
             sanitizedCustomRules[rule.cardId to ctrlName] = TinymixRule(ctrlName, ctrlVal, rule.cardId)
         }
 
+        val sanitizedCustomProps = LinkedHashMap<String, String>()
+        for ((k, v) in customSystemProps) {
+            val cleanKey = k.trim()
+            if (OverridifyAudioClassifier.isValidPropertyKey(cleanKey)) {
+                sanitizedCustomProps[cleanKey] = v.trim()
+            }
+        }
+
         return copy(
             volumeSteps = safeSteps,
             mediaVolumeGain = safeRx,
@@ -321,6 +331,7 @@ data class TweakConfig(
                 effectsPolicy
             },
             customTinymixRules = sanitizedCustomRules.values.toList(),
+            customSystemProps = sanitizedCustomProps,
             usbDacMicFix = usbDacMicFix && isAvailable(TweakCheckId.USB_DAC_MIC_FIX),
             acdbMode = safeAcdb,
             smartPaRecipe = smartPaRecipe?.takeIf {
@@ -362,6 +373,7 @@ data class TweakConfig(
         if (effectsPolicy != other.effectsPolicy) count++
         if (hardwareTinymixTweaks != other.hardwareTinymixTweaks) count++
         if (customTinymixRules != other.customTinymixRules) count++
+        if (customSystemProps != other.customSystemProps) count++
         if (acdbMode != other.acdbMode ||
             (acdbMode == AcdbModeOption.DECLARATIVE_RECIPE && acdbRecipe != other.acdbRecipe)
         ) {

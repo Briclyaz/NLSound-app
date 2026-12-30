@@ -1252,6 +1252,11 @@ class RealRootBackend(
             OverridifyPropEngine.buildAudioPropRadar(truth, liveProps)
         }
 
+    override suspend fun readAllLiveSystemProps(): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            readAllLiveProps()
+        }
+
     override suspend fun scanDolbyProperties(): Result<List<DolbySystemProperty>> =
         client.scanDolbyProperties(overridifyScannerPath)
 
