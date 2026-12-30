@@ -134,7 +134,7 @@ class AptabaseTelemetryClient(
             scheduledFlushJob?.cancel()
             scheduledFlushJob = null
         }
-        withTimeoutOrNull(timeoutMs) {
+        val _ = withTimeoutOrNull(timeoutMs) {
             flushSuspending()
         }
     }
@@ -161,6 +161,8 @@ class AptabaseTelemetryClient(
 
                 val body = try {
                     json.encodeToString(batchSerializer, batch)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (t: Throwable) {
                     try {
                         Log.w(TAG, "Aptabase batch serialization failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -168,9 +170,13 @@ class AptabaseTelemetryClient(
                     }
                     continue
                 }
-                val delivered = runCatching {
+                val delivered = try {
                     transport.sendBatch(endpoint, config.normalizedAppKey, body)
-                }.getOrDefault(false)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    false
+                }
 
                 if (!delivered) {
                     requeueFront(batch)

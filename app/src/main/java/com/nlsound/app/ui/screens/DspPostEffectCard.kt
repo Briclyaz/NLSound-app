@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -67,7 +66,6 @@ import kotlin.math.roundToInt
 
 private enum class PostEffectTab { DYNAMICS, BASS, EQ_PHASE }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DspPostEffectCard(
     profiles: List<AmpPostEffectProfile>,
@@ -146,7 +144,7 @@ internal fun DspPostEffectCard(
     val activeTab = availableTabs.getOrElse(selectedTabIdx) { availableTabs.firstOrNull() }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             // Header with master switch
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -188,12 +186,11 @@ internal fun DspPostEffectCard(
                 }
             }
 
-            AnimatedVisibility(
-                visible = masterOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = masterOn) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val allChannelTags = visibleProfiles.size in 2..4 && visibleProfiles.all {
                         it.scenarioTag == "channel_left" ||
                             it.scenarioTag == "channel_right" ||

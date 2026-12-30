@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -140,7 +139,7 @@ private val VOL_RAMP_CURVE_CANDIDATES = listOf(0, 1)
 private val SOFT_PAUSE_RAMP_CANDIDATES_MS = listOf(0, 15, 40, 80)
 private val REVERB_PRESET_CANDIDATES = listOf(0, 15, 16, 17, 14, 18, 19, 3, 20)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AcdbTunerScreen(
     state: AcdbTunerUiState,
@@ -193,8 +192,12 @@ fun AcdbTunerScreen(
     val tractSnap = state.activeTractSnapshot
     val tractDraft = state.activeTractDraft
     val hasAnyEdits = state.draftBundle.hasAnyEdits
-    val compiledOpsCount = remember(state.draftBundle) {
-        AcdbTunerRecipeCodec.toRecipe(state.draftBundle).enabledOperations.size
+    val compiledOpsCount = remember(state.draftBundle, smartPaRecipe) {
+        val acdbOps = AcdbTunerRecipeCodec.toRecipe(state.draftBundle).enabledOperations.size
+        val smartPaAcdbOps = smartPaRecipe?.binaryOps
+            ?.count { it.enabled && it.targetPath.endsWith(".acdb", ignoreCase = true) }
+            ?: 0
+        acdbOps + smartPaAcdbOps
     }
 
     val subtitleText = workspace?.let { ws ->
@@ -263,13 +266,6 @@ fun AcdbTunerScreen(
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = stringResource(R.string.acdb_tuner_pending_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         val applyInteraction = remember { MutableInteractionSource() }
@@ -876,7 +872,6 @@ private fun AcdbBlockPill(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PipelineSummaryCard(
     blocks: List<AcdbPipelineBlockSummary>,
@@ -1250,7 +1245,7 @@ private fun DynamicsAndMbdrcSection(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1282,12 +1277,11 @@ private fun DynamicsAndMbdrcSection(
                 )
             }
 
-            AnimatedVisibility(
-                visible = isHeaderModuleOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = isHeaderModuleOn) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     // Chart 1: Transfer Curve
                     AcdbDynamicsTransferChart(
                         model = dynModel,
@@ -1335,11 +1329,7 @@ private fun DynamicsAndMbdrcSection(
                         )
 
                         // Limiter threshold & makeup sliders when limiter is not bypassed
-                        AnimatedVisibility(
-                            visible = !draft.bypassLimiter,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
+                        ExpressiveExpandable(visible = !draft.bypassLimiter) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val limThr = (draft.limiterThresholdDbfs ?: mbdrc.channelFor(draft.channelScope)?.limiterThresholdDbfs ?: 0.0)
                                     .toFloat().coerceIn(-24f, 0f)
@@ -1624,7 +1614,7 @@ private fun SpeakerProtectionSection(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1656,12 +1646,11 @@ private fun SpeakerProtectionSection(
                 )
             }
 
-            AnimatedVisibility(
-                visible = masterOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = masterOn) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     AcdbSpeakerProtectionChart(
                         model = chartModel,
                         isEditable = masterOn,
@@ -2054,7 +2043,7 @@ private fun IirEqEditorBody(
         null
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2086,12 +2075,11 @@ private fun IirEqEditorBody(
             )
         }
 
-        AnimatedVisibility(
-            visible = isModuleEnabled,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ExpressiveExpandable(visible = isModuleEnabled) {
+            Column(
+                modifier = Modifier.padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 AcdbIirResponseChart(
                     model = eqModel,
                     userBands = if (isEditableBands) eqBands else emptyList(),
@@ -2789,11 +2777,7 @@ private fun GainAndBassSection(
                             }
                         },
                     )
-                        AnimatedVisibility(
-                            visible = pbeCfg != null && isPbeOn,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
+                        ExpressiveExpandable(visible = pbeCfg != null && isPbeOn) {
                             if (pbeCfg != null) {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     val mix = ((draft.pbeRealBassMixRatio ?: pbeCfg.realBassMixRatio) * 100.0).toFloat().coerceIn(0f, 100f)
@@ -2852,11 +2836,7 @@ private fun GainAndBassSection(
                                 }
                             },
                         )
-                        AnimatedVisibility(
-                            visible = isBbOn && stockBassBoost != null,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
-                        ) {
+                        ExpressiveExpandable(visible = isBbOn && stockBassBoost != null) {
                             if (stockBassBoost != null) {
                                 val bb = (draft.bassBoostStrength ?: stockBassBoost).toFloat().coerceIn(0f, 1000f)
                                 LabeledSliderRow(
@@ -2930,7 +2910,7 @@ private fun AudioSphereSection(
     val isOn = draft.audioSphereEnabledOverride ?: (if (draft.audioSphereStrength != null) true else stockOn)
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2968,27 +2948,25 @@ private fun AudioSphereSection(
                 )
             }
 
-            AnimatedVisibility(
-                visible = isOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                val strengthVal = (draft.audioSphereStrength ?: audioSphere.strength).toFloat().coerceIn(0f, 1000f)
-                LabeledSliderRow(
-                    label = stringResource(R.string.acdb_tuner_audiosphere_strength),
-                    valueText = "${strengthVal.roundToInt()}",
-                    value = strengthVal,
-                    range = 0f..1000f,
-                    onValueChange = { v ->
-                        val snapped = (v / 10f).roundToInt() * 10
-                        onUpdateDraft { cur ->
-                            cur.copy(
-                                audioSphereEnabledOverride = if (stockOn) cur.audioSphereEnabledOverride else true,
-                                audioSphereStrength = if (snapped == audioSphere.strength) null else snapped,
-                            )
-                        }
-                    },
-                )
+            ExpressiveExpandable(visible = isOn) {
+                Box(modifier = Modifier.padding(top = 12.dp)) {
+                    val strengthVal = (draft.audioSphereStrength ?: audioSphere.strength).toFloat().coerceIn(0f, 1000f)
+                    LabeledSliderRow(
+                        label = stringResource(R.string.acdb_tuner_audiosphere_strength),
+                        valueText = "${strengthVal.roundToInt()}",
+                        value = strengthVal,
+                        range = 0f..1000f,
+                        onValueChange = { v ->
+                            val snapped = (v / 10f).roundToInt() * 10
+                            onUpdateDraft { cur ->
+                                cur.copy(
+                                    audioSphereEnabledOverride = if (stockOn) cur.audioSphereEnabledOverride else true,
+                                    audioSphereStrength = if (snapped == audioSphere.strength) null else snapped,
+                                )
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -3012,7 +2990,7 @@ private fun SharedDeepBufferSection(
         modifier = Modifier.fillMaxWidth(),
         containerColor = cs.surfaceContainerLow,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3058,7 +3036,10 @@ private fun SharedDeepBufferSection(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val sharedGain = sharedSnap.sharedGain
                     if (sharedGain != null) {
                         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.25f))
@@ -3196,7 +3177,6 @@ private fun reverbPresetLabel(presetId: Int): String = when (presetId) {
     else -> stringResource(R.string.acdb_tuner_reverb_preset_id_fmt, presetId)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SharedStreamPpSection(
     sharedSnap: AcdbSharedStreamPpSnapshot,
@@ -3220,7 +3200,7 @@ private fun SharedStreamPpSection(
         modifier = Modifier.fillMaxWidth(),
         containerColor = cs.surfaceContainerLow,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3266,7 +3246,10 @@ private fun SharedStreamPpSection(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     if (detailedMode) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -120,7 +119,7 @@ private val AUDIO_REACH_DOMAINS: List<Pair<AudioReachCalDomain, String>> = listO
     AudioReachCalDomain.VOICE_VCPM to "VCLU",
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AcdbGraphInspectorScreen(
     state: AcdbGraphInspectorUiState,
@@ -271,13 +270,6 @@ fun AcdbGraphInspectorScreen(
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = stringResource(R.string.acdb_tuner_pending_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         val applyInteraction = remember { MutableInteractionSource() }
@@ -914,7 +906,7 @@ private fun AudioReachGraphCard(
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -976,7 +968,10 @@ private fun AudioReachGraphCard(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HorizontalDivider()
                     if (graph.connectionsSummary.isNotEmpty()) {
                         Text(
@@ -1023,7 +1018,7 @@ private fun AudioReachSubgraphCard(
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1076,7 +1071,10 @@ private fun AudioReachSubgraphCard(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HorizontalDivider()
                     SubgraphModulesList(
                         subgraph = subgraph,
@@ -1226,7 +1224,7 @@ private fun LegacyDeviceCard(
         contentPadding = PaddingValues(14.dp),
         onClick = onToggleExpand,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1270,7 +1268,10 @@ private fun LegacyDeviceCard(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HorizontalDivider()
                     for (mod in device.modules) {
                         val visibleParams = mod.parameters.filter { tableFilter == null || it.legacyTable == tableFilter }
@@ -1297,7 +1298,6 @@ private fun LegacyDeviceCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ParamRecordRow(
     param: AcdbInspectorParamNode,

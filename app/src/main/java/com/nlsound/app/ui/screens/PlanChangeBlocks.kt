@@ -6,7 +6,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,16 +128,7 @@ internal fun PlanFileChangeGroupCard(
             .expressivePressScale(interactionSource, pressedScale = ExpressivePressScale.CARD),
     ) {
         Column(
-            modifier = Modifier
-                .padding(12.dp)
-                .animateContentSize(
-                    animationSpec = if (animationsEnabled) {
-                        MaterialTheme.motionScheme.defaultSpatialSpec()
-                    } else {
-                        snap()
-                    },
-                ),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -175,22 +165,28 @@ internal fun PlanFileChangeGroupCard(
                     text = stringResource(R.string.plan_file_batch_more, group.files.size - 1),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
             ExpressiveExpandable(visible = expanded) {
-                if (isBatch) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        group.files.forEach { f ->
-                            Text(
-                                text = f.originalPath,
-                                style = MaterialTheme.typography.labelSmall.tabularMono(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isBatch) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            group.files.forEach { f ->
+                                Text(
+                                    text = f.originalPath,
+                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
-                }
-                if (change.unifiedDiff.isNotBlank()) {
-                    ReadableDiffView(unifiedDiff = change.unifiedDiff, maxLines = 45)
+                    if (change.unifiedDiff.isNotBlank()) {
+                        ReadableDiffView(unifiedDiff = change.unifiedDiff, maxLines = 45)
+                    }
                 }
             }
             ExpressiveExpandable(visible = !expanded && showTapHint && change.unifiedDiff.isNotBlank()) {
@@ -198,6 +194,7 @@ internal fun PlanFileChangeGroupCard(
                     text = stringResource(R.string.tweak_inspect_tap_diff_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
@@ -398,7 +395,6 @@ internal fun PlanPropChangesCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlanPropRow(p: PropChangeRecord) {
     val beforeText = p.beforeValue ?: "∅"

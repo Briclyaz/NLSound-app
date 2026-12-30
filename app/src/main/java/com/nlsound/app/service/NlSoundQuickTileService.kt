@@ -1,10 +1,12 @@
 package com.nlsound.app.service
 
+import android.content.Context
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.nlsound.app.AppContainer
 import com.nlsound.app.NLSoundApplication
 import com.nlsound.app.R
+import com.nlsound.app.withIsolatedAppLocale
 import com.nlsound.core.root.RootBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,10 @@ abstract class NlSoundQuickTileService : TileService() {
     protected abstract suspend fun onTileClicked(backend: RootBackend, container: AppContainer)
 
     protected abstract suspend fun refreshTileState(backend: RootBackend): QuickTileState
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base.withIsolatedAppLocale())
+    }
 
     override fun onStartListening() {
         super.onStartListening()

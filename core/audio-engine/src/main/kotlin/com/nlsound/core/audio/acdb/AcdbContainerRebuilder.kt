@@ -684,8 +684,10 @@ object AcdbContainerRebuilder {
         val poolTail = ByteArrayOutputStream(appendedPoolBytes)
         val preAlignPad = align4(pool.payloadSize) - pool.payloadSize
         repeat(preAlignPad) { poolTail.write(0) }
+        val le4 = ByteArray(4)
         for ((key, _) in uniqueBlobRelOffsets) {
-            poolTail.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(key.bytes.size).array())
+            le4.writeI32LE(0, key.bytes.size)
+            poolTail.write(le4)
             if (key.bytes.isNotEmpty()) poolTail.write(key.bytes)
             val postPad = align4(4 + key.bytes.size) - (4 + key.bytes.size)
             repeat(postPad) { poolTail.write(0) }
@@ -769,10 +771,10 @@ object AcdbContainerRebuilder {
                 for ((vec, lutList) in lutsByDesiredVec) {
                     if (vec == origVec) continue
                     val newBlockRelOff = dotChunk.payloadSize + dotTail.size()
-                    val bb = ByteBuffer.allocate(4 + nDot * 4).order(ByteOrder.LITTLE_ENDIAN)
-                    bb.putInt(nDot)
-                    for (v in vec) bb.putInt(v)
-                    dotTail.write(bb.array())
+                    val dotBuf = ByteArray(4 + nDot * 4)
+                    dotBuf.writeI32LE(0, nDot)
+                    for ((idxWord, v) in vec.withIndex()) dotBuf.writeI32LE(4 + idxWord * 4, v)
+                    dotTail.write(dotBuf)
                     unsharedDotBlocks++
 
                     for (lutFileOff in lutList) {

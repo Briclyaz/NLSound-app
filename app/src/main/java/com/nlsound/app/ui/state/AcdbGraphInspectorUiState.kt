@@ -22,6 +22,7 @@ enum class AcdbLiveVerifyStatus {
     FAILED,
 }
 
+@Immutable
 data class AcdbLiveVerifySummary(
     val status: AcdbLiveVerifyStatus = AcdbLiveVerifyStatus.IDLE,
     val checkedFileCount: Int = 0,
@@ -36,6 +37,7 @@ data class AcdbLiveVerifySummary(
     val detailMessage: String = "",
 )
 
+@Immutable
 data class PublicAcdbRecipeFileEntry(
     val fileName: String,
     val fullPath: String,

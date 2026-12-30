@@ -105,8 +105,12 @@ object SystemDolbyProfileBridge {
 
     private fun isPackageInstalled(context: Context, pkg: String): Boolean {
         return runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(pkg, 0)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(pkg, 0)
+            }
             true
         }.getOrDefault(false)
     }

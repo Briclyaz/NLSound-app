@@ -163,8 +163,12 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
 
     val target = allProps.firstOrNull { it.name == editingPropName }
     if (target != null) {
-        var valueText by rememberSaveable(target.name) {
-            mutableStateOf(target.persistedValue.ifBlank { target.currentValue.ifBlank { target.defaultValue } })
+        val initialVal = target.persistedValue.ifBlank { target.currentValue.ifBlank { target.defaultValue } }
+        val valueState = androidx.compose.foundation.text.input.rememberTextFieldState(initialText = initialVal)
+        androidx.compose.runtime.LaunchedEffect(target.name) {
+            if (valueState.text.toString() != initialVal) {
+                valueState.edit { replace(0, length, initialVal) }
+            }
         }
         AppAdaptiveDialog(
             title = stringResource(R.string.dax_props_edit_title),
@@ -172,7 +176,7 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
             onConfirm = {
                 haptics.click()
                 editingPropName = null
-                dax.setDolbyProperty(target.name, valueText, persistToModule = true)
+                dax.setDolbyProperty(target.name, valueState.text.toString(), persistToModule = true)
             },
             dismissLabel = stringResource(R.string.action_cancel),
             onDismiss = {
@@ -184,12 +188,10 @@ fun DolbyPropsSection(dax: DaxTuneStateHolder) {
                 Text(target.name, style = MaterialTheme.typography.labelLarge.tabularMono())
                 val note = resolveLocalizedPropNote(target.note)
                 if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                @Suppress("DEPRECATION")
                 OutlinedTextField(
-                    value = valueText,
-                    onValueChange = { valueText = it },
+                    state = valueState,
                     label = { Text(stringResource(R.string.dax_props_value_label)) },
-                    singleLine = true,
+                    lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )

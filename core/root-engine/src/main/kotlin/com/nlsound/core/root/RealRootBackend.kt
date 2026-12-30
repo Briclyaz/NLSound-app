@@ -82,7 +82,7 @@ class RealRootBackend(
     override suspend fun detectRootStatus(): RootStatus = withContext(Dispatchers.IO) {
         val cached = Shell.getCachedShell()
         if (cached != null && (!cached.isRoot || !cached.isAlive)) {
-            runCatching { cached.close() }
+            val _ = runCatching { cached.close() }
         }
 
         val shell = withTimeoutOrNull(20_000L) {
@@ -100,8 +100,8 @@ class RealRootBackend(
             true
         } else {
             // Close non-root or timed-out cached shell so a subsequent retry can request fresh root grant.
-            runCatching { shell?.close() }
-            runCatching { Shell.getCachedShell()?.let { if (!it.isRoot || !it.isAlive) it.close() } }
+            val _ = runCatching { shell?.close() }
+            val _ = runCatching { Shell.getCachedShell()?.let { if (!it.isRoot || !it.isAlive) it.close() } }
             false
         }
         if (!hasRoot) {
@@ -936,7 +936,7 @@ class RealRootBackend(
                     bestProof = "$proofName: <= $cap"
                 }
             }
-            runCatching {
+            val _ = runCatching {
                 cacheFile.writeText(
                     configJson.encodeToString(
                         RomVolStepsCapCache.serializer(),
@@ -1175,14 +1175,14 @@ class RealRootBackend(
             expectedRules = expectedRules,
         )
         val rawSnippet = if (liveControls.isNotEmpty()) {
-            liveControls.take(80).joinToString("\n") { c ->
+            liveControls.joinToString("\n") { c ->
                 val bounds = if (c.minInt != null && c.maxInt != null) " (${c.minInt}..${c.maxInt})" else ""
                 val rw = if (c.isMutableByUserspace) "rw" else "ro"
                 "${c.id}\t${c.type}\t$rw\t${c.name}\t${c.currentValue}$bounds"
             }
         } else {
             val tm = shellQuote(tinymixPath)
-            exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null").stdout.take(120).joinToString("\n")
+            exec("$tm -t contents 2>/dev/null || $tm contents 2>/dev/null").stdout.joinToString("\n")
         }
         val telemetry = collectAudioFlingerTelemetry(activeConfig)
         val usbMic = exists(RootPaths.USB_MIC_STATE_FILE)

@@ -86,8 +86,9 @@ import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.core.audio.AuditTransactionDetail
 import com.nlsound.core.audio.TransactionTrigger
 import com.nlsound.core.root.IntegrityStatus
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -101,7 +102,6 @@ fun RecoveryCenterScreen(
     onFullStockRestore: () -> Unit,
     onFullCleanWipe: () -> Unit,
     onRebootDevice: () -> Unit,
-    onRunIntegrityCheck: () -> Unit,
     onOpenIntegritySheet: () -> Unit,
     onClearIgnoredIntegrity: () -> Unit,
     onSetForcePriorityOnBoot: (Boolean) -> Unit,
@@ -126,7 +126,8 @@ fun RecoveryCenterScreen(
     var confirmUndoTx by remember { mutableStateOf<AuditTransactionDetail?>(null) }
     var confirmRestoreTx by remember { mutableStateOf<AuditTransactionDetail?>(null) }
 
-    val dateFormatter = remember { SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.getDefault()) }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
+    val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("dd.MM.yyyy · HH:mm", locale) }
 
     if (showReapplyAllDialog) {
         AppAdaptiveDialog(
@@ -243,7 +244,6 @@ fun RecoveryCenterScreen(
 
     val backup = uiState.publicBackupStatus
     val integrity = uiState.integrityReport
-    val goldenReady = dax.env?.goldenBackupExists == true || backup.dolbyGoldenExists
     val isProtected = backup.stockFileCount > 0 && !integrity.hasAlert
     val isWarningState = integrity.status == IntegrityStatus.OTA_DETECTED ||
         integrity.status == IntegrityStatus.AML_MERGED ||
@@ -353,9 +353,7 @@ fun RecoveryCenterScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    // 3 compact stat tiles in a row: Оригиналы, Dolby, Точки
-                    val hasDolby = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
-                    val showDolbyRecovery = hasDolby
+                    // 2 compact stat tiles in a row: Оригиналы, Точки
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -366,14 +364,6 @@ fun RecoveryCenterScreen(
                             accentColor = if (backup.stockFileCount > 0) cs.onSurface else ext.secondaryText,
                             modifier = Modifier.weight(1f),
                         )
-                        if (showDolbyRecovery) {
-                            SafetyStatTile(
-                                value = stringResource(if (goldenReady) R.string.recovery_stat_saved else R.string.recovery_stat_none),
-                                label = "Dolby",
-                                accentColor = if (goldenReady) ext.statusSuccess else ext.secondaryText,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
                         SafetyStatTile(
                             value = uiState.history.size.toString(),
                             label = stringResource(R.string.recovery_stat_points),
@@ -382,64 +372,32 @@ fun RecoveryCenterScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val checkInteraction = remember { MutableInteractionSource() }
-                        OutlinedButton(
+                    if (integrity.hasAlert) {
+                        Spacer(Modifier.height(14.dp))
+                        val fixInteraction = remember { MutableInteractionSource() }
+                        Button(
                             onClick = {
                                 haptics.click()
-                                onRunIntegrityCheck()
+                                onOpenIntegritySheet()
                             },
-                            enabled = !uiState.isCheckingIntegrity,
-                            interactionSource = checkInteraction,
+                            enabled = !uiState.isRepairingIntegrity,
+                            interactionSource = fixInteraction,
                             shapes = ButtonDefaults.shapes(),
-                            border = BorderStroke(1.dp, ext.cardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = cs.surfaceContainer.copy(alpha = 0.6f),
-                                contentColor = cs.onSurface,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.primary,
+                                contentColor = cs.onPrimary,
                             ),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(42.dp)
-                                .expressivePressScale(checkInteraction, enabled = !uiState.isCheckingIntegrity),
+                                .expressivePressScale(fixInteraction, enabled = !uiState.isRepairingIntegrity),
                         ) {
                             Text(
-                                text = stringResource(R.string.integrity_action_check_now),
+                                text = stringResource(R.string.dax_health_open_system_tweaks),
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        if (integrity.hasAlert) {
-                            val fixInteraction = remember { MutableInteractionSource() }
-                            Button(
-                                onClick = {
-                                    haptics.click()
-                                    onOpenIntegritySheet()
-                                },
-                                enabled = !uiState.isRepairingIntegrity,
-                                interactionSource = fixInteraction,
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = cs.primary,
-                                    contentColor = cs.onPrimary,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .expressivePressScale(fixInteraction, enabled = !uiState.isRepairingIntegrity),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.dax_health_open_system_tweaks),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
                 }
@@ -721,8 +679,14 @@ fun RecoveryCenterScreen(
                                     TransactionTrigger.OTA_REBASE -> stringResource(R.string.tx_trigger_ota_rebase)
                                     TransactionTrigger.CLEAN_REAPPLY -> stringResource(R.string.tx_trigger_clean_reapply)
                                 }
-                                // Deduplicated single clear title (never repeats trigger + identical summary)
-                                val displayTitle = tx.summary.trim().ifBlank { triggerLabel }
+                                // Deduplicated single clear title; re-localize standard auto-summaries stored in Room
+                                // so switching app language never leaves Russian/English history titles stuck.
+                                val trimmedSummary = tx.summary.trim()
+                                val displayTitle = if (trimmedSummary.isBlank() || isStandardAutoTxSummary(trimmedSummary)) {
+                                    triggerLabel
+                                } else {
+                                    trimmedSummary
+                                }
                                 val secondaryTag = triggerLabel.takeUnless {
                                     it.equals(displayTitle, ignoreCase = true)
                                 }
@@ -787,7 +751,9 @@ fun RecoveryCenterScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
-                                                    text = dateFormatter.format(Date(tx.timestampMillis)),
+                                                    text = dateFormatter.format(
+                                        Instant.ofEpochMilli(tx.timestampMillis).atZone(ZoneId.systemDefault()),
+                                    ),
                                                     style = AppMonoTypography.caption,
                                                     color = ext.secondaryText,
                                                     maxLines = 1,
@@ -1071,3 +1037,29 @@ private fun SafetyStatTile(
         }
     }
 }
+
+private val STANDARD_AUTO_TX_SUMMARIES: Set<String> = setOf(
+    "применение твиков",
+    "ручное применение",
+    "сброс к стоку",
+    "полный сброс",
+    "полный откат к стоку",
+    "откат",
+    "чистое переприменение",
+    "apply tweaks",
+    "manual apply",
+    "manual",
+    "stock restore",
+    "full stock restore",
+    "rollback",
+    "clean reapply",
+    "ota rebase",
+    "integrity repair",
+    "应用更改",
+    "手动",
+    "还原原厂",
+    "回滚",
+)
+
+private fun isStandardAutoTxSummary(summary: String): Boolean =
+    summary.trim().lowercase(Locale.ROOT) in STANDARD_AUTO_TX_SUMMARIES

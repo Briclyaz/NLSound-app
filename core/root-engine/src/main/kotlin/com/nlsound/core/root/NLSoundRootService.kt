@@ -614,8 +614,12 @@ class NLSoundRootService : RootService() {
     }
 
     private fun resolveSelfVersion(): Pair<String, Int> = runCatching {
-        @Suppress("DEPRECATION")
-        val info = packageManager.getPackageInfo(packageName, 0)
+        val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
         (info.versionName ?: "") to info.longVersionCode.toInt()
     }.getOrDefault("" to 0)
 

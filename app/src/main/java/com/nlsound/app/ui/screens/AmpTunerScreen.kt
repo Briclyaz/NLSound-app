@@ -10,7 +10,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -120,7 +119,7 @@ private val PEQ_FILTER_TYPES = listOf(
     AmpFilterType.HIGH_SHELF,
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AmpTunerScreen(
     state: AmpTunerUiState,
@@ -1004,7 +1003,7 @@ internal fun SpeakerParametricEqCard(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             AmpSectionHeader(
                 title = stringResource(R.string.amp_tuner_peq_title),
                 subtitle = null,
@@ -1026,12 +1025,11 @@ internal fun SpeakerParametricEqCard(
                 },
             )
 
-            AnimatedVisibility(
-                visible = eqMasterOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = eqMasterOn) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     // Split-mono stereo pair (e.g. dual Cirrus CS35L41B .bin files): show clean channel toggle instead of "Mono · Left/Right" dropdown
                     val isSplitChannelBanks = visibleBanks.size in 2..4 &&
                         visibleBanks.all { it.isMono && it.channelCount <= 1 && isChannelScenarioTag(it.scenarioTag) }
@@ -1378,7 +1376,7 @@ internal fun SpeakerParametricEqCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SpeakerProtCard(
     blocks: List<AmpSpeakerProtSummary>,
@@ -1611,7 +1609,7 @@ internal fun SpeakerProtCard(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             AmpSectionHeader(
                 title = stringResource(R.string.amp_tuner_sp_title),
                 subtitle = null,
@@ -1635,12 +1633,11 @@ internal fun SpeakerProtCard(
                 },
             )
 
-            AnimatedVisibility(
-                visible = masterOn,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = masterOn) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val isSplitChannelBlocks = visibleBlocks.size in 2..4 &&
                         visibleBlocks.all { it.isMono && it.channels.size <= 1 && isChannelScenarioTag(it.scenarioTag) }
                     if (isSplitChannelBlocks) {
@@ -1798,7 +1795,6 @@ internal fun SpeakerProtCard(
 private fun isChannelScenarioTag(tag: String): Boolean =
     tag == "channel_bottom" || tag == "channel_top" || tag == "channel_left" || tag == "channel_right"
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpeakerLinearPhaseFirCard(
     blocks: List<AmpDspFirBlock>,
@@ -1904,7 +1900,7 @@ private fun SpeakerLinearPhaseFirCard(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             AmpSectionHeader(
                 title = stringResource(R.string.amp_tuner_fir_title),
                 subtitle = null,
@@ -1939,12 +1935,11 @@ private fun SpeakerLinearPhaseFirCard(
                 },
             )
 
-            AnimatedVisibility(
-                visible = !isBypass,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = !isBypass) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val isSplitChannel = blocks.size in 2..4 &&
                         blocks.all { it.isMono && isChannelScenarioTag(it.scenarioTag) }
                     if (isSplitChannel) {
@@ -2323,7 +2318,6 @@ private fun localizedAmpEnumOption(param: AmpTunableParam, option: String): Stri
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AmpMonitorDeratingCard(
     profiles: List<AmpMonitorProfile>,
@@ -2370,7 +2364,7 @@ private fun AmpMonitorDeratingCard(
     }
 
     BentoCard(modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             AmpSectionHeader(
                 title = stringResource(R.string.amp_monitor_title),
                 subtitle = null,
@@ -2381,12 +2375,11 @@ private fun AmpMonitorDeratingCard(
                     )
                 },
             )
-            AnimatedVisibility(
-                visible = masterEnabled,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ExpressiveExpandable(visible = masterEnabled) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     if (profiles.size > 1) {
                         val chipLabels = profiles.map { p ->
                             val role = chips.firstOrNull { it.chipIndex == p.chipIndex }?.channelRole ?: AmpChannelRole.ALL

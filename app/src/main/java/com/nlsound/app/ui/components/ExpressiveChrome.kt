@@ -54,15 +54,19 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,23 +75,26 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,9 +106,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -118,6 +126,7 @@ import com.nlsound.app.ui.theme.extendedColors
 import com.nlsound.app.ui.theme.LocalSurfaceStyle
 import com.nlsound.app.ui.theme.tabularMono
 
+@Immutable
 data class NavDestinationItem(
     val id: String,
     val label: String,
@@ -265,8 +274,9 @@ fun ExpressiveTopBarTextButton(
 }
 
 /**
- * Adaptive NavigationRail for Medium / Expanded screens (landscape, foldables, tablets).
+ * Adaptive M3 Expressive [WideNavigationRail] for Medium / Expanded screens (landscape, foldables, tablets).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveNavigationRail(
     items: List<NavDestinationItem>,
@@ -274,13 +284,15 @@ fun ExpressiveNavigationRail(
     onSelect: (String) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
-    NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    WideNavigationRail(
+        colors = WideNavigationRailDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
-        Spacer(Modifier.height(8.dp))
         items.forEach { item ->
             val selected = item.id == selectedId
-            NavigationRailItem(
+            WideNavigationRailItem(
+                railExpanded = false,
                 selected = selected,
                 onClick = {
                     if (!selected) {
@@ -564,6 +576,7 @@ enum class ExpressiveButtonStyle {
     OUTLINED_ERROR,
 }
 
+@Immutable
 data class ExpressiveActionItem(
     val label: String,
     val style: ExpressiveButtonStyle = ExpressiveButtonStyle.FILLED,
@@ -690,8 +703,8 @@ private fun estimateSegmentWeight(label: String): Float {
 }
 
 /**
- * Material 3 Expressive Connected Toggle Button Group using native Material `Surface(selected, onClick)`
- * with authentic ripple feedback, uniform single-line segment height, and connected corner-shape morphing.
+ * Material 3 Expressive Connected Toggle Button Group backed by native M3 1.6
+ * [FilledTonalToggleButton] + [ButtonGroupDefaults] connected morphing shapes.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -707,85 +720,60 @@ fun ExpressiveConnectedToggleGroup(
 ) {
     if (options.isEmpty()) return
     val haptics = rememberAppHaptics()
-    val animationsEnabled = rememberSystemAnimationsEnabled()
     val segHeight = height.coerceAtLeast(40.dp)
     val useProportionalWeights = fillWidth && options.size >= 3
     val compactText = options.size >= 4 || (options.size == 3 && options.any { it.length > 10 })
     val groupModifier = (if (fillWidth) modifier.fillMaxWidth() else modifier)
         .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+    val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
+    val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
+    val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
+    val singleShapes = ToggleButtonDefaults.shapesFor(ToggleButtonSize.Small)
 
     Row(
         modifier = groupModifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         options.forEachIndexed { index, label ->
             val isSelected = index == selectedIndex
-            val isFirst = index == 0
-            val isLast = index == options.lastIndex
-
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
-                label = "toggleBg",
-            )
-            val fg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec<Color>() else snap<Color>(),
-                label = "toggleFg",
-            )
-
-            val fullCorner = segHeight / 2f
-            val innerCorner by animateDpAsState(
-                targetValue = if (isSelected) fullCorner else 8.dp,
-                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec<Dp>() else snap<Dp>(),
-                label = "toggleInnerCorner",
-            )
-            val startCorner = if (isFirst || isSelected) fullCorner else innerCorner
-            val endCorner = if (isLast || isSelected) fullCorner else innerCorner
-            val segShape = RoundedCornerShape(
-                topStart = startCorner,
-                bottomStart = startCorner,
-                topEnd = endCorner,
-                bottomEnd = endCorner,
-            )
-
+            val segShapes = when {
+                options.size == 1 -> singleShapes
+                index == 0 -> leadingShapes
+                index == options.lastIndex -> trailingShapes
+                else -> middleShapes
+            }
             val segWeight = if (useProportionalWeights) estimateSegmentWeight(label) else 1f
-            Surface(
-                selected = isSelected,
-                enabled = enabled,
-                onClick = {
-                    if (!isSelected) {
+            FilledTonalToggleButton(
+                checked = isSelected,
+                onCheckedChange = { checked ->
+                    if (checked && !isSelected) {
                         haptics.click()
                         onSelected(index)
                     }
                 },
-                shape = segShape,
-                color = bg,
-                contentColor = fg,
+                enabled = enabled,
+                shapes = segShapes,
+                contentPadding = contentPadding,
                 modifier = (if (fillWidth) Modifier.weight(segWeight) else Modifier)
-                    .height(segHeight),
+                    .height(segHeight)
+                    .semantics { role = Role.RadioButton },
             ) {
-                Box(
-                    modifier = Modifier.padding(contentPadding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = if (compactText) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = fg,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = label,
+                    style = if (compactText) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
+@Immutable
 data class ExpressiveDropdownOption<T>(
     val value: T,
     val label: String,
@@ -794,10 +782,10 @@ data class ExpressiveDropdownOption<T>(
 )
 
 /**
- * Material 3 Expressive tonal dropdown selector with spring-animated chevron rotation,
- * expanded tonal highlight, matched popup width, and selected checkmark row indicator.
+ * Material 3 Expressive tonal dropdown selector built on native [ExposedDropdownMenuBox]
+ * with spring-animated chevron rotation, matched popup width, and selected checkmark indicator.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ExpressiveDropdownSelector(
     options: List<ExpressiveDropdownOption<T>>,
@@ -811,9 +799,7 @@ fun <T> ExpressiveDropdownSelector(
     if (options.isEmpty()) return
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
-    val density = LocalDensity.current
     var expanded by remember { mutableStateOf(false) }
-    var triggerWidthPx by remember { mutableIntStateOf(0) }
 
     val selectedOption = options.firstOrNull { it.value == selectedValue } ?: options.first()
     val triggerInteraction = remember { MutableInteractionSource() }
@@ -833,12 +819,18 @@ fun <T> ExpressiveDropdownSelector(
         label = "dropdownBorder",
     )
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            onClick = {
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { next ->
+            if (enabled) {
                 haptics.click()
-                expanded = !expanded
-            },
+                expanded = next
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Surface(
+            onClick = {},
             enabled = enabled,
             interactionSource = triggerInteraction,
             shape = MaterialTheme.shapes.large,
@@ -848,8 +840,8 @@ fun <T> ExpressiveDropdownSelector(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
                 .expressivePressScale(triggerInteraction, enabled = enabled)
-                .onGloballyPositioned { triggerWidthPx = it.size.width }
                 .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
         ) {
             Row(
@@ -902,14 +894,12 @@ fun <T> ExpressiveDropdownSelector(
             }
         }
 
-        val popupWidth = with(density) { triggerWidthPx.toDp() }
-        DropdownMenu(
+        ExposedDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             shape = MaterialTheme.shapes.large,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = 6.dp,
-            modifier = if (popupWidth > 0.dp) Modifier.widthIn(min = popupWidth) else Modifier,
         ) {
             options.forEach { option ->
                 val isSelected = option.value == selectedValue

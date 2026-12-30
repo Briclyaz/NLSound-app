@@ -963,8 +963,7 @@ private fun AutoEqImportExportSheet(
     onApply: (preampDb: Float?, filters: List<PeqFilter>) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
-    val context = LocalContext.current
-    val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
     val clipboardLabel = stringResource(R.string.dolby_peq_autoeq_short)
     val scope = rememberCoroutineScope()
     var applying by remember { mutableStateOf(false) }
@@ -995,8 +994,10 @@ private fun AutoEqImportExportSheet(
             OutlinedButton(
                 onClick = {
                     haptics.click()
-                    val clip = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                    if (!clip.isNullOrBlank()) textFieldState.setTextAndPlaceCursorAtEnd(clip)
+                    scope.launch {
+                        val clip = clipboard.getClipEntry()?.readPlainText()
+                        if (!clip.isNullOrBlank()) textFieldState.setTextAndPlaceCursorAtEnd(clip)
+                    }
                 },
                 interactionSource = pasteInteraction,
                 modifier = Modifier
@@ -1008,7 +1009,11 @@ private fun AutoEqImportExportSheet(
             OutlinedButton(
                 onClick = {
                     haptics.click()
-                    clipboard.setPrimaryClip(ClipData.newPlainText(clipboardLabel, currentText))
+                    scope.launch {
+                        clipboard.setClipEntry(
+                            androidx.compose.ui.platform.ClipEntry(ClipData.newPlainText(clipboardLabel, currentText)),
+                        )
+                    }
                 },
                 interactionSource = copyInteraction,
                 modifier = Modifier

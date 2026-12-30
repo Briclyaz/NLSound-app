@@ -90,7 +90,7 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(releaseStorePath!!)
+                storeFile = rootProject.file(requireNotNull(releaseStorePath))
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -145,6 +145,9 @@ android {
 
     packaging {
         jniLibs {
+            // Keep legacy packaging so standalone ARM64 CLI binaries (liboverridify_scan.so,
+            // libtinymix_ext.so, libalsa_pcm_probe.so, libacdb_probe.so) are extracted to
+            // nativeLibraryDir with +x and apk_data_file SELinux context for execve().
             useLegacyPackaging = true
         }
         resources {
@@ -180,19 +183,6 @@ composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
 }
 
-kotlin {
-    compilerOptions {
-        val jvmOverride = (project.findProperty("jvmTargetOverride") as String?)?.toIntOrNull()
-        jvmTarget.set(if (jvmOverride != null) JvmTarget.fromTarget(jvmOverride.toString()) else JvmTarget.JVM_26)
-        freeCompilerArgs.addAll(
-            "-Xfull-value-classes",
-            "-Xno-param-assertions",
-            "-Xno-call-assertions",
-            "-Xno-receiver-assertions"
-        )
-    }
-}
-
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
@@ -215,6 +205,8 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
 
     implementation(libs.androidx.room3.runtime)
+    implementation(libs.androidx.sqlite.framework)
+    implementation(libs.androidx.navigationevent.compose)
     ksp(libs.androidx.room3.compiler)
 
     implementation(libs.kotlinx.serialization.json)

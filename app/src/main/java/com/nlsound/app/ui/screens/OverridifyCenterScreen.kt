@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -62,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,7 +169,7 @@ private data class EditorTarget(
     val initialValue: String?,
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OverridifyCenterScreen(
     propTruth: PropTruthReport?,
@@ -378,11 +378,6 @@ fun OverridifyCenterScreen(
                                 text = stringResource(R.string.overridify_pending_count, customDiffCount),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = stringResource(R.string.overridify_pending_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant,
                             )
                         }
                         if (draftCustomProps.isNotEmpty()) {
@@ -709,11 +704,11 @@ fun OverridifyCenterScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
                                         OutlinedButton(
                                             onClick = {
                                                 haptics.click()
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                                val pasted = clipboard.nativeClipboardManager.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                                                 if (pasted.isNotBlank()) {
                                                     batchInputState.setTextAndPlaceCursorAtEnd(pasted)
                                                 }
@@ -863,7 +858,6 @@ fun OverridifyCenterScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverridifyPropertyCard(
     item: OverridifyPropertyItem,
@@ -881,7 +875,7 @@ private fun OverridifyPropertyCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -948,7 +942,10 @@ private fun OverridifyPropertyCard(
             }
 
             ExpressiveExpandable(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.3f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),

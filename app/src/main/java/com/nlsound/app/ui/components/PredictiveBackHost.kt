@@ -1,13 +1,10 @@
 package com.nlsound.app.ui.components
 
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -26,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -40,6 +38,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -107,17 +110,25 @@ fun <T> PredictiveBackDrillHost(
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val scrimBaseAlpha = if (config.scrimEnabled) (if (dark) 0.32f else 0.16f) else 0f
     val effectsSpec = motion.fastEffectsSpec<Float>()
-    val drillSpatialSpec = motion.fastSpatialSpec<Float>()
+    val drillProgrammaticSpec = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 460f,
+            visibilityThreshold = 0.0005f,
+        )
+    }
 
     var isGestureActive by remember { mutableStateOf(false) }
     var gestureSource by remember { mutableStateOf(current) }
     var gestureTarget by remember { mutableStateOf(backTarget) }
-    var swipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var swipeEdge by remember { mutableIntStateOf(NavigationEvent.EDGE_LEFT) }
     var touchDeltaY by remember { mutableFloatStateOf(0f) }
     var startX by remember { mutableFloatStateOf(0f) }
     var startY by remember { mutableFloatStateOf(0f) }
     var useTouchX by remember { mutableStateOf(false) }
     var hostWidthPx by remember { mutableIntStateOf(0) }
+    var hostHeightPx by remember { mutableIntStateOf(0) }
+    var navGestureStarted by remember { mutableStateOf(false) }
     val gestureProgress = remember { Animatable(0f) }
     val backCommitProgress = remember { Animatable(0f) }
     var gestureGeneration by remember { mutableIntStateOf(0) }
@@ -151,13 +162,17 @@ fun <T> PredictiveBackDrillHost(
             programmaticProgress.snapTo(1f)
             return@LaunchedEffect
         }
+        // Snap progress to 0 BEFORE swapping layer state so no frame flashes at p=1f,
+        // then wait one frame while outgoing still covers the viewport so incoming finishes
+        // its initial composition/layout off-screen before the transition begins.
+        programmaticProgress.snapTo(0f)
         programmaticForward = isForward(displayed, current)
         outgoing = displayed
-        hasOutgoing = true
         displayed = current
-        programmaticProgress.snapTo(0f)
+        hasOutgoing = true
+        withFrameNanos { }
         try {
-            programmaticProgress.animateTo(1f, animationSpec = drillSpatialSpec)
+            programmaticProgress.animateTo(1f, animationSpec = drillProgrammaticSpec)
         } finally {
             if (displayed == current) {
                 hasOutgoing = false
@@ -290,49 +305,19 @@ fun <T> PredictiveBackDrillHost(
         }
     }
 
-    PredictiveBackHandler(enabled = canGoBack) { progressFlow ->
-        var started = false
-        var hasFirstTouch = false
-        var firstX = 0f
-        var firstY = 0f
-        var firstUseTouchX = false
-        try {
-            progressFlow.collect { backEvent ->
-                if (!animationsEnabled) return@collect
-                if (!hasFirstTouch) {
-                    firstX = backEvent.touchX
-                    firstY = backEvent.touchY
-                    firstUseTouchX = backEvent.touchX > 0f || backEvent.touchY > 0f
-                    hasFirstTouch = true
-                }
-                if (!started) {
-                    if (!beginSystemBack(backEvent.swipeEdge)) return@collect
-                    startX = firstX
-                    startY = firstY
-                    useTouchX = firstUseTouchX
-                    started = true
-                }
-                touchDeltaY = if (useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
-                    backEvent.touchY - startY
-                } else {
-                    0f
-                }
-                if (config.style == PredictiveBackStyle.MATERIAL_3) {
-                    animateSystemBackProgress(backEvent.progress)
-                } else {
-                    val dx = if (swipeEdge == BackEventCompat.EDGE_LEFT) {
-                        backEvent.touchX - startX
-                    } else {
-                        startX - backEvent.touchX
-                    }
-                    if (useTouchX && hostWidthPx > 0) {
-                        animateSystemBackProgress((dx / hostWidthPx.toFloat()).coerceIn(0f, 1f))
-                    } else {
-                        animateSystemBackProgress(backEvent.progress)
-                    }
-                }
+    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = canGoBack,
+        onBackCancelled = {
+            if (navGestureStarted) {
+                navGestureStarted = false
+                finishGesture(commit = false, progressVelocity = gestureProgress.velocity)
             }
-            if (started) {
+        },
+        onBackCompleted = {
+            if (navGestureStarted) {
+                navGestureStarted = false
                 finishGesture(commit = true, progressVelocity = gestureProgress.velocity)
             } else {
                 if (isGestureActive) {
@@ -350,20 +335,54 @@ fun <T> PredictiveBackDrillHost(
                 haptics.click()
                 onBackCommit()
             }
-        } catch (cancelled: CancellationException) {
-            if (started) finishGesture(commit = false, progressVelocity = gestureProgress.velocity)
-            throw cancelled
+        },
+    )
+
+    val transitionState = navEventState.transitionState
+    LaunchedEffect(transitionState) {
+        if (transitionState is NavigationEventTransitionState.InProgress && animationsEnabled) {
+            val backEvent = transitionState.latestEvent
+            if (!navGestureStarted) {
+                if (!beginSystemBack(backEvent.swipeEdge)) return@LaunchedEffect
+                startX = backEvent.touchX
+                startY = backEvent.touchY
+                useTouchX = backEvent.touchX > 0f || backEvent.touchY > 0f
+                navGestureStarted = true
+            }
+            touchDeltaY = if (useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
+                backEvent.touchY - startY
+            } else {
+                0f
+            }
+            if (config.style == PredictiveBackStyle.MATERIAL_3) {
+                animateSystemBackProgress(backEvent.progress)
+            } else {
+                val dx = if (swipeEdge == NavigationEvent.EDGE_LEFT) {
+                    backEvent.touchX - startX
+                } else {
+                    startX - backEvent.touchX
+                }
+                if (useTouchX && hostWidthPx > 0) {
+                    animateSystemBackProgress((dx / hostWidthPx.toFloat()).coerceIn(0f, 1f))
+                } else {
+                    animateSystemBackProgress(backEvent.progress)
+                }
+            }
         }
     }
 
     val isMaterial3 = config.style == PredictiveBackStyle.MATERIAL_3
-    BoxWithConstraints(
+    Box(
         modifier = modifier
+            .background(MaterialTheme.colorScheme.background)
             .clipToBounds()
-            .onSizeChanged { hostWidthPx = it.width },
+            .onSizeChanged {
+                hostWidthPx = it.width
+                hostHeightPx = it.height
+            },
     ) {
-        val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val widthPx = hostWidthPx.toFloat().coerceAtLeast(1f)
+        val heightPx = hostHeightPx.toFloat().coerceAtLeast(1f)
         val slidePx = with(density) { 40.dp.toPx() }
 
         val layers: List<Pair<T, DrillLayerRole>> = when {
@@ -437,7 +456,7 @@ fun <T> PredictiveBackDrillHost(
                                         val reveal = materialBackReveal(progress, backCommitProgress.value)
                                         val eased = reveal.eased
                                         val commit = reveal.commit
-                                        val swipeDir = if (swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                                        val swipeDir = if (swipeEdge == NavigationEvent.EDGE_LEFT) 1f else -1f
                                         val maxShiftY = minOf(
                                             with(density) { 28.dp.toPx() },
                                             (heightPx * 0.05f - with(density) { 8.dp.toPx() }).coerceAtLeast(0f),
@@ -463,25 +482,45 @@ fun <T> PredictiveBackDrillHost(
                                 }
                                 DrillLayerRole.PROG_OUTGOING -> {
                                     val p = programmaticProgress.value.coerceIn(0f, 1f)
-                                    alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
-                                    translationX = if (programmaticForward) -slidePx * 0.45f * p else slidePx * p
-                                    val s = if (programmaticForward) 1f - 0.04f * p else 1f
-                                    scaleX = s
-                                    scaleY = s
+                                    scaleX = 1f
+                                    scaleY = 1f
                                     translationY = 0f
                                     shape = RectangleShape
                                     clip = false
+                                    if (programmaticForward) {
+                                        // Underlying layer stays 100% opaque (no dual offscreen FBO or white bleed).
+                                        alpha = 1f
+                                        translationX = if (isMaterial3) -slidePx * 0.35f * p else -0.25f * widthPx * p
+                                    } else if (isMaterial3) {
+                                        // Top departing layer fades out smoothly over a 100% opaque incoming layer.
+                                        alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                                        translationX = slidePx * p
+                                    } else {
+                                        // ColorOS-style full-width slide with alpha=1f (zero offscreen alpha FBOs).
+                                        alpha = 1f
+                                        translationX = widthPx * p
+                                    }
                                 }
                                 DrillLayerRole.PROG_INCOMING -> {
                                     val p = programmaticProgress.value.coerceIn(0f, 1f)
-                                    alpha = (p * 1.35f).coerceIn(0f, 1f)
-                                    translationX = if (programmaticForward) slidePx * (1f - p) else -slidePx * 0.45f * (1f - p)
-                                    val s = if (programmaticForward) 1f else 0.96f + 0.04f * p
-                                    scaleX = s
-                                    scaleY = s
+                                    scaleX = 1f
+                                    scaleY = 1f
                                     translationY = 0f
                                     shape = RectangleShape
                                     clip = false
+                                    if (programmaticForward) {
+                                        if (isMaterial3) {
+                                            alpha = (p * 1.25f).coerceIn(0f, 1f)
+                                            translationX = slidePx * (1f - p)
+                                        } else {
+                                            alpha = 1f
+                                            translationX = widthPx * (1f - p)
+                                        }
+                                    } else {
+                                        // Underlying returning screen is always 100% opaque & full scale.
+                                        alpha = 1f
+                                        translationX = if (isMaterial3) -slidePx * 0.35f * (1f - p) else -0.25f * widthPx * (1f - p)
+                                    }
                                 }
                             }
                         }
@@ -508,12 +547,18 @@ fun <T> PredictiveBackDrillHost(
                 .fillMaxSize()
                 .zIndex(0.5f)
                 .graphicsLayer {
-                    alpha = if (isGestureActive) {
-                        val progress = gestureProgress.value.coerceIn(0f, 1f)
-                        val r = if (isMaterial3) materialBackReveal(progress, backCommitProgress.value).reveal else progress
-                        scrimBaseAlpha * (1f - r)
-                    } else {
-                        0f
+                    alpha = when {
+                        isGestureActive -> {
+                            val progress = gestureProgress.value.coerceIn(0f, 1f)
+                            val r = if (isMaterial3) materialBackReveal(progress, backCommitProgress.value).reveal else progress
+                            scrimBaseAlpha * (1f - r)
+                        }
+                        hasOutgoing -> {
+                            val p = programmaticProgress.value.coerceIn(0f, 1f)
+                            val factor = if (programmaticForward) p else (1f - p)
+                            (scrimBaseAlpha * if (isMaterial3) 0.55f else 1f) * factor
+                        }
+                        else -> 0f
                     }
                 }
                 .background(MaterialTheme.colorScheme.scrim),
@@ -525,9 +570,19 @@ fun <T> PredictiveBackDrillHost(
                 .fillMaxHeight()
                 .zIndex(0.6f)
                 .graphicsLayer {
-                    val p = if (isGestureActive && !isMaterial3) gestureProgress.value.coerceIn(0f, 1f) else 1f
-                    translationX = p * widthPx - 24.dp.toPx()
-                    alpha = if (isGestureActive && !isMaterial3) 0.18f * (1f - p) else 0f
+                    if (isGestureActive && !isMaterial3) {
+                        val p = gestureProgress.value.coerceIn(0f, 1f)
+                        translationX = p * widthPx - 24.dp.toPx()
+                        alpha = 0.18f * (1f - p)
+                    } else if (hasOutgoing && !isMaterial3) {
+                        val p = programmaticProgress.value.coerceIn(0f, 1f)
+                        val edgeX = if (programmaticForward) (1f - p) * widthPx else p * widthPx
+                        translationX = edgeX - 24.dp.toPx()
+                        alpha = 0.18f * (1f - p)
+                    } else {
+                        translationX = widthPx
+                        alpha = 0f
+                    }
                 }
                 .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.scrim))),
         )

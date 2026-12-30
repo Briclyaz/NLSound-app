@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -111,7 +112,7 @@ fun ExpressiveBottomBar(
                         },
                         label = "bottomBarLabelAlpha",
                     )
-                    val bgColor by animateColorAsState(
+                    val bgColorState = animateColorAsState(
                         targetValue = if (selected) cs.primaryContainer else Color.Transparent,
                         animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
                         label = "bottomBarBg",
@@ -128,7 +129,7 @@ fun ExpressiveBottomBar(
                         selectionProgressState = selectionProgressState,
                         labelAlphaState = labelAlphaState,
                         pressScaleState = pressScaleState,
-                        bgColor = bgColor,
+                        bgColorState = bgColorState,
                         fgColor = fgColor,
                         labelColor = cs.onPrimaryContainer,
                         badgeColor = ext.statusError,
@@ -243,7 +244,7 @@ private fun ExpressiveBottomBarItem(
     selectionProgressState: State<Float>,
     labelAlphaState: State<Float>,
     pressScaleState: State<Float>,
-    bgColor: Color,
+    bgColorState: State<Color>,
     fgColor: Color,
     labelColor: Color,
     badgeColor: Color,
@@ -326,7 +327,7 @@ private fun ExpressiveBottomBarItem(
                 scaleY = s
             }
             .clip(CircleShape)
-            .background(bgColor)
+            .drawBehind { drawRect(bgColorState.value) }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

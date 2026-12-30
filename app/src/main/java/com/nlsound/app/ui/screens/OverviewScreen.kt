@@ -16,7 +16,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -345,18 +344,8 @@ fun OverviewScreen(
             }
 
             // 5. Non-overlapping docked integrity banner above the bottom navigation bar
-            AnimatedVisibility(
+            com.nlsound.app.ui.components.expressive.ExpressiveExpandable(
                 visible = showDockedIntegrityBanner,
-                enter = if (animationsEnabled) {
-                    expandVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeIn()
-                } else {
-                    fadeIn(snap<Float>())
-                },
-                exit = if (animationsEnabled) {
-                    shrinkVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeOut()
-                } else {
-                    fadeOut(snap<Float>())
-                },
             ) {
                 DockedIntegrityBanner(
                     integrity = integrity,
@@ -578,7 +567,6 @@ private fun CircularIconChipButton(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverviewDolbyCard(
     dax: DaxTuneStateHolder,

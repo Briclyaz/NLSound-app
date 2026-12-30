@@ -175,7 +175,7 @@ object OverridifyPropEngine {
                 errorMessage = "CACHE_MISS",
             )
         } else {
-            val startMs = System.currentTimeMillis()
+            val scanStart = kotlin.time.TimeSource.Monotonic.markNow()
             onProgress?.invoke(PropScanProgress(PropScanStage.COLLECT, 0.02f))
             val targets = OverridifyTargetCollector.collect(liveProps)
             onProgress?.invoke(PropScanProgress(PropScanStage.COLLECT, 0.08f, targets.elfPaths.size + targets.dexPaths.size, targets.elfPaths.size + targets.dexPaths.size))
@@ -237,7 +237,7 @@ object OverridifyPropEngine {
                     }
                 }
 
-                val durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                val durationMs = scanStart.elapsedNow().inWholeMilliseconds.coerceAtLeast(1L)
                 val fresh = CachedRawScan(
                     cacheKey = cacheKey,
                     scannerVersion = scannerVersion,
@@ -598,8 +598,6 @@ object OverridifyPropEngine {
         return sha256Short("$buildFingerprint|$scannerVersion|$servicesSig|$apexInfoSig|$apexDirs|$modulesSig")
     }
 
-    private fun sha256Short(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }.take(24)
-    }
+    private fun sha256Short(input: String): String =
+        MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).toHexString().take(24)
 }

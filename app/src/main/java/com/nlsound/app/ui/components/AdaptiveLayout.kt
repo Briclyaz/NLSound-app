@@ -13,8 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,8 +41,14 @@ enum class AppWindowWidthClass {
 }
 
 @Composable
+private fun currentWindowWidthDp(): Int {
+    val widthPx = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { widthPx.toDp().value.toInt() }
+}
+
+@Composable
 fun rememberWindowWidthClass(): AppWindowWidthClass {
-    val widthDp = LocalConfiguration.current.screenWidthDp
+    val widthDp = currentWindowWidthDp()
     return when {
         widthDp >= AdaptiveBreakpoints.MEDIUM_MAX_DP -> AppWindowWidthClass.EXPANDED
         widthDp >= AdaptiveBreakpoints.COMPACT_MAX_DP -> AppWindowWidthClass.MEDIUM
@@ -52,7 +58,7 @@ fun rememberWindowWidthClass(): AppWindowWidthClass {
 
 @Composable
 fun shouldStackAdaptively(): Boolean {
-    val widthDp = LocalConfiguration.current.screenWidthDp
+    val widthDp = currentWindowWidthDp()
     val fontScale = LocalDensity.current.fontScale
     return widthDp < AdaptiveBreakpoints.NARROW_STACK_DP || fontScale > AdaptiveBreakpoints.STACK_FONT_SCALE
 }
@@ -87,7 +93,7 @@ fun AdaptiveBentoPair(
     first: @Composable (Modifier) -> Unit,
     second: @Composable (Modifier) -> Unit,
 ) {
-    val widthDp = LocalConfiguration.current.screenWidthDp
+    val widthDp = currentWindowWidthDp()
     val fontScale = LocalDensity.current.fontScale
     val stack = widthDp < AdaptiveBreakpoints.BENTO_STACK_DP || fontScale > AdaptiveBreakpoints.BENTO_STACK_FONT_SCALE
 
