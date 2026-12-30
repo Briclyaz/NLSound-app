@@ -11,6 +11,8 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 import com.nlsound.core.audio.AlsaControlInfo
 import com.nlsound.core.audio.HalBinaryTruthCatalog
 import com.nlsound.core.audio.HalBinaryTruthReport
@@ -19,6 +21,8 @@ import com.nlsound.core.audio.PcmTruthAnalyzer
 import com.nlsound.core.audio.TinymixParser
 import com.nlsound.core.audio.UsbDacStreamDescriptor
 import kotlinx.serialization.builtins.ListSerializer
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -80,52 +84,61 @@ object PureKotlinRootOps {
 
     // --- Pure-Kotlin Hardware & Config Discovery ---
 
-    fun scanHardwareFiles(pcmProbeBinaryPath: String? = null): PureRootHardwareScanPayload {
-        val discovered = LinkedHashSet<String>()
-        val visitedDirs = HashSet<String>()
+    private data class FsScanBundle(
+        val discovered: List<String>,
+        val substreams: List<String>,
+        val highPerf: List<String>,
+        val codecs: Set<String>,
+        val smartPas: Set<String>,
+        val audioEffectsCanonicalPaths: Map<String, String>,
+    )
 
-        for (rootPath in audioScanRoots()) {
-            val root = File(rootPath)
-            if (!root.isDirectory) continue
-            walkAudioDir(root, depth = 0, maxDepth = 5, visitedDirs = visitedDirs, out = discovered)
-        }
+    private data class RomEnvProbeBundle(
+        val audioPolicyConfigSource: String?,
+        val isAidlEffectHal: Boolean?,
+        val effectsConfigSearchDirs: List<String>,
+        val soundCardLongName: String,
+        val hwPlatform: String,
+    )
 
-        // SmartPA calibration files under /mnt/vendor/persist/audio
-        val persistAudioDir = File("/mnt/vendor/persist/audio")
-        if (persistAudioDir.isDirectory) {
-            walkAudioDir(persistAudioDir, depth = 0, maxDepth = 2, visitedDirs = visitedDirs, out = discovered)
-        }
+    @kotlinx.serialization.Serializable
+    private data class RomAudioEnvCacheEntry(
+        val schemaVersion: Int = 1,
+        val fingerprint: String = "",
+        val audioPolicyConfigSource: String? = null,
+        val audioPolicySha256: String = "",
+        val isAidlEffectHal: Boolean? = null,
+        val effectHalSig: String = "",
+        val effectsConfigSearchDirs: List<String> = emptyList(),
+        val effectsConfigLibSig: String = "",
+    )
 
-        // Dynamic sysfs discovery (zero bash `find`)
-        val substreams = mutableListOf<String>()
-        val highPerf = mutableListOf<String>()
-        val sysModules = File("/sys/module")
-        if (sysModules.isDirectory) {
-            sysModules.listFiles()?.forEach { mod ->
-                if (!mod.isDirectory) return@forEach
-                val params = File(mod, "parameters")
-                if (!params.isDirectory) return@forEach
-                val sub = File(params, "maximum_substreams")
-                if (sub.isFile) substreams += sub.absolutePath
-                val subAlt = File(params, "substreams")
-                if (subAlt.isFile) substreams += subAlt.absolutePath
-                val hp = File(params, "high_perf_mode")
-                if (hp.isFile) highPerf += hp.absolutePath
-                val imp = File(params, "impedance_detect_en")
-                if (imp.isFile) highPerf += imp.absolutePath
+    internal fun sha256FileHex(file: File): String? {
+        if (!file.isFile || !file.canRead()) return null
+        return runCatching {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(64 * 1024)
+            FileInputStream(file).use { fis ->
+                while (true) {
+                    val read = fis.read(buf)
+                    if (read <= 0) break
+                    md.update(buf, 0, read)
+                }
             }
+            md.digest().toHexString()
+        }.getOrNull()
+    }
+
+    private fun computeFilesShaSignature(files: List<File>): String =
+        files.sortedBy { it.absolutePath }.joinToString("|") { f ->
+            "${f.absolutePath}:${f.length()}:${sha256FileHex(f).orEmpty()}"
         }
 
-        // Dynamic codec & SmartPA discovery directly from kernel sysfs / procfs
-        val codecs = LinkedHashSet<String>()
-        val smartPas = LinkedHashSet<String>()
+    fun scanHardwareFiles(pcmProbeBinaryPath: String? = null): PureRootHardwareScanPayload {
+        // Fast <1 ms read of /proc/asound/cards up front so ALSA ioctl probe can run in parallel.
         val cards = mutableListOf<String>()
-
-        scanKernelBusNames(File("/sys/bus/i2c/devices"), codecs, smartPas)
-        scanKernelBusNames(File("/sys/bus/soundwire/devices"), codecs, smartPas)
-        scanKernelBusNames(File("/sys/bus/spi/devices"), codecs, smartPas)
-        scanKernelBusNames(File("/sys/bus/platform/devices"), codecs, smartPas)
-
+        val cardCodecs = LinkedHashSet<String>()
+        val cardSmartPas = LinkedHashSet<String>()
         val cardsFile = File("/proc/asound/cards")
         if (cardsFile.isFile) {
             runCatching {
@@ -133,75 +146,232 @@ object PureKotlinRootOps {
                     val trimmed = line.trim()
                     if (trimmed.isNotEmpty() && trimmed[0].isDigit()) {
                         cards += trimmed
-                        classifyDriverToken(trimmed, codecs, smartPas)
+                        classifyDriverToken(trimmed, cardCodecs, cardSmartPas)
                     }
                 }
             }
         }
+        val primaryCardId = cards.firstOrNull()?.substringBefore(' ')?.trim()?.toIntOrNull() ?: 0
 
-        // Inspect ASoC debugfs components / DAIs for exact codec & SmartPA chip variants (e.g. wcd9385, cs35l45)
-        for (asocPath in listOf("/sys/kernel/debug/asoc/components", "/sys/kernel/debug/asoc/dais")) {
-            val f = File(asocPath)
-            if (!f.isFile) continue
-            runCatching {
-                f.readLines().forEach { line ->
-                    val t = line.trim()
-                    if (t.isNotEmpty()) classifyDriverToken(t, codecs, smartPas)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val fsFuture = pool.submit(Callable {
+                val discovered = LinkedHashSet<String>()
+                val visitedDirs = HashSet<String>()
+                for (rootPath in audioScanRoots()) {
+                    val root = File(rootPath)
+                    if (!root.isDirectory) continue
+                    walkAudioDir(root, depth = 0, maxDepth = 5, visitedDirs = visitedDirs, out = discovered)
                 }
-            }
-        }
+                val persistAudioDir = File("/mnt/vendor/persist/audio")
+                if (persistAudioDir.isDirectory) {
+                    walkAudioDir(persistAudioDir, depth = 0, maxDepth = 2, visitedDirs = visitedDirs, out = discovered)
+                }
 
-        // Inspect /proc/asound/card*/codec* headers if present
-        val asoundRoot = File("/proc/asound")
-        if (asoundRoot.isDirectory) {
-            asoundRoot.listFiles { d -> d.isDirectory && d.name.startsWith("card") }?.forEach { cardDir ->
-                cardDir.listFiles { f -> f.isFile && f.name.startsWith("codec") }?.forEach { codecFile ->
+                val substreams = mutableListOf<String>()
+                val highPerf = mutableListOf<String>()
+                val sysModules = File("/sys/module")
+                if (sysModules.isDirectory) {
+                    sysModules.listFiles()?.forEach { mod ->
+                        if (!mod.isDirectory) return@forEach
+                        val params = File(mod, "parameters")
+                        if (!params.isDirectory) return@forEach
+                        val sub = File(params, "maximum_substreams")
+                        if (sub.isFile) substreams += sub.absolutePath
+                        val subAlt = File(params, "substreams")
+                        if (subAlt.isFile) substreams += subAlt.absolutePath
+                        val hp = File(params, "high_perf_mode")
+                        if (hp.isFile) highPerf += hp.absolutePath
+                        val imp = File(params, "impedance_detect_en")
+                        if (imp.isFile) highPerf += imp.absolutePath
+                    }
+                }
+
+                val codecs = LinkedHashSet<String>()
+                val smartPas = LinkedHashSet<String>()
+                scanKernelBusNames(File("/sys/bus/i2c/devices"), codecs, smartPas)
+                scanKernelBusNames(File("/sys/bus/soundwire/devices"), codecs, smartPas)
+                scanKernelBusNames(File("/sys/bus/spi/devices"), codecs, smartPas)
+                scanKernelBusNames(File("/sys/bus/platform/devices"), codecs, smartPas)
+
+                for (asocPath in listOf("/sys/kernel/debug/asoc/components", "/sys/kernel/debug/asoc/dais")) {
+                    val f = File(asocPath)
+                    if (!f.isFile) continue
                     runCatching {
-                        codecFile.bufferedReader().use { reader ->
-                            repeat(6) {
-                                val l = reader.readLine() ?: return@repeat
-                                classifyDriverToken(l, codecs, smartPas)
+                        f.readLines().forEach { line ->
+                            val t = line.trim()
+                            if (t.isNotEmpty()) classifyDriverToken(t, codecs, smartPas)
+                        }
+                    }
+                }
+
+                val asoundRoot = File("/proc/asound")
+                if (asoundRoot.isDirectory) {
+                    asoundRoot.listFiles { d -> d.isDirectory && d.name.startsWith("card") }?.forEach { cardDir ->
+                        cardDir.listFiles { f -> f.isFile && f.name.startsWith("codec") }?.forEach { codecFile ->
+                            runCatching {
+                                codecFile.bufferedReader().use { reader ->
+                                    repeat(6) {
+                                        val l = reader.readLine() ?: return@repeat
+                                        classifyDriverToken(l, codecs, smartPas)
+                                    }
+                                }
                             }
                         }
                     }
                 }
+
+                FsScanBundle(
+                    discovered = discovered.sorted(),
+                    substreams = substreams.sorted(),
+                    highPerf = highPerf.sorted(),
+                    codecs = codecs,
+                    smartPas = smartPas,
+                    audioEffectsCanonicalPaths = resolveAudioEffectsCanonicalPaths(discovered),
+                )
+            })
+
+            val halFuture = pool.submit(Callable {
+                Triple(
+                    probeKernelPcmDevices(pcmProbeBinaryPath),
+                    readUsbDacDescriptors(),
+                    probeHalBinaryTruth(),
+                )
+            })
+
+            val romEnvFuture = pool.submit(Callable {
+                val (policySrc, isAidl, searchDirs) = probeRomAudioEnvCached()
+                RomEnvProbeBundle(
+                    audioPolicyConfigSource = policySrc,
+                    isAidlEffectHal = isAidl,
+                    effectsConfigSearchDirs = searchDirs,
+                    soundCardLongName = resolveSoundCardLongName(primaryCardId, cards),
+                    hwPlatform = readSocHwPlatform(),
+                )
+            })
+
+            val liveProcFuture = pool.submit(Callable {
+                probeKernelAlsaControls(pcmProbeBinaryPath, primaryCardId) to probeLiveHalOpenAcdbPaths()
+            })
+
+            val fs = fsFuture.get()
+            val (kernelPcmProbes, usbDacDescriptors, halBinaryTruth) = halFuture.get()
+            val romEnv = romEnvFuture.get()
+            val (kernelAlsaControls, liveHalOpenAcdbPaths) = liveProcFuture.get()
+
+            val mergedCodecs = LinkedHashSet<String>(fs.codecs).apply { addAll(cardCodecs) }
+            val mergedSmartPas = LinkedHashSet<String>(fs.smartPas).apply { addAll(cardSmartPas) }
+
+            return PureRootHardwareScanPayload(
+                discoveredPaths = fs.discovered,
+                substreamsSysfs = fs.substreams,
+                highPerfSysfs = fs.highPerf,
+                detectedCodecs = mergedCodecs.toList(),
+                detectedSmartPas = mergedSmartPas.toList(),
+                soundCards = cards,
+                kernelPcmProbes = kernelPcmProbes,
+                usbDacDescriptors = usbDacDescriptors,
+                halSupportsPlaybackFloat = halBinaryTruth.halSupportsPlaybackFloat,
+                palReadsOdmEtc = halBinaryTruth.palReadsOdmEtc,
+                halBinaryTruth = halBinaryTruth,
+                audioPolicyConfigSource = romEnv.audioPolicyConfigSource,
+                soundCardLongName = romEnv.soundCardLongName,
+                kernelAlsaControls = kernelAlsaControls,
+                isAidlEffectHal = romEnv.isAidlEffectHal,
+                effectsConfigSearchDirs = romEnv.effectsConfigSearchDirs,
+                audioEffectsCanonicalPaths = fs.audioEffectsCanonicalPaths,
+                liveHalOpenAcdbPaths = liveHalOpenAcdbPaths,
+                hwPlatform = romEnv.hwPlatform,
+            )
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /**
+     * Caches ROM-level audio environment probes (`audioPolicyConfigSource`, `isAidlEffectHal`,
+     * `effectsConfigSearchDirs`) keyed by `Build.FINGERPRINT` AND cryptographic SHA-256 of the
+     * underlying binaries/policy file so Magisk/KSU replacements immediately invalidate the cache.
+     */
+    private fun probeRomAudioEnvCached(): Triple<String?, Boolean?, List<String>> {
+        val fingerprint = Build.FINGERPRINT.orEmpty()
+        val cacheFile = File(RootPaths.STATE_DIR, "rom_audio_env_cache_v1.json")
+
+        val effectsConfigLibs = listOf(
+            "/vendor/lib64/libeffectsconfig.so",
+            "/system/lib64/libeffectsconfig.so",
+            "/vendor/lib/libeffectsconfig.so",
+            "/system/lib/libeffectsconfig.so",
+        ).map(::File).filter { it.isFile && it.canRead() && it.length() in 1024L..(2L * 1024 * 1024) }
+        val effectsConfigLibSig = computeFilesShaSignature(effectsConfigLibs)
+
+        val hidlEffectLibs = listOf("/vendor/lib64/hw", "/vendor/lib/hw")
+            .map(::File)
+            .filter { it.isDirectory }
+            .flatMap { dir ->
+                dir.listFiles()?.filter {
+                    it.isFile && it.name.lowercase().startsWith("android.hardware.audio.effect@") && it.name.endsWith(".so")
+                }.orEmpty()
             }
+        val effectHalSig = computeFilesShaSignature(hidlEffectLibs)
+
+        val cached = runCatching {
+            if (cacheFile.isFile) {
+                lenientJson.decodeFromString(RomAudioEnvCacheEntry.serializer(), cacheFile.readText())
+            } else {
+                null
+            }
+        }.getOrNull()?.takeIf { it.schemaVersion == 1 && it.fingerprint == fingerprint }
+
+        var dirty = cached == null
+
+        val cachedPolicy = cached?.audioPolicyConfigSource?.takeIf { path ->
+            val f = File(path)
+            f.isFile && cached.audioPolicySha256.isNotEmpty() && sha256FileHex(f) == cached.audioPolicySha256
+        }
+        val policySource = cachedPolicy ?: run {
+            dirty = true
+            readAudioPolicyConfigSource()
+        }
+        val policySha = policySource?.let { sha256FileHex(File(it)).orEmpty() }.orEmpty()
+
+        val isAidl = if (cached != null && cached.isAidlEffectHal != null && cached.effectHalSig == effectHalSig) {
+            cached.isAidlEffectHal
+        } else {
+            dirty = true
+            probeIsAidlEffectHal()
         }
 
-        val kernelPcmProbes = probeKernelPcmDevices(pcmProbeBinaryPath)
-        val usbDacDescriptors = readUsbDacDescriptors()
-        val halBinaryTruth = probeHalBinaryTruth()
-        val primaryCardId = cards.firstOrNull()?.substringBefore(' ')?.trim()?.toIntOrNull() ?: 0
-        val soundCardLongName = resolveSoundCardLongName(primaryCardId, cards)
-        val audioPolicyConfigSource = readAudioPolicyConfigSource()
-        val kernelAlsaControls = probeKernelAlsaControls(pcmProbeBinaryPath, primaryCardId)
-        val isAidlEffectHal = probeIsAidlEffectHal()
-        val effectsConfigSearchDirs = probeEffectsConfigSearchDirs()
-        val audioEffectsCanonicalPaths = resolveAudioEffectsCanonicalPaths(discovered)
-        val liveHalOpenAcdbPaths = probeLiveHalOpenAcdbPaths()
-        val hwPlatform = readSocHwPlatform()
+        val searchDirs = if (cached != null && cached.effectsConfigLibSig == effectsConfigLibSig &&
+            (cached.effectsConfigSearchDirs.isNotEmpty() || effectsConfigLibs.isEmpty())
+        ) {
+            cached.effectsConfigSearchDirs
+        } else {
+            dirty = true
+            probeEffectsConfigSearchDirs()
+        }
 
-        return PureRootHardwareScanPayload(
-            discoveredPaths = discovered.sorted(),
-            substreamsSysfs = substreams.sorted(),
-            highPerfSysfs = highPerf.sorted(),
-            detectedCodecs = codecs.toList(),
-            detectedSmartPas = smartPas.toList(),
-            soundCards = cards,
-            kernelPcmProbes = kernelPcmProbes,
-            usbDacDescriptors = usbDacDescriptors,
-            halSupportsPlaybackFloat = halBinaryTruth.halSupportsPlaybackFloat,
-            palReadsOdmEtc = halBinaryTruth.palReadsOdmEtc,
-            halBinaryTruth = halBinaryTruth,
-            audioPolicyConfigSource = audioPolicyConfigSource,
-            soundCardLongName = soundCardLongName,
-            kernelAlsaControls = kernelAlsaControls,
-            isAidlEffectHal = isAidlEffectHal,
-            effectsConfigSearchDirs = effectsConfigSearchDirs,
-            audioEffectsCanonicalPaths = audioEffectsCanonicalPaths,
-            liveHalOpenAcdbPaths = liveHalOpenAcdbPaths,
-            hwPlatform = hwPlatform,
-        )
+        if (dirty) {
+            val _ = runCatching {
+                cacheFile.parentFile?.mkdirs()
+                cacheFile.writeText(
+                    lenientJson.encodeToString(
+                        RomAudioEnvCacheEntry.serializer(),
+                        RomAudioEnvCacheEntry(
+                            schemaVersion = 1,
+                            fingerprint = fingerprint,
+                            audioPolicyConfigSource = policySource,
+                            audioPolicySha256 = policySha,
+                            isAidlEffectHal = isAidl,
+                            effectHalSig = effectHalSig,
+                            effectsConfigSearchDirs = searchDirs,
+                            effectsConfigLibSig = effectsConfigLibSig,
+                        ),
+                    ),
+                )
+            }
+        }
+        return Triple(policySource, isAidl, searchDirs)
     }
 
     private fun readSocHwPlatform(): String {
@@ -690,7 +860,7 @@ object PureKotlinRootOps {
 
         val sortedFiles = targetFiles.values.sortedBy { it.absolutePath }
         val fingerprint = Build.FINGERPRINT.orEmpty()
-        val filesSignature = sortedFiles.joinToString("|") { "${it.absolutePath}:${it.length()}:${it.lastModified()}" }
+        val filesSignature = computeFilesShaSignature(sortedFiles)
         val cacheFile = File(RootPaths.STATE_DIR, "hal_binary_truth_cache.json")
         val cacheJson = lenientJson
 

@@ -263,12 +263,16 @@ private fun DiagnosticsOverviewTab(
                 DiagActionPill(
                     label = stringResource(R.string.diag_export_pack),
                     icon = AppIcons.Archive,
+                    loading = uiState.isExportingSupportPack,
+                    enabled = !uiState.isExportingSupportPack,
                     onClick = onExportSupportPack,
                     modifier = Modifier.weight(1f),
                 )
                 DiagActionPill(
                     label = stringResource(R.string.diag_restart_audio),
                     icon = AppIcons.Restore,
+                    loading = uiState.isRestartingAudio,
+                    enabled = !uiState.isRestartingAudio,
                     onClick = onRestartAudio,
                     modifier = Modifier.weight(1f),
                 )
