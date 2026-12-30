@@ -475,6 +475,13 @@ class CirrusCodecAndAdapterTest {
             // Left channel sorted first, Right channel second
             assertEquals("channel_left", ws.speakerProtBlocks[0].scenarioTag)
             assertEquals("channel_right", ws.speakerProtBlocks[1].scenarioTag)
+
+            // Verify 83-tap linear-phase FIR blocks surface for both B and T channels
+            assertEquals("Expected 2 CSPL FIR blocks (L and R)", 2, ws.dspFirBlocks.size)
+            assertEquals(83, ws.dspFirBlocks[0].tapCount)
+            assertEquals(83, ws.dspFirBlocks[1].tapCount)
+            assertEquals(-1.0, ws.dspFirBlocks[0].stockLowDb, 0.2) // Left (T) = -1.0 dB low-shelf
+            assertEquals(-0.5, ws.dspFirBlocks[1].stockLowDb, 0.2) // Right (B) = -0.5 dB low-shelf
         }
     }
 
@@ -566,6 +573,65 @@ class CirrusCodecAndAdapterTest {
         )
         assertFalse(extBypass.speakerProt!!.flags.first().enabled)
         assertEquals(0.0, extBypass.csplGraph!!.thermalCurve!!.gainsDb.last(), 0.05)
+
+        // Test 83-tap linear-phase FIR bypass (Q4.19 unit impulse = 0 dB flat, preserves 41-sample delay)
+        val firBypassOut = CirrusAdapter.applyBinaryOperations(
+            path,
+            stock,
+            listOf(AmpBinaryOperation("fb", path, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_COEFF_BLOCK, key = "fir:cspl_fir:taps", bytesHex = "mode=bypass;bypass=1")),
+        ) as AmpBinaryApplyOutcome.Applied
+        assertEquals(stock.size, firBypassOut.patchedBytes.size)
+        assertTrue(CirrusWmdrCodec.verify(path, firBypassOut.patchedBytes).ok)
+        val extFirBypass = com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec.extractFromWmdr(
+            CirrusWmdrCodec.parse(firBypassOut.patchedBytes, path),
+            firBypassOut.patchedBytes,
+            path,
+        )
+        val firBp = requireNotNull(extFirBypass.csplGraph?.audioFir)
+        assertTrue(firBp.isBypassed)
+        assertTrue(firBp.isSymmetric)
+        assertEquals(0.0, firBp.lowDb, 0.02)
+        assertEquals(0.0, firBp.midDb, 0.02)
+        assertEquals(0.0, firBp.highDb, 0.02)
+
+        // Test custom 6-band linear-phase FIR synthesis (delta-over-stock zero-jump + HPF 160 Hz + High -3 dB)
+        val stockFir = requireNotNull(extAfter.csplGraph.audioFir)
+        val zeroDelta = com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec.synthesizeLinearPhaseFirTaps(
+            tapCount = stockFir.tapCount,
+            sampleRateHz = 48000,
+            hpfHz = 0.0,
+            bandGainsDb = listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            stockTaps = stockFir.tapsNormalized,
+            flatBase = false,
+        )
+        assertEquals("Zero-delta FIR must return stock taps bit-for-bit", stockFir.tapsNormalized, zeroDelta)
+
+        val firCustomOut = CirrusAdapter.applyBinaryOperations(
+            path,
+            stock,
+            listOf(
+                AmpBinaryOperation(
+                    "fc",
+                    path,
+                    AmpFamily.CIRRUS_CS35L,
+                    kind = AmpBinaryOpKind.SET_COEFF_BLOCK,
+                    key = "fir:cspl_fir:taps",
+                    bytesHex = "mode=custom;bypass=0;base=flat;hpf=160;g=0.0,0.0,0.0,0.0,-2.0,-3.0",
+                ),
+            ),
+        ) as AmpBinaryApplyOutcome.Applied
+        assertEquals(stock.size, firCustomOut.patchedBytes.size)
+        assertTrue(CirrusWmdrCodec.verify(path, firCustomOut.patchedBytes).ok)
+        val extFirCustom = com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec.extractFromWmdr(
+            CirrusWmdrCodec.parse(firCustomOut.patchedBytes, path),
+            firCustomOut.patchedBytes,
+            path,
+        )
+        val firCu = requireNotNull(extFirCustom.csplGraph?.audioFir)
+        assertFalse(firCu.isBypassed)
+        assertTrue("Custom synthesized FIR must remain strictly Type-I symmetric", firCu.isSymmetric)
+        assertEquals(-2.8, firCu.highDb, 0.6)
+        assertTrue("Expected low-frequency attenuation from 120 Hz HPF, got ${firCu.lowDb}", firCu.lowDb < -1.0)
     }
 
     @Test
@@ -630,6 +696,196 @@ class CirrusCodecAndAdapterTest {
             assertEquals(2500.0, eq0.bands[1].frequencyHz, 25.0)
             assertEquals(3.5, eq0.bands[1].gainDb, 0.25)
         }
+    }
+
+    @Test
+    fun cs35l56Mbdrc3BandAndProtectLiteDecodeAndPatchLosslessly() {
+        val codec = com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec
+        val tmpDir = System.getenv("TMPDIR") ?: "/data/data/com.termux/files/usr/tmp"
+        val corpusDir = File(tmpDir, "cirrus_corpus")
+
+        // 1. Real ASUS 10431034 CS35L56 with active 3-band MBDRC + PROTECT_LITE (if present locally)
+        val asus56 = File(corpusDir, "chk_cs35l56-b0-dsp1-misc-10431034-spkid0-amp1.bin")
+        if (asus56.isFile) {
+            val stock = asus56.readBytes()
+            val p = "/lib/firmware/cirrus/cs35l56-b0-dsp1-misc-10431034-spkid0-amp1.bin"
+            val ext = codec.extractFromWmdr(CirrusWmdrCodec.parse(stock, p), stock, p)
+
+            val mb = requireNotNull(ext.cs56Mbdrc) { "Expected CS35L56 MBDRC in ASUS 10431034" }
+            assertEquals(3, mb.numBands)
+            assertTrue(mb.enabled)
+            assertEquals(2, mb.xoverFreqsHz.size)
+            assertEquals(800.0, mb.xoverFreqsHz[0], 3.0)
+            assertEquals(2000.0, mb.xoverFreqsHz[1], 5.0)
+
+            val pe = requireNotNull(ext.postEffectProfile?.mbdrc)
+            assertEquals(3, pe.bandCount)
+            assertEquals(0.0, pe.bands[0].inDb[0], 0.05) // descending: idx 0 = 0 dBFS ceiling
+            assertEquals(-10.8, pe.bands[0].outDb[0], 0.1)
+            assertEquals(-13.5, pe.bands[0].inDb[1], 0.1) // idx 1 = upper knee
+
+            val pl = requireNotNull(ext.cs56ProtectLite) { "Expected CS35L56 PROTECT_LITE in ASUS 10431034" }
+            assertEquals(80.0, pl.tempsC.first(), 0.1)
+            assertEquals(100.0, pl.tempsC.last(), 0.1)
+            assertTrue(pl.hasStartTempCopy)
+            assertEquals(110.0, pl.overTempC!!, 0.2)
+            assertTrue(pl.protectEnabled)
+
+            val b0 = pe.bands[0]
+            val b2 = pe.bands[2]
+            val ops = listOf(
+                AmpBinaryOperation("x1", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:1,1", floatValue = 600.0),
+                AmpBinaryOperation("x2", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:26,26", floatValue = 2600.0),
+                AmpBinaryOperation("o0", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:${b0.outDbOffsetsL[0]},${b0.outDbOffsetsR[0]}", floatValue = -6.0),
+                AmpBinaryOperation("i1", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:${b0.inDbOffsetsL[1]},${b0.inDbOffsetsR[1]}", floatValue = -18.0),
+                AmpBinaryOperation("atk", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:${b0.attackOff},${b0.attackOffR}", floatValue = 5.0),
+                AmpBinaryOperation("rel", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_f32:cs56_mbdrc:${b0.releaseOff},${b0.releaseOffR}", floatValue = 40.0),
+                AmpBinaryOperation("b2en", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "pe_u32:cs56_mbdrc:${b2.bandEnOff},${b2.bandEnOffR}", intValue = 0L),
+                AmpBinaryOperation("tmax", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "sb:cs56_sp:word:${codec.SP_WORD_TMAX}", intValue = 115L),
+                AmpBinaryOperation("atten", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "sb:cs56_sp:word:${codec.SP_WORD_MAX_ATTEN}", intValue = (-6.0 * 32_768.0).toLong()),
+                AmpBinaryOperation("pen", p, AmpFamily.CIRRUS_CS35L, kind = AmpBinaryOpKind.SET_DSP_PARAM, key = "sb:cs56_sp:word:${codec.SP_WORD_PROT_ENABLE}", intValue = 0L),
+            )
+            val res = CirrusAdapter.applyBinaryOperations(p, stock, ops) as AmpBinaryApplyOutcome.Applied
+            assertTrue(res.modified)
+            assertEquals(stock.size, res.patchedBytes.size)
+            assertTrue(CirrusWmdrCodec.verify(p, res.patchedBytes).ok)
+
+            val wmdrAfter = CirrusWmdrCodec.parse(res.patchedBytes, p)
+            val after = codec.extractFromWmdr(wmdrAfter, res.patchedBytes, p)
+            val mbAfter = requireNotNull(after.cs56Mbdrc)
+            assertEquals(600.0, mbAfter.xoverFreqsHz[0], 3.0)
+            assertEquals(2600.0, mbAfter.xoverFreqsHz[1], 6.0)
+            assertEquals(-6.0, mbAfter.bands[0].outDbAsc[4], 0.05)
+            assertEquals(-18.0, mbAfter.bands[0].inDbAsc[3], 0.05)
+            assertEquals(5.0, mbAfter.bands[0].attackMs, 0.2)
+            assertEquals(40.0, mbAfter.bands[0].releaseMs, 0.5)
+            assertFalse(mbAfter.bands[2].enabled)
+
+            // Verify exact Q12 slope recomputation on segment 3..4 of Band 0: (out[4] - out[3]) / (0 - (-18))
+            val mbBlk = wmdrAfter.blocks[mbAfter.blockIndex]
+            val mbWords = CirrusWmfwCodec.unpackHalo24(res.patchedBytes, mbBlk.payloadOffset, mbBlk.lengthBytes)
+            val expectedSlope = (mbAfter.bands[0].outDbAsc[4] - mbAfter.bands[0].outDbAsc[3]) /
+                (mbAfter.bands[0].inDbAsc[4] - mbAfter.bands[0].inDbAsc[3])
+            val actualSlope = mbWords[53 + 7 + 3 * 3] / 4096.0
+            assertEquals(expectedSlope, actualSlope, 0.002)
+
+            // Verify Allpass w[11..15] updated to 2600 Hz
+            val apA1 = -((if ((mbWords[14] and 0x80_0000) != 0) mbWords[14] or -0x100_0000 else mbWords[14]) / 1_048_576.0)
+            val apA2 = -((if ((mbWords[15] and 0x80_0000) != 0) mbWords[15] or -0x100_0000 else mbWords[15]) / 1_048_576.0)
+            val apFc = kotlin.math.acos((-apA1 / (1.0 + apA2)).coerceIn(-1.0, 1.0)) * 48000.0 / (2.0 * kotlin.math.PI)
+            assertEquals(2600.0, apFc, 6.0)
+
+            val plAfter = requireNotNull(after.cs56ProtectLite)
+            assertEquals(115.0, plAfter.tempsC.last(), 0.2)
+            assertEquals(125.0, plAfter.overTempC!!, 0.3)
+            assertTrue(plAfter.hasStartTempCopy)
+            assertEquals(-6.0, plAfter.gainsDb.last(), 0.15)
+            assertFalse(plAfter.protectEnabled)
+        }
+
+        // 2. Real HP 103c8c52 CS35L56 (lower thermal knee 65..75 °C, OT 85 °C)
+        val hp56 = File(corpusDir, "cs35l56-b0-dsp1-misc-103c8c52-amp1.bin")
+        if (hp56.isFile) {
+            val stock = hp56.readBytes()
+            val ext = codec.extractFromWmdr(CirrusWmdrCodec.parse(stock, hp56.absolutePath), stock, hp56.absolutePath)
+            val pl = requireNotNull(ext.cs56ProtectLite)
+            assertEquals(65.0, pl.tempsC.first(), 0.1)
+            assertEquals(75.0, pl.tempsC.last(), 0.1)
+            assertEquals(85.0, pl.overTempC!!, 0.2)
+        }
+
+        // 3. Self-contained synthetic CS35L56 WMDR (always runs in CI without external corpus)
+        val synthMbdrcWords = IntArray(164)
+        synthMbdrcWords[0] = 3
+        synthMbdrcWords[157] = 1
+        val lpf800 = codec.encodePeq10Biquad(com.nlsound.core.smartpa.model.AmpFilterType.LPF, 800.0, 0.70710678, 0.0, 48000)
+        val hpf800 = codec.encodePeq10Biquad(com.nlsound.core.smartpa.model.AmpFilterType.HPF, 800.0, 0.70710678, 0.0, 48000)
+        val lpf2k = codec.encodePeq10Biquad(com.nlsound.core.smartpa.model.AmpFilterType.LPF, 2000.0, 0.70710678, 0.0, 48000)
+        val hpf2k = codec.encodePeq10Biquad(com.nlsound.core.smartpa.model.AmpFilterType.HPF, 2000.0, 0.70710678, 0.0, 48000)
+        val ap2k = codec.encodeQ20Allpass2nd(2000.0, 0.70710678, 48000)
+        for (j in 0 until 5) {
+            synthMbdrcWords[1 + j] = lpf800[j]; synthMbdrcWords[6 + j] = lpf800[j]
+            synthMbdrcWords[11 + j] = ap2k[j]
+            synthMbdrcWords[16 + j] = hpf800[j]; synthMbdrcWords[21 + j] = hpf800[j]
+            synthMbdrcWords[26 + j] = lpf2k[j]; synthMbdrcWords[31 + j] = lpf2k[j]
+            synthMbdrcWords[36 + j] = hpf2k[j]; synthMbdrcWords[41 + j] = hpf2k[j]
+        }
+        val bases = intArrayOf(53, 90, 127)
+        val xs = doubleArrayOf(-60.0, -30.0, -20.0, -10.0, 0.0)
+        val ys = doubleArrayOf(-60.0, -30.0, -20.0, -10.0, -5.0)
+        for (b in bases) {
+            for (k in 0 until 5) {
+                synthMbdrcWords[b + 5 + 3 * k] = (xs[k] * 65536.0).toInt() and 0xFF_FFFF
+                synthMbdrcWords[b + 6 + 3 * k] = (ys[k] * 65536.0).toInt() and 0xFF_FFFF
+                if (k < 4) synthMbdrcWords[b + 7 + 3 * k] = 0x1000
+            }
+            synthMbdrcWords[b + 19] = 0x008000
+            synthMbdrcWords[b + 20] = 1
+            synthMbdrcWords[b + 21] = codec.msToQ23Coeff(1.0, 48000)
+            synthMbdrcWords[b + 22] = codec.msToQ23Coeff(20.0, 48000)
+        }
+        val mbPayload = ByteArray(164 * 3)
+        for (q in 0 until 41) {
+            CirrusWmfwCodec.packHalo24Quad(
+                synthMbdrcWords[q * 4], synthMbdrcWords[q * 4 + 1],
+                synthMbdrcWords[q * 4 + 2], synthMbdrcWords[q * 4 + 3],
+                mbPayload, q * 12,
+            )
+        }
+        val synthProtWords = IntArray(832)
+        val tPts = doubleArrayOf(80.0, 85.0, 90.0, 95.0, 100.0)
+        val gPts = intArrayOf(0x7F_FFFF, 0x7A_0000, 0x68_0000, 0x4B_0000, 0x28_0000)
+        for (i in 0 until 5) {
+            synthProtWords[128 + i] = (tPts[i] * 16384.0).toInt()
+            synthProtWords[133 + i] = gPts[i]
+        }
+        synthProtWords[747] = (80.0 * 16384.0).toInt()
+        synthProtWords[763] = (110.0 * 16384.0).toInt()
+        val plPayload = ByteArray(832 * 3)
+        for (q in 0 until 208) {
+            CirrusWmfwCodec.packHalo24Quad(
+                synthProtWords[q * 4], synthProtWords[q * 4 + 1],
+                synthProtWords[q * 4 + 2], synthProtWords[q * 4 + 3],
+                plPayload, q * 12,
+            )
+        }
+        val synthBytes = buildSyntheticWmdr(
+            listOf(
+                Triple(codec.CS56_MBDRC_ALG_ID, (CirrusWmfwCodec.REGION_HALO_XM_PACKED shl 16) or 4, mbPayload),
+                Triple(codec.CS56_PROTECT_LITE_ALG_ID, (CirrusWmfwCodec.REGION_HALO_XM_PACKED shl 16) or 0, plPayload),
+            ),
+        )
+        val synthPath = "/vendor/firmware/cs35l56-synth-amp1.bin"
+        val synthSnap = CirrusAdapter.inspect(
+            AmpProbeInput(firmwarePaths = listOf(synthPath)),
+            mapOf(synthPath to synthBytes),
+        )
+        assertEquals(1, synthSnap.postEffectProfiles.size)
+        assertEquals(3, synthSnap.postEffectProfiles.first().mbdrc?.bandCount)
+        assertEquals(1, synthSnap.speakerProtBlocks.size)
+        assertEquals(100, synthSnap.speakerProtBlocks.first().estimatedTmaxC)
+    }
+
+    private fun buildSyntheticWmdr(blocks: List<Triple<Int, Int, ByteArray>>): ByteArray {
+        val hdrLen = 24
+        val total = hdrLen + blocks.sumOf { 20 + ((it.third.size + 3) and 3.inv()) }
+        val buf = ByteArray(total)
+        buf[0] = 'W'.code.toByte(); buf[1] = 'M'.code.toByte(); buf[2] = 'D'.code.toByte(); buf[3] = 'R'.code.toByte()
+        writeU32Le(buf, 4, hdrLen)
+        buf[11] = 2 // format v2
+        buf[15] = CirrusWmfwCodec.CORE_HALO.toByte()
+        var pos = hdrLen
+        for ((algId, typeOff, payload) in blocks) {
+            writeU16Le(buf, pos, typeOff and 0xFFFF)
+            writeU16Le(buf, pos + 2, (typeOff ushr 16) and 0xFFFF)
+            writeU32Le(buf, pos + 4, algId)
+            writeU32Le(buf, pos + 8, 0x010000)
+            writeU32Le(buf, pos + 12, 0)
+            writeU32Le(buf, pos + 16, payload.size)
+            System.arraycopy(payload, 0, buf, pos + 20, payload.size)
+            pos += 20 + ((payload.size + 3) and 3.inv())
+        }
+        return buf
     }
 
     private fun writeU16Le(buf: ByteArray, off: Int, value: Int) {

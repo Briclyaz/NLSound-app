@@ -194,7 +194,27 @@ internal fun DspPostEffectCard(
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (visibleProfiles.size > 1) {
+                    val allChannelTags = visibleProfiles.size in 2..4 && visibleProfiles.all {
+                        it.scenarioTag == "channel_left" ||
+                            it.scenarioTag == "channel_right" ||
+                            it.scenarioTag == "channel_bottom" ||
+                            it.scenarioTag == "channel_top"
+                    }
+                    if (allChannelTags) {
+                        val labels = visibleProfiles.mapIndexed { idx, p ->
+                            formatScenarioLabel(p.scenarioTag, idx)
+                        }
+                        ExpressiveConnectedToggleGroup(
+                            options = labels,
+                            selectedIndex = selectedProfileIdx.coerceIn(0, labels.lastIndex),
+                            onSelected = { idx ->
+                                haptics.click()
+                                selectedProfileIdx = idx
+                                selectedEqBandIdx = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (visibleProfiles.size > 1) {
                         val opts = visibleProfiles.mapIndexed { idx, p ->
                             ExpressiveDropdownOption(
                                 value = idx,
@@ -349,6 +369,104 @@ internal fun DspPostEffectCard(
                                             onUpdateF32(profile.sourcePath, profile.poolKey, listOf(curBand.outDbOffsetsL[0], curBand.outDbOffsetsR[0]), mk.coerceIn(-12.0, 12.0), curBand.outDb[0])
                                         },
                                     )
+
+                                    val curBandOn = effU32(listOf(curBand.bandEnOff, curBand.bandEnOffR), if (curBand.enabled) 1 else 0) != 0
+                                    val curAttackMs = effF32(listOf(curBand.attackOff, curBand.attackOffR), curBand.attackMs).coerceIn(0.1, 50.0)
+                                    val curReleaseMs = effF32(listOf(curBand.releaseOff, curBand.releaseOffR), curBand.releaseMs).coerceIn(1.0, 500.0)
+
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = cs.surfaceContainerHigh,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.amp_pe_band_active_fmt, safeBandIdx + 1),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = cs.onSurface,
+                                                )
+                                                ExpressiveSwitch(
+                                                    checked = curBandOn,
+                                                    onCheckedChange = { on ->
+                                                        haptics.toggle(on)
+                                                        onUpdateU32(
+                                                            profile.sourcePath,
+                                                            profile.poolKey,
+                                                            listOf(curBand.bandEnOff, curBand.bandEnOffR),
+                                                            if (on) 1 else 0,
+                                                            if (curBand.enabled) 1 else 0,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                            if (curBandOn && curBand.attackOff >= 0 && curBand.releaseOff >= 0) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.amp_pe_attack),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = cs.onSurfaceVariant,
+                                                    )
+                                                    Text(
+                                                        text = "${"%.2f".format(Locale.US, curAttackMs)} ms",
+                                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                        color = cs.onSurface,
+                                                    )
+                                                }
+                                                ExpressiveSlider(
+                                                    value = curAttackMs.toFloat(),
+                                                    onValueChange = { v ->
+                                                        onUpdateF32(
+                                                            profile.sourcePath,
+                                                            profile.poolKey,
+                                                            listOf(curBand.attackOff, curBand.attackOffR),
+                                                            v.toDouble(),
+                                                            curBand.attackMs,
+                                                        )
+                                                    },
+                                                    valueRange = 0.1f..50f,
+                                                )
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.amp_pe_release),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = cs.onSurfaceVariant,
+                                                    )
+                                                    Text(
+                                                        text = "${"%.1f".format(Locale.US, curReleaseMs)} ms",
+                                                        style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                        color = cs.onSurface,
+                                                    )
+                                                }
+                                                ExpressiveSlider(
+                                                    value = curReleaseMs.toFloat(),
+                                                    onValueChange = { v ->
+                                                        onUpdateF32(
+                                                            profile.sourcePath,
+                                                            profile.poolKey,
+                                                            listOf(curBand.releaseOff, curBand.releaseOffR),
+                                                            v.toDouble(),
+                                                            curBand.releaseMs,
+                                                        )
+                                                    },
+                                                    valueRange = 1f..500f,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -724,6 +842,14 @@ internal fun DspPostEffectCard(
 
 @Composable
 private fun formatScenarioLabel(tag: String, index: Int): String = when {
+    tag.equals("channel_left", ignoreCase = true) ->
+        stringResource(R.string.amp_tuner_role_left)
+    tag.equals("channel_right", ignoreCase = true) ->
+        stringResource(R.string.amp_tuner_role_right)
+    tag.equals("channel_bottom", ignoreCase = true) ->
+        stringResource(R.string.amp_tuner_role_main)
+    tag.equals("channel_top", ignoreCase = true) ->
+        stringResource(R.string.amp_tuner_role_top)
     tag.equals("media", ignoreCase = true) || tag.equals("default", ignoreCase = true) ->
         stringResource(R.string.amp_tuner_scenario_media)
     tag.equals("voice", ignoreCase = true) -> stringResource(R.string.amp_tuner_scenario_voice)

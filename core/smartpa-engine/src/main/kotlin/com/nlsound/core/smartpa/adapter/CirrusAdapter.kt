@@ -262,13 +262,17 @@ object CirrusAdapter : AmpVendorAdapter {
 
         val dspExtractions = LinkedHashMap<String, com.nlsound.core.smartpa.codec.cirrus.CirrusWmdrDspExtraction>()
         val dspEqBanks = mutableListOf<com.nlsound.core.smartpa.model.AmpDspEqBank>()
+        val dspFirBlocks = mutableListOf<com.nlsound.core.smartpa.model.AmpDspFirBlock>()
         val speakerProtBlocks = mutableListOf<com.nlsound.core.smartpa.model.AmpSpeakerProtSummary>()
+        val postEffectProfiles = mutableListOf<com.nlsound.core.smartpa.model.AmpPostEffectProfile>()
         for ((path, wmdr) in parsedWmdr) {
             val raw = stockFileBytes[path] ?: continue
             val ext = com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec.extractFromWmdr(wmdr, raw, path)
             dspExtractions[path] = ext
             dspEqBanks += ext.eqBanks
+            ext.firBlock?.let { dspFirBlocks += it }
             ext.speakerProt?.let { speakerProtBlocks += it }
+            ext.postEffectProfile?.let { postEffectProfiles += it }
         }
         fun channelOrderKey(tag: String): Int = when {
             tag.startsWith("channel_left") -> 0
@@ -278,7 +282,9 @@ object CirrusAdapter : AmpVendorAdapter {
             else -> 4
         }
         dspEqBanks.sortBy { channelOrderKey(it.scenarioTag) }
+        dspFirBlocks.sortBy { channelOrderKey(it.scenarioTag) }
         speakerProtBlocks.sortBy { channelOrderKey(it.scenarioTag) }
+        postEffectProfiles.sortBy { channelOrderKey(it.scenarioTag) }
 
         val inspectorTree = buildInspectorTree(
             parsedWmfw,
@@ -298,7 +304,9 @@ object CirrusAdapter : AmpVendorAdapter {
             profiles = profiles,
             liveParams = liveParams,
             dspEqBanks = dspEqBanks,
+            dspFirBlocks = dspFirBlocks,
             speakerProtBlocks = speakerProtBlocks,
+            postEffectProfiles = postEffectProfiles,
             inspectorTree = inspectorTree,
             warnings = baseSnapshot.warnings + compatibilityWarnings,
         )
@@ -646,6 +654,14 @@ object CirrusAdapter : AmpVendorAdapter {
                             kind = "META",
                         )
                     }
+                    g.audioFir?.let { fir ->
+                        blkChildren += AmpRawInspectorNode(
+                            id = "$path:blk:${blk.index}:fir",
+                            label = "Linear-Phase FIR (${fir.tapCount} taps)",
+                            subtitle = "${"%.2f".format(java.util.Locale.US, fir.groupDelayMs)} ms · 100 Hz ${"%.1f".format(java.util.Locale.US, fir.lowDb)} dB · 1 kHz ${"%.1f".format(java.util.Locale.US, fir.midDb)} dB · 10 kHz ${"%.1f".format(java.util.Locale.US, fir.highDb)} dB",
+                            kind = "META",
+                        )
+                    }
                 }
                 if (ext != null) {
                     for (peq in ext.peq10Banks.filter { it.blockIndex == blk.index }) {
@@ -654,6 +670,30 @@ object CirrusAdapter : AmpVendorAdapter {
                             id = "$path:blk:${blk.index}:peq10:${peq.bankIndex}",
                             label = "PEQ10 Bank ${peq.bankIndex}",
                             subtitle = "${if (peq.enabled) "ON" else "OFF"} · $active/${peq.bands.size} active bands",
+                            kind = "META",
+                        )
+                    }
+                    ext.cs56Mbdrc?.takeIf { it.blockIndex == blk.index }?.let { mb ->
+                        val xStr = if (mb.xoverFreqsHz.isNotEmpty()) {
+                            " · Xover ${mb.xoverFreqsHz.joinToString("/") { "${it.toInt()} Hz" }}"
+                        } else {
+                            ""
+                        }
+                        blkChildren += AmpRawInspectorNode(
+                            id = "$path:blk:${blk.index}:mbdrc",
+                            label = "MBDRC (${mb.numBands} bands)",
+                            subtitle = "${if (mb.enabled) "ON" else "OFF"}$xStr",
+                            kind = "META",
+                        )
+                    }
+                    ext.cs56ProtectLite?.takeIf { it.blockIndex == blk.index }?.let { pl ->
+                        val tRange = "${"%.1f".format(java.util.Locale.US, pl.tempsC.first())}–${"%.1f".format(java.util.Locale.US, pl.tempsC.last())} °C"
+                        val gMax = "${"%.1f".format(java.util.Locale.US, pl.gainsDb.last())} dB"
+                        val ov = pl.overTempC?.let { " · OT ${it.toInt()} °C" }.orEmpty()
+                        blkChildren += AmpRawInspectorNode(
+                            id = "$path:blk:${blk.index}:protect_lite",
+                            label = "PROTECT_LITE Thermal LUT (5 pts)",
+                            subtitle = "${if (pl.protectEnabled) "ON" else "OFF"} · $tRange → $gMax$ov",
                             kind = "META",
                         )
                     }

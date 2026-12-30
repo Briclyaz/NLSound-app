@@ -460,6 +460,25 @@ data class AmpPostEffectProfile(
 )
 
 @Serializable
+data class AmpDspFirBlock(
+    val sourceId: String,
+    val sourcePath: String,
+    val label: String,
+    val sampleRateHz: Int = 48000,
+    val tapCount: Int,
+    val qShift: Int = 19,
+    val isMono: Boolean = true,
+    val scenarioTag: String = "default",
+    val profileGroupKey: String = "",
+    val stockTaps: List<Double> = emptyList(),
+    val stockBypassed: Boolean = false,
+    val stockLowDb: Double = 0.0,
+    val stockMidDb: Double = 0.0,
+    val stockHighDb: Double = 0.0,
+    val groupDelayMs: Double = 0.0,
+)
+
+@Serializable
 data class AmpWorkspaceSnapshot(
     val family: AmpFamily,
     val chips: List<AmpChipNode> = emptyList(),
@@ -468,6 +487,7 @@ data class AmpWorkspaceSnapshot(
     val profiles: List<AmpProfileSnapshot> = emptyList(),
     val liveParams: List<AmpTunableParam> = emptyList(),
     val dspEqBanks: List<AmpDspEqBank> = emptyList(),
+    val dspFirBlocks: List<AmpDspFirBlock> = emptyList(),
     val speakerProtBlocks: List<AmpSpeakerProtSummary> = emptyList(),
     val dspModuleToggles: List<AmpDspModuleToggle> = emptyList(),
     val postEffectProfiles: List<AmpPostEffectProfile> = emptyList(),

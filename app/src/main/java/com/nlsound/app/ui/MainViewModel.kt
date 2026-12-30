@@ -3117,6 +3117,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
     }
 
+    fun updateAmpFirBlock(
+        block: com.nlsound.core.smartpa.model.AmpDspFirBlock,
+        bypass: Boolean,
+        flatBase: Boolean,
+        hpfHz: Double,
+        bandGainsDb: List<Double>,
+    ) {
+        val family = resolveSmartPaFamilyForPath(block.sourcePath)
+        val poolHex = block.sourceId.substringAfterLast(':')
+        val opId = "fir:${block.sourcePath}:$poolHex:taps"
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe
+            ?: com.nlsound.core.smartpa.recipe.AmpPatchRecipe(family = family)
+        val filtered = curRecipe.binaryOps.filterNot { it.id == opId }
+        val isStockBypass = bypass && block.stockBypassed
+        val isStockDefault = !bypass && !block.stockBypassed && !flatBase &&
+            hpfHz < 35.0 && bandGainsDb.all { kotlin.math.abs(it) < 0.05 }
+        val updatedOps = if (isStockBypass || isStockDefault) {
+            filtered
+        } else {
+            val spec = if (bypass) {
+                "mode=bypass;bypass=1"
+            } else {
+                val baseTag = if (flatBase) "flat" else "stock"
+                val gainsCsv = bandGainsDb.joinToString(",") { "%.1f".format(java.util.Locale.US, it) }
+                "mode=custom;bypass=0;base=$baseTag;hpf=${"%.0f".format(java.util.Locale.US, hpfHz)};g=$gainsCsv"
+            }
+            filtered + com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                id = opId,
+                targetPath = block.sourcePath,
+                family = family,
+                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_COEFF_BLOCK,
+                key = "fir:$poolHex:taps",
+                bytesHex = spec,
+            )
+        }
+        val nextRecipe = curRecipe.copy(binaryOps = updatedOps).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
+    fun resetAmpFirBlock(block: com.nlsound.core.smartpa.model.AmpDspFirBlock) {
+        val curRecipe = _uiState.value.draftConfig.smartPaRecipe ?: return
+        val poolHex = block.sourceId.substringAfterLast(':')
+        val opId = "fir:${block.sourcePath}:$poolHex:taps"
+        val kept = curRecipe.binaryOps.filterNot { it.id == opId }
+        val nextRecipe = curRecipe.copy(binaryOps = kept).normalized()
+        updateDraft { it.copy(smartPaRecipe = nextRecipe.takeIf { r -> r.hasActiveOperations }) }
+    }
+
     private fun commitAcdbBundleToDraft(bundle: AcdbTunerDraftBundle) {
         val hw = _uiState.value.hardware
         val hint = "${hw.deviceCodename}/${hw.socPlatform}".trim('/')

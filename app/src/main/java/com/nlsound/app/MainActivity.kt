@@ -1406,7 +1406,13 @@ private fun NLSoundAppRoot(
                                     onUpdateSpeakerProtFlag = viewModel::updateAmpSpeakerProtFlag,
                                     onUpdateSpeakerProtWord = viewModel::updateAmpSpeakerProtWord,
                                     onResetSpeakerProtBlock = viewModel::resetAmpSpeakerProtBlock,
+                                    onUpdateFirBlock = viewModel::updateAmpFirBlock,
+                                    onResetFirBlock = viewModel::resetAmpFirBlock,
                                     onUpdateDspModuleToggle = viewModel::updateAmpDspModuleToggle,
+                                    onUpdatePostEffectU32 = viewModel::updateAmpPostEffectU32,
+                                    onUpdatePostEffectF32 = viewModel::updateAmpPostEffectF32,
+                                    onUpdatePostEffectBiquad = viewModel::updateAmpPostEffectBiquad,
+                                    onResetPostEffectProfile = viewModel::resetAmpPostEffectProfile,
                                     onOpenAcdbTuner = {
                                         viewModel.openAcdbTuner()
                                         subRoute = SubRoute.ACDB_TUNER

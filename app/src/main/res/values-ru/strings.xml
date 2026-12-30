@@ -1363,6 +1363,9 @@
     <string name="amp_pe_tab_bass">Бас</string>
     <string name="amp_pe_tab_eq_phase">EQ и фаза</string>
     <string name="amp_pe_mbdrc">Многополосный компрессор (MBDRC)</string>
+    <string name="amp_pe_band_active_fmt">Полоса %1$d активна</string>
+    <string name="amp_pe_attack">Атака</string>
+    <string name="amp_pe_release">Спад</string>
     <string name="amp_pe_limiter">Лимитер</string>
     <string name="amp_pe_drc">Компрессор (DRC)</string>
     <string name="amp_pe_virtual_bass">Виртуальный бас</string>
@@ -1473,6 +1476,14 @@
     <string name="amp_bf_cirrus_reduce_power">Снижение выходной мощности</string>
     <string name="amp_bf_cirrus_ch_bal">Баланс канала</string>
     <string name="amp_bf_cirrus_attenuation">Аттенюация DSP</string>
+    <string name="amp_tuner_fir_title">Линейно-фазовый FIR</string>
+    <string name="amp_tuner_fir_hpf_label">Линейно-фазовый НЧ-срез</string>
+    <string name="amp_tuner_fir_hpf_off">Выкл</string>
+    <string name="amp_tuner_fir_low_label">Низкие частоты</string>
+    <string name="amp_tuner_fir_mid_label">Средние частоты</string>
+    <string name="amp_tuner_fir_high_label">Высокие частоты</string>
+    <string name="amp_tuner_fir_meta_fmt">%1$d тапов · %2$.2f мс · Q4.19</string>
+    <string name="amp_tuner_fir_reset">Сбросить FIR к стоку</string>
     <string name="amp_bf_opt_aw_speaker">Динамик</string>
     <string name="amp_bf_opt_aw_receiver">Разговорный</string>
     <string name="amp_bf_opt_aw_bst_transparent">Прозрачный</string>

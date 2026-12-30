@@ -1363,6 +1363,9 @@
     <string name="amp_pe_tab_bass">低音</string>
     <string name="amp_pe_tab_eq_phase">均衡与相位</string>
     <string name="amp_pe_mbdrc">多段压缩器 (MBDRC)</string>
+    <string name="amp_pe_band_active_fmt">频段 %1$d 启用</string>
+    <string name="amp_pe_attack">启动时间</string>
+    <string name="amp_pe_release">释放时间</string>
     <string name="amp_pe_limiter">限幅器</string>
     <string name="amp_pe_drc">压缩器 (DRC)</string>
     <string name="amp_pe_virtual_bass">虚拟低音</string>
@@ -1473,6 +1476,14 @@
     <string name="amp_bf_cirrus_reduce_power">降低输出功率</string>
     <string name="amp_bf_cirrus_ch_bal">声道平衡</string>
     <string name="amp_bf_cirrus_attenuation">DSP 衰减</string>
+    <string name="amp_tuner_fir_title">线性相位 FIR</string>
+    <string name="amp_tuner_fir_hpf_label">线性相位高通滤波</string>
+    <string name="amp_tuner_fir_hpf_off">关闭</string>
+    <string name="amp_tuner_fir_low_label">低频</string>
+    <string name="amp_tuner_fir_mid_label">中频</string>
+    <string name="amp_tuner_fir_high_label">高频</string>
+    <string name="amp_tuner_fir_meta_fmt">%1$d 抽头 · %2$.2f ms · Q4.19</string>
+    <string name="amp_tuner_fir_reset">恢复原厂 FIR</string>
     <string name="amp_bf_opt_aw_speaker">扬声器</string>
     <string name="amp_bf_opt_aw_receiver">听筒</string>
     <string name="amp_bf_opt_aw_bst_transparent">直通</string>

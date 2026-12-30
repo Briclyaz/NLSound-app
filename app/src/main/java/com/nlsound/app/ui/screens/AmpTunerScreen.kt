@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -70,6 +71,7 @@ import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
 import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.infographics.AcdbIirResponseChart
+import com.nlsound.app.ui.infographics.AcdbLinearPhaseFirChart
 import com.nlsound.app.ui.infographics.AcdbSpeakerProtectionChart
 import com.nlsound.app.ui.infographics.formatFrequencyValue
 import com.nlsound.app.ui.infographics.formatSignedDbValue
@@ -89,14 +91,17 @@ import com.nlsound.app.ui.infographics.LocalShowStockCurve
 import com.nlsound.core.smartpa.model.AmpMonitorProfile
 import com.nlsound.core.smartpa.model.AmpMonitorZone
 import com.nlsound.core.smartpa.codec.awinic.AwinicAcfCodec
+import com.nlsound.core.smartpa.codec.cirrus.CirrusCsplDspCodec
 import com.nlsound.core.smartpa.codec.tfa.TfaSpeakerBoostCodec
 import com.nlsound.core.smartpa.model.AmpBiquadBand
 import com.nlsound.core.smartpa.model.AmpCapabilityCategory
 import com.nlsound.core.smartpa.model.AmpChannelRole
+import com.nlsound.core.smartpa.model.AmpDspFirBlock
 import com.nlsound.core.smartpa.model.AmpControlValueType
 import com.nlsound.core.smartpa.model.AmpDspEqBank
 import com.nlsound.core.smartpa.model.AmpDspModuleToggle
 import com.nlsound.core.smartpa.model.AmpFilterType
+import com.nlsound.core.smartpa.model.AmpPostEffectProfile
 import com.nlsound.core.smartpa.model.AmpSpeakerProtFlag
 import com.nlsound.core.smartpa.model.AmpSpeakerProtSummary
 import com.nlsound.core.smartpa.model.AmpTunableParam
@@ -144,7 +149,13 @@ fun AmpTunerScreen(
     onUpdateSpeakerProtFlag: (AmpSpeakerProtSummary, AmpSpeakerProtFlag, Boolean) -> Unit,
     onUpdateSpeakerProtWord: (sourcePath: String, poolHex: String, keyPrefix: String, wordIndex: Int, newValue: Int, stockValue: Int) -> Unit,
     onResetSpeakerProtBlock: (AmpSpeakerProtSummary) -> Unit,
+    onUpdateFirBlock: (AmpDspFirBlock, Boolean, Boolean, Double, List<Double>) -> Unit = { _, _, _, _, _ -> },
+    onResetFirBlock: (AmpDspFirBlock) -> Unit = {},
     onUpdateDspModuleToggle: (AmpDspModuleToggle, Boolean) -> Unit = { _, _ -> },
+    onUpdatePostEffectU32: (sourcePath: String, poolHex: String, offsets: List<Int>, newValue: Int, stockValue: Int) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePostEffectF32: (sourcePath: String, poolHex: String, offsets: List<Int>, newValue: Double, stockValue: Double) -> Unit = { _, _, _, _, _ -> },
+    onUpdatePostEffectBiquad: (sourcePath: String, poolHex: String, entryOff: Int, filterTypeName: String, freqHz: Double, gainDb: Double, q: Double, bypassed: Boolean, isStock: Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onResetPostEffectProfile: (AmpPostEffectProfile) -> Unit = {},
     onOpenAcdbTuner: () -> Unit = {},
     onUpdateMonitorFlag: (AmpMonitorProfile, Int, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onUpdateMonitorZoneField: (AmpMonitorProfile, Boolean, Int, String, Int, Int) -> Unit = { _, _, _, _, _, _ -> },
@@ -471,6 +482,36 @@ fun AmpTunerScreen(
                                 onUpdateWord = onUpdateSpeakerProtWord,
                                 onUpdateBqfbBand = onUpdateBqfbBand,
                                 onResetBlock = onResetSpeakerProtBlock,
+                            )
+                        }
+                    }
+
+                    // 3b. Linear-Phase FIR Filter Card (when audio-path FIR exists in firmware, e.g. CS35L41B CSPL)
+                    if (ws.dspFirBlocks.isNotEmpty()) {
+                        item(key = "speaker_fir") {
+                            SpeakerLinearPhaseFirCard(
+                                blocks = ws.dspFirBlocks,
+                                currentRecipe = currentRecipe,
+                                detailedMode = detailedMode,
+                                onUpdateFir = onUpdateFirBlock,
+                                onResetFir = onResetFirBlock,
+                            )
+                        }
+                    }
+
+                    // 3c. Multi-Band DRC & Post-Effect Card (e.g. CS35L56 3-band MBDRC, TFA PostEffect)
+                    if (ws.postEffectProfiles.isNotEmpty()) {
+                        item(key = "dsp_post_effect") {
+                            DspPostEffectCard(
+                                profiles = ws.postEffectProfiles,
+                                moduleToggles = ws.dspModuleToggles,
+                                currentRecipe = currentRecipe,
+                                detailedMode = detailedMode,
+                                onUpdateModuleToggle = onUpdateDspModuleToggle,
+                                onUpdateU32 = onUpdatePostEffectU32,
+                                onUpdateF32 = onUpdatePostEffectF32,
+                                onUpdateBiquad = onUpdatePostEffectBiquad,
+                                onResetProfile = onResetPostEffectProfile,
                             )
                         }
                     }
@@ -1756,6 +1797,290 @@ internal fun SpeakerProtCard(
 
 private fun isChannelScenarioTag(tag: String): Boolean =
     tag == "channel_bottom" || tag == "channel_top" || tag == "channel_left" || tag == "channel_right"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpeakerLinearPhaseFirCard(
+    blocks: List<AmpDspFirBlock>,
+    currentRecipe: AmpPatchRecipe?,
+    detailedMode: Boolean,
+    onUpdateFir: (AmpDspFirBlock, Boolean, Boolean, Double, List<Double>) -> Unit,
+    onResetFir: (AmpDspFirBlock) -> Unit,
+) {
+    val haptics = rememberAppHaptics()
+    val cs = MaterialTheme.colorScheme
+    val bandFreqs = CirrusCsplDspCodec.FIR_BAND_FREQS_HZ
+    val zeroGains = remember(bandFreqs.size) { List(bandFreqs.size) { 0.0 } }
+
+    var selectedIdx by remember(blocks.size) { mutableIntStateOf(0) }
+    var selectedBandIdx by remember { mutableIntStateOf(0) }
+
+    val block = blocks.getOrElse(selectedIdx) { blocks.first() }
+    val poolHex = block.sourceId.substringAfterLast(':')
+    val opId = "fir:${block.sourcePath}:$poolHex:taps"
+    val op = remember(currentRecipe, opId) {
+        currentRecipe?.binaryOps?.firstOrNull { it.id == opId && it.enabled }
+    }
+    val kv = remember(op) {
+        op?.bytesHex?.split(';')?.mapNotNull { seg ->
+            val eq = seg.indexOf('=')
+            if (eq > 0) seg.substring(0, eq).trim() to seg.substring(eq + 1).trim() else null
+        }?.toMap().orEmpty()
+    }
+    val isBypass = when (kv["bypass"]) {
+        "1" -> true
+        "0" -> false
+        else -> block.stockBypassed
+    }
+    val isCustom = kv["mode"] == "custom" && !isBypass
+    val flatBase = isCustom && kv["base"] == "flat"
+    val effHpfHz = if (isCustom) (kv["hpf"]?.toDoubleOrNull() ?: 0.0) else 0.0
+    val effBandDeltas = remember(kv, isCustom, zeroGains) {
+        if (!isCustom) {
+            zeroGains
+        } else {
+            val parsed = kv["g"]?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+            if (parsed != null && parsed.size == bandFreqs.size) {
+                parsed.map { it.coerceIn(-12.0, 12.0) }
+            } else {
+                zeroGains
+            }
+        }
+    }
+
+    val chartFreqs = remember {
+        List(96) { i ->
+            val t = i / 95.0
+            20.0 * Math.pow(1000.0, t) // 20 Hz .. 20 kHz logarithmic
+        }
+    }
+    val stockCurveDb = remember(block.stockTaps, block.sampleRateHz) {
+        if (block.stockTaps.isNotEmpty()) {
+            CirrusCsplDspCodec.evaluateFirCurveDb(block.stockTaps, block.sampleRateHz, chartFreqs)
+        } else {
+            List(chartFreqs.size) { 0.0 }
+        }
+    }
+    val baseTaps = remember(block.stockTaps, block.tapCount, flatBase) {
+        if (flatBase || block.stockTaps.size != block.tapCount) {
+            CirrusCsplDspCodec.synthesizeBypassFirTaps(block.tapCount)
+        } else {
+            block.stockTaps
+        }
+    }
+    val baseBandDb = remember(baseTaps, block.sampleRateHz) {
+        bandFreqs.map { f -> CirrusCsplDspCodec.evaluateFirMagnitudeDb(baseTaps, block.sampleRateHz, f) }
+    }
+    val activeTaps = remember(block.tapCount, block.sampleRateHz, block.stockTaps, isBypass, isCustom, flatBase, effHpfHz, effBandDeltas) {
+        when {
+            isBypass -> CirrusCsplDspCodec.synthesizeBypassFirTaps(block.tapCount)
+            isCustom -> CirrusCsplDspCodec.synthesizeLinearPhaseFirTaps(
+                tapCount = block.tapCount,
+                sampleRateHz = block.sampleRateHz,
+                hpfHz = effHpfHz,
+                bandGainsDb = effBandDeltas,
+                stockTaps = block.stockTaps,
+                flatBase = flatBase,
+            )
+            else -> block.stockTaps
+        }
+    }
+    val activeCurveDb = remember(activeTaps, block.sampleRateHz) {
+        if (activeTaps.isNotEmpty()) {
+            CirrusCsplDspCodec.evaluateFirCurveDb(activeTaps, block.sampleRateHz, chartFreqs)
+        } else {
+            List(chartFreqs.size) { 0.0 }
+        }
+    }
+    val activeBandDb = remember(activeTaps, block.sampleRateHz) {
+        bandFreqs.map { f -> CirrusCsplDspCodec.evaluateFirMagnitudeDb(activeTaps, block.sampleRateHz, f) }
+    }
+
+    val unitDb = stringResource(R.string.acdb_unit_db)
+    val safeBandIdx = selectedBandIdx.coerceIn(0, bandFreqs.lastIndex)
+
+    fun commit(nextFlat: Boolean, nextHpf: Double, nextDeltas: List<Double>) {
+        onUpdateFir(block, false, nextFlat, nextHpf, nextDeltas)
+    }
+
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmpSectionHeader(
+                title = stringResource(R.string.amp_tuner_fir_title),
+                subtitle = null,
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (op != null && !isBypass) {
+                            TextButton(
+                                onClick = { haptics.click(); onResetFir(block) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.acdb_tuner_reset_all),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                        ExpressiveSwitch(
+                            checked = !isBypass,
+                            onCheckedChange = { enabled ->
+                                haptics.click()
+                                if (enabled) {
+                                    onResetFir(block)
+                                } else {
+                                    onUpdateFir(block, true, false, 0.0, zeroGains)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+
+            AnimatedVisibility(
+                visible = !isBypass,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val isSplitChannel = blocks.size in 2..4 &&
+                        blocks.all { it.isMono && isChannelScenarioTag(it.scenarioTag) }
+                    if (isSplitChannel) {
+                        val chLabels = blocks.map { formatChannelTagLabel(it.scenarioTag) }
+                        ExpressiveConnectedToggleGroup(
+                            options = chLabels,
+                            selectedIndex = selectedIdx.coerceIn(blocks.indices),
+                            onSelected = { idx -> selectedIdx = idx },
+                        )
+                    } else if (blocks.size > 1) {
+                        val options = blocks.mapIndexed { idx, b ->
+                            ExpressiveDropdownOption(
+                                value = idx,
+                                label = formatProfileOptionLabel(b.isMono, b.scenarioTag),
+                            )
+                        }
+                        ExpressiveDropdownSelector(
+                            options = options,
+                            selectedValue = selectedIdx.coerceIn(blocks.indices),
+                            onSelected = { idx -> selectedIdx = idx },
+                            leadingIcon = AppIcons.Tune,
+                        )
+                    }
+
+                    // Native DaxChartSurface interactive 6-band Linear-Phase FIR chart with HUD pill
+                    AcdbLinearPhaseFirChart(
+                        freqsHz = chartFreqs,
+                        stockDb = stockCurveDb,
+                        activeDb = activeCurveDb,
+                        bandFreqsHz = bandFreqs,
+                        baseBandDb = baseBandDb,
+                        activeBandDb = activeBandDb,
+                        bandDeltasDb = effBandDeltas,
+                        selectedBandIndex = safeBandIdx,
+                        tapCount = block.tapCount,
+                        groupDelayMs = block.groupDelayMs,
+                        hpfHz = effHpfHz,
+                        flatBase = flatBase,
+                        isEditable = true,
+                        onSelectBand = { selectedBandIdx = it },
+                        onDragBandDelta = { idx, newDelta ->
+                            val updated = effBandDeltas.toMutableList()
+                            updated[idx] = newDelta
+                            commit(flatBase, effHpfHz, updated)
+                        },
+                    )
+
+                    // Quick Flatten button (exact same style as SpeakerParametricEqCard)
+                    val canFlatten = !flatBase || effHpfHz >= 35.0 || effBandDeltas.any { kotlin.math.abs(it) >= 0.05 }
+                    if (canFlatten) {
+                        FilledTonalButton(
+                            onClick = { haptics.click(); commit(true, 0.0, zeroGains) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(AppIcons.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.amp_tuner_peq_flatten))
+                        }
+                    }
+
+                    // Single-row scrollable 6-band selector strip (matches SpeakerParametricEqCard)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(bandFreqs, key = { idx, _ -> idx }) { idx, hz ->
+                            val delta = effBandDeltas[idx]
+                            val freqStr = formatFrequencyValue(hz.toFloat(), decimals = 1, compact = true, trimWholeKhz = true, hzSuffix = false)
+                            val label = if (kotlin.math.abs(delta) >= 0.05) {
+                                "#${idx + 1} $freqStr (${formatSignedDbValue(delta.toFloat())})"
+                            } else {
+                                "#${idx + 1} $freqStr"
+                            }
+                            FilterChip(
+                                selected = idx == safeBandIdx,
+                                onClick = { haptics.tick(); selectedBandIdx = idx },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    // Fine-tune slider for the selected band (-12..+12 dB, 0.5 dB step)
+                    val selFreqStr = formatFrequencyValue(bandFreqs[safeBandIdx].toFloat(), decimals = 1, trimWholeKhz = true)
+                    val selDelta = effBandDeltas[safeBandIdx]
+                    AmpLabeledSliderRow(
+                        label = "#${safeBandIdx + 1} · $selFreqStr",
+                        valueText = "${formatSignedDbValue(selDelta.toFloat())}\u00A0$unitDb",
+                        value = selDelta.toFloat().coerceIn(-12f, 12f),
+                        range = -12f..12f,
+                        onValueChange = { v ->
+                            val snapped = (v * 2f).roundToInt() / 2.0
+                            val updated = effBandDeltas.toMutableList()
+                            updated[safeBandIdx] = snapped
+                            commit(flatBase, effHpfHz, updated)
+                        },
+                    )
+
+                    // Linear-phase HPF cutoff slider (0 = Off, 40..300 Hz)
+                    val hpfSliderVal = if (effHpfHz < 35.0) 30f else effHpfHz.toFloat().coerceIn(40f, 300f)
+                    val hpfValueText = if (effHpfHz < 35.0) {
+                        stringResource(R.string.amp_tuner_fir_hpf_off)
+                    } else {
+                        formatFrequencyValue(effHpfHz.toFloat())
+                    }
+                    AmpLabeledSliderRow(
+                        label = stringResource(R.string.amp_tuner_fir_hpf_label),
+                        valueText = hpfValueText,
+                        value = hpfSliderVal,
+                        range = 30f..300f,
+                        onValueChange = { v ->
+                            val snapped = if (v < 35f) 0.0 else ((v / 10f).roundToInt() * 10).coerceIn(40, 300).toDouble()
+                            commit(flatBase, snapped, effBandDeltas)
+                        },
+                    )
+
+                    if (detailedMode) {
+                        val cur100 = CirrusCsplDspCodec.evaluateFirMagnitudeDb(activeTaps, block.sampleRateHz, 100.0)
+                        val cur1k = CirrusCsplDspCodec.evaluateFirMagnitudeDb(activeTaps, block.sampleRateHz, 1000.0)
+                        val cur10k = CirrusCsplDspCodec.evaluateFirMagnitudeDb(activeTaps, block.sampleRateHz, 10000.0)
+                        Text(
+                            text = "100 Hz: ${formatSignedDbValue(cur100.toFloat())} · 1 kHz: ${formatSignedDbValue(cur1k.toFloat())} · 10 kHz: ${formatSignedDbValue(cur10k.toFloat())} $unitDb",
+                            style = MaterialTheme.typography.labelSmall.tabularMono(),
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun formatChannelTagLabel(tag: String): String = when (tag) {
