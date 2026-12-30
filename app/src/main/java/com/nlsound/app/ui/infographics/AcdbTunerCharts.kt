@@ -1842,3 +1842,362 @@ fun AcdbSpeakerProtectionChart(
         }
     }
 }
+
+// ============================================================================
+// Chart 7: Linear-Phase FIR Response (20 Hz .. 20 kHz, 6 draggable band nodes)
+// ============================================================================
+
+@Composable
+fun AcdbLinearPhaseFirChart(
+    freqsHz: List<Double>,
+    stockDb: List<Double>,
+    activeDb: List<Double>,
+    bandFreqsHz: List<Double>,
+    baseBandDb: List<Double>,
+    activeBandDb: List<Double>,
+    bandDeltasDb: List<Double>,
+    selectedBandIndex: Int,
+    tapCount: Int,
+    groupDelayMs: Double,
+    hpfHz: Double,
+    flatBase: Boolean,
+    isEditable: Boolean,
+    onSelectBand: (Int) -> Unit,
+    onDragBandDelta: (index: Int, deltaDb: Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = rememberDaxChartColors()
+    val showStockCurve = LocalShowStockCurve.current
+    val axisStyle = rememberChartAxisLabelStyle()
+    val nodeLabelStyle = remember(axisStyle) {
+        axisStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+    val density = LocalDensity.current
+    val insets = with(density) { daxPlotInsetsPx() }
+    val textMeasurer = rememberTextMeasurer()
+    val haptics = rememberAppHaptics()
+
+    var draggingIndex by remember { mutableIntStateOf(-1) }
+    var hudOverride by remember { mutableStateOf<String?>(null) }
+
+    val peakAbsDb = remember(stockDb, activeDb, showStockCurve) {
+        val stockMax = stockDb.maxOfOrNull { abs(it) } ?: 0.0
+        val activeMax = activeDb.maxOfOrNull { abs(it) } ?: 0.0
+        val maxPeak = if (showStockCurve) maxOf(stockMax, activeMax) else activeMax
+        maxPeak.toFloat().coerceAtLeast(3f)
+    }
+    val axisState = rememberAdaptiveAxisBound(
+        peakValue = peakAbsDb,
+        steps = listOf(6f, 12f, 18f),
+        isGestureActive = draggingIndex >= 0,
+        label = "firAxis",
+    )
+
+    val latestBandFreqs by rememberUpdatedState(bandFreqsHz)
+    val latestBaseBandDb by rememberUpdatedState(baseBandDb)
+    val latestBandDeltas by rememberUpdatedState(bandDeltasDb)
+    val latestEditable by rememberUpdatedState(isEditable)
+    val latestOnSelect by rememberUpdatedState(onSelectBand)
+    val latestOnDrag by rememberUpdatedState(onDragBandDelta)
+    val latestHaptics by rememberUpdatedState(haptics)
+    val latestAxisState by rememberUpdatedState(axisState.animatedBoundState)
+
+    val gridDash = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f) }
+    val stockDash = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+
+    val freqTicks = remember { listOf(20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0) }
+    val freqTickLayouts = remember(textMeasurer, axisStyle) {
+        freqTicks.map { hz ->
+            hz to textMeasurer.measure(
+                formatFrequencyValue(hz.toFloat(), decimals = 0, compact = true, trimWholeKhz = true, hzSuffix = false),
+                axisStyle,
+            )
+        }
+    }
+    val dbTicks = remember(axisState.targetBound) {
+        val b = axisState.targetBound
+        listOf(b, b / 2f, 0f, -b / 2f, -b)
+    }
+    val dbTickLayouts = remember(textMeasurer, axisStyle, dbTicks) {
+        dbTicks.map { db ->
+            db to textMeasurer.measure(formatDbValue(db, signed = db != 0f, decimals = 0), axisStyle)
+        }
+    }
+    val bandNumberLayouts = remember(textMeasurer, nodeLabelStyle, bandFreqsHz.size) {
+        List(bandFreqsHz.size.coerceAtLeast(1)) { idx ->
+            textMeasurer.measure("${idx + 1}", nodeLabelStyle)
+        }
+    }
+
+    val stockPath = remember { Path() }
+    val activePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val hitRadiusPx = with(density) { 28.dp.toPx() }
+
+    DaxChartSurface(
+        isLocked = false,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(220.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (!latestEditable || latestBandFreqs.isEmpty()) return@awaitEachGesture
+
+                            val plotLeft = insets.left
+                            val plotRight = (size.width - insets.right).coerceAtLeast(plotLeft + 1f)
+                            val plotTop = insets.top
+                            val plotBottom = (size.height - insets.bottom).coerceAtLeast(plotTop + 1f)
+                            val plotW = plotRight - plotLeft
+                            val plotH = plotBottom - plotTop
+                            val axis = latestAxisState.value.coerceAtLeast(6f)
+
+                            fun hzToX(hz: Double): Float = plotLeft + freqHzToFrac(hz) * plotW
+                            fun dbToY(db: Float): Float = plotTop + ((axis - db.coerceIn(-axis, axis)) / (2f * axis)) * plotH
+                            fun yToDb(y: Float): Float = (axis - ((y - plotTop) / plotH).coerceIn(0f, 1f) * (2f * axis))
+
+                            var hitIdx = -1
+                            var bestDist = hitRadiusPx
+                            latestBandFreqs.forEachIndexed { idx, hz ->
+                                val nx = hzToX(hz)
+                                val nodeDb = latestBaseBandDb.getOrElse(idx) { 0.0 } + latestBandDeltas.getOrElse(idx) { 0.0 }
+                                val ny = dbToY(nodeDb.toFloat())
+                                val d = hypot(down.position.x - nx, down.position.y - ny)
+                                if (d < bestDist) {
+                                    bestDist = d
+                                    hitIdx = idx
+                                }
+                            }
+                            if (hitIdx < 0) return@awaitEachGesture
+
+                            down.consume()
+                            draggingIndex = hitIdx
+                            latestOnSelect(hitIdx)
+                            latestHaptics.tick()
+                            val freqHz = latestBandFreqs[hitIdx]
+                            val baseDb = latestBaseBandDb.getOrElse(hitIdx) { 0.0 }
+                            var lastHalfDb = (latestBandDeltas.getOrElse(hitIdx) { 0.0 } * 2.0).roundToInt()
+
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (ch.changedToUpIgnoreConsumed()) {
+                                        ch.consume()
+                                        break
+                                    }
+                                    if (ch.position != ch.previousPosition) {
+                                        ch.consume()
+                                        val targetDb = yToDb(ch.position.y).toDouble()
+                                        val rawDelta = (targetDb - baseDb).coerceIn(-12.0, 12.0)
+                                        val halfStep = (rawDelta * 2.0).roundToInt()
+                                        val snappedDelta = halfStep / 2.0
+                                        hudOverride = "${formatFrequencyValue(freqHz.toFloat(), 1, trimWholeKhz = true)} · " +
+                                            "${formatSignedDbValue(snappedDelta.toFloat())} dB"
+                                        if (halfStep != lastHalfDb) {
+                                            lastHalfDb = halfStep
+                                            latestHaptics.tick()
+                                            latestOnDrag(hitIdx, snappedDelta)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                draggingIndex = -1
+                                hudOverride = null
+                            }
+                        }
+                    },
+            ) {
+                val plotLeft = insets.left
+                val plotRight = (size.width - insets.right).coerceAtLeast(plotLeft + 1f)
+                val plotTop = insets.top
+                val plotBottom = (size.height - insets.bottom).coerceAtLeast(plotTop + 1f)
+                val plotW = plotRight - plotLeft
+                val plotH = plotBottom - plotTop
+                val axis = axisState.animatedBoundState.value.coerceAtLeast(6f)
+
+                fun hzToX(hz: Double): Float = plotLeft + freqHzToFrac(hz) * plotW
+                fun dbToY(db: Float): Float = plotTop + ((axis - db.coerceIn(-axis, axis)) / (2f * axis)) * plotH
+                val zeroY = dbToY(0f)
+
+                // Horizontal dB grid lines
+                for ((db, _) in dbTickLayouts) {
+                    val y = dbToY(db)
+                    val isZero = abs(db) < 0.01f
+                    drawLine(
+                        color = if (isZero) colors.zeroAxisColor else colors.outlineVariant.copy(alpha = 0.24f),
+                        start = Offset(plotLeft, y),
+                        end = Offset(plotRight, y),
+                        strokeWidth = if (isZero) 1.4.dp.toPx() else 0.8.dp.toPx(),
+                        pathEffect = if (isZero) null else gridDash,
+                    )
+                }
+
+                // Vertical log-frequency grid lines
+                for ((hz, _) in freqTickLayouts) {
+                    val x = hzToX(hz)
+                    drawLine(
+                        color = colors.outlineVariant.copy(alpha = 0.22f),
+                        start = Offset(x, plotTop),
+                        end = Offset(x, plotBottom),
+                        strokeWidth = 0.8.dp.toPx(),
+                    )
+                }
+
+                // Optional linear-phase HPF vertical reference line
+                if (hpfHz >= 35.0) {
+                    val hx = hzToX(hpfHz)
+                    drawLine(
+                        color = colors.tertiary.copy(alpha = 0.6f),
+                        start = Offset(hx, plotTop),
+                        end = Offset(hx, plotBottom),
+                        strokeWidth = 1.2.dp.toPx(),
+                        pathEffect = gridDash,
+                    )
+                }
+
+                clipRect(plotLeft, plotTop, plotRight, plotBottom) {
+                    // 1. Stock dashed FIR curve
+                    if (showStockCurve && freqsHz.size == stockDb.size && freqsHz.size >= 2) {
+                        stockPath.rewind()
+                        freqsHz.forEachIndexed { i, hz ->
+                            val x = hzToX(hz)
+                            val y = dbToY(stockDb[i].toFloat())
+                            if (i == 0) stockPath.moveTo(x, y) else stockPath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = stockPath,
+                            color = colors.onSurfaceVariant.copy(alpha = 0.58f),
+                            style = Stroke(
+                                width = 1.5.dp.toPx(),
+                                pathEffect = stockDash,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                    }
+
+                    // 2. Active FIR curve + vertical gradient fill
+                    if (freqsHz.size == activeDb.size && freqsHz.size >= 2) {
+                        activePath.rewind()
+                        fillPath.rewind()
+                        freqsHz.forEachIndexed { i, hz ->
+                            val x = hzToX(hz)
+                            val y = dbToY(activeDb[i].toFloat())
+                            if (i == 0) {
+                                activePath.moveTo(x, y)
+                                fillPath.moveTo(x, zeroY)
+                                fillPath.lineTo(x, y)
+                            } else {
+                                activePath.lineTo(x, y)
+                                fillPath.lineTo(x, y)
+                            }
+                        }
+                        fillPath.lineTo(hzToX(freqsHz.last()), zeroY)
+                        fillPath.close()
+                        drawPath(
+                            path = fillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    colors.primary.copy(alpha = 0.22f),
+                                    colors.primary.copy(alpha = 0.03f),
+                                ),
+                                startY = plotTop,
+                                endY = plotBottom,
+                            ),
+                        )
+                        drawPath(
+                            path = activePath,
+                            color = colors.primary,
+                            style = Stroke(
+                                width = 2.4.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                    }
+                }
+
+                // 3. Interactive draggable band nodes (anchored at each band's own target gain, matching AcdbIirResponseChart)
+                if (isEditable) {
+                    bandFreqsHz.forEachIndexed { idx, hz ->
+                        val nx = hzToX(hz)
+                        val nodeDb = baseBandDb.getOrElse(idx) { 0.0 } + bandDeltasDb.getOrElse(idx) { 0.0 }
+                        val ny = dbToY(nodeDb.toFloat())
+                        val isSelected = idx == selectedBandIndex
+                        drawDaxChartNode(
+                            center = Offset(nx, ny),
+                            fillColor = if (isSelected) colors.primary else colors.secondary,
+                            surfaceBg = colors.chartBackground,
+                            contentColor = if (isSelected) colors.onPrimary else colors.onSecondary,
+                            radiusPx = (if (isSelected) 8.5.dp else 7.dp).toPx(),
+                            isSelected = isSelected,
+                            isDragging = draggingIndex == idx,
+                            labelLayout = bandNumberLayouts.getOrNull(idx),
+                        )
+                    }
+                }
+
+                // Y dB labels
+                for ((db, layout) in dbTickLayouts) {
+                    val y = dbToY(db)
+                    drawText(
+                        textLayoutResult = layout,
+                        topLeft = Offset(
+                            (plotLeft - layout.size.width - 6.dp.toPx()).coerceAtLeast(2f),
+                            (y - layout.size.height / 2f).coerceIn(plotTop - 2f, plotBottom - layout.size.height + 2f),
+                        ),
+                    )
+                }
+
+                // X frequency labels
+                var lastRight = Float.NEGATIVE_INFINITY
+                for ((hz, layout) in freqTickLayouts) {
+                    val x = hzToX(hz)
+                    val left = (x - layout.size.width / 2f).coerceIn(plotLeft, plotRight - layout.size.width)
+                    if (left > lastRight + 4.dp.toPx()) {
+                        drawText(
+                            textLayoutResult = layout,
+                            topLeft = Offset(left, plotBottom + 6.dp.toPx()),
+                        )
+                        lastRight = left + layout.size.width
+                    }
+                }
+            }
+
+            // Always-visible native HUD pill header (matches AcdbSpeakerProtectionChart)
+            DaxChartHud(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = DaxChartTokens.HudTopPadding, end = DaxChartTokens.HudEndPadding),
+            ) {
+                val activeHud = hudOverride
+                if (activeHud != null) {
+                    DaxChartHudDot(colors.primary)
+                    DaxChartHudText(activeHud, color = colors.onSurface)
+                } else {
+                    DaxChartHudDot(colors.primary)
+                    DaxChartHudText(
+                        String.format(Locale.US, "%d taps · %.2f ms", tapCount, groupDelayMs),
+                        color = colors.onSurface,
+                    )
+                    if (hpfHz >= 35.0) {
+                        DaxChartHudDot(colors.tertiary)
+                        DaxChartHudText(
+                            String.format(Locale.US, "HPF %.0f Hz", hpfHz),
+                            color = colors.onSurfaceVariant,
+                        )
+                    } else if (flatBase) {
+                        DaxChartHudDot(colors.secondary)
+                        DaxChartHudText("0 dB", color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}

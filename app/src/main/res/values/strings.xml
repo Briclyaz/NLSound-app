@@ -1363,6 +1363,9 @@
     <string name="amp_pe_tab_bass">Bass</string>
     <string name="amp_pe_tab_eq_phase">EQ &amp; phase</string>
     <string name="amp_pe_mbdrc">Multi-band compressor (MBDRC)</string>
+    <string name="amp_pe_band_active_fmt">Band %1$d active</string>
+    <string name="amp_pe_attack">Attack</string>
+    <string name="amp_pe_release">Release</string>
     <string name="amp_pe_limiter">Limiter</string>
     <string name="amp_pe_drc">Compressor (DRC)</string>
     <string name="amp_pe_virtual_bass">Virtual bass</string>
@@ -1473,6 +1476,14 @@
     <string name="amp_bf_cirrus_reduce_power">Reduce output power</string>
     <string name="amp_bf_cirrus_ch_bal">Channel balance</string>
     <string name="amp_bf_cirrus_attenuation">DSP attenuation</string>
+    <string name="amp_tuner_fir_title">Linear-Phase FIR</string>
+    <string name="amp_tuner_fir_hpf_label">Linear-phase HPF</string>
+    <string name="amp_tuner_fir_hpf_off">Off</string>
+    <string name="amp_tuner_fir_low_label">Low band</string>
+    <string name="amp_tuner_fir_mid_label">Mid band</string>
+    <string name="amp_tuner_fir_high_label">High band</string>
+    <string name="amp_tuner_fir_meta_fmt">%1$d taps · %2$.2f ms · Q4.19</string>
+    <string name="amp_tuner_fir_reset">Reset FIR to stock</string>
     <string name="amp_bf_opt_aw_speaker">Speaker</string>
     <string name="amp_bf_opt_aw_receiver">Receiver</string>
     <string name="amp_bf_opt_aw_bst_transparent">Transparent</string>

@@ -545,7 +545,14 @@ object CirrusWmdrCodec {
         var modified = false
 
         val highLevelDspOps = ops.filter {
-            it.enabled && (it.key.startsWith("bqfb:") || it.key.startsWith("sb:") || it.key.startsWith("ls:"))
+            it.enabled && (
+                it.key.startsWith("bqfb:") ||
+                    it.key.startsWith("sb:") ||
+                    it.key.startsWith("ls:") ||
+                    it.key.startsWith("fir:") ||
+                    it.key.startsWith("pe_u32:") ||
+                    it.key.startsWith("pe_f32:")
+                )
         }
         if (highLevelDspOps.isNotEmpty()) {
             val (dspApplied, dspNotes) = CirrusCsplDspCodec.applyDspOperationsInPlace(
@@ -562,7 +569,15 @@ object CirrusWmdrCodec {
 
         for (op in ops) {
             if (!op.enabled) continue
-            if (op.key.startsWith("bqfb:") || op.key.startsWith("sb:") || op.key.startsWith("ls:")) continue
+            if (op.key.startsWith("bqfb:") ||
+                op.key.startsWith("sb:") ||
+                op.key.startsWith("ls:") ||
+                op.key.startsWith("fir:") ||
+                op.key.startsWith("pe_u32:") ||
+                op.key.startsWith("pe_f32:")
+            ) {
+                continue
+            }
             if (op.kind != AmpBinaryOpKind.SET_DSP_PARAM &&
                 op.kind != AmpBinaryOpKind.SET_REGISTER &&
                 op.kind != AmpBinaryOpKind.SET_BITFIELD &&
