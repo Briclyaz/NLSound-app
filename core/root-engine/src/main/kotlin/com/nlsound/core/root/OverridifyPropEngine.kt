@@ -20,12 +20,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Production Ground-Truth property verification engine powered by upstream `liboverridify_scan.so`
- * (`--tsv --targets-file`). Zero silent fallbacks: if the native binary is missing or fails, returns
+ * (`--tsv --dedup --elf-targets-file / --dex-targets-file`). Zero silent fallbacks: if the native binary is missing or fails, returns
  * an explicit [PropTruthReport] with `isComplete = false` and diagnostic `errorMessage`.
  */
 object OverridifyPropEngine {
 
-    private const val SCAN_TIMEOUT_SEC = 60L
+    private const val SCAN_TIMEOUT_SEC = 90L
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
@@ -78,6 +78,7 @@ object OverridifyPropEngine {
             val verdict = when (verdictRaw) {
                 "DEFAULT_BOOL" -> PropVerdictKind.DEFAULT_BOOL
                 "DEFAULT_INT" -> PropVerdictKind.DEFAULT_INT
+                "DEFAULT_FLOAT" -> PropVerdictKind.DEFAULT_FLOAT
                 "DEFAULT_STR" -> PropVerdictKind.DEFAULT_STR
                 "DYNAMIC_DEFAULT" -> PropVerdictKind.DYNAMIC_DEFAULT
                 "DYNAMIC_SETTER" -> PropVerdictKind.DYNAMIC_SETTER
@@ -103,6 +104,7 @@ object OverridifyPropEngine {
     private fun hitPriority(hit: PropBinaryHit): Int = when (hit.verdict) {
         PropVerdictKind.DEFAULT_BOOL,
         PropVerdictKind.DEFAULT_INT,
+        PropVerdictKind.DEFAULT_FLOAT,
         -> 0
         PropVerdictKind.DEFAULT_STR -> if (!hit.compiledDefault.isNullOrEmpty()) 0 else 1
         PropVerdictKind.DYNAMIC_DEFAULT -> 2
@@ -185,60 +187,40 @@ object OverridifyPropEngine {
                 elfList.writeText(targets.elfPaths.joinToString("\n"))
                 dexList.writeText(targets.dexPaths.joinToString("\n"))
 
-                val elfRes = if (targets.elfPaths.isNotEmpty()) {
-                    runProcess(
-                        listOf(scannerBinPath, "--progress", "--tsv", "--targets-file", elfList.absolutePath, "."),
-                        SCAN_TIMEOUT_SEC,
-                    ) { line ->
+                val scanCmd = mutableListOf(scannerBinPath, "--progress", "--tsv", "--dedup")
+                if (targets.elfPaths.isNotEmpty()) {
+                    scanCmd += listOf("--elf-targets-file", elfList.absolutePath)
+                }
+                if (targets.dexPaths.isNotEmpty()) {
+                    scanCmd += listOf("--dex-targets-file", dexList.absolutePath)
+                }
+
+                val scanRes = if (targets.elfPaths.isNotEmpty() || targets.dexPaths.isNotEmpty()) {
+                    runProcess(scanCmd, SCAN_TIMEOUT_SEC) { line ->
                         val p = parseProgressLine(line) ?: return@runProcess
                         val ratio = (p.done.toFloat() / p.total.toFloat()).coerceIn(0f, 1f)
                         when (p.phase) {
                             "XSO" -> onProgress?.invoke(PropScanProgress(PropScanStage.INDEXING, 0.08f + 0.14f * ratio, p.done, p.total))
                             "ELF" -> onProgress?.invoke(PropScanProgress(PropScanStage.SCANNING_ELF, 0.22f + 0.62f * ratio, p.done, p.total))
+                            "DEX" -> onProgress?.invoke(PropScanProgress(PropScanStage.SCANNING_DEX, 0.84f + 0.12f * ratio, p.done, p.total))
                         }
                     }
                 } else {
                     ProcessResult(0, "", "")
                 }
-                if (elfRes.exitCode != 0) {
+                if (scanRes.exitCode != 0) {
                     return PropTruthReport(
                         scannerVersion = scannerVersion,
                         buildFingerprint = buildFingerprint,
                         isComplete = false,
-                        errorMessage = "ELF scan failed (exit=${elfRes.exitCode}): ${elfRes.stderr.take(300)}",
-                    )
-                }
-
-                val dexRes = if (targets.dexPaths.isNotEmpty()) {
-                    runProcess(
-                        listOf(scannerBinPath, "--progress", "--tsv", "--targets-file", dexList.absolutePath, "--dex"),
-                        SCAN_TIMEOUT_SEC,
-                    ) { line ->
-                        val p = parseProgressLine(line) ?: return@runProcess
-                        if (p.phase == "DEX") {
-                            val ratio = (p.done.toFloat() / p.total.toFloat()).coerceIn(0f, 1f)
-                            onProgress?.invoke(PropScanProgress(PropScanStage.SCANNING_DEX, 0.84f + 0.12f * ratio, p.done, p.total))
-                        }
-                    }
-                } else {
-                    ProcessResult(0, "", "")
-                }
-                if (dexRes.exitCode != 0) {
-                    return PropTruthReport(
-                        scannerVersion = scannerVersion,
-                        buildFingerprint = buildFingerprint,
-                        isComplete = false,
-                        errorMessage = "DEX scan failed (exit=${dexRes.exitCode}): ${dexRes.stderr.take(300)}",
+                        errorMessage = "Unified ELF/DEX scan failed (exit=${scanRes.exitCode}): ${scanRes.stderr.take(300)}",
                     )
                 }
 
                 onProgress?.invoke(PropScanProgress(PropScanStage.FINALIZING, 0.96f))
 
                 val mergedHits = LinkedHashMap<String, MutableList<PropBinaryHit>>()
-                for ((k, list) in parseTsvOutput(elfRes.stdout.lineSequence())) {
-                    mergedHits.getOrPut(k) { mutableListOf() }.addAll(list)
-                }
-                for ((k, list) in parseTsvOutput(dexRes.stdout.lineSequence())) {
+                for ((k, list) in parseTsvOutput(scanRes.stdout.lineSequence())) {
                     mergedHits.getOrPut(k) { mutableListOf() }.addAll(list)
                 }
 
@@ -286,13 +268,21 @@ object OverridifyPropEngine {
             }
         }
 
-        // Compute live origin attribution for relevant keys (catalog + live audio/Dolby/BT props)
+        // Compute live origin attribution for relevant keys (catalog + broad audio/vendor + external modules)
         val originKeys = LinkedHashSet<String>()
         originKeys.addAll(SystemPropCatalog.allCandidateKeys())
         originKeys.addAll(DolbyPropSafetyEvaluator.trackedKeys)
         originKeys.addAll(com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth.TRACKED_PROP_KEYS)
+        for ((k, hits) in rawScan.rawHits) {
+            if (isDolbyAudioPropName(k) ||
+                com.nlsound.core.audio.OverridifyAudioClassifier.isAudioProperty(k, null) ||
+                hits.any { com.nlsound.core.audio.OverridifyAudioClassifier.isAudioBinaryHit(it) }
+            ) {
+                originKeys += k
+            }
+        }
         for (k in liveProps.keys) {
-            if (isDolbyAudioPropName(k) || audioRadarKeyRegex.containsMatchIn(k)) {
+            if (isDolbyAudioPropName(k) || com.nlsound.core.audio.OverridifyAudioClassifier.isAudioProperty(k, null)) {
                 originKeys += k
             }
         }
@@ -418,9 +408,7 @@ object OverridifyPropEngine {
         val allAudioKeys = (liveProps.keys + moduleProps.keys)
             .filter { k ->
                 k !in managedKeys &&
-                    excludedDolbyPrefixes.none { k.startsWith(it) } &&
-                    videoPropMarkers.none { k.lowercase().contains(it) } &&
-                    audioRadarKeyRegex.containsMatchIn(k)
+                    com.nlsound.core.audio.OverridifyAudioClassifier.isAudioProperty(k, truth.lookup(k))
             }
             .sorted()
 

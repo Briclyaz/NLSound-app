@@ -299,14 +299,6 @@ fun OverviewScreen(
                             )
                         }
 
-                        OverviewCardId.ACTIVE_TWEAKS -> {
-                            OverviewActiveTweaksCard(
-                                uiState = uiState,
-                                onOpenSystemTuning = onOpenSystemTuning,
-                                modifier = itemMod,
-                            )
-                        }
-
                         OverviewCardId.AUDIOFLINGER_LIVE -> {
                             OverviewAudioFlingerCard(
                                 uiState = uiState,
@@ -1079,114 +1071,6 @@ private fun DockedIntegrityBanner(
                         contentDescription = stringResource(R.string.action_close),
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OverviewActiveTweaksCard(
-    uiState: AppUiState,
-    onOpenSystemTuning: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cs = MaterialTheme.colorScheme
-    val ext = MaterialTheme.extendedColors
-    val cfg = uiState.activeConfig
-    val pending = uiState.pendingSystemChangeCount
-
-    val volStepsTag = cfg.volumeSteps?.let { stringResource(R.string.overview_tag_vol_steps, it) }
-    val activeTags = buildList {
-        if (volStepsTag != null) add(volStepsTag)
-        cfg.mediaVolumeGain?.let { g -> add("RX ${if (g > 0) "+$g" else "$g"}") }
-        cfg.micSensitivityGain?.let { g -> add("MIC ${if (g > 0) "+$g" else "$g"}") }
-        when (cfg.bitDepth) {
-            BitDepthOption.BIT_16 -> add("16-bit")
-            BitDepthOption.BIT_24 -> add("24-bit")
-            BitDepthOption.BIT_32 -> add("32-bit")
-            BitDepthOption.FLOAT -> add("Float32")
-            BitDepthOption.STOCK -> Unit
-        }
-        when (cfg.sampleRate) {
-            SampleRateOption.HZ_44100 -> add("44.1 kHz")
-            SampleRateOption.HZ_48000 -> add("48 kHz")
-            SampleRateOption.HZ_96000 -> add("96 kHz")
-            SampleRateOption.HZ_192000 -> add("192 kHz")
-            SampleRateOption.HZ_384000 -> add("384 kHz")
-            SampleRateOption.STOCK -> Unit
-        }
-        if (cfg.hasPerRoutePcmOverrides) add("Per-Output PCM")
-        if (cfg.disableLimitersAndDrc) add("DRC Off")
-        if (cfg.headphoneHpf4Hz) add("HPF 4 Hz")
-        if (cfg.headphoneAnalogHifi) add("Analog Hi-Fi")
-        if (cfg.enableHalHifiAndOffload) add("HAL Hi-Fi")
-        if (cfg.directPcmRouting) add("Direct PCM")
-        if (cfg.usbDacMicFix) add("USB Mic")
-        if (cfg.acdbMode != AcdbModeOption.STOCK) add("ACDB")
-        if (cfg.hardwareTinymixTweaks) add("ALSA")
-    }
-
-    ExpressiveCard(
-        modifier = modifier.fillMaxWidth(),
-        onClick = onOpenSystemTuning,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.overview_card_tweaks_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = cs.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (pending > 0) {
-                        stringResource(R.string.tuning_pending_title, pending)
-                    } else {
-                        stringResource(R.string.overview_card_tweaks_live_sub, cfg.activeCount)
-                    },
-                    style = MaterialTheme.typography.bodySmall.tabularMono(),
-                    color = if (pending > 0) ext.statusWarning else ext.secondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(
-                imageVector = AppIcons.ChevronRight,
-                contentDescription = null,
-                tint = ext.secondaryText,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        if (activeTags.isEmpty()) {
-            Text(
-                text = stringResource(R.string.overview_card_tweaks_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.secondaryText,
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                activeTags.forEach { tag ->
-                    StatusBadge(
-                        text = tag,
-                        tone = BadgeTone.PRIMARY,
-                        mono = true,
                     )
                 }
             }

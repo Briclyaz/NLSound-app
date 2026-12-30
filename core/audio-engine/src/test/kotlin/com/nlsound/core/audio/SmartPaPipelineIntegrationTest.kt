@@ -74,4 +74,46 @@ class SmartPaPipelineIntegrationTest {
         assertTrue(plan.alsaChanges.any { it.control == "TFA98XX ANA Volume" && it.afterValue == "10" })
         assertTrue(plan.sysfsChanges.any { it.path == "/sys/class/smartpa/gain" && it.afterValue == "1" })
     }
+
+    @Test
+    fun cirrusDeclarativeWmdrAndLiveRecipeSynthesizesCleanly() = runTest {
+        val wmdrPath = "/odm/firmware/B-cs35l41-dsp1-spk-prot.bin"
+        val raw = ByteArray(16 + 20 + 8)
+        "WMDR".toByteArray().copyInto(raw, 0)
+        raw[4] = 16
+        raw[11] = 1
+        raw[15] = 4
+        raw[18] = 0x05 // XM
+        raw[20] = 0xCD.toByte()
+        raw[32] = 8
+        raw[39] = 0x01 // BE32 = 1
+
+        val recipe = AmpPatchRecipe(
+            family = AmpFamily.CIRRUS_CS35L,
+            name = "Cirrus Test",
+            binaryOps = listOf(
+                com.nlsound.core.smartpa.recipe.AmpBinaryOperation(
+                    id = "cirrus:$wmdrPath:@0:u32:0",
+                    targetPath = wmdrPath,
+                    family = AmpFamily.CIRRUS_CS35L,
+                    kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_DSP_PARAM,
+                    key = "@0:u32:0",
+                    intValue = 2,
+                ),
+            ),
+            liveControls = listOf(AmpLiveControlOverride("B AMP PCM Gain", cardId = 0, value = "19")),
+        )
+        val hw = DeviceHardwareProfile(ampVendor = AmpVendor.CIRRUS)
+        val synthesizer = OverlaySynthesizer()
+        val state = synthesizer.synthesize(
+            rawConfig = TweakConfig(smartPaRecipe = recipe),
+            hw = hw,
+            readStockBytes = { p -> if (p == wmdrPath) raw else null },
+        )
+        val sf = state.files[wmdrPath]
+        assertTrue("Expected synthesized WMDR file", sf != null)
+        assertEquals(FilePatchAction.DECLARATIVE_SMARTPA, sf!!.action)
+        assertEquals(2, sf.patchedBytes[39].toInt() and 0xFF)
+        assertTrue(state.tinymixRules.any { it.control == "B AMP PCM Gain" && it.value == "19" })
+    }
 }

@@ -387,6 +387,7 @@ internal fun PcmFormatTuningCard(
     draft: TweakConfig,
     complianceMap: Map<TweakCheckId, TweakComplianceItem>,
     useTechnicalLabels: Boolean,
+    hasDolby: Boolean = false,
     onUpdateDraft: ((TweakConfig) -> TweakConfig) -> Unit,
 ) {
     val palette = LocalStatusPalette.current
@@ -522,7 +523,8 @@ internal fun PcmFormatTuningCard(
             draft.usbSampleRate?.hz,
             draft.speakerSampleRate?.hz,
         ).maxOrNull()
-        val showDolbyRateCompatWarn = dolbyMaxHz != null &&
+        val showDolbyRateCompatWarn = hasDolby &&
+            dolbyMaxHz != null &&
             !draft.isDisableAllEffects &&
             requestedMaxRateHz != null &&
             requestedMaxRateHz > dolbyMaxHz

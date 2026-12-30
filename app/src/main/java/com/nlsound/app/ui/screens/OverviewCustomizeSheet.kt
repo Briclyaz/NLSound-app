@@ -67,11 +67,6 @@ private fun overviewCardMeta(id: OverviewCardId): OverviewCardMeta = when (id) {
         descRes = R.string.overview_card_pipeline_desc,
         icon = AppIcons.GraphicEq,
     )
-    OverviewCardId.ACTIVE_TWEAKS -> OverviewCardMeta(
-        titleRes = R.string.overview_card_tweaks_title,
-        descRes = R.string.overview_card_tweaks_desc,
-        icon = AppIcons.Tune,
-    )
     OverviewCardId.AUDIOFLINGER_LIVE -> OverviewCardMeta(
         titleRes = R.string.overview_card_af_title,
         descRes = R.string.overview_card_af_desc,

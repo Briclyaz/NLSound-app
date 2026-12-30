@@ -49,6 +49,27 @@ class OverridifyPropEngineTest {
     }
 
     @Test
+    fun `parseTsvOutput and effectiveCurrentValue support DEFAULT_FLOAT`() {
+        val lines = sequenceOf(
+            "DEX\tpersist.audio.spatializer.gain\tDEFAULT_FLOAT\t0.75\t/system/framework/services.jar",
+        )
+        val parsed = OverridifyPropEngine.parseTsvOutput(lines)
+        val hit = parsed.getValue("persist.audio.spatializer.gain").single()
+        assertEquals(PropHookSource.DEX_BYTECODE, hit.hookSource)
+        assertEquals(PropVerdictKind.DEFAULT_FLOAT, hit.verdict)
+        assertEquals("0.75", hit.compiledDefault)
+
+        val entry = PropTruthEntry(
+            key = "persist.audio.spatializer.gain",
+            isAlive = true,
+            hits = listOf(hit),
+            primaryVerdict = PropVerdictKind.DEFAULT_FLOAT,
+            compiledDefault = "0.75",
+        )
+        assertEquals("0.75", entry.effectiveCurrentValue())
+    }
+
+    @Test
     fun `parseProgressLine parses native PROG lines and ignores malformed`() {
         val xso = OverridifyPropEngine.parseProgressLine("PROG\tXSO\t120\t4000")
         assertEquals("XSO", xso?.phase)

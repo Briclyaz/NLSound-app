@@ -1,6 +1,9 @@
 package com.nlsound.core.smartpa.verify
 
 import com.nlsound.core.smartpa.codec.awinic.AwinicAcfCodec
+import com.nlsound.core.smartpa.codec.cirrus.CirrusAuxFileCodec
+import com.nlsound.core.smartpa.codec.cirrus.CirrusWmdrCodec
+import com.nlsound.core.smartpa.codec.cirrus.CirrusWmfwCodec
 import com.nlsound.core.smartpa.model.AmpFamily
 import com.nlsound.core.smartpa.model.AmpFirmwareRole
 import kotlinx.serialization.Serializable
@@ -25,7 +28,9 @@ object AmpPureKotlinVerifier {
         val low = path.lowercase()
         return when {
             name.startsWith("tfa") && name.endsWith(".cnt") -> AmpFamily.TFA98XX
-            name.contains("cs35l") || name.contains("cs40l") || name.endsWith(".wmfw") -> AmpFamily.CIRRUS_CS35L
+            name.contains("cs35l") || name.contains("cs40l") || name.contains("cirrus") ||
+                name.contains("halo_cspl") || name.endsWith(".wmfw") ||
+                CirrusAuxFileCodec.isCirrusDeltaTextPath(path) -> AmpFamily.CIRRUS_CS35L
             name.contains("aw88") || name.contains("aw87") || name.startsWith("aw_dsp") ||
                 name.startsWith("aw_skt") || name.contains("awinic") || low.contains("/smartpa_param/") -> AmpFamily.AWINIC_AW88X
             name.contains("tas25") || name.contains("tas27") || name.contains("ti_smartpa") -> AmpFamily.TI_TAS25X_27X
@@ -149,36 +154,15 @@ object AmpPureKotlinVerifier {
     }
 
     private fun verifyCirrusBinary(path: String, bytes: ByteArray): AmpVerificationReport {
-        if (bytes.size < 16) {
-            return AmpVerificationReport(
-                ok = false,
-                family = AmpFamily.CIRRUS_CS35L,
-                filePath = path,
-                sizeBytes = bytes.size,
-                error = "Cirrus binary too small (${bytes.size} B < 16 B)",
-            )
+        return when {
+            path.endsWith(".wmfw", ignoreCase = true) || CirrusWmfwCodec.isWmfwMagic(bytes) ->
+                CirrusWmfwCodec.verify(path, bytes)
+            path.endsWith(".bincfg", ignoreCase = true) || CirrusAuxFileCodec.isBincfgMagic(bytes) ->
+                CirrusAuxFileCodec.verifyBincfg(path, bytes)
+            path.endsWith(".txt", ignoreCase = true) ->
+                CirrusAuxFileCodec.verifyDeltaText(path, bytes)
+            else -> CirrusWmdrCodec.verify(path, bytes)
         }
-        val magic = String(bytes, 0, 4, Charsets.US_ASCII)
-        if (magic != "WMDR" && magic != "WMFW") {
-            return AmpVerificationReport(
-                ok = false,
-                family = AmpFamily.CIRRUS_CS35L,
-                filePath = path,
-                sizeBytes = bytes.size,
-                error = "Invalid Cirrus magic: $magic (expected WMDR or WMFW)",
-            )
-        }
-        val hdrLen = readU32Le(bytes, 4).toLong() and 0xFFFF_FFFFL
-        val ok = hdrLen in 16..bytes.size.toLong()
-        return AmpVerificationReport(
-            ok = ok,
-            family = AmpFamily.CIRRUS_CS35L,
-            filePath = path,
-            formatTag = magic,
-            sizeBytes = bytes.size,
-            checksumValid = null,
-            error = if (!ok) "Cirrus $magic header length out of bounds ($hdrLen vs ${bytes.size})" else "",
-        )
     }
 
     private fun verifyTasBinary(path: String, bytes: ByteArray): AmpVerificationReport {

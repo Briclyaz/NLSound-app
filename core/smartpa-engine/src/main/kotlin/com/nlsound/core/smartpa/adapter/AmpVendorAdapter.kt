@@ -1,5 +1,6 @@
 package com.nlsound.core.smartpa.adapter
 
+import com.nlsound.core.smartpa.codec.cirrus.CirrusControlCatalog
 import com.nlsound.core.smartpa.model.AmpAlsaControlSnapshot
 import com.nlsound.core.smartpa.model.AmpApplyMode
 import com.nlsound.core.smartpa.model.AmpCapabilityCategory
@@ -169,7 +170,7 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
                 n.startsWith("tfa") -> return AmpFamily.TFA98XX
                 n.startsWith("tas25") || n.startsWith("tas27") -> return AmpFamily.TI_TAS25X_27X
                 n.startsWith("aw_dev") || n.startsWith("aw88") -> return AmpFamily.AWINIC_AW88X
-                n.startsWith("cs35l") || n.startsWith("cs40l") -> return AmpFamily.CIRRUS_CS35L
+                CirrusControlCatalog.isStrongCirrusControlName(ctl.name) -> return AmpFamily.CIRRUS_CS35L
             }
         }
         return AmpFamily.UNKNOWN
@@ -256,6 +257,7 @@ object GenericLiveAlsaAmpAdapter : AmpVendorAdapter {
     fun isSmartPaControlName(name: String): Boolean {
         val low = name.lowercase().trim()
         if (SMARTPA_CTL_KEYWORDS.any { low.contains(it) }) return true
+        if (CirrusControlCatalog.isCirrusControlName(name)) return true
         if (low.endsWith(" calibration") && NON_SMARTPA_CALIB_KEYWORDS.none { low.contains(it) }) return true
         return false
     }
@@ -317,6 +319,7 @@ object AmpEngineRegistry {
     init {
         register(Tfa98xxAdapter)
         register(AwinicAdapter)
+        register(CirrusAdapter)
     }
 
     fun register(adapter: AmpVendorAdapter) {

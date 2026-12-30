@@ -928,82 +928,151 @@ object PureKotlinRootOps {
         }
 
         if (chipRecords.isEmpty()) {
-            val i2cDir = File("/sys/bus/i2c/devices")
-            i2cDir.listFiles()?.sortedBy { it.name }?.forEach { dev ->
-                if (!dev.isDirectory) return@forEach
-                val nameText = runCatching { File(dev, "name").readText().trim() }.getOrDefault("")
-                val compatText = runCatching {
-                    val cf = File(dev, "of_node/compatible")
-                    if (cf.isFile) cf.readBytes().toString(Charsets.UTF_8).replace('\u0000', ' ').trim() else ""
-                }.getOrDefault("")
-                val tok = "$nameText $compatText".lowercase()
-                val isAwinic = tok.contains("aw88") || tok.contains("aw87")
-                val isTfa = tok.contains("tfa98") || tok.contains("tfa99")
-                if (!isAwinic && !isTfa) return@forEach
-                val keys = if (isTfa) {
-                    tfaKeys
-                } else {
-                    listOf("re_show", "f0_show", "re_range", "dsp_re", "q", "te", "monitor", "fade_step", "vmax", "drv_ver", "dev_info")
-                }
-                val entries = LinkedHashMap<String, String>()
-                for (key in keys) {
-                    val f = File(dev, key)
-                    if (f.isFile && f.canRead()) {
-                        val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+            val cirrusSysfsKeys = listOf(
+                "r0", "re", "cal_r", "resistance", "impedance",
+                "temperature", "ambient", "f0", "cal_status",
+                "version", "fw_version", "speaker_id", "dsp_status",
+            )
+            val busDirs = listOf(
+                File("/sys/bus/i2c/devices") to com.nlsound.core.smartpa.model.AmpBusType.I2C,
+                File("/sys/bus/spi/devices") to com.nlsound.core.smartpa.model.AmpBusType.SPI,
+                File("/sys/bus/soundwire/devices") to com.nlsound.core.smartpa.model.AmpBusType.SOUNDWIRE,
+            )
+            for ((busDir, busType) in busDirs) {
+                if (busType != com.nlsound.core.smartpa.model.AmpBusType.I2C && chipRecords.isNotEmpty()) break
+                busDir.listFiles()?.sortedBy { it.name }?.forEach { dev ->
+                    if (!dev.isDirectory) return@forEach
+                    val nameText = runCatching { File(dev, "name").readText().trim() }.getOrDefault("")
+                    val compatText = runCatching {
+                        val cf = File(dev, "of_node/compatible")
+                        if (cf.isFile) cf.readBytes().toString(Charsets.UTF_8).replace('\u0000', ' ').trim() else ""
+                    }.getOrDefault("")
+                    val tok = "$nameText $compatText".lowercase()
+                    val isAwinic = tok.contains("aw88") || tok.contains("aw87")
+                    val isTfa = tok.contains("tfa98") || tok.contains("tfa99")
+                    val isCirrus = tok.contains("cs35l") || tok.contains("cs40l") || tok.contains("cirrus")
+                    if (!isAwinic && !isTfa && !isCirrus) return@forEach
+                    val keys = when {
+                        isTfa -> tfaKeys
+                        isCirrus -> cirrusSysfsKeys
+                        else -> listOf("re_show", "f0_show", "re_range", "dsp_re", "q", "te", "monitor", "fade_step", "vmax", "drv_ver", "dev_info")
+                    }
+                    val entries = LinkedHashMap<String, String>()
+                    for (key in keys) {
+                        val f = File(dev, key)
+                        if (!f.isFile || !f.canRead()) continue
+                        val rawLen = f.length()
+                        if (rawLen <= 0L || rawLen > 4096L) continue
+                        val rawBytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+                        if (rawBytes.any { it == 0.toByte() }) continue
+                        val txt = rawBytes.toString(Charsets.UTF_8).trim().replace('\n', ' ')
                         if (txt.isNotEmpty()) entries[key] = txt
                     }
-                }
-                if (isAwinic && entries["re_show"].isNullOrBlank()) {
-                    for (fallbackPath in listOf(
-                        "/sys/class/smartpa/re_show",
-                        "/mnt/vendor/persist/factory/audio/aw_cali.bin",
-                        "/mnt/vendor/persist/audio/aw_cali.bin",
-                        "/persist/factory/audio/aw_cali.bin",
-                    )) {
-                        val ff = File(fallbackPath)
-                        if (ff.isFile && ff.canRead()) {
-                            val txt = runCatching { ff.readText().trim().replace('\n', ' ') }.getOrDefault("")
-                            if (txt.isNotEmpty()) {
-                                entries["re_show"] = txt
-                                break
+                    if (isAwinic && entries["re_show"].isNullOrBlank()) {
+                        for (fallbackPath in listOf(
+                            "/sys/class/smartpa/re_show",
+                            "/mnt/vendor/persist/factory/audio/aw_cali.bin",
+                            "/mnt/vendor/persist/audio/aw_cali.bin",
+                            "/persist/factory/audio/aw_cali.bin",
+                        )) {
+                            val ff = File(fallbackPath)
+                            if (ff.isFile && ff.canRead()) {
+                                val txt = runCatching { ff.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                                if (txt.isNotEmpty()) {
+                                    entries["re_show"] = txt
+                                    break
+                                }
                             }
                         }
                     }
-                }
-                if (isAwinic && entries["re_range"].isNullOrBlank()) {
-                    val rf = File("/sys/class/smartpa/re_range")
-                    if (rf.isFile && rf.canRead()) {
-                        val txt = runCatching { rf.readText().trim().replace('\n', ' ') }.getOrDefault("")
-                        if (txt.isNotEmpty()) entries["re_range"] = txt
+                    if (isAwinic && entries["re_range"].isNullOrBlank()) {
+                        val rf = File("/sys/class/smartpa/re_range")
+                        if (rf.isFile && rf.canRead()) {
+                            val txt = runCatching { rf.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                            if (txt.isNotEmpty()) entries["re_range"] = txt
+                        }
                     }
-                }
-                val normAddr = if (isTfa && dev.name.contains('-')) {
-                    "0x" + dev.name.substringAfter('-').trimStart('0').ifEmpty { "0" }
-                } else {
-                    dev.name
-                }
-                if (isTfa && entries.isEmpty()) {
-                    val hexPart = normAddr.removePrefix("0x")
-                    for (dbgPath in listOf("/sys/kernel/debug/tfa98xx-$hexPart", "/d/tfa98xx-$hexPart")) {
-                        val dbgDir = File(dbgPath)
-                        if (!dbgDir.isDirectory) continue
-                        for (key in tfaKeys) {
-                            val f = File(dbgDir, key)
-                            if (f.isFile && f.canRead()) {
-                                val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                    val normAddr = if (isTfa && dev.name.contains('-')) {
+                        "0x" + dev.name.substringAfter('-').trimStart('0').ifEmpty { "0" }
+                    } else {
+                        dev.name
+                    }
+                    if (isTfa && entries.isEmpty()) {
+                        val hexPart = normAddr.removePrefix("0x")
+                        for (dbgPath in listOf("/sys/kernel/debug/tfa98xx-$hexPart", "/d/tfa98xx-$hexPart")) {
+                            val dbgDir = File(dbgPath)
+                            if (!dbgDir.isDirectory) continue
+                            for (key in tfaKeys) {
+                                val f = File(dbgDir, key)
+                                if (f.isFile && f.canRead()) {
+                                    val txt = runCatching { f.readText().trim().replace('\n', ' ') }.getOrDefault("")
+                                    if (txt.isNotEmpty()) entries[key] = txt
+                                }
+                            }
+                            if (entries.isNotEmpty()) break
+                        }
+                    }
+                    if (isCirrus && entries.isEmpty()) {
+                        for (dbgRootPath in listOf("/sys/kernel/debug", "/d", "/sys/class/cirrus")) {
+                            val dbgRoot = File(dbgRootPath)
+                            if (!dbgRoot.isDirectory) continue
+                            val matchDir = dbgRoot.listFiles { f ->
+                                f.isDirectory && f.name.lowercase().let { n ->
+                                    (n.contains("cs35l") || n.contains("cs40l")) &&
+                                        (n.contains(dev.name.lowercase()) || dev.name.contains(n))
+                                }
+                            }?.firstOrNull() ?: continue
+                            for (key in cirrusSysfsKeys) {
+                                val f = File(matchDir, key)
+                                if (!f.isFile || !f.canRead()) continue
+                                val rawLen = f.length()
+                                if (rawLen <= 0L || rawLen > 4096L) continue
+                                val rawBytes = runCatching { f.readBytes() }.getOrNull() ?: continue
+                                if (rawBytes.any { it == 0.toByte() }) continue
+                                val txt = rawBytes.toString(Charsets.UTF_8).trim().replace('\n', ' ')
                                 if (txt.isNotEmpty()) entries[key] = txt
                             }
+                            if (entries.isNotEmpty()) break
                         }
-                        if (entries.isNotEmpty()) break
                     }
+                    if (isCirrus && entries.isEmpty()) {
+                        for (calDirPath in listOf("/efs/cirrus", "/mnt/vendor/persist/audio")) {
+                            val calDir = File(calDirPath)
+                            if (!calDir.isDirectory) continue
+                            val calFiles = calDir.listFiles { f ->
+                                f.isFile && f.canRead() && f.name.lowercase().let { n ->
+                                    if (calDirPath == "/efs/cirrus") {
+                                        n in setOf("rdc", "isc", "temp", "cal_r", "resistance")
+                                    } else {
+                                        (n.contains("cs35l") && n.contains("cal")) || n.contains("crus_cal")
+                                    }
+                                }
+                            }?.sortedBy { it.name }.orEmpty()
+                            for (cf in calFiles) {
+                                val rawLen = cf.length()
+                                if (rawLen <= 0L || rawLen > 4096L) continue
+                                val rawBytes = runCatching { cf.readBytes() }.getOrNull() ?: continue
+                                if (rawBytes.any { it == 0.toByte() }) continue
+                                val txt = rawBytes.toString(Charsets.UTF_8).trim().replace('\n', ' ')
+                                if (txt.isNotEmpty()) entries[cf.name] = txt
+                            }
+                            if (entries.isNotEmpty()) break
+                        }
+                    }
+                    chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
+                        busType = busType,
+                        busAddress = normAddr,
+                        driverName = nameText.ifBlank {
+                            when {
+                                isTfa -> "tfa98xx"
+                                isCirrus -> "cs35l41"
+                                else -> "aw882xx"
+                            }
+                        },
+                        compatible = compatText,
+                        procEntries = entries,
+                    )
                 }
-                chipRecords += com.nlsound.core.smartpa.model.AmpChipProbeRecord(
-                    busType = com.nlsound.core.smartpa.model.AmpBusType.I2C,
-                    busAddress = normAddr,
-                    driverName = nameText.ifBlank { if (isTfa) "tfa98xx" else "aw882xx" },
-                    compatible = compatText,
-                    procEntries = entries,
-                )
             }
         }
 
@@ -1907,7 +1976,9 @@ object PureKotlinRootOps {
 
         val issues = mutableListOf<DolbyHealthIssue>()
 
-        if (!xmlFound && !libsFound && !halRunning && !effectAttached) {
+        val hasActiveOrConfiguredDolby = xmlFound || halRunning || effectAttached ||
+            loadedLibs.isNotEmpty() || (diskLibsPresent && effectsHasDap)
+        if (!hasActiveOrConfiguredDolby) {
             issues += DolbyHealthIssue(
                 code = DolbyIssueCode.NO_XML_AND_NO_LIBS,
                 severity = DolbyHealthSeverity.ABSENT,

@@ -3,6 +3,8 @@ package com.nlsound.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -598,7 +600,10 @@ internal fun AcdbTypedBlobEditorSheet(
                 BlobViewMode.CustomQ -> {
                     val maxBits = if (customQWidth == 2) 15 else 31
                     val clampedBits = customQBits.coerceIn(1, maxBits)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         ExpressiveConnectedToggleGroup(
                             options = listOf("16-bit (2 B)", "32-bit (4 B)"),
                             selectedIndex = if (customQWidth == 2) 0 else 1,

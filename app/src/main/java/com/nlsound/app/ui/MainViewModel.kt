@@ -116,7 +116,6 @@ enum class OverviewCardId(val defaultVisible: Boolean) {
     DOLBY_STUDIO(true),
     SAFETY_AND_MIC(true),
     AUDIO_PIPELINE(true),
-    ACTIVE_TWEAKS(false),
     AUDIOFLINGER_LIVE(false),
     HARDWARE_STACK(false),
     TINYMIX_GAUGE(false),
@@ -364,6 +363,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _propTruthScanState = MutableStateFlow(PropTruthScanUiState())
     val propTruthScanState: StateFlow<PropTruthScanUiState> = _propTruthScanState.asStateFlow()
+
+    private val _overridifyCenterState = MutableStateFlow(com.nlsound.app.ui.state.OverridifyCenterUiState())
+    val overridifyCenterState: StateFlow<com.nlsound.app.ui.state.OverridifyCenterUiState> =
+        _overridifyCenterState.asStateFlow()
 
     private val _messages = MutableSharedFlow<UiMessage>(extraBufferCapacity = 16)
     val messages: SharedFlow<UiMessage> = _messages.asSharedFlow()
@@ -1088,7 +1091,129 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fullCleanWipe() {
         runRollbackAction("full_clean_wipe", R.string.msg_clean_wipe_done) { st ->
-            container.rollbackCoordinator.fullCleanWipe(backend, st.hardware)
+            val res = container.rollbackCoordinator.fullCleanWipe(backend, st.hardware)
+            if (res.success) {
+                container.auditDao.clearAll()
+            }
+            res
+        }
+    }
+
+    fun loadOverridifyCenter(forceRefresh: Boolean = false) {
+        val current = _overridifyCenterState.value
+        val now = System.currentTimeMillis()
+        if (!forceRefresh &&
+            current.liveProps.isNotEmpty() &&
+            current.lastLoadedAtMs > 0L &&
+            (now - current.lastLoadedAtMs) < 10_000L
+        ) {
+            if (_uiState.value.hardware.propTruth?.isComplete != true) {
+                ensurePropTruthInBackground()
+            }
+            return
+        }
+        viewModelScope.launch {
+            _overridifyCenterState.update { it.copy(isLoading = true) }
+            val liveProps = backend.readAllLiveSystemProps()
+            _overridifyCenterState.value = com.nlsound.app.ui.state.OverridifyCenterUiState(
+                isLoading = false,
+                liveProps = liveProps,
+                lastLoadedAtMs = System.currentTimeMillis(),
+            )
+            if (_uiState.value.hardware.propTruth?.isComplete != true) {
+                ensurePropTruthInBackground()
+            }
+        }
+    }
+
+    fun rescanOverridifyEngine() {
+        coldPropScanJob?.cancel()
+        coldPropScanJob = viewModelScope.launch {
+            _propTruthScanState.value = PropTruthScanUiState(
+                isScanning = true,
+                progress = com.nlsound.core.audio.PropScanProgress(
+                    stage = com.nlsound.core.audio.PropScanStage.COLLECT,
+                    fraction = 0.02f,
+                ),
+            )
+            try {
+                val truth = backend.scanAudioPropTruth(
+                    forceRescan = true,
+                    cacheOnly = false,
+                    onProgress = { progress ->
+                        _propTruthScanState.value = PropTruthScanUiState(isScanning = true, progress = progress)
+                    },
+                )
+                if (truth.isComplete) {
+                    val refreshedHw = backend.scanHardwareProfile(
+                        remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
+                        allowColdPropScan = false,
+                    )
+                    _uiState.update { it.copy(hardware = refreshedHw) }
+                    loadOverridifyCenter(forceRefresh = true)
+                    if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
+                        schedulePlanRebuild()
+                    }
+                    _messages.tryEmit(UiMessage.Res(R.string.overridify_rescan_done))
+                } else {
+                    truth.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
+                }
+            } finally {
+                _propTruthScanState.value = PropTruthScanUiState(isScanning = false, progress = null)
+            }
+        }
+    }
+
+    fun setCustomSystemProp(key: String, value: String) {
+        val cleanKey = key.trim()
+        if (!com.nlsound.core.audio.OverridifyAudioClassifier.isValidPropertyKey(cleanKey)) return
+        val cleanValue = value.trim()
+        updateDraft { cfg ->
+            cfg.copy(customSystemProps = cfg.customSystemProps + (cleanKey to cleanValue))
+        }
+    }
+
+    fun setCustomSystemPropsBatch(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        val valid = LinkedHashMap<String, String>()
+        for ((k, v) in entries) {
+            val cleanKey = k.trim()
+            if (com.nlsound.core.audio.OverridifyAudioClassifier.isValidPropertyKey(cleanKey)) {
+                valid[cleanKey] = v.trim()
+            }
+        }
+        if (valid.isEmpty()) return
+        updateDraft { cfg ->
+            cfg.copy(customSystemProps = cfg.customSystemProps + valid)
+        }
+    }
+
+    fun removeCustomSystemProp(key: String) {
+        updateDraft { cfg ->
+            cfg.copy(customSystemProps = cfg.customSystemProps - key)
+        }
+    }
+
+    fun clearCustomSystemProps() {
+        updateDraft { cfg ->
+            cfg.copy(customSystemProps = emptyMap())
+        }
+    }
+
+    fun exportOverridifyReportToUri(uri: Uri, reportText: String) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    container.appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(reportText.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open output stream")
+                }
+            }
+            if (res.isSuccess) {
+                _messages.tryEmit(UiMessage.Res(R.string.overridify_export_done))
+            } else {
+                res.exceptionOrNull()?.message?.let { _messages.tryEmit(UiMessage.Raw(it)) }
+            }
         }
     }
 
@@ -2521,7 +2646,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 family = ws.family,
                 profileName = param.profileName,
                 chipIndex = param.chipIndex,
-                kind = com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_BITFIELD,
+                kind = if (ws.family == com.nlsound.core.smartpa.model.AmpFamily.CIRRUS_CS35L) {
+                    com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_DSP_PARAM
+                } else {
+                    com.nlsound.core.smartpa.recipe.AmpBinaryOpKind.SET_BITFIELD
+                },
                 key = opKey,
                 intValue = intVal,
             )

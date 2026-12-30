@@ -35,6 +35,8 @@ import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveScreenTopBar
 import com.nlsound.app.ui.components.ExpressiveTopBarBackButton
 import com.nlsound.app.ui.components.ExpressiveTopBarIconButton
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandChevron
+import com.nlsound.app.ui.components.expressive.ExpressiveExpandable
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.AmpTunerUiState
 import com.nlsound.app.ui.theme.tabularMono
@@ -98,7 +100,7 @@ fun AmpInspectorScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(filteredRoots, key = { it.id }) { node ->
-                    BentoCard(modifier = Modifier.fillMaxWidth()) {
+                    BentoCard(modifier = Modifier.fillMaxWidth().animateItem()) {
                         InspectorNodeView(
                             node = node,
                             depth = 0,
@@ -157,21 +159,23 @@ private fun InspectorNodeView(
                 }
             }
             if (hasChildren) {
-                Text(
-                    text = if (expanded) "−" else "+",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                ExpressiveExpandChevron(
+                    expanded = expanded,
+                    tint = MaterialTheme.colorScheme.primary,
+                    size = 18.dp,
                 )
             }
         }
-        if (expanded && hasChildren) {
-            node.children.forEach { child ->
-                InspectorNodeView(
-                    node = child,
-                    depth = depth + 1,
-                    expandedMap = expandedMap,
-                    forceExpand = forceExpand,
-                )
+        ExpressiveExpandable(visible = expanded && hasChildren) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                node.children.forEach { child ->
+                    InspectorNodeView(
+                        node = child,
+                        depth = depth + 1,
+                        expandedMap = expandedMap,
+                        forceExpand = forceExpand,
+                    )
+                }
             }
         }
     }

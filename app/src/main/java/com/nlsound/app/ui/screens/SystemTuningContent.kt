@@ -159,6 +159,7 @@ fun SystemTuningContent(
     onCheckRemoteAcdb: () -> Unit,
     onInspectTweak: (TweakInspectId) -> Unit = {},
     onOpenTinymixManager: () -> Unit = {},
+    onOpenOverridifyCenter: () -> Unit = {},
     onOpenAcdbTuner: () -> Unit = {},
     onOpenAcdbGraphInspector: () -> Unit = {},
     onOpenAmpTuner: () -> Unit = {},
@@ -721,6 +722,7 @@ fun SystemTuningContent(
                                         draft = draft,
                                         complianceMap = complianceMap,
                                         useTechnicalLabels = expert,
+                                        hasDolby = hasDolby,
                                         onUpdateDraft = onUpdateDraft,
                                     )
                                 }
@@ -1022,6 +1024,40 @@ fun SystemTuningContent(
                                                         hw.activeAlsaCardId,
                                                         hw.alsaControls.size,
                                                         draft.customTinymixRules.size,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall.tabularMono(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = AppIcons.ChevronRight,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                item(key = "overridify_center") {
+                                    BentoCard(
+                                        onClick = onOpenOverridifyCenter,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = stringResource(R.string.overridify_entry_title),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.overridify_entry_desc,
+                                                        hw.propTruth?.allAlivePropKeysCount ?: 0,
+                                                        draft.customSystemProps.size,
                                                     ),
                                                     style = MaterialTheme.typography.labelSmall.tabularMono(),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

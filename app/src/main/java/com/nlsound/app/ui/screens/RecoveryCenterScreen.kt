@@ -354,10 +354,8 @@ fun RecoveryCenterScreen(
                     Spacer(Modifier.height(14.dp))
 
                     // 3 compact stat tiles in a row: Оригиналы, Dolby, Точки
-                    val showDolbyRecovery = dax.isDolbyPresentOnDevice ||
-                        uiState.diagnostics.audioFlinger.hasDolbyEffect ||
-                        goldenReady ||
-                        dax.env?.dolbyOverlayInstalled == true
+                    val hasDolby = dax.isDolbyPresentOnDevice || uiState.diagnostics.audioFlinger.hasDolbyEffect
+                    val showDolbyRecovery = hasDolby
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -975,8 +973,7 @@ fun RecoveryCenterScreen(
             // 4. Maintenance, Reset & Reboot Grouped Card
             item(key = "reset_controls") {
                 val showClearDolbyBtn = dax.isDolbyPresentOnDevice ||
-                    uiState.diagnostics.audioFlinger.hasDolbyEffect ||
-                    dax.env?.dolbyOverlayInstalled == true
+                    uiState.diagnostics.audioFlinger.hasDolbyEffect
 
                 SettingsGroupCard(
                     header = {
