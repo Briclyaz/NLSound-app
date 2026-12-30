@@ -9,6 +9,7 @@ import android.os.Message
 import android.os.Messenger
 import android.system.Os
 import com.topjohnwu.superuser.ipc.RootService
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -226,8 +227,8 @@ class NLSoundRootService : RootService() {
                 ipcOut.writeText(
                     json.encodeToString(
                         kotlinx.serialization.builtins.MapSerializer(
-                            kotlinx.serialization.serializer<String>(),
-                            kotlinx.serialization.serializer<String>(),
+                            String.serializer(),
+                            String.serializer(),
                         ),
                         result,
                     ),
