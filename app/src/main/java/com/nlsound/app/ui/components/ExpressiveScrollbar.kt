@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -40,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -105,7 +105,7 @@ fun ExpressiveLazyColumnScrollbar(
         }
     }
 
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         targetValue = if (isVisible || isDragging) 1f else 0f,
         animationSpec = tween(durationMillis = 220),
         label = "scrollbarAlpha",
@@ -115,13 +115,15 @@ fun ExpressiveLazyColumnScrollbar(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
         label = "scrollbarThumbWidth",
     )
+    var trackHeightIntPx by remember { mutableIntStateOf(0) }
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxHeight()
-            .padding(top = topPadding, bottom = bottomPadding),
+            .padding(top = topPadding, bottom = bottomPadding)
+            .onSizeChanged { trackHeightIntPx = it.height },
     ) {
-        val trackHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val trackHeightPx = trackHeightIntPx.toFloat().coerceAtLeast(1f)
         val minThumbPx = with(density) { 40.dp.toPx() }
         val maxThumbPx = (trackHeightPx * 0.45f).coerceAtLeast(minThumbPx)
         val thumbHeightPx = ((visibleCount.toFloat() / totalCount.toFloat()) * trackHeightPx)
@@ -182,7 +184,7 @@ fun ExpressiveLazyColumnScrollbar(
                     }
                     .width(thumbWidth)
                     .height(thumbHeightDp)
-                    .graphicsLayer { this.alpha = alpha }
+                    .graphicsLayer { alpha = alphaState.value }
                     .clip(RoundedCornerShape(50))
                     .background(if (isDragging) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.55f)),
             )

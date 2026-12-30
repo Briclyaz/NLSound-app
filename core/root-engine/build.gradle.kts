@@ -43,7 +43,7 @@ dependencies {
     api(libs.libsu.core)
     api(libs.libsu.service)
     api(libs.libsu.nio)
-    api(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.android)
     api(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -58,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -553,11 +553,11 @@ internal fun AcdbTypedBlobEditorSheet(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                            val clipboard = androidx.compose.ui.platform.LocalClipboard.current
                             TextButton(
                                 onClick = {
                                     haptics.click()
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("acdb_hex", hexInput))
+                                    clipboard.nativeClipboardManager.setPrimaryClip(ClipData.newPlainText("acdb_hex", hexInput))
                                 },
                             ) {
                                 Icon(AppIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -859,7 +859,7 @@ private fun TypedCellEditorRow(
 // Sheet 2: Cross-Graph / Cross-Device Calibration Cloner
 // ============================================================================
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AcdbCrossGraphCloneSheet(
     workspace: AcdbInspectorWorkspace,
@@ -925,7 +925,7 @@ internal fun AcdbCrossGraphCloneSheet(
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
+                    item(key = "all_modules") {
                         FilterChip(
                             selected = selectedSourceInstanceId == null,
                             onClick = {
@@ -1087,7 +1087,7 @@ internal fun AcdbCrossGraphCloneSheet(
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
+                    item(key = "all_tables") {
                         FilterChip(
                             selected = selectedLegacyTable == null,
                             onClick = { haptics.tick(); selectedLegacyTable = null },
@@ -1195,7 +1195,7 @@ internal fun AcdbCrossGraphCloneSheet(
 // Sheet 3: ACDB Recipe Operations & AcdbRecipeStore Manager
 // ============================================================================
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AcdbRecipeManagerSheet(
     currentRecipe: AcdbPatchRecipe?,

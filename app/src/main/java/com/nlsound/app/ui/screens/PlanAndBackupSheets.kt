@@ -221,14 +221,6 @@ private fun ApplyReviewPhase(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
                 )
-                Text(
-                    text = stringResource(
-                        R.string.plan_review_tweaks_subtitle,
-                        changes.size.coerceAtLeast(1),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             if (plan.requiresReboot) {
                 StatusPill(

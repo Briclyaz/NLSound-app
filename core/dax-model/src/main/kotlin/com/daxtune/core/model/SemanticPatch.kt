@@ -1,9 +1,14 @@
 package com.daxtune.core.model
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
 /**
  * Portable semantic patch representing only user-modified DSP parameters.
  * Enables safe preset sharing across devices and 1-tap Rebase over updated external mods (e.g. NLSound).
  */
+@Serializable
 enum class PatchTargetType {
     GEQ_BAND,
     IEQ_BAND,
@@ -16,22 +21,24 @@ enum class PatchTargetType {
     TUNING_REGULATOR_BAND
 }
 
+@Serializable
 data class PatchEntry(
-    val targetType: PatchTargetType,
+    @SerialName("t") val targetType: PatchTargetType,
     /** Scope key: e.g. profileId ("2"), tuningName ("speaker_music"), or presetId ("2"). */
-    val containerId: String,
+    @SerialName("c") val containerId: String = "",
     /** Sub-scope: endpointId ("speaker") or band index ("0"). */
-    val subKey: String,
+    @SerialName("s") val subKey: String = "",
     /** Parameter tag or field name (e.g. "gain", "gain_left", "threshold_low", "bass-enhancer-boost"). */
-    val field: String,
-    val newValue: String,
-    val oldValue: String? = null
+    @SerialName("f") val field: String = "",
+    @SerialName("v") val newValue: String = "",
+    @SerialName("o") val oldValue: String? = null
 )
 
+@Serializable
 data class SemanticPatch(
-    val name: String,
+    val name: String = "Imported",
     val baseSha256: String = "",
-    val entries: List<PatchEntry>,
+    val entries: List<PatchEntry> = emptyList(),
     val deviceModel: String = "",
     val daxVersion: String = "",
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
@@ -41,45 +48,20 @@ data class SemanticPatch(
         schemaVersion in MIN_SUPPORTED_SCHEMA_VERSION..CURRENT_SCHEMA_VERSION
 
     /**
-     * Zero-dependency compact JSON serializer for portable preset export/import.
+     * Structured JSON serializer backed by `kotlinx.serialization` for portable preset export/import.
      */
-    fun toJson(): String {
-        val sb = StringBuilder()
-        sb.append("{\n")
-        sb.append("  \"schemaVersion\": ").append(schemaVersion).append(",\n")
-        if (appVersionCode > 0) {
-            sb.append("  \"appVersionCode\": ").append(appVersionCode).append(",\n")
-        }
-        sb.append("  \"name\": \"").append(escapeJson(name)).append("\",\n")
-        if (deviceModel.isNotBlank()) {
-            sb.append("  \"deviceModel\": \"").append(escapeJson(deviceModel)).append("\",\n")
-        }
-        if (daxVersion.isNotBlank()) {
-            sb.append("  \"daxVersion\": \"").append(escapeJson(daxVersion)).append("\",\n")
-        }
-        sb.append("  \"baseSha256\": \"").append(escapeJson(baseSha256)).append("\",\n")
-        sb.append("  \"entries\": [\n")
-        entries.forEachIndexed { idx, e ->
-            sb.append("    {")
-            sb.append("\"t\":\"").append(e.targetType.name).append("\",")
-            sb.append("\"c\":\"").append(escapeJson(e.containerId)).append("\",")
-            sb.append("\"s\":\"").append(escapeJson(e.subKey)).append("\",")
-            sb.append("\"f\":\"").append(escapeJson(e.field)).append("\",")
-            sb.append("\"v\":\"").append(escapeJson(e.newValue)).append("\"")
-            if (e.oldValue != null) {
-                sb.append(",\"o\":\"").append(escapeJson(e.oldValue)).append("\"")
-            }
-            sb.append("}")
-            if (idx < entries.lastIndex) sb.append(",")
-            sb.append("\n")
-        }
-        sb.append("  ]\n}")
-        return sb.toString()
-    }
+    fun toJson(): String = SERIALIZER_JSON.encodeToString(serializer(), this)
 
     companion object {
         const val MIN_SUPPORTED_SCHEMA_VERSION = 1
         const val CURRENT_SCHEMA_VERSION = 1
+
+        private val SERIALIZER_JSON = Json {
+            prettyPrint = true
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+            encodeDefaults = true
+        }
         fun diff(base: DaxDocument, modified: DaxDocument, name: String = "User Diff", baseSha256: String = ""): SemanticPatch {
             val entries = mutableListOf<PatchEntry>()
 
@@ -206,47 +188,8 @@ data class SemanticPatch(
             return SemanticPatch(name = name, baseSha256 = baseSha256, entries = entries)
         }
 
-        fun fromJson(json: String): SemanticPatch {
-            val schemaVer = Regex("\"schemaVersion\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()
-                ?: CURRENT_SCHEMA_VERSION
-            val appVer = Regex("\"appVersionCode\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val name = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)?.groupValues?.get(1)?.let(::unescapeJson) ?: "Imported"
-            val deviceModel = Regex("\"deviceModel\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)?.groupValues?.get(1)?.let(::unescapeJson) ?: ""
-            val daxVersion = Regex("\"daxVersion\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)?.groupValues?.get(1)?.let(::unescapeJson) ?: ""
-            val sha = Regex("\"baseSha256\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)?.groupValues?.get(1)?.let(::unescapeJson) ?: ""
-            val entries = mutableListOf<PatchEntry>()
-            val objRegex = Regex("\\{[^{}]*\"t\"\\s*:\\s*\"([^\"]+)\"[^{}]*\\}")
-            val kvRegex = Regex("\"([tcsfvo])\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-            for (match in objRegex.findAll(json)) {
-                val map = mutableMapOf<String, String>()
-                for (kv in kvRegex.findAll(match.value)) {
-                    map[kv.groupValues[1]] = unescapeJson(kv.groupValues[2])
-                }
-                val t = map["t"]?.let { runCatching { PatchTargetType.valueOf(it) }.getOrNull() } ?: continue
-                entries += PatchEntry(
-                    targetType = t,
-                    containerId = map["c"] ?: "",
-                    subKey = map["s"] ?: "",
-                    field = map["f"] ?: "",
-                    newValue = map["v"] ?: "",
-                    oldValue = map["o"]
-                )
-            }
-            return SemanticPatch(
-                name = name,
-                baseSha256 = sha,
-                entries = entries,
-                deviceModel = deviceModel,
-                daxVersion = daxVersion,
-                schemaVersion = schemaVer,
-                appVersionCode = appVer
-            )
-        }
-
-        private fun escapeJson(s: String): String =
-            s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-
-        private fun unescapeJson(s: String): String =
-            s.replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
+        fun fromJson(json: String): SemanticPatch =
+            runCatching { SERIALIZER_JSON.decodeFromString(serializer(), json) }
+                .getOrElse { SemanticPatch(name = "Imported", entries = emptyList()) }
     }
 }

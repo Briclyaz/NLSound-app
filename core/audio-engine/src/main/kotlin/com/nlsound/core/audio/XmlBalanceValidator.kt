@@ -96,9 +96,7 @@ object XmlBalanceValidator {
     }
 }
 
-fun ByteArray.sha256Hex(): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(this)
-    return digest.joinToString("") { "%02x".format(it) }
-}
+fun ByteArray.sha256Hex(): String =
+    MessageDigest.getInstance("SHA-256").digest(this).toHexString()
 
 fun String.sha256Hex(): String = toByteArray(Charsets.UTF_8).sha256Hex()

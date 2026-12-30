@@ -1,6 +1,5 @@
 package com.nlsound.app.ui.components
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,7 +12,9 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,7 +27,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -114,52 +118,18 @@ fun DaxPredictiveModalSheet(
             shouldDismissOnBackPress = false
         )
     ) {
-        PredictiveBackHandler(
-            enabled = sheetState.isVisible &&
+        val sheetNavState = rememberNavigationEventState(NavigationEventInfo.None)
+        var activeGestureGen by remember { mutableIntStateOf(-1) }
+        var gestureStartOffset by remember { mutableFloatStateOf(0f) }
+
+        NavigationBackHandler(
+            state = sheetNavState,
+            isBackEnabled = sheetState.isVisible &&
                 sheetState.targetValue != SheetValue.Hidden &&
-                !backCommitted && !dismissRequested
-        ) { progressFlow ->
-            // A committed exit is terminal. A stale enabled callback must still collect
-            // the progress flow, but cannot cancel the owner that is closing the dialog.
-            if (backCommitted || dismissRequested) {
-                progressFlow.collect { }
-                return@PredictiveBackHandler
-            }
-            val generation = ++backGeneration
-            settleJob?.cancel()
-            backTracking = true
-            val startingOffset = predictiveOffset.value
-            try {
-                progressFlow.collect { backEvent ->
-                    if (generation == backGeneration) {
-                        val progress = backEvent.progress.coerceIn(0f, 1f)
-                        val travel = sheetHeightPx.toFloat().coerceAtLeast(startingOffset)
-                        predictiveOffset.snapTo(startingOffset + progress * (travel - startingOffset))
-                    }
-                }
-                if (generation == backGeneration) {
-                    backCommitted = true
-                    settleJob = scope.launch {
-                        try {
-                            val travel = sheetHeightPx.toFloat().coerceAtLeast(predictiveOffset.value)
-                            // The surface (including its drag handle) is fully offscreen at H.
-                            // Native hide is unnecessary here: every caller removes the dialog
-                            // on dismissal, while scrim/drag/button closes keep their native hide.
-                            predictiveOffset.animateTo(travel, settleSpec)
-                            if (generation == backGeneration) {
-                                settleJob = null
-                                dismissOnce()
-                            }
-                        } finally {
-                            if (generation == backGeneration) {
-                                settleJob = null
-                                backTracking = false
-                                if (scope.isActive) backCommitted = false
-                            }
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
+                !backCommitted && !dismissRequested,
+            onBackCancelled = {
+                val generation = activeGestureGen
+                activeGestureGen = -1
                 if (generation == backGeneration && !backCommitted) {
                     settleJob?.cancel()
                     settleJob = scope.launch {
@@ -173,7 +143,44 @@ fun DaxPredictiveModalSheet(
                         }
                     }
                 }
-                throw cancelled
+            },
+            onBackCompleted = {
+                if (backCommitted || dismissRequested) return@NavigationBackHandler
+                val generation = if (activeGestureGen == backGeneration) activeGestureGen else ++backGeneration
+                activeGestureGen = -1
+                backCommitted = true
+                settleJob?.cancel()
+                settleJob = scope.launch {
+                    try {
+                        val travel = sheetHeightPx.toFloat().coerceAtLeast(predictiveOffset.value)
+                        predictiveOffset.animateTo(travel, settleSpec)
+                        if (generation == backGeneration) {
+                            settleJob = null
+                            dismissOnce()
+                        }
+                    } finally {
+                        if (generation == backGeneration) {
+                            settleJob = null
+                            backTracking = false
+                            if (scope.isActive) backCommitted = false
+                        }
+                    }
+                }
+            },
+        )
+
+        val sheetTransition = sheetNavState.transitionState
+        LaunchedEffect(sheetTransition) {
+            if (sheetTransition is NavigationEventTransitionState.InProgress && !backCommitted && !dismissRequested) {
+                if (activeGestureGen != backGeneration) {
+                    activeGestureGen = ++backGeneration
+                    settleJob?.cancel()
+                    backTracking = true
+                    gestureStartOffset = predictiveOffset.value
+                }
+                val progress = sheetTransition.latestEvent.progress.coerceIn(0f, 1f)
+                val travel = sheetHeightPx.toFloat().coerceAtLeast(gestureStartOffset)
+                predictiveOffset.snapTo(gestureStartOffset + progress * (travel - gestureStartOffset))
             }
         }
         content()

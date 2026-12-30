@@ -26,12 +26,7 @@ class AppHaptics(
 
     fun click() {
         if (!enabled) return
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-        } else {
-            HapticFeedbackConstants.CONTEXT_CLICK
-        }
-        view.performHapticFeedback(code)
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
     fun toggle(checked: Boolean) {
@@ -46,12 +41,7 @@ class AppHaptics(
 
     fun reset() {
         if (!enabled) return
-        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.REJECT
-        } else {
-            HapticFeedbackConstants.LONG_PRESS
-        }
-        view.performHapticFeedback(code)
+        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
     }
 }
 

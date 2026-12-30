@@ -2,16 +2,173 @@ package com.nlsound.core.root
 
 import android.content.Context
 import com.nlsound.core.audio.DeviceHardwareProfile
+import com.nlsound.core.audio.PropTruthReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+
+/**
+ * Privacy filter stripping device identifiers, telephony/SIM data, network addresses,
+ * owner names/timezone, and secrets before exporting property dumps into support archives.
+ */
+object PropPrivacyFilter {
+    private val SENSITIVE_PREFIXES = listOf(
+        "ro.serialno",
+        "ro.boot.serialno",
+        "ro.ril.oem.sno",
+        "ril.serialnumber",
+        "ril.imei",
+        "ril.iccid",
+        "persist.sys.serial",
+        "persist.radio.imei",
+        "persist.sys.timezone",
+        "persist.sys.device_name",
+        "persist.bluetooth.name",
+        "bluetooth.device.default_name",
+        "net.hostname",
+        "net.dns",
+        "dhcp.",
+        "gsm.sim.",
+        "gsm.operator.",
+        "gsm.network.",
+        "gsm.current.",
+        "cache_key.telephony.",
+        "debug.tracing.mcc",
+        "debug.tracing.mnc",
+        "wlan.driver.mac",
+        "ro.boot.wifimacaddr",
+        "ro.boot.btmacaddr",
+        "persist.vendor.bt.addr",
+        "ro.boot.pcba",
+    )
+
+    private val SENSITIVE_SUBSTRINGS = listOf(
+        "serialno",
+        ".serial",
+        "imei",
+        "meid",
+        "imsi",
+        "iccid",
+        "msisdn",
+        "macaddr",
+        "wifimac",
+        "btmac",
+        "bt.addr",
+        "bssid",
+        "ssid",
+        "ipaddr",
+        "android_id",
+        "device_id",
+        "machine_id",
+        "board_id",
+        "chipid",
+        "cpuid",
+        "hwid",
+        "udid",
+        "uuid",
+        "guid",
+        "oaid",
+        "vaid",
+        "aaid",
+        "pcba",
+        "pcb_",
+        "keybox",
+        "attestation",
+        "widevine",
+        "provision",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "apikey",
+        "api_key",
+        "cookie",
+        "credential",
+        "private_key",
+        "phone_number",
+        "email",
+        "account",
+        ".auth",
+        "_auth",
+    )
+
+    private val GETPROP_LINE_REGEX = Regex("""^\[([^]]+)]\s*:\s*\[(.*)$""")
+
+    fun isSensitivePropKey(key: String): Boolean {
+        val low = key.trim().lowercase(Locale.ROOT)
+        if (low.isEmpty()) return false
+        if (SENSITIVE_PREFIXES.any { low == it || low.startsWith(it) }) return true
+        if (SENSITIVE_SUBSTRINGS.any { low.contains(it) }) return true
+        if (low.endsWith(".sn") || low.endsWith("_sn") || low.endsWith(".sno") || low.endsWith("_sno") || low.endsWith(".esn")) {
+            return true
+        }
+        return false
+    }
+
+    fun filterGetpropOutput(raw: String): String {
+        var redactedCount = 0
+        val kept = ArrayList<String>()
+        for (line in raw.lineSequence()) {
+            val match = GETPROP_LINE_REGEX.matchEntire(line)
+            if (match != null && isSensitivePropKey(match.groupValues[1])) {
+                redactedCount++
+            } else {
+                kept += line
+            }
+        }
+        return buildString {
+            appendLine("# NLSound sanitized getprop dump (excluded $redactedCount sensitive properties)")
+            kept.forEach { appendLine(it) }
+        }
+    }
+
+    fun formatOverridifyTsv(report: PropTruthReport): String {
+        var redactedCount = 0
+        val rows = ArrayList<String>(report.entries.size)
+        for ((key, entry) in report.entries.entries.sortedBy { it.key }) {
+            if (isSensitivePropKey(key)) {
+                redactedCount++
+                continue
+            }
+            val sources = entry.hits
+                .take(4)
+                .joinToString(",") { "${it.binaryName}(${it.hookSource.name}:${it.verdict.name})" }
+            rows += listOf(
+                key,
+                if (entry.isAlive) "1" else "0",
+                entry.primaryVerdict.name,
+                entry.compiledDefault.orEmpty().replace('\t', ' ').replace('\n', ' '),
+                entry.liveValue.orEmpty().replace('\t', ' ').replace('\n', ' '),
+                entry.effectiveCurrentValue().orEmpty().replace('\t', ' ').replace('\n', ' '),
+                entry.valueOrigin.name,
+                entry.originDetail.replace('\t', ' ').replace('\n', ' '),
+                sources.replace('\t', ' '),
+            ).joinToString("\t")
+        }
+        return buildString {
+            appendLine("# NLSound Overridify Property Truth Dump")
+            appendLine(
+                "# scanner=${report.scannerVersion.ifBlank { "unknown" }} complete=${report.isComplete} " +
+                    "elf=${report.scannedElfCount} dex=${report.scannedDexCount} rc=${report.scannedRcCount} " +
+                    "duration_ms=${report.scanDurationMs} total_alive=${report.allAlivePropKeysCount} " +
+                    "exported=${rows.size} excluded_sensitive=$redactedCount",
+            )
+            if (!report.errorMessage.isNullOrBlank()) {
+                appendLine("# error=${report.errorMessage}")
+            }
+            appendLine("key\talive\tverdict\tcompiled_default\tlive_value\teffective_value\torigin\torigin_detail\tsources")
+            rows.forEach { appendLine(it) }
+        }
+    }
+}
 
 /**
  * Pure-Kotlin diagnostic support pack builder (works in both Root and Demo modes without shelling out to `tar`).
@@ -20,6 +177,9 @@ class SupportPackBuilder(
     private val context: Context,
     private val json: Json = Json { prettyPrint = true; encodeDefaults = true },
 ) {
+    private val fileTimestampFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
+
     data class BuildResult(
         val success: Boolean,
         val shareableFile: File? = null,
@@ -32,7 +192,7 @@ class SupportPackBuilder(
         hw: DeviceHardwareProfile,
         dolbyEnv: DolbyDeviceEnvironment? = null,
     ): BuildResult = withContext(Dispatchers.IO) {
-        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val ts = fileTimestampFormatter.format(Instant.now().atZone(ZoneId.systemDefault()))
         val fileName = "NLSound_Report_$ts.zip"
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val localArchive = File(exportDir, fileName)
@@ -95,9 +255,27 @@ class SupportPackBuilder(
             files["audio_flinger.txt"] = backend.exec("dumpsys media.audio_flinger 2>&1").outputText
             files["audio_policy.txt"] = backend.exec("dumpsys media.audio_policy 2>&1").outputText
             files["tinymix_contents.txt"] = backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
-            files["system_props.txt"] = backend.exec("getprop 2>&1").outputText
+            files["system_props.txt"] = PropPrivacyFilter.filterGetpropOutput(
+                backend.exec("getprop 2>&1").outputText,
+            )
+            val propTruth = hw.propTruth?.takeIf { it.isComplete }
+                ?: runCatching { backend.scanAudioPropTruth(forceRescan = false, cacheOnly = false) }.getOrNull()
+            if (propTruth != null) {
+                files["overridify_props.tsv"] = PropPrivacyFilter.formatOverridifyTsv(propTruth)
+            }
             files["dmesg_audio.txt"] = backend.exec("dmesg 2>/dev/null | grep -iE 'audio|snd|codec|wcd|tas25|tfa|aw88|cs35|dolby'").outputText
-            files["logcat_audio.txt"] = backend.exec("logcat -d -s AudioFlinger:V AudioPolicyManager:V DlbDlbBufferAdapter:V 2>&1").outputText
+            val logcatAudio = backend.exec(
+                "logcat -b main -b system -b crash -d 2>/dev/null | " +
+                    "grep -iE 'AudioFlinger|AudioPolicy|APM_|AudioService|AudioTrack|audio_hw|audiohal|PAL:|AGM:|acdb|Dolby|Dlb|Spatializer|SoundTrigger|SmartPA|tfa98|aw88|cs35l|tas25|tinymix|NLSound' | " +
+                    "tail -n 1500",
+            ).outputText
+            files["logcat_audio.txt"] = if (logcatAudio.isNotBlank()) {
+                logcatAudio
+            } else {
+                val bufInfo = backend.exec("logcat -g 2>&1").outputText.trim()
+                "# No matching audio/HAL/Dolby entries found in current logcat ring buffers.\n" +
+                    if (bufInfo.isNotEmpty()) "$bufInfo\n" else ""
+            }
             backend.readText("${RootPaths.COMPANION_DIR}/service.sh")?.let { files["service.sh"] = it }
             backend.readText("${RootPaths.COMPANION_DIR}/post-fs-data.sh")?.let { files["post-fs-data.sh"] = it }
             backend.readText(RootPaths.SYSTEM_PROP_FILE)?.let { files["system.prop"] = it }

@@ -234,7 +234,7 @@ fun DolbyRouteAndProfileSelector(
     val activeTuning = matchingTunings.firstOrNull { it.name == selectedTuningName } ?: matchingTunings.firstOrNull()
     val liveTuningName = systemActiveTuningName ?: selectedTuningName
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column {
         ExpressiveCard(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -369,12 +369,14 @@ fun DolbyRouteAndProfileSelector(
         }
 
         ExpressiveExpandable(visible = showProfileTiles) {
-            DolbyProfileTilesGrid(
-                profiles = profiles,
-                selectedProfileId = selectedProfileId,
-                showUnusedProfiles = showUnusedProfiles,
-                onSelectProfile = onSelectProfile,
-            )
+            Box(modifier = Modifier.padding(top = 10.dp)) {
+                DolbyProfileTilesGrid(
+                    profiles = profiles,
+                    selectedProfileId = selectedProfileId,
+                    showUnusedProfiles = showUnusedProfiles,
+                    onSelectProfile = onSelectProfile,
+                )
+            }
         }
     }
 

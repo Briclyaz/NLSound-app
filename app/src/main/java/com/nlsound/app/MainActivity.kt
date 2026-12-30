@@ -4,13 +4,10 @@ import android.Manifest
 import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.PredictiveBackHandler
-import androidx.activity.BackEventCompat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -18,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,13 +29,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.zIndex
-import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.state.PredictiveBackStyle
 import com.nlsound.app.ui.theme.AppThemeMode
@@ -215,34 +215,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        val prefs = newBase.getSharedPreferences(AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
-        val systemLocale = newBase.resources.configuration.locales.get(0) ?: Locale.getDefault()
-        val tag = resolveAppLanguageTag(prefs.getString("language_tag", null), systemLocale)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            val locale = Locale.forLanguageTag(tag)
-            Locale.setDefault(locale)
-            val cfg = Configuration(newBase.resources.configuration)
-            cfg.setLocale(locale)
-            super.attachBaseContext(newBase.createConfigurationContext(cfg))
-        } else {
-            super.attachBaseContext(newBase)
-        }
+        super.attachBaseContext(newBase.withIsolatedAppLocale())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.enableEdgeToEdge(window)
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val prefs = getSharedPreferences(AppPreferences.MAIN_PREFS, MODE_PRIVATE)
-            val desiredTag = resolveAppLanguageTag(prefs.getString("language_tag", null))
-            val lm = getSystemService(LocaleManager::class.java)
-            val currentLocales = lm?.applicationLocales
-            if (currentLocales == null || currentLocales.isEmpty ||
-                !currentLocales.toLanguageTags().equals(desiredTag, ignoreCase = true)
-            ) {
-                lm?.applicationLocales = LocaleList.forLanguageTags(desiredTag)
-            }
-        }
+        viewModel.syncLanguageTag(resolveEffectiveAppLanguageTag())
         handleIncomingIntent(intent)
 
         setContent {
@@ -306,13 +285,16 @@ class MainActivity : ComponentActivity() {
 
     private fun applyAppLanguage(tag: String) {
         val resolved = resolveAppLanguageTag(tag)
+        Locale.setDefault(primaryLocaleForTag(resolved))
         viewModel.setLanguageTag(resolved)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val lm = getSystemService(LocaleManager::class.java)
-            lm?.applicationLocales = LocaleList.forLanguageTags(resolved)
-        } else {
-            recreate()
+            if (lm != null) {
+                lm.applicationLocales = LocaleList.forLanguageTags(resolved)
+                return
+            }
         }
+        recreate()
     }
 
     private fun shareSupportPackFile(file: File) {
@@ -355,6 +337,7 @@ private fun NLSoundAppRoot(
     val tabStateHolder = rememberSaveableStateHolder()
     val haptics = rememberAppHaptics()
     var tabContentWidthPx by remember { mutableIntStateOf(0) }
+    var tabContentHeightPx by remember { mutableIntStateOf(0) }
     val navigationScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val warmTabsState = remember { mutableStateOf(setOf(MainTab.OVERVIEW)) }
@@ -374,7 +357,7 @@ private fun NLSoundAppRoot(
     var gestureSourceTab by gestureSourceTabState
     val gestureTargetTabState = remember { mutableStateOf(MainTab.OVERVIEW) }
     var gestureTargetTab by gestureTargetTabState
-    val gestureSwipeEdgeState = remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val gestureSwipeEdgeState = remember { mutableIntStateOf(NavigationEvent.EDGE_LEFT) }
     var gestureSwipeEdge by gestureSwipeEdgeState
     val gesturePagerForwardState = remember { mutableStateOf(true) }
     var gesturePagerForward by gesturePagerForwardState
@@ -543,7 +526,7 @@ private fun NLSoundAppRoot(
         gestureTargetTab = target
         warmTabsState.value = warmTabsState.value + setOf(source, target)
         gesturePagerForward = step > 0
-        gestureSwipeEdge = if (step > 0) BackEventCompat.EDGE_LEFT else BackEventCompat.EDGE_RIGHT
+        gestureSwipeEdge = if (step > 0) NavigationEvent.EDGE_LEFT else NavigationEvent.EDGE_RIGHT
         navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
             gestureProgress.snapTo(0f)
         }
@@ -724,49 +707,58 @@ private fun NLSoundAppRoot(
 
     // System-edge predictive back always targets Overview; disabled on Overview so the
     // platform's back-to-home keeps working.
-    PredictiveBackHandler(
-        enabled = gateState == RootGateState.MAIN && subRoute == null && selectedTab != MainTab.OVERVIEW
-    ) { progressFlow ->
-        var started = false
-        try {
-            progressFlow.collect { backEvent ->
-                if (!started) {
-                    if (!beginSystemBack(backEvent.swipeEdge)) return@collect
-                    backTouchTracker.startX = backEvent.touchX
-                    backTouchTracker.startY = backEvent.touchY
-                    backTouchTracker.useTouchX = backEvent.touchX > 0f || backEvent.touchY > 0f
-                    started = true
-                }
-                backTouchDeltaY = if (backTouchTracker.useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
-                    backEvent.touchY - backTouchTracker.startY
-                } else {
-                    0f
-                }
-                if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) {
-                    animateSystemBackProgress(backEvent.progress)
-                } else {
-                    val dx = if (gestureSwipeEdge == BackEventCompat.EDGE_LEFT) {
-                        backEvent.touchX - backTouchTracker.startX
-                    } else {
-                        backTouchTracker.startX - backEvent.touchX
-                    }
-                    if (backTouchTracker.useTouchX && tabContentWidthPx > 0) {
-                        animateSystemBackProgress((dx / tabContentWidthPx.toFloat()).coerceIn(0f, 1f))
-                    } else {
-                        animateSystemBackProgress(backEvent.progress)
-                    }
-                }
+    val tabNavEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    var tabNavBackStarted by remember { mutableStateOf(false) }
+    NavigationBackHandler(
+        state = tabNavEventState,
+        isBackEnabled = gateState == RootGateState.MAIN && subRoute == null && selectedTab != MainTab.OVERVIEW,
+        onBackCancelled = {
+            if (tabNavBackStarted) {
+                tabNavBackStarted = false
+                cancelGesture(progressVelocity = gestureProgress.velocity)
             }
-            if (started) {
+        },
+        onBackCompleted = {
+            if (tabNavBackStarted) {
+                tabNavBackStarted = false
                 val releaseVelocity = gestureProgress.velocity
                 finishGesture(commit = true, progressVelocity = releaseVelocity)
             } else {
                 haptics.click()
                 requestTab(MainTab.OVERVIEW)
             }
-        } catch (cancelled: CancellationException) {
-            if (started) cancelGesture(progressVelocity = gestureProgress.velocity)
-            throw cancelled
+        },
+    )
+    val tabNavTransition = tabNavEventState.transitionState
+    LaunchedEffect(tabNavTransition) {
+        if (tabNavTransition is NavigationEventTransitionState.InProgress) {
+            val backEvent = tabNavTransition.latestEvent
+            if (!tabNavBackStarted) {
+                if (!beginSystemBack(backEvent.swipeEdge)) return@LaunchedEffect
+                backTouchTracker.startX = backEvent.touchX
+                backTouchTracker.startY = backEvent.touchY
+                backTouchTracker.useTouchX = backEvent.touchX > 0f || backEvent.touchY > 0f
+                tabNavBackStarted = true
+            }
+            backTouchDeltaY = if (backTouchTracker.useTouchX && (backEvent.touchX > 0f || backEvent.touchY > 0f)) {
+                backEvent.touchY - backTouchTracker.startY
+            } else {
+                0f
+            }
+            if (dax.predictiveBackStyle == PredictiveBackStyle.MATERIAL_3) {
+                animateSystemBackProgress(backEvent.progress)
+            } else {
+                val dx = if (gestureSwipeEdge == NavigationEvent.EDGE_LEFT) {
+                    backEvent.touchX - backTouchTracker.startX
+                } else {
+                    backTouchTracker.startX - backEvent.touchX
+                }
+                if (backTouchTracker.useTouchX && tabContentWidthPx > 0) {
+                    animateSystemBackProgress((dx / tabContentWidthPx.toFloat()).coerceIn(0f, 1f))
+                } else {
+                    animateSystemBackProgress(backEvent.progress)
+                }
+            }
         }
     }
 
@@ -795,6 +787,9 @@ private fun NLSoundAppRoot(
     ) {
     AnimatedContent(
         targetState = gateState,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         transitionSpec = {
             if (!animationsEnabled) {
                 EnterTransition.None togetherWith ExitTransition.None
@@ -1015,7 +1010,6 @@ private fun NLSoundAppRoot(
                                                 onFullStockRestore = viewModel::fullStockRestore,
                                                 onFullCleanWipe = viewModel::fullCleanWipe,
                                                 onRebootDevice = viewModel::rebootDevice,
-                                                onRunIntegrityCheck = { viewModel.runIntegrityCheck(silent = false) },
                                                 onOpenIntegritySheet = viewModel::openIntegritySheet,
                                                 onClearIgnoredIntegrity = viewModel::clearIgnoredIntegrity,
                                                 onSetForcePriorityOnBoot = viewModel::setForcePriorityOnBoot,
@@ -1166,15 +1160,18 @@ private fun NLSoundAppRoot(
                             } else {
                                 0f
                             }
-                            BoxWithConstraints(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clipToBounds()
-                                    .onSizeChanged { tabContentWidthPx = it.width },
+                                    .onSizeChanged {
+                                        tabContentWidthPx = it.width
+                                        tabContentHeightPx = it.height
+                                    },
                                 contentAlignment = Alignment.TopCenter,
                             ) {
-                                val widthPx = constraints.maxWidth.toFloat()
-                                val heightPx = constraints.maxHeight.toFloat()
+                                val widthPx = tabContentWidthPx.toFloat().coerceAtLeast(1f)
+                                val heightPx = tabContentHeightPx.toFloat().coerceAtLeast(1f)
                                 visibleTabs.filter { it in warmTabsState.value }.forEach { tab ->
                                                 key(tab) {
                                                     val outgoingTab = outgoingTabState.value
@@ -1241,7 +1238,7 @@ private fun NLSoundAppRoot(
                                                                             val reveal = materialBackReveal(progress, backCommitProgress.value)
                                                                             val eased = reveal.eased
                                                                             val commit = reveal.commit
-                                                                            val swipeDir = if (gestureSwipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                                                                            val swipeDir = if (gestureSwipeEdge == NavigationEvent.EDGE_LEFT) 1f else -1f
                                                                             val maxShiftY = minOf(
                                                                                 with(density) { 28.dp.toPx() },
                                                                                 (heightPx * 0.05f - with(density) { 8.dp.toPx() }).coerceAtLeast(0f)

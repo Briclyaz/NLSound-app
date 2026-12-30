@@ -16,7 +16,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -146,7 +145,7 @@ private data class SoundCategoryMeta(
  * Groups tweaks by audible outcome with bespoke illustrations, plain-language copy by default,
  * inline acoustic charts, and deep technical details revealed in Expert Mode.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SystemTuningContent(
     uiState: AppUiState,
@@ -1120,18 +1119,8 @@ fun SystemTuningContent(
             }
 
             // Non-overlapping Docked Pending Changes Action Bar
-            AnimatedVisibility(
+            ExpressiveExpandable(
                 visible = pendingCount > 0,
-                enter = if (animationsEnabled) {
-                    expandVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeIn()
-                } else {
-                    fadeIn(snap<Float>())
-                },
-                exit = if (animationsEnabled) {
-                    shrinkVertically(ExpressiveMotionSpecs.spatialSpring()) + fadeOut()
-                } else {
-                    fadeOut(snap<Float>())
-                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 AdaptiveContentContainer {
@@ -1181,15 +1170,17 @@ fun SystemTuningContent(
                                         plan.propChanges.size,
                                         plan.alsaChanges.size,
                                     )
-                                    else -> stringResource(R.string.sound_pending_friendly_meta)
+                                    else -> null
                                 }
-                                Text(
-                                    text = metaText,
-                                    style = if (expert) AppMonoTypography.caption else MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.extendedColors.secondaryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (metaText != null) {
+                                    Text(
+                                        text = metaText,
+                                        style = if (expert) AppMonoTypography.caption else MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.extendedColors.secondaryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
 

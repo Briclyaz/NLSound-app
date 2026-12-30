@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.Dispatchers
 
 @Database(
     entities = [AuditTransactionEntity::class],
@@ -19,7 +21,11 @@ abstract class AuditDatabase : RoomDatabase() {
                 context.applicationContext,
                 AuditDatabase::class.java,
                 "nlsound_audit.db",
-            ).build()
+            )
+                .setDriver(AndroidSQLiteDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build()
         }
     }
 }

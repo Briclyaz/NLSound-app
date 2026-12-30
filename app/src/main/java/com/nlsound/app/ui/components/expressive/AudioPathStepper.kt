@@ -19,7 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -157,7 +156,6 @@ fun AudioPathStepper(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AudioPathStepRow(
     node: AudioPipelineNode,
@@ -175,7 +173,7 @@ private fun AudioPathStepRow(
     val cs = MaterialTheme.colorScheme
     val haptics = rememberAppHaptics()
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
+    val containerWidthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     val textMeasurer = rememberTextMeasurer()
 
     val dotColor = when (node.health) {
@@ -215,7 +213,7 @@ private fun AudioPathStepRow(
     val effectiveWidthPx = if (contentWidthPx > 0) {
         contentWidthPx
     } else {
-        with(density) { (configuration.screenWidthDp.dp - 116.dp).roundToPx().coerceAtLeast(120) }
+        (containerWidthPx - with(density) { 116.dp.roundToPx() }).coerceAtLeast(120)
     }
 
     val (firstLineTokens, overflowTokens) = remember(stageTitle, summaryTokens, effectiveWidthPx, expandable, titleStyle) {

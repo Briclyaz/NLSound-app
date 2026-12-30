@@ -7,7 +7,9 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.core.content.edit
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -77,6 +79,7 @@ enum class AudioRouteKind {
  * Powered by the unified [RootBackend] (UID-0 `NLSoundRootService`),
  * shares the app-wide Expert Mode safety tier, and persists inside `/data/adb/modules/nlsound_engine`.
  */
+@Stable
 class DaxTuneStateHolder(
     context: Context,
     private val scope: CoroutineScope,
@@ -368,7 +371,7 @@ class DaxTuneStateHolder(
 
     fun updateAutoFollowRoute(enabled: Boolean) {
         autoFollowRoute = enabled
-        prefs.edit().putBoolean("auto_follow_route", enabled).apply()
+        prefs.edit { putBoolean("auto_follow_route", enabled) }
         if (enabled) {
             userManuallySelectedRoute = false
             detectActiveAudioRoute(autoSelect = true)
@@ -377,37 +380,37 @@ class DaxTuneStateHolder(
 
     fun updateLivePreview(enabled: Boolean) {
         livePreviewEnabled = enabled
-        prefs.edit().putBoolean("live_preview_default", enabled).apply()
+        prefs.edit { putBoolean("live_preview_default", enabled) }
     }
 
     fun updateAutoPersist(enabled: Boolean) {
         autoPersistEnabled = enabled
-        prefs.edit().putBoolean("auto_persist_enabled", enabled).apply()
+        prefs.edit { putBoolean("auto_persist_enabled", enabled) }
     }
 
     fun updateShowUnusedProfiles(enabled: Boolean) {
         showUnusedProfiles = enabled
-        prefs.edit().putBoolean("show_unused_profiles", enabled).apply()
+        prefs.edit { putBoolean("show_unused_profiles", enabled) }
     }
 
     fun updateShowStockCurve(enabled: Boolean) {
         showStockCurve = enabled
-        prefs.edit().putBoolean("show_stock_curve", enabled).apply()
+        prefs.edit { putBoolean("show_stock_curve", enabled) }
     }
 
     fun updateSyncSystemProfile(enabled: Boolean) {
         syncSystemProfile = enabled
-        prefs.edit().putBoolean("sync_system_profile", enabled).apply()
+        prefs.edit { putBoolean("sync_system_profile", enabled) }
     }
 
     fun updatePredictiveBackStyle(style: PredictiveBackStyle) {
         predictiveBackStyle = style
-        prefs.edit().putString("predictive_back_style", style.name).apply()
+        prefs.edit { putString("predictive_back_style", style.name) }
     }
 
     fun updatePredictiveBackFullScreenSwipe(enabled: Boolean) {
         predictiveBackFullScreenSwipe = enabled
-        prefs.edit().putBoolean("predictive_back_full_screen_swipe", enabled).apply()
+        prefs.edit { putBoolean("predictive_back_full_screen_swipe", enabled) }
     }
 
     private fun loadQuickToggleIds(): List<QuickToggleId> {
@@ -418,7 +421,7 @@ class DaxTuneStateHolder(
 
     private fun saveQuickToggleIds(list: List<QuickToggleId>) {
         quickToggleIds = list
-        prefs.edit().putString("quick_toggle_ids", list.joinToString(",") { it.name }).apply()
+        prefs.edit { putString("quick_toggle_ids", list.joinToString(",") { it.name }) }
     }
 
     fun addQuickToggle(id: QuickToggleId) {
@@ -494,8 +497,9 @@ class DaxTuneStateHolder(
         var mask = DapEffectPacketEncoder.AUDIO_DEVICE_OUT_SPEAKER
         var preferredPort = "internal_speaker"
 
-        val hasBle = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            outputs.any { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER }
+        val hasBle = outputs.any {
+            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+        }
         val hasBtA2dp = outputs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
         val hasUsb = outputs.any { it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE }
         val hasWired = outputs.any { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }

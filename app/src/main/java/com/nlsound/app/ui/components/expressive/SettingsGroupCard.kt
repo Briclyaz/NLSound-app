@@ -157,7 +157,6 @@ fun SettingsActionRow(
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = androidx.compose.foundation.LocalIndication.current,
                 onClick = {
                     if (isDestructive) haptics.reset() else haptics.click()
                     onClick()

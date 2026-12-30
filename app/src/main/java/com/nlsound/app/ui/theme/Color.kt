@@ -463,11 +463,7 @@ fun resolveColorScheme(
     context: Context,
 ): ColorScheme {
     val base = when (preset) {
-        AppThemePreset.DYNAMIC_MONET -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        } else {
-            if (isDark) MidnightCoralDarkScheme else MidnightCoralLightScheme
-        }
+        AppThemePreset.DYNAMIC_MONET -> if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         AppThemePreset.MIDNIGHT_CORAL -> if (isDark) MidnightCoralDarkScheme else MidnightCoralLightScheme
         AppThemePreset.WARM_TUBE -> if (isDark) WarmTubeDarkScheme else WarmTubeLightScheme
         AppThemePreset.STUDIO_MONOCHROME -> if (isDark) StudioMonochromeDarkScheme else StudioMonochromeLightScheme

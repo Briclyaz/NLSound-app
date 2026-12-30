@@ -3,8 +3,9 @@ package com.nlsound.core.root
 import com.nlsound.core.audio.sha256Hex
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Serializable
@@ -55,6 +56,8 @@ class PublicBackupManager(
         const val DISPLAY_ROOT_PATH = RootPaths.PUBLIC_BACKUP_PRIMARY_ROOT
         private const val PRIMARY_ROOT = RootPaths.PUBLIC_BACKUP_PRIMARY_ROOT
         private const val FALLBACK_ROOT = RootPaths.PUBLIC_BACKUP_FALLBACK_ROOT
+        private val FOLDER_TS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.US)
+        private val ISO_TS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
     }
 
     /**
@@ -138,8 +141,9 @@ class PublicBackupManager(
             )
 
         val stockRoot = "$root/stock"
-        val tsFolder = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(nowMillis))
-        val isoTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date(nowMillis))
+        val zonedNow = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault())
+        val tsFolder = FOLDER_TS_FORMATTER.format(zonedNow)
+        val isoTime = ISO_TS_FORMATTER.format(zonedNow)
         val snapshotRoot = "$root/snapshots/$tsFolder"
 
         if (!backend.mkdirs(stockRoot) || !backend.mkdirs(snapshotRoot)) {

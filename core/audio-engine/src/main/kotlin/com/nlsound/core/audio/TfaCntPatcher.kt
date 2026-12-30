@@ -73,7 +73,7 @@ object TfaCntPatcher {
             patchedBytes = patched,
             modified = true,
             replacements = replacements,
-            newCrc32Hex = "%08x".format(crcValue),
+            newCrc32Hex = crcValue.toUInt().toHexString(),
         )
     }
 }

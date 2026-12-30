@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -218,7 +218,7 @@ fun DiagnosticsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DiagnosticsOverviewTab(
     uiState: AppUiState,
@@ -1824,11 +1824,11 @@ private fun DiagnosticsRawDumpTab(
                 }
             }
             val copyInteraction = remember { MutableInteractionSource() }
+            val clipboard = androidx.compose.ui.platform.LocalClipboard.current
             Surface(
                 onClick = {
                     haptics.click()
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(
+                    clipboard.nativeClipboardManager.setPrimaryClip(
                         ClipData.newPlainText(
                             context.getString(R.string.diag_raw_dump_clip_label),
                             filteredLines.joinToString("\n"),

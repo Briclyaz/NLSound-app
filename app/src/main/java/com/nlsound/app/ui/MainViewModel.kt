@@ -7,6 +7,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.StringRes
@@ -14,10 +15,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nlsound.app.NLSoundApplication
 import com.nlsound.app.R
+import com.nlsound.app.resolveEffectiveAppLanguageTag
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.state.AcdbGraphInspectorUiState
@@ -408,11 +411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             AppThemePreset.MIDNIGHT_CORAL
         }
-        val rawLang = prefs.getString("language_tag", null)
-        val resolvedLang = resolveAppLanguageTag(rawLang)
-        if (rawLang.isNullOrBlank() || rawLang != resolvedLang) {
-            prefs.edit().putString("language_tag", resolvedLang).apply()
-        }
+        val resolvedLang = app.resolveEffectiveAppLanguageTag()
         val savedCards = parseOverviewCards(prefs.getString("overview_cards", null))
         val onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
         val disclaimerVersion = prefs.getInt("disclaimer_accepted_version", 0)
@@ -1664,22 +1663,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setIntegrityNotificationsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, enabled).apply()
+        prefs.edit { putBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, enabled) }
         if (!enabled) IntegrityNotificationHelper.cancelAlert(app)
         _uiState.update { it.copy(integrityNotificationsEnabled = enabled) }
     }
 
     fun setTelemetryEnabled(enabled: Boolean) {
-        prefs.edit()
-            .putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled)
-            .putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_DECIDED, true)
-            .apply()
+        prefs.edit {
+            putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled)
+            putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_DECIDED, true)
+        }
         container.telemetry.setEnabled(enabled)
         _uiState.update { it.copy(telemetryEnabled = enabled) }
     }
 
     fun setOnboardingTelemetrySelection(enabled: Boolean) {
-        prefs.edit().putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled).apply()
+        prefs.edit { putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled) }
         if (!enabled) {
             container.telemetry.setEnabled(false)
         }
@@ -1687,10 +1686,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun confirmOnboardingTelemetry(enabled: Boolean) {
-        prefs.edit()
-            .putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled)
-            .putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_DECIDED, true)
-            .apply()
+        prefs.edit {
+            putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, enabled)
+            putBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_DECIDED, true)
+        }
         container.telemetry.setEnabled(enabled)
         _uiState.update { it.copy(telemetryEnabled = enabled) }
         if (enabled && !hasTrackedInitialSession) {
@@ -1746,27 +1745,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Unified Settings ---
 
     fun setThemeMode(mode: AppThemeMode) {
-        prefs.edit().putString("theme_mode", mode.name).apply()
+        prefs.edit { putString("theme_mode", mode.name) }
         _uiState.update { it.copy(themeMode = mode) }
         container.telemetry.track("settings_changed", mapOf("setting" to "theme_mode", "value" to mode.name.lowercase()))
     }
 
     fun setThemePreset(preset: AppThemePreset) {
-        prefs.edit()
-            .putString("theme_preset", preset.name)
-            .putBoolean("use_dynamic_color", preset == AppThemePreset.DYNAMIC_MONET)
-            .apply()
+        prefs.edit {
+            putString("theme_preset", preset.name)
+            putBoolean("use_dynamic_color", preset == AppThemePreset.DYNAMIC_MONET)
+        }
         _uiState.update { it.copy(themePreset = preset) }
         container.telemetry.track("settings_changed", mapOf("setting" to "theme_preset", "value" to preset.name.lowercase()))
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("haptics_enabled", enabled).apply()
+        prefs.edit { putBoolean("haptics_enabled", enabled) }
         _uiState.update { it.copy(hapticsEnabled = enabled) }
     }
 
     fun setExpertMode(enabled: Boolean) {
-        prefs.edit().putBoolean("expert_mode", enabled).apply()
+        prefs.edit { putBoolean("expert_mode", enabled) }
         dax.setExpertMode(enabled)
         _uiState.update { st ->
             val sanitizedDraft = st.draftConfig.sanitizedForHardware(st.hardware, enabled)
@@ -1777,35 +1776,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDetailedMode(enabled: Boolean) {
-        prefs.edit().putBoolean("detailed_mode", enabled).apply()
+        prefs.edit { putBoolean("detailed_mode", enabled) }
         dax.setDetailedMode(enabled)
         _uiState.update { it.copy(detailedMode = enabled) }
         container.telemetry.track("settings_changed", mapOf("setting" to "detailed_mode", "value" to enabled))
     }
 
+    fun syncLanguageTag(tag: String) {
+        val resolved = resolveAppLanguageTag(tag)
+        if (_uiState.value.languageTag != resolved) {
+            _uiState.update { it.copy(languageTag = resolved) }
+        }
+    }
+
     fun setLanguageTag(tag: String) {
         val resolved = resolveAppLanguageTag(tag)
-        prefs.edit().putString("language_tag", resolved).apply()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            prefs.edit(commit = true) { putString("language_tag", resolved) }
+        }
         _uiState.update { it.copy(languageTag = resolved) }
         container.telemetry.track("settings_changed", mapOf("setting" to "language", "value" to resolved))
     }
 
     fun setOverviewCards(cards: List<OverviewCardId>) {
         val distinct = cards.distinct()
-        prefs.edit().putString("overview_cards", distinct.joinToString(",") { it.name }).apply()
+        prefs.edit { putString("overview_cards", distinct.joinToString(",") { it.name }) }
         _uiState.update { it.copy(overviewCards = distinct) }
     }
 
     fun resetOverviewCards() {
-        prefs.edit().remove("overview_cards").apply()
+        prefs.edit { remove("overview_cards") }
         _uiState.update { it.copy(overviewCards = DEFAULT_OVERVIEW_CARDS) }
     }
 
     fun acceptDisclaimer() {
-        prefs.edit()
-            .putInt("disclaimer_accepted_version", CURRENT_DISCLAIMER_VERSION)
-            .putBoolean("onboarding_completed", true)
-            .apply()
+        prefs.edit {
+            putInt("disclaimer_accepted_version", CURRENT_DISCLAIMER_VERSION)
+            putBoolean("onboarding_completed", true)
+        }
         _uiState.update { st ->
             st.copy(
                 disclaimerAcceptedVersion = CURRENT_DISCLAIMER_VERSION,
@@ -1822,7 +1830,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Mandatory safety gate: never enter MAIN before versioned disclaimer acceptance.
             return
         }
-        prefs.edit().putBoolean("onboarding_completed", true).apply()
+        prefs.edit { putBoolean("onboarding_completed", true) }
         container.telemetry.track(
             "onboarding_completed",
             mapOf(
@@ -2130,8 +2138,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!appliedLive && !matchesStock) {
                     _messages.emit(
-                        UiMessage.Raw(
-                            app.getString(R.string.tinymix_mgr_deferred_toast, control.name, "HAL_RESTART"),
+                        UiMessage.Res(
+                            R.string.tinymix_mgr_deferred_toast,
+                            listOf(control.name, "HAL_RESTART"),
                         ),
                     )
                 }
@@ -2163,8 +2172,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (!matchesStock) {
                     _messages.emit(
-                        UiMessage.Raw(
-                            app.getString(R.string.tinymix_mgr_deferred_toast, control.name, res.errorMessage),
+                        UiMessage.Res(
+                            R.string.tinymix_mgr_deferred_toast,
+                            listOf(control.name, res.errorMessage),
                         ),
                     )
                 }
@@ -2338,7 +2348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val liveMicProps = withContext(Dispatchers.IO) {
                     val map = LinkedHashMap<String, String>()
                     for (key in com.nlsound.core.audio.acdb.tuner.AcdbMicHardwareTruth.TRACKED_PROP_KEYS) {
-                        val value = runCatching { backend.getProp(key) }.getOrDefault("").trim()
+                        val value = runSuspendCatching { backend.getProp(key) }.getOrDefault("").trim()
                         if (value.isNotEmpty()) map[key] = value
                     }
                     map
@@ -3481,13 +3491,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         commitWholeAcdbRecipe(null)
     }
 
+    private inline fun <T> runSuspendCatching(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
+
     fun refreshAcdbRecipeStoreLists() {
         viewModelScope.launch {
-            val saved = runCatching {
+            val saved = runSuspendCatching {
                 container.acdbRecipeStore.listSavedRecipes(backend)
             }.getOrDefault(emptyList())
 
-            val publicFiles = runCatching {
+            val publicFiles = runSuspendCatching {
                 val found = LinkedHashMap<String, PublicAcdbRecipeFileEntry>()
                 for (dir in container.acdbRecipeStore.resolveCandidatePublicDirs(backend)) {
                     if (!backend.isDirectory(dir)) continue
@@ -3520,7 +3538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch {
             _acdbInspectorState.update { it.copy(isRecipeStoreBusy = true) }
-            val ok = runCatching {
+            val ok = runSuspendCatching {
                 container.acdbRecipeStore.saveNamedRecipe(backend, cleanName, named)
             }.getOrDefault(false)
             _acdbInspectorState.update { it.copy(isRecipeStoreBusy = false) }

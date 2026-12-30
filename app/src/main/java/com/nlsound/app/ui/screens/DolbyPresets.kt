@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.nativeClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -128,9 +129,9 @@ internal fun DolbyPresetsSubScreen(controller: DaxTuneStateHolder) {
         }
     }
 
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
     fun copyToClipboard(label: String, text: String) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        clipboard.nativeClipboardManager.setPrimaryClip(ClipData.newPlainText(label, text))
         controller.showStatus(copiedMsg)
     }
 

@@ -922,6 +922,26 @@ object ActiveConfigGraphResolver {
         )
     }
 
+    private val APQ_TOKEN_REGEX = Regex("""(?:^|[/._-])apq(?:[/._-]|$)""")
+    private val IDP_UPD_TOKEN_REGEX = Regex("""(?:^|[/._-])idp_upd(?:[/._-]|$)""")
+
+    private fun containsDelimitedToken(haystack: String, token: String, allowSpace: Boolean = false): Boolean {
+        if (token.isEmpty()) return false
+        var start = 0
+        while (true) {
+            val idx = haystack.indexOf(token, start)
+            if (idx < 0) return false
+            val beforeOk = idx == 0 || isTokenDelimiter(haystack[idx - 1], allowSpace)
+            val afterIdx = idx + token.length
+            val afterOk = afterIdx == haystack.length || isTokenDelimiter(haystack[afterIdx], allowSpace)
+            if (beforeOk && afterOk) return true
+            start = idx + 1
+        }
+    }
+
+    private fun isTokenDelimiter(c: Char, allowSpace: Boolean): Boolean =
+        c == '/' || c == '.' || c == '_' || c == '-' || (allowSpace && c.isWhitespace())
+
     private fun pickBestAudioReachCandidates(
         candidates: List<String>,
         cardVariants: List<String>,
@@ -932,11 +952,11 @@ object ActiveConfigGraphResolver {
         val boardFiltered = candidates.filter { path ->
             val low = path.lowercase()
             val foreignHit = activeBoard != null && FOREIGN_BOARD_TOKENS.any { token ->
-                token != activeBoard && Regex("""(?:^|[/._-])$token(?:[/._-]|$)""").containsMatchIn(low)
+                token != activeBoard && containsDelimitedToken(low, token)
             }
-            val unwantedApq = !cardRequestsApq && Regex("""(?:^|[/._-])apq(?:[/._-]|$)""").containsMatchIn(low)
+            val unwantedApq = !cardRequestsApq && APQ_TOKEN_REGEX.containsMatchIn(low)
             val unwantedUpd = !cardVariants.any { it.contains("upd") } &&
-                Regex("""(?:^|[/._-])idp_upd(?:[/._-]|$)""").containsMatchIn(low)
+                IDP_UPD_TOKEN_REGEX.containsMatchIn(low)
             !foreignHit && !unwantedApq && !unwantedUpd
         }.ifEmpty { candidates }
 
@@ -946,7 +966,7 @@ object ActiveConfigGraphResolver {
             for (v in cardVariants) {
                 if (low.contains("/$v/") || low.contains("_$v/") || low.contains("${v}_")) score += 50
             }
-            if (activeBoard != null && Regex("""(?:^|[/._-])$activeBoard(?:[/._-]|$)""").containsMatchIn(low)) {
+            if (activeBoard != null && containsDelimitedToken(low, activeBoard)) {
                 score += 40
             }
             for (hint in hintTokens) {
@@ -965,7 +985,7 @@ object ActiveConfigGraphResolver {
         val direct = clean.substringBefore('-').substringBefore('_').substringBefore(' ')
         if (direct in FOREIGN_BOARD_TOKENS) return direct
         return FOREIGN_BOARD_TOKENS.firstOrNull { token ->
-            Regex("""(?:^|[/._\-\s])$token(?:[/._\-\s]|$)""").containsMatchIn(clean)
+            containsDelimitedToken(clean, token, allowSpace = true)
         }
     }
 
@@ -979,8 +999,8 @@ object ActiveConfigGraphResolver {
         val low = (dir + "/" + files.firstOrNull()?.substringAfterLast('/').orEmpty()).lowercase()
         var score = 0
         if (activeBoard != null) {
-            if (Regex("""(?:^|[/._-])$activeBoard(?:[/._-]|$)""").containsMatchIn(low)) score += 50
-            if (FOREIGN_BOARD_TOKENS.any { t -> t != activeBoard && Regex("""(?:^|[/._-])$t(?:[/._-]|$)""").containsMatchIn(low) }) {
+            if (containsDelimitedToken(low, activeBoard)) score += 50
+            if (FOREIGN_BOARD_TOKENS.any { t -> t != activeBoard && containsDelimitedToken(low, t) }) {
                 score -= 50
             }
         }

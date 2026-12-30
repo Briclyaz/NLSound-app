@@ -1,6 +1,8 @@
 package com.nlsound.app.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
@@ -10,7 +12,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -173,12 +174,17 @@ fun OnboardingScreen(
     val backTarget = previousStageFor(stage)
 
     // Block system back on mandatory non-bypassable stages (Disclaimer Gate / Cold Start root)
-    BackHandler(enabled = backTarget == null) {
-        if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS && disclaimerAccepted) {
-            onFinish(null, false)
-        }
-        // Otherwise intentionally consume back so Disclaimer Gate / mandatory cold-start cannot be bypassed into MAIN.
-    }
+    val rootBackNavState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = rootBackNavState,
+        isBackEnabled = backTarget == null,
+        onBackCompleted = {
+            if (launchMode == OnboardingLaunchMode.REOPENED_FROM_SETTINGS && disclaimerAccepted) {
+                onFinish(null, false)
+            }
+            // Otherwise intentionally consume back so Disclaimer Gate / mandatory cold-start cannot be bypassed into MAIN.
+        },
+    )
 
     // Progress bar calculation
     val (progressIndex, progressTotal) = when {
@@ -651,7 +657,7 @@ private fun OnboardingQuickStartStep(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingHardwareAndGuideStep(
     uiState: AppUiState,

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -13,8 +14,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -139,8 +141,11 @@ fun NLSoundTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val window = context.findActivity()?.window ?: return@SideEffect
+        val bgArgb = colorScheme.background.toArgb()
+        LaunchedEffect(isDark, bgArgb) {
+            val window = context.findActivity()?.window ?: return@LaunchedEffect
+            window.setBackgroundDrawable(bgArgb.toDrawable())
+            window.decorView.setBackgroundColor(bgArgb)
             val insets = WindowCompat.getInsetsController(window, view)
             insets.isAppearanceLightStatusBars = !isDark
             insets.isAppearanceLightNavigationBars = !isDark

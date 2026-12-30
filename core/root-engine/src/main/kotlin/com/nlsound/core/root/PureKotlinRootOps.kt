@@ -33,6 +33,7 @@ object PureKotlinRootOps {
     @Volatile private var cachedDolbyOemStock: Triple<String, Long, ByteArray>? = null
 
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lenientJson = Json { ignoreUnknownKeys = true }
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
 
     private val PARTITION_PRIORITY = listOf(
@@ -554,7 +555,7 @@ object PureKotlinRootOps {
 
     private fun probeKernelPcmDevices(probeBinaryPath: String?): List<KernelPcmProbeEntry> {
         val cacheFile = File(RootPaths.STATE_DIR, "pcm_probe_cache.json")
-        val cacheJson = Json { ignoreUnknownKeys = true }
+        val cacheJson = lenientJson
         val freshProbes = run {
             if (!probeBinaryPath.isNullOrBlank()) {
                 val bin = File(probeBinaryPath)
@@ -691,7 +692,7 @@ object PureKotlinRootOps {
         val fingerprint = Build.FINGERPRINT.orEmpty()
         val filesSignature = sortedFiles.joinToString("|") { "${it.absolutePath}:${it.length()}:${it.lastModified()}" }
         val cacheFile = File(RootPaths.STATE_DIR, "hal_binary_truth_cache.json")
-        val cacheJson = Json { ignoreUnknownKeys = true }
+        val cacheJson = lenientJson
 
         runCatching {
             if (cacheFile.isFile) {
@@ -1186,10 +1187,18 @@ object PureKotlinRootOps {
     }
 
     private fun extractChipToken(raw: String, keyword: String): String {
-        val regex = Regex("""([a-zA-Z0-9_-]*${Regex.escape(keyword)}[a-zA-Z0-9_-]*)""", RegexOption.IGNORE_CASE)
-        val token = regex.find(raw)?.groupValues?.get(1)?.trim('_', '-') ?: return ""
-        return token.uppercase().take(28)
+        val idx = raw.indexOf(keyword, ignoreCase = true)
+        if (idx < 0) return ""
+        var start = idx
+        while (start > 0 && isChipTokenChar(raw[start - 1])) start--
+        var end = idx + keyword.length
+        while (end < raw.length && isChipTokenChar(raw[end])) end++
+        val token = raw.substring(start, end).trim('_', '-')
+        return if (token.isEmpty()) "" else token.uppercase().take(28)
     }
+
+    private fun isChipTokenChar(c: Char): Boolean =
+        c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-'
 
     // --- Pure-Kotlin Active ALSA & USB Stream Inspection ---
 

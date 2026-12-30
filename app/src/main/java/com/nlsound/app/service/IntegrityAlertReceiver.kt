@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import com.nlsound.app.NLSoundApplication
 import com.nlsound.core.root.IntegrityStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -62,9 +64,13 @@ class IntegrityAlertReceiver : BroadcastReceiver() {
                     managedPropKeys = manifest.managedProps.keys.toList(),
                     checkOemStock = false,
                 )
-                val cachedTruth = runCatching {
+                val cachedTruth = try {
                     backend.scanAudioPropTruth(forceRescan = false, cacheOnly = true)
-                }.getOrNull()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
                 val report = guard.verify(
                     backend = backend,
                     activeConfig = activeCfg,
@@ -79,6 +85,8 @@ class IntegrityAlertReceiver : BroadcastReceiver() {
                 } else if (report.status == IntegrityStatus.HEALTHY || report.status == IntegrityStatus.IDLE) {
                     IntegrityNotificationHelper.cancelAlert(appContext)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 if (fallbackCount > 0) {
                     IntegrityNotificationHelper.postTamperAlert(appContext, fallbackCount)
@@ -86,6 +94,7 @@ class IntegrityAlertReceiver : BroadcastReceiver() {
             } finally {
                 backend?.release()
                 pendingResult.finish()
+                scope.cancel()
             }
         }
     }

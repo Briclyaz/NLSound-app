@@ -1,6 +1,7 @@
 package com.nlsound.app
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import com.topjohnwu.superuser.Shell
@@ -14,6 +15,10 @@ class NLSoundApplication : Application(), ViewModelStoreOwner {
 
     lateinit var container: AppContainer
         private set
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base.withIsolatedAppLocale())
+    }
 
     override fun onCreate() {
         super.onCreate()
