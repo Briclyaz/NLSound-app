@@ -21,6 +21,7 @@ import androidx.lifecycle.viewModelScope
 import com.nlsound.app.NLSoundApplication
 import com.nlsound.app.R
 import com.nlsound.app.resolveEffectiveAppLanguageTag
+import com.nlsound.app.core.WarmHardwareCache
 import com.nlsound.app.core.rollback.AuditMapper
 import com.nlsound.app.service.IntegrityNotificationHelper
 import com.nlsound.app.ui.state.AcdbGraphInspectorUiState
@@ -240,6 +241,8 @@ data class AppUiState(
     val isTogglingUsbMic: Boolean = false,
     val isBuildingPlan: Boolean = false,
     val isRefreshingDiagnostics: Boolean = false,
+    val isExportingSupportPack: Boolean = false,
+    val isRestartingAudio: Boolean = false,
     val isCheckingRemoteAcdb: Boolean = false,
     val liveDiagnosticsPolling: Boolean = false,
     val rootStatus: RootStatus = RootStatus(),
@@ -434,6 +437,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             telemetryEnabled = prefs.getBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, true),
             languageTag = resolvedLang,
             overviewCards = savedCards,
+            hardware = WarmHardwareCache.buildInstantColdIdentity(app),
         )
     }
 
@@ -468,8 +472,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 hasBootstrappedOnce = true
 
+                // Load warm hardware cache in parallel with root check so Overview renders in ~0 ms after splash.
+                val warmHwDeferred = async(Dispatchers.IO) { WarmHardwareCache.load(app) }
                 val status = backend.detectRootStatus()
                 if (!status.isRootGranted) {
+                    warmHwDeferred.cancel()
                     trackEnvironmentBootstrapped(status, null)
                     _uiState.update {
                         it.copy(
@@ -488,62 +495,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val fastActiveCfg = withContext(Dispatchers.IO) {
                     container.transactionExecutor.loadActiveConfig(backend)
                 }
+                val warmHw = warmHwDeferred.await()
+                val initialActiveCfg = if (warmHw != null) {
+                    fastActiveCfg.sanitizedForHardware(warmHw, _uiState.value.expertMode)
+                } else {
+                    fastActiveCfg
+                }
                 _uiState.update {
                     it.copy(
                         rootStatus = status,
-                        activeConfig = fastActiveCfg,
-                        draftConfig = fastActiveCfg,
-                        isScanningHardware = true,
+                        hardware = warmHw ?: it.hardware,
+                        activeConfig = initialActiveCfg,
+                        draftConfig = initialActiveCfg,
+                        isScanningHardware = warmHw == null,
                         isRefreshingDiagnostics = true,
                         splashStage = SplashStage.READY,
                         isInitializing = false,
                     )
                 }
 
-                // Stage 2 (Background Hydration): scan hardware, Dolby, backup status, and conflicts in parallel.
-                val (hw, backupStatus, conflicts) = coroutineScope {
+                // Stage 2 (Progressive Background Hydration): publish each subsystem as soon as it finishes
+                // so Dolby/backup/conflicts/dumpsys diagnostics never block the Overview hardware card.
+                coroutineScope {
                     val hwDeferred = async {
                         backend.scanHardwareProfile(
                             remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
                         )
                     }
-                    val daxJob = async { dax.refreshAllAndAwait() }
-                    val backupDeferred = async(Dispatchers.IO) {
-                        container.publicBackupManager.inspectStatus(backend)
+                    launch { dax.refreshAllAndAwait() }
+                    launch(Dispatchers.IO) {
+                        val backupStatus = container.publicBackupManager.inspectStatus(backend)
+                        _uiState.update { it.copy(publicBackupStatus = backupStatus) }
                     }
-                    val conflictsDeferred = async(Dispatchers.IO) {
-                        backend.detectConflictingModules()
+                    launch(Dispatchers.IO) {
+                        val conflicts = backend.detectConflictingModules()
+                        _uiState.update { it.copy(rootStatus = it.rootStatus.copy(conflictingModules = conflicts)) }
                     }
-                    daxJob.await()
-                    Triple(hwDeferred.await(), backupDeferred.await(), conflictsDeferred.await())
-                }
-                val activeCfg = fastActiveCfg.sanitizedForHardware(hw, _uiState.value.expertMode)
-                val rules = withContext(Dispatchers.Default) {
-                    AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
-                }
-                val diag = backend.collectDiagnostics(rules, activeCfg)
 
-                _uiState.update {
-                    val keepDraft = it.draftConfig != fastActiveCfg
-                    it.copy(
-                        isScanningHardware = false,
-                        isRefreshingDiagnostics = false,
-                        rootStatus = status.copy(conflictingModules = conflicts),
-                        hardware = hw,
-                        activeConfig = activeCfg,
-                        draftConfig = if (keepDraft) it.draftConfig else activeCfg,
-                        publicBackupStatus = backupStatus,
-                        diagnostics = diag,
-                        pendingPlan = null,
-                        splashStage = SplashStage.READY,
-                        isInitializing = false,
-                    )
-                }
-                trackEnvironmentBootstrapped(status, hw)
-                runIntegrityCheck(silent = true)
-                ensurePropTruthInBackground()
-                if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
-                    checkRemoteAcdb(silent = true)
+                    val hw = hwDeferred.await()
+                    launch(Dispatchers.IO) { WarmHardwareCache.save(app, hw) }
+                    val activeCfg = fastActiveCfg.sanitizedForHardware(hw, _uiState.value.expertMode)
+                    _uiState.update {
+                        val keepDraft = it.draftConfig != initialActiveCfg
+                        it.copy(
+                            isScanningHardware = false,
+                            hardware = hw,
+                            activeConfig = activeCfg,
+                            draftConfig = if (keepDraft) it.draftConfig else activeCfg,
+                            pendingPlan = null,
+                            splashStage = SplashStage.READY,
+                            isInitializing = false,
+                        )
+                    }
+                    trackEnvironmentBootstrapped(status, hw)
+                    ensurePropTruthInBackground()
+                    if (hw.inventory.acdbFiles.isNotEmpty() && hw.capabilities.remoteAcdbArchiveName.isNullOrBlank()) {
+                        checkRemoteAcdb(silent = true)
+                    }
+
+                    // Diagnostics & integrity run after hardware is already visible on screen.
+                    launch {
+                        val rules = withContext(Dispatchers.Default) {
+                            AudioCapabilityExtractor.synthesizeDynamicAlsaRules(activeCfg, hw)
+                        }
+                        val diag = backend.collectDiagnostics(rules, activeCfg)
+                        _uiState.update {
+                            it.copy(
+                                isRefreshingDiagnostics = false,
+                                diagnostics = diag,
+                            )
+                        }
+                        runIntegrityCheck(silent = true)
+                    }
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -586,6 +609,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
                         allowColdPropScan = false,
                     )
+                    withContext(Dispatchers.IO) { WarmHardwareCache.save(app, refreshedHw) }
                     _uiState.update { it.copy(hardware = refreshedHw) }
                     runIntegrityCheck(silent = true)
                     if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
@@ -612,6 +636,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Triple(hwJob.await(), backupJob.await(), statusJob.await())
             }
             val activeCfg = withContext(Dispatchers.IO) {
+                WarmHardwareCache.save(app, hw)
                 container.transactionExecutor.loadActiveConfig(backend)
                     .sanitizedForHardware(hw, _uiState.value.expertMode)
             }
@@ -1148,6 +1173,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         remoteAcdbArchiveName = _uiState.value.hardware.capabilities.remoteAcdbArchiveName,
                         allowColdPropScan = false,
                     )
+                    withContext(Dispatchers.IO) { WarmHardwareCache.save(app, refreshedHw) }
                     _uiState.update { it.copy(hardware = refreshedHw) }
                     loadOverridifyCenter(forceRefresh = true)
                     if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
@@ -1405,11 +1431,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restartAudioStack() {
+        if (_uiState.value.isRestartingAudio) return
         viewModelScope.launch {
-            val ok = container.companionManager.restartAudioStack(backend)
-            container.telemetry.track("audio_stack_restarted", mapOf("success" to ok))
-            _messages.tryEmit(UiMessage.Res(if (ok) R.string.msg_audio_restarted else R.string.msg_action_failed))
-            delay(600L)
+            _uiState.update { it.copy(isRestartingAudio = true) }
+            try {
+                val ok = container.companionManager.restartAudioStack(backend)
+                container.telemetry.track("audio_stack_restarted", mapOf("success" to ok))
+                _messages.tryEmit(UiMessage.Res(if (ok) R.string.msg_audio_restarted else R.string.msg_action_failed))
+                delay(600L)
+            } finally {
+                _uiState.update { it.copy(isRestartingAudio = false) }
+            }
             refreshDiagnostics()
         }
     }
@@ -1422,8 +1454,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportSupportPack(onReady: (File) -> Unit) {
+        if (_uiState.value.isExportingSupportPack) return
         viewModelScope.launch {
-            val res = container.supportPackBuilder.build(backend, _uiState.value.hardware, dax.env)
+            _uiState.update { it.copy(isExportingSupportPack = true) }
+            val res = try {
+                container.supportPackBuilder.build(backend, _uiState.value.hardware, dax.env)
+            } finally {
+                _uiState.update { it.copy(isExportingSupportPack = false) }
+            }
             container.telemetry.track("support_pack_exported", mapOf("success" to (res.success && res.shareableFile != null)))
             if (res.success && res.shareableFile != null) {
                 _uiState.update { it.copy(lastSupportPackFile = res.shareableFile) }

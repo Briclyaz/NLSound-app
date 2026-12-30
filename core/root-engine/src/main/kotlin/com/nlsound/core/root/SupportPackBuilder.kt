@@ -6,12 +6,14 @@ import com.nlsound.core.audio.PropTruthReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -300,13 +302,7 @@ class SupportPackBuilder(
                 }
             }
 
-            ZipOutputStream(FileOutputStream(localArchive)).use { zos ->
-                for ((name, content) in files) {
-                    zos.putNextEntry(ZipEntry(name))
-                    zos.write(content.toByteArray(Charsets.UTF_8))
-                    zos.closeEntry()
-                }
-            }
+            writeUltraCompressedZip(localArchive, files)
 
             val publicDst = PublicStoragePaths.underRoot(
                 PublicStoragePaths.discoverEmulatedStorageRoot(backend)
@@ -322,6 +318,21 @@ class SupportPackBuilder(
             )
         } catch (t: Throwable) {
             BuildResult(success = false, error = t.message ?: "Failed to create report")
+        }
+    }
+
+    companion object {
+        internal fun writeUltraCompressedZip(target: File, files: Map<String, String>) {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(target), 64 * 1024)).use { zos ->
+                zos.setMethod(ZipOutputStream.DEFLATED)
+                zos.setLevel(Deflater.BEST_COMPRESSION)
+                for ((name, content) in files) {
+                    val entry = ZipEntry(name).apply { method = ZipEntry.DEFLATED }
+                    zos.putNextEntry(entry)
+                    zos.write(content.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
         }
     }
 }

@@ -19,6 +19,7 @@ import com.nlsound.core.audio.CodecVendor
 import com.nlsound.core.audio.ConfigAlignmentCheck
 import com.nlsound.core.audio.DeviceHardwareProfile
 import com.nlsound.core.audio.DiagnosticsSnapshot
+import com.nlsound.core.audio.DolbyDapProbeResult
 import com.nlsound.core.audio.DolbySampleRateProbe
 import com.nlsound.core.audio.EffectChainStatus
 import com.nlsound.core.audio.HardwareNameFormatter
@@ -28,8 +29,11 @@ import com.nlsound.core.audio.TinymixRule
 import com.nlsound.core.audio.TweakComplianceAuditor
 import com.nlsound.core.audio.TweakConfig
 import com.nlsound.core.audio.VolumeTruthAnalyzer
+import com.nlsound.core.audio.sha256Hex
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -266,8 +270,18 @@ class RealRootBackend(
         allowColdPropScan: Boolean,
     ): DeviceHardwareProfile =
         withContext(Dispatchers.IO) {
-            val scanPayload = client.scanHardwareFiles(pcmProbeBinaryPath).getOrDefault(PureRootHardwareScanPayload())
-            val liveProps = readAllLiveProps()
+            // Run independent root discovery calls in parallel instead of serially.
+            val (scanPayload, liveProps, installedEffectsDeferred, existingOriginalsDeferred) = coroutineScope {
+                val scanDeferred = async {
+                    client.scanHardwareFiles(pcmProbeBinaryPath).getOrDefault(PureRootHardwareScanPayload())
+                }
+                val propsDeferred = async { readAllLiveProps() }
+                val effectsDeferred = async { detectInstalledEffectPackages() }
+                val originalsDeferred = async {
+                    runCatching { listDir(RootPaths.ORIGINALS_DIR).toSet() }.getOrDefault(emptySet())
+                }
+                ScanInitQuad(scanDeferred.await(), propsDeferred.await(), effectsDeferred, originalsDeferred)
+            }
 
             fun prop(key: String): String = liveProps[key].orEmpty()
 
@@ -376,29 +390,35 @@ class RealRootBackend(
                 add("/vendor/etc")
                 add("/system/etc")
             }.distinct()
-            val queue = ArrayDeque<Pair<String, Int>>()
-            policySeeds.forEach { queue.addLast(it to 0) }
+            var currentLevel = policySeeds.distinct()
             val visitedPolicies = HashSet<String>()
-            while (queue.isNotEmpty()) {
-                val (p, depth) = queue.removeFirst()
-                if (depth > 4 || !visitedPolicies.add(p)) continue
-                val txt = readText(p) ?: continue
-                existingPaths += p
-                policyXmlByPath[p] = txt
-                for (href in ActiveConfigGraphResolver.extractXiIncludes(txt)) {
-                    val parentDir = p.substringBeforeLast('/', "")
-                    val candidates = if (href.startsWith("/")) {
-                        listOf(href)
-                    } else {
-                        buildList {
-                            if (parentDir.isNotEmpty()) add("$parentDir/$href")
-                            includeSearchDirs.forEach { add("$it/$href") }
+            var depth = 0
+            while (currentLevel.isNotEmpty() && depth <= 4) {
+                val unvisited = currentLevel.filter { visitedPolicies.add(it) }
+                if (unvisited.isEmpty()) break
+                prefetchTexts(unvisited)
+                val nextLevel = LinkedHashSet<String>()
+                for (p in unvisited) {
+                    val txt = textCache[p] ?: continue
+                    existingPaths += p
+                    policyXmlByPath[p] = txt
+                    for (href in ActiveConfigGraphResolver.extractXiIncludes(txt)) {
+                        val parentDir = p.substringBeforeLast('/', "")
+                        val candidates = if (href.startsWith("/")) {
+                            listOf(href)
+                        } else {
+                            buildList {
+                                if (parentDir.isNotEmpty()) add("$parentDir/$href")
+                                includeSearchDirs.forEach { add("$it/$href") }
+                            }
                         }
+                        val resolved = candidates.firstOrNull { it in existingPaths || exists(it) } ?: continue
+                        existingPaths += resolved
+                        if (resolved !in visitedPolicies) nextLevel += resolved
                     }
-                    val resolved = candidates.firstOrNull { it in existingPaths || exists(it) } ?: continue
-                    existingPaths += resolved
-                    queue.addLast(resolved to (depth + 1))
                 }
+                currentLevel = nextLevel.toList()
+                depth++
             }
 
             // Pre-read mixer & audio_effects candidates once via batch IPC so resolver cross-checks avoid duplicate reads
@@ -453,7 +473,7 @@ class RealRootBackend(
             val inventory = graphResult.activeInventory
             val configGraph = graphResult.graph
 
-            val installedEffects = detectInstalledEffectPackages()
+            val installedEffects = installedEffectsDeferred.await()
 
             // Read ALL discovered audio configs (capped at 24 per category) in ONE batch IPC call.
             val allBatchPaths = buildList {
@@ -525,7 +545,7 @@ class RealRootBackend(
 
             // Read pristine stock originals from BaselineStore when present (batch-prefetched) so stockRx/stockMic/curves never drift
             val baselineStore = BaselineStore()
-            val existingOriginals = runCatching { listDir(RootPaths.ORIGINALS_DIR).toSet() }.getOrDefault(emptySet())
+            val existingOriginals = existingOriginalsDeferred.await()
             val originalPathsToPrefetch = (inventory.mixerPaths + inventory.volumeTables.take(8)).mapNotNull { path ->
                 val encoded = path.trimStart('/').replace('/', '_')
                 if (encoded in existingOriginals) "${RootPaths.ORIGINALS_DIR}/$encoded" else null
@@ -555,9 +575,9 @@ class RealRootBackend(
             }.getOrNull()
             val activeEffectsXmlMap = LinkedHashMap<String, String>()
             for (p in inventory.audioEffectsXml) {
-                (audioEffectsXmlByPath[p] ?: readText(p))?.let { activeEffectsXmlMap[p] = it }
+                (audioEffectsXmlByPath[p] ?: readTextCached(p))?.let { activeEffectsXmlMap[p] = it }
             }
-            val dolbyProbe = DolbySampleRateProbe.probe(activeEffectsXmlMap) { path -> readBytes(path) }
+            val dolbyProbe = probeDolbySampleRateCached(activeEffectsXmlMap)
             val hasDolbyStack = dolbyProbe.hasSwDap ||
                 dolbyProbe.isHardwareOnly ||
                 inventory.hasDolbyFiles ||
@@ -791,6 +811,90 @@ class RealRootBackend(
             )
             profileWithTruth.copy(capabilities = finalCapabilities)
         }
+
+    private data class ScanInitQuad(
+        val scanPayload: PureRootHardwareScanPayload,
+        val liveProps: Map<String, String>,
+        val installedEffectsDeferred: kotlinx.coroutines.Deferred<List<String>>,
+        val existingOriginalsDeferred: kotlinx.coroutines.Deferred<Set<String>>,
+    )
+
+    @kotlinx.serialization.Serializable
+    private data class DolbyProbeCacheEntry(
+        val schemaVersion: Int = 1,
+        val fingerprint: String = "",
+        val effectsXmlSha256: String = "",
+        val swLibPath: String? = null,
+        val swLibSha256: String = "",
+        val result: DolbyDapProbeResult = DolbyDapProbeResult(),
+    )
+
+    private suspend fun sha256RemoteFileHex(path: String): String? {
+        val line = exec("sha256sum ${shellQuote(path)} 2>/dev/null").stdout.firstOrNull()?.trim().orEmpty()
+        val token = line.substringBefore(' ').trim().lowercase()
+        return token.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    }
+
+    /**
+     * Caches [DolbySampleRateProbe.probe] keyed by ROM fingerprint, SHA-256 of active
+     * `audio_effects.xml` contents, AND live SHA-256 of `libswdap*.so` (computed via `sha256sum`
+     * on-device without copying multi-MB ELF bytes over Binder IPC).
+     */
+    private suspend fun probeDolbySampleRateCached(
+        activeEffectsXmlMap: Map<String, String>,
+    ): DolbyDapProbeResult {
+        val fp = Build.FINGERPRINT.orEmpty()
+        val xmlSha = buildString {
+            activeEffectsXmlMap.entries.sortedBy { it.key }.forEach { (k, v) ->
+                append(k).append('=').append(v).append('\u0000')
+            }
+        }.toByteArray(Charsets.UTF_8).sha256Hex()
+        val cacheFile = File(context.cacheDir, "dolby_sr_probe_cache_v1.json")
+
+        val cached = runCatching {
+            if (cacheFile.isFile) {
+                configJson.decodeFromString(DolbyProbeCacheEntry.serializer(), cacheFile.readText())
+            } else {
+                null
+            }
+        }.getOrNull()
+        if (cached != null && cached.schemaVersion == 1 && cached.fingerprint == fp && cached.effectsXmlSha256 == xmlSha) {
+            val cachedLibPath = cached.swLibPath
+            if (cachedLibPath == null) {
+                return cached.result
+            }
+            val liveSha = sha256RemoteFileHex(cachedLibPath)
+            if (liveSha != null && liveSha == cached.swLibSha256) {
+                return cached.result
+            }
+        }
+
+        val readShaByPath = HashMap<String, String>()
+        val result = DolbySampleRateProbe.probe(activeEffectsXmlMap) { path ->
+            val bytes = readBytes(path)
+            if (bytes != null && bytes.isNotEmpty()) {
+                readShaByPath[path] = bytes.sha256Hex()
+            }
+            bytes
+        }
+        val libSha = result.swLibraryPath?.let { readShaByPath[it].orEmpty() }.orEmpty()
+        val _ = runCatching {
+            cacheFile.writeText(
+                configJson.encodeToString(
+                    DolbyProbeCacheEntry.serializer(),
+                    DolbyProbeCacheEntry(
+                        schemaVersion = 1,
+                        fingerprint = fp,
+                        effectsXmlSha256 = xmlSha,
+                        swLibPath = result.swLibraryPath,
+                        swLibSha256 = libSha,
+                        result = result,
+                    ),
+                ),
+            )
+        }
+        return result
+    }
 
     @kotlinx.serialization.Serializable
     private data class RomVolStepsCapCache(

@@ -6,9 +6,13 @@ import com.nlsound.core.audio.PropTruthEntry
 import com.nlsound.core.audio.PropTruthReport
 import com.nlsound.core.audio.PropValueOrigin
 import com.nlsound.core.audio.PropVerdictKind
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 
 class PropPrivacyFilterTest {
 
@@ -126,5 +130,28 @@ class PropPrivacyFilterTest {
         assertTrue(tsv.contains("persist.vendor.audio.ras.enabled\t1\tDEFAULT_BOOL\tfalse\ttrue\ttrue\tBUILD_PROP"))
         assertFalse(tsv.contains("ro.serialno"))
         assertFalse(tsv.contains("SECRET_SN_999"))
+    }
+
+    @Test
+    fun `writeUltraCompressedZip writes DEFLATED archive with high compression ratio`() {
+        val tmp = File.createTempFile("nlsound_support_pack_", ".zip")
+        try {
+            val payload = (1..2000).joinToString("\n") { i ->
+                "persist.vendor.audio.prop_$i\t1\tDEFAULT_BOOL\tfalse\ttrue\ttrue\tBUILD_PROP\t/vendor/build.prop"
+            }
+            SupportPackBuilder.writeUltraCompressedZip(
+                tmp,
+                linkedMapOf("overridify_props.tsv" to payload, "summary.txt" to "NLSound OK\n"),
+            )
+            val rawBytes = payload.toByteArray(Charsets.UTF_8).size
+            assertTrue("Expected >10x compression on repetitive TSV logs, got ${tmp.length()} vs $rawBytes", tmp.length() < rawBytes / 10)
+            ZipFile(tmp).use { zf ->
+                val entry = zf.getEntry("overridify_props.tsv")
+                assertEquals(ZipEntry.DEFLATED, entry.method)
+                assertEquals(payload, zf.getInputStream(entry).bufferedReader().readText())
+            }
+        } finally {
+            tmp.delete()
+        }
     }
 }
