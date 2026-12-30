@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -376,8 +377,8 @@ class NLSoundRootClient(private val context: Context) {
                 runCatching {
                     json.decodeFromString(
                         kotlinx.serialization.builtins.MapSerializer(
-                            kotlinx.serialization.serializer<String>(),
-                            kotlinx.serialization.serializer<String>(),
+                            String.serializer(),
+                            String.serializer(),
                         ),
                         ipcOut.readText(),
                     )

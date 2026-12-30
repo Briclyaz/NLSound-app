@@ -94,7 +94,7 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
-                enableV1Signing = true
+                enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
             }
@@ -154,6 +154,11 @@ android {
                 "META-INF/*.version",
                 "META-INF/androidx/**/LICENSE.txt",
                 "META-INF/kotlin-project-structure-metadata.json",
+                "META-INF/com/android/build/gradle/app-metadata.properties",
+                "META-INF/org/jetbrains/kotlinx/**",
+                "kotlin/*.kotlin_builtins",
+                "kotlin/**/*.kotlin_builtins",
+                "**/*.kotlin_metadata",
                 "DebugProbesKt.bin",
             )
         }
