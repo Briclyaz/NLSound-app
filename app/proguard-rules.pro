@@ -2,8 +2,8 @@
 -keep class com.nlsound.app.service.UsbMicQuickTileService { *; }
 -keep class com.nlsound.app.service.DolbyAtmosQuickTileService { *; }
 
-# Keep only runtime-visible annotations needed by Room/Android/Compose
--keepattributes RuntimeVisibleAnnotations, AnnotationDefault
+# Keep runtime-visible annotations (Room/Android/Compose) + SourceFile/LineNumberTable for readable crash reports
+-keepattributes RuntimeVisibleAnnotations, AnnotationDefault, SourceFile, LineNumberTable
 
 # Strip verbose/debug/info logs in release builds (preserve warnings & errors)
 -assumenosideeffects class android.util.Log {

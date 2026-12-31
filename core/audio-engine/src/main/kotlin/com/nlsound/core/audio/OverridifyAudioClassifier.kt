@@ -5,6 +5,7 @@ package com.nlsound.core.audio
  * and live system properties without device-specific hardcoding.
  */
 enum class AudioPropSubcategory {
+    DOLBY,
     HAL_DSP,
     VENDOR_OEM,
     BLUETOOTH,
@@ -74,8 +75,18 @@ object OverridifyAudioClassifier {
         RegexOption.IGNORE_CASE,
     )
 
+    private val DOLBY_KEY_REGEX = Regex(
+        """dolby|dax|(?:^|[._-])(?:dap|dlb)(?:[._-]|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val DOLBY_BINARY_REGEX = Regex(
+        """dolby|dax|libswdap|libhwdap|libdlb""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val VENDOR_OEM_REGEX = Regex(
-        """dolby|dax|dap|dlb|dirac|misound|mi_sound|harman|dts|waves|maxxaudio|oreality|holosound|holoaudio|oplus|oppo|oneplus|xiaomi|miui|soundalive|uhq|adaptsound|dsee|histen|deepfield|vivo|huawei|honor|moto|asus|rog|sony|samsung|nothing|nubia|meizu""",
+        """dirac|misound|mi_sound|harman|dts|waves|maxxaudio|oreality|holosound|holoaudio|oplus|oppo|oneplus|xiaomi|miui|soundalive|uhq|adaptsound|dsee|histen|deepfield|vivo|huawei|honor|moto|asus|rog|sony|samsung|nothing|nubia|meizu""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -105,10 +116,19 @@ object OverridifyAudioClassifier {
         return entry?.hits?.any(::isAudioBinaryHit) == true
     }
 
+    fun isDolbyProperty(key: String, entry: PropTruthEntry? = null): Boolean {
+        if (key.isBlank() || isNoiseProperty(key)) return false
+        if (DOLBY_KEY_REGEX.containsMatchIn(key)) return true
+        return entry?.hits?.any { DOLBY_BINARY_REGEX.containsMatchIn(it.binaryPath) } == true
+    }
+
     fun classifyAudioSubcategory(
         key: String,
         entry: PropTruthEntry? = null,
     ): AudioPropSubcategory {
+        if (isDolbyProperty(key, entry)) {
+            return AudioPropSubcategory.DOLBY
+        }
         if (BLUETOOTH_REGEX.containsMatchIn(key) ||
             entry?.hits?.any { BLUETOOTH_REGEX.containsMatchIn(it.binaryPath) } == true
         ) {

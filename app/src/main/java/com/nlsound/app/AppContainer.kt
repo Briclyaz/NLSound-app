@@ -31,7 +31,8 @@ class AppContainer(context: Context) {
         val prefs = appContext.getSharedPreferences(AppPreferences.MAIN_PREFS, Context.MODE_PRIVATE)
         val onboardingCompleted = prefs.getBoolean("onboarding_completed", false)
         val telemetryDecided = prefs.getBoolean(AppPreferences.KEY_TELEMETRY_DECIDED, onboardingCompleted)
-        val telemetryOptIn = prefs.getBoolean(AppPreferences.KEY_TELEMETRY_ENABLED, true)
+        // Strictly opt-in (OFF by default) per community policy.
+        val telemetryOptIn = prefs.getBoolean(AppPreferences.KEY_TELEMETRY_ENABLED, false)
         AptabaseTelemetryClient(
             config = AptabaseConfig(
                 appKey = BuildConfig.APTABASE_APP_KEY,

@@ -624,9 +624,8 @@ fun DspCurveCanvas(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             fun formatLevel(raw: Int) = DaxScale.formatDb(raw) + if (dbFs) "FS" else ""
-            val baseStr = baseSelectedPoint?.let { "  (${formatLevel(it.rawValue)})" }.orEmpty()
             Text(
-                text = "${formatFreq(selectedPoint.frequencyHz)} Hz · ${formatLevel(selectedPoint.rawValue)}$baseStr",
+                text = "${formatFreq(selectedPoint.frequencyHz)} Hz · ${formatLevel(selectedPoint.rawValue)}",
                 style = DaxTextStyles.monoLabelLargeSemiBold,
                 maxLines = 1,
                 softWrap = false,

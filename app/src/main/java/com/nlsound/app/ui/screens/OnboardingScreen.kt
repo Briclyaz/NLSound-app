@@ -23,17 +23,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -115,6 +118,7 @@ fun OnboardingScreen(
     onSetThemePreset: (AppThemePreset) -> Unit,
     onSetTelemetrySelection: (Boolean) -> Unit = {},
     onConfirmTelemetry: (Boolean) -> Unit = {},
+    onBuildTelemetryPreviewJson: () -> String = { "" },
     onRescanHardware: () -> Unit,
     onInspectTweak: (TweakInspectId) -> Unit,
     onCheckRemoteAcdb: () -> Unit,
@@ -307,6 +311,7 @@ fun OnboardingScreen(
                                 haptics.toggle(enabled)
                                 onSetTelemetrySelection(enabled)
                             },
+                            onBuildPreviewJson = onBuildTelemetryPreviewJson,
                         )
                         activeStage == STAGE_DISCLAIMER -> OnboardingDisclaimerGateStep(
                             expectedPhrase = expectedDisclaimerPhrase,
@@ -788,13 +793,17 @@ private fun OnboardingHardwareAndGuideStep(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingTelemetryStep(
     telemetryEnabled: Boolean,
     onToggleTelemetry: (Boolean) -> Unit,
+    onBuildPreviewJson: () -> String,
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptics = rememberAppHaptics()
     val toggleInteraction = remember { MutableInteractionSource() }
+    var previewJson by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -886,10 +895,26 @@ private fun OnboardingTelemetryStep(
                     fontWeight = FontWeight.Medium,
                     color = cs.onSurface,
                 )
+                OutlinedButton(
+                    onClick = {
+                        haptics.click()
+                        previewJson = onBuildPreviewJson()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Code,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.telemetry_preview_button))
+                }
             }
         }
 
-        // Card 3: Opt-out checkbox
+        // Card 3: Strictly opt-in (OFF by default) invitation card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -935,6 +960,13 @@ private fun OnboardingTelemetryStep(
         }
 
         Spacer(Modifier.height(6.dp))
+    }
+
+    previewJson?.let { json ->
+        com.nlsound.app.ui.components.TelemetryJsonPreviewSheet(
+            jsonText = json,
+            onDismiss = { previewJson = null },
+        )
     }
 }
 

@@ -33,7 +33,36 @@ class OverridifyAudioClassifierTest {
     }
 
     @Test
-    fun `classifyAudioSubcategory prioritizes bluetooth, voice, vendor, then hal_dsp`() {
+    fun `classifyAudioSubcategory prioritizes dolby, bluetooth, voice, vendor, then hal_dsp`() {
+        assertEquals(
+            AudioPropSubcategory.DOLBY,
+            OverridifyAudioClassifier.classifyAudioSubcategory("ro.vendor.dolby.dax.version", null),
+        )
+        assertEquals(
+            AudioPropSubcategory.DOLBY,
+            OverridifyAudioClassifier.classifyAudioSubcategory("persist.vendor.audio.dap.enable", null),
+        )
+        val dolbyBinEntry = PropTruthEntry(
+            key = "persist.vendor.audio.custom_tuning",
+            isAlive = true,
+            hits = listOf(
+                PropBinaryHit(
+                    binaryPath = "/vendor/lib64/soundfx/libswdap.so",
+                    binaryName = "libswdap.so",
+                    hookSource = PropHookSource.ELF_NATIVE,
+                    verdict = PropVerdictKind.DEFAULT_BOOL,
+                    compiledDefault = "true",
+                ),
+            ),
+        )
+        assertEquals(
+            AudioPropSubcategory.DOLBY,
+            OverridifyAudioClassifier.classifyAudioSubcategory("persist.vendor.audio.custom_tuning", dolbyBinEntry),
+        )
+        assertEquals(
+            AudioPropSubcategory.HAL_DSP,
+            OverridifyAudioClassifier.classifyAudioSubcategory("vendor.audio.adapter.mode", null),
+        )
         assertEquals(
             AudioPropSubcategory.BLUETOOTH,
             OverridifyAudioClassifier.classifyAudioSubcategory("persist.bluetooth.a2dp_offload.disabled", null),

@@ -224,4 +224,95 @@ class AptabaseTelemetryClientTest {
         val arr = Json.parseToJsonElement(delivered.single()).jsonArray
         assertEquals("tweaks_applied", arr[0].jsonObject["eventName"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun buildPreviewJson_rendersFormattedPayloadWithoutSending() {
+        var calls = 0
+        val client = AptabaseTelemetryClient(
+            config = AptabaseConfig("A-EU-1234567890"),
+            environment = testEnvironment,
+            transport = { _, _, _ ->
+                calls++
+                true
+            },
+            initialEnabled = false,
+            clockMs = { 1_750_000_000_000L },
+        )
+
+        val preview = client.buildPreviewJson(
+            "environment_bootstrapped",
+            mapOf("codename" to "kalama", "has_dolby" to true),
+        )
+        assertEquals(0, calls)
+        val obj = Json.parseToJsonElement(preview).jsonObject
+        assertEquals("environment_bootstrapped", obj["eventName"]!!.jsonPrimitive.content)
+        assertEquals("<anonymous-1h-session>", obj["sessionId"]!!.jsonPrimitive.content)
+        val props = obj["props"]!!.jsonObject
+        assertEquals("kalama", props["codename"]!!.jsonPrimitive.content)
+        assertTrue(props["has_dolby"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun telemetrySanitizer_stripsFilePathsAndLongHashes() {
+        val raw = "Failed reading /storage/emulated/0/Download/secret.acdb and /odm/etc/dolby/dax-default.xml\nsha=0123456789abcdef0123456789abcdef"
+        val clean = TelemetrySanitizer.sanitizeErrorMessage(raw)!!
+        assertFalse(clean.contains("/storage/"))
+        assertFalse(clean.contains("/odm/"))
+        assertFalse(clean.contains("0123456789abcdef"))
+        assertTrue(clean.contains("<path>"))
+        assertTrue(clean.contains("<hash>"))
+        assertFalse(clean.contains("\n"))
+    }
+
+    @Test
+    fun crashReporter_persistsAndDispatchesOnceWhenEnabledOrPurgesWhenDisabled() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val delivered = mutableListOf<String>()
+        val client = AptabaseTelemetryClient(
+            config = AptabaseConfig("A-EU-1234567890"),
+            environment = testEnvironment,
+            transport = { _, _, body ->
+                delivered += body
+                true
+            },
+            initialEnabled = true,
+            dispatcher = dispatcher,
+            flushDebounceMs = 60_000L,
+        )
+
+        val tempDir = kotlin.io.path.createTempDirectory("nlsound_crash_test_").toFile()
+        try {
+            TelemetryCrashReporter.recordScreen("acdb_tuner")
+            val cause = IllegalStateException("Bad file /data/adb/modules/nlsound_engine/x")
+            val wrapper = RuntimeException("Outer failure", cause)
+            TelemetryCrashReporter.writePendingCrash(
+                filesDir = tempDir,
+                throwable = wrapper,
+                threadName = "main",
+                appVersion = "2.0.0",
+                appBuildNumber = "200",
+            )
+
+            assertTrue(TelemetryCrashReporter.dispatchPendingCrashIfAny(tempDir, client))
+            assertFalse(TelemetryCrashReporter.dispatchPendingCrashIfAny(tempDir, client))
+            client.flushSuspending()
+
+            assertEquals(1, delivered.size)
+            val event = Json.parseToJsonElement(delivered.single()).jsonArray[0].jsonObject
+            assertEquals("app_crashed", event["eventName"]!!.jsonPrimitive.content)
+            val props = event["props"]!!.jsonObject
+            assertEquals("java.lang.RuntimeException", props["exception_type"]!!.jsonPrimitive.content)
+            assertEquals("java.lang.IllegalStateException", props["cause_type"]!!.jsonPrimitive.content)
+            assertEquals("acdb_tuner", props["screen"]!!.jsonPrimitive.content)
+            assertFalse(props["message"]!!.jsonPrimitive.content.contains("/data/adb"))
+
+            // When opted out, pending crash is deleted without sending
+            client.setEnabled(false)
+            TelemetryCrashReporter.writePendingCrash(tempDir, cause, "worker", "2.0.0", "200")
+            assertFalse(TelemetryCrashReporter.dispatchPendingCrashIfAny(tempDir, client))
+            assertFalse(java.io.File(tempDir, TelemetryCrashReporter.PENDING_CRASH_FILE_NAME).exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

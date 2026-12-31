@@ -58,7 +58,7 @@ import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.AppWindowWidthClass
 import com.nlsound.app.ui.components.rememberWindowWidthClass
 
-private enum class TunerSection { EQ, PEQ, IEQ, OPTIMIZER, BASS, STAGE, DYNAMICS, REGULATOR, PROPS }
+private enum class TunerSection { EQ, PEQ, IEQ, OPTIMIZER, BASS, STAGE, DYNAMICS, REGULATOR }
 
 private val TunerSectionSaver = listSaver<TunerSection, String>(
     save = { listOf(it.name) },
@@ -95,10 +95,10 @@ internal fun DolbyDspSubScreen(controller: DaxTuneStateHolder) {
     var linkOptimizerChannels by rememberSaveable { mutableStateOf(false) }
     var editRightChannel by rememberSaveable { mutableStateOf(false) }
 
-    // REGULATOR and PROPS only exist when expert mode is unlocked. If expert mode is
-    // turned off while either is selected, fall back to EQ for display but
+    // REGULATOR only exists when expert mode is unlocked. If expert mode is
+    // turned off while it is selected, fall back to EQ for display but
     // keep the saved [section] untouched so re-enabling expert mode restores it.
-    val active = if ((section == TunerSection.REGULATOR || section == TunerSection.PROPS) && !controller.expertModeUnlocked) {
+    val active = if (section == TunerSection.REGULATOR && !controller.expertModeUnlocked) {
         TunerSection.EQ
     } else {
         section
@@ -274,7 +274,6 @@ private fun TunerPanel(
         add(TunerSection.DYNAMICS to R.string.dsp_cat_dynamics)
         if (controller.expertModeUnlocked) {
             add(TunerSection.REGULATOR to R.string.dax_cat_regulator)
-            add(TunerSection.PROPS to R.string.dsp_cat_props)
         }
     }
 
@@ -296,26 +295,23 @@ private fun TunerPanel(
             }
         }
         // Clean ColorOS-inspired + M3 Expressive Route, Tuning Sheet & 2x2 Native Dolby Profile Tiles
-        if (active != TunerSection.PROPS) {
-            val matchingTunings = remember(workDoc.tunings, controller.selectedEndpoint) {
-                workDoc.tunings.filter { it.endpointType == controller.selectedEndpoint }
-            }
-            routeSelectorStateHolder.SaveableStateProvider("route-selector") {
-                DolbyRouteAndProfileSelector(
-                    selectedEndpoint = controller.selectedEndpoint,
-                    detectedRouteLabel = localizedRouteLabel(controller.detectedRouteKind),
-                    selectedProfileId = controller.selectedProfileId,
-                    selectedTuningName = controller.selectedTuningName,
-                    systemActiveTuningName = controller.realActiveTuningsByPort[controller.detectedAudioPort].orEmpty(),
-                    profiles = workDoc.profiles,
-                    matchingTunings = matchingTunings,
-                    showUnusedProfiles = controller.showUnusedProfiles,
-                    onSelectEndpoint = { controller.selectEndpointAndTuning(it) },
-                    onSelectProfile = { profile -> controller.selectProfileAndMatchTuning(profile.id, profile.name) },
-                    onSelectTuning = { controller.selectedTuningName = it },
-                    onRefreshLiveState = { controller.detectActiveAudioRoute(autoSelect = false) }
-                )
-            }
+        val matchingTunings = remember(workDoc.tunings, controller.selectedEndpoint) {
+            workDoc.tunings.filter { it.endpointType == controller.selectedEndpoint }
+        }
+        routeSelectorStateHolder.SaveableStateProvider("route-selector") {
+            DolbyRouteAndProfileSelector(
+                selectedEndpoint = controller.selectedEndpoint,
+                selectedProfileId = controller.selectedProfileId,
+                selectedTuningName = controller.selectedTuningName,
+                systemActiveTuningName = controller.realActiveTuningsByPort[controller.detectedAudioPort].orEmpty(),
+                profiles = workDoc.profiles,
+                matchingTunings = matchingTunings,
+                showUnusedProfiles = controller.showUnusedProfiles,
+                onSelectEndpoint = { controller.selectEndpointAndTuning(it) },
+                onSelectProfile = { profile -> controller.selectProfileAndMatchTuning(profile.id, profile.name) },
+                onSelectTuning = { controller.selectedTuningName = it },
+                onRefreshLiveState = { controller.detectActiveAudioRoute(autoSelect = false) }
+            )
         }
     }
 
@@ -624,9 +620,5 @@ private fun TunerSectionEditor(
                 RegulatorSection(controller, selectedTuning, baseTuning)
             }
         }
-
-        TunerSection.PROPS -> {
-                DolbyPropsSection(controller)
-            }
     }
 }

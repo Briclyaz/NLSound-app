@@ -81,6 +81,7 @@ fun SettingsSwitchRow(
     leadingIcon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
+    onRowClick: (() -> Unit)? = null,
 ) {
     val haptics = rememberAppHaptics()
     Row(
@@ -88,9 +89,14 @@ fun SettingsSwitchRow(
             .fillMaxWidth()
             .heightIn(min = 54.dp)
             .clickable(enabled = enabled) {
-                val next = !checked
-                haptics.toggle(next)
-                onCheckedChange(next)
+                if (onRowClick != null) {
+                    haptics.click()
+                    onRowClick()
+                } else {
+                    val next = !checked
+                    haptics.toggle(next)
+                    onCheckedChange(next)
+                }
             }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .padding(horizontal = 16.dp, vertical = 10.dp),

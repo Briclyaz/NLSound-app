@@ -48,7 +48,7 @@ internal fun DolbyDspEntryCard(
         OverviewCardHeader(
             icon = AppIcons.GraphicEq,
             title = stringResource(R.string.dax_subtab_dsp),
-            subtitle = "EQ · PEQ · MBDRC · ${stringResource(R.string.dsp_cat_stage)} · ${stringResource(R.string.dsp_cat_props)}",
+            subtitle = "EQ · PEQ · MBDRC · ${stringResource(R.string.dsp_cat_stage)}",
             iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
             iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             trailing = {

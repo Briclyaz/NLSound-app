@@ -75,6 +75,7 @@ fun SettingsScreen(
     onSetDetailedMode: (Boolean) -> Unit,
     onSetIntegrityNotifications: (Boolean) -> Unit,
     onSetTelemetryEnabled: (Boolean) -> Unit = {},
+    onBuildTelemetryPreviewJson: () -> String = { "" },
     onSetLanguageTag: (String) -> Unit,
     onOpenAbout: () -> Unit,
     onOpenOnboarding: () -> Unit = {},
@@ -84,6 +85,7 @@ fun SettingsScreen(
     val haptics = rememberAppHaptics()
     var showExpertConfirmDialog by remember { mutableStateOf(false) }
     var showLanguageMenu by remember { mutableStateOf(false) }
+    var telemetryPreviewJson by remember { mutableStateOf<String?>(null) }
 
     val languageChoices = remember {
         listOf(
@@ -95,6 +97,13 @@ fun SettingsScreen(
     val selectedLanguage = languageChoices.firstOrNull {
         it.tag.equals(uiState.languageTag, ignoreCase = true)
     } ?: languageChoices[1]
+
+    telemetryPreviewJson?.let { json ->
+        com.nlsound.app.ui.components.TelemetryJsonPreviewSheet(
+            jsonText = json,
+            onDismiss = { telemetryPreviewJson = null },
+        )
+    }
 
     if (showExpertConfirmDialog) {
         AppAdaptiveDialog(
@@ -326,6 +335,7 @@ fun SettingsScreen(
                             subtitle = stringResource(R.string.settings_telemetry_desc),
                             checked = uiState.telemetryEnabled,
                             onCheckedChange = onSetTelemetryEnabled,
+                            onRowClick = { telemetryPreviewJson = onBuildTelemetryPreviewJson() },
                         )
                     }
                 }

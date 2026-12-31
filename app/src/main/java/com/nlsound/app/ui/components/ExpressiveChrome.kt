@@ -54,7 +54,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -66,7 +65,6 @@ import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,8 +79,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.ToggleButtonSize
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -694,19 +690,10 @@ fun ExpressiveActionButtonGroup(
     }
 }
 
-private fun estimateSegmentWeight(label: String): Float {
-    var units = 0f
-    for (ch in label) {
-        units += if (ch.code >= 0x2E80) 1.8f else 1f
-    }
-    return units.coerceIn(3f, 14f) + 4f
-}
-
 /**
- * Material 3 Expressive Connected Toggle Button Group backed by native M3 1.6
- * [FilledTonalToggleButton] + [ButtonGroupDefaults] connected morphing shapes.
+ * NLSound unified segmented toggle group backed by [SegmentedPillBar] with a smoothly
+ * sliding capsule indicator.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveConnectedToggleGroup(
     options: List<String>,
@@ -715,62 +702,19 @@ fun ExpressiveConnectedToggleGroup(
     modifier: Modifier = Modifier,
     height: Dp = 40.dp,
     fillWidth: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+    @Suppress("UNUSED_PARAMETER") contentPadding: PaddingValues = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
     enabled: Boolean = true,
 ) {
     if (options.isEmpty()) return
-    val haptics = rememberAppHaptics()
-    val segHeight = height.coerceAtLeast(40.dp)
-    val useProportionalWeights = fillWidth && options.size >= 3
-    val compactText = options.size >= 4 || (options.size == 3 && options.any { it.length > 10 })
-    val groupModifier = (if (fillWidth) modifier.fillMaxWidth() else modifier)
-        .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-    val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-    val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-    val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-    val singleShapes = ToggleButtonDefaults.shapesFor(ToggleButtonSize.Small)
-
-    Row(
-        modifier = groupModifier,
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEachIndexed { index, label ->
-            val isSelected = index == selectedIndex
-            val segShapes = when {
-                options.size == 1 -> singleShapes
-                index == 0 -> leadingShapes
-                index == options.lastIndex -> trailingShapes
-                else -> middleShapes
-            }
-            val segWeight = if (useProportionalWeights) estimateSegmentWeight(label) else 1f
-            FilledTonalToggleButton(
-                checked = isSelected,
-                onCheckedChange = { checked ->
-                    if (checked && !isSelected) {
-                        haptics.click()
-                        onSelected(index)
-                    }
-                },
-                enabled = enabled,
-                shapes = segShapes,
-                contentPadding = contentPadding,
-                modifier = (if (fillWidth) Modifier.weight(segWeight) else Modifier)
-                    .height(segHeight)
-                    .semantics { role = Role.RadioButton },
-            ) {
-                Text(
-                    text = label,
-                    style = if (compactText) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+    com.nlsound.app.ui.components.expressive.SegmentedPillBar(
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelected = onSelected,
+        modifier = modifier,
+        height = height.coerceAtLeast(36.dp),
+        enabled = enabled,
+        proportionalWeights = fillWidth && options.size >= 3,
+    )
 }
 
 @Immutable
@@ -1198,7 +1142,10 @@ fun AppAdaptiveDialog(
                 )
             }
         },
-        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        title = {
+            com.nlsound.app.ui.theme.ApplyDialogMaxRefreshRate()
+            Text(title, fontWeight = FontWeight.SemiBold)
+        },
         text = text.takeIf { it.isNotBlank() }?.let { { Text(it) } },
         confirmButton = {
             val confirmInteraction = remember { MutableInteractionSource() }
@@ -1258,7 +1205,10 @@ fun AppAdaptiveDialog(
                 )
             }
         },
-        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        title = {
+            com.nlsound.app.ui.theme.ApplyDialogMaxRefreshRate()
+            Text(title, fontWeight = FontWeight.SemiBold)
+        },
         text = content,
         confirmButton = {
             val confirmInteraction = remember { MutableInteractionSource() }
