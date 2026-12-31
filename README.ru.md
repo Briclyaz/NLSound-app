@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg" />
-  <img alt="NLSound — Студия системного аудио, ACDB, SmartPA и Dolby Atmos DAX3 для Android с Root" src=".github/assets/banner-dark.svg" width="100%" />
-</picture>
+<img alt="NLSound 2.0 — Студия системного аудио, ACDB, SmartPA и Dolby Atmos DAX3 для Android с Root" src=".github/assets/banner.webp" width="100%" />
 
 <br />
 <br />

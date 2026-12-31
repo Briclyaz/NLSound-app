@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg" />
-  <img alt="NLSound — Hardware-Aware System Audio, ACDB, SmartPA & Dolby Atmos DAX3 Studio" src=".github/assets/banner-dark.svg" width="100%" />
-</picture>
+<img alt="NLSound 2.0 — Hardware-Aware System Audio, ACDB, SmartPA & Dolby Atmos DAX3 Studio" src=".github/assets/banner.webp" width="100%" />
 
 <br />
 <br />
