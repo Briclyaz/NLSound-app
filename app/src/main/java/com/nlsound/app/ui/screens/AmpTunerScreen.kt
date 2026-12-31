@@ -474,12 +474,10 @@ fun AmpTunerScreen(
                         item(key = "speaker_prot") {
                             SpeakerProtCard(
                                 blocks = ws.speakerProtBlocks,
-                                eqBanks = ws.dspEqBanks,
                                 currentRecipe = currentRecipe,
                                 detailedMode = detailedMode,
                                 onUpdateFlag = onUpdateSpeakerProtFlag,
                                 onUpdateWord = onUpdateSpeakerProtWord,
-                                onUpdateBqfbBand = onUpdateBqfbBand,
                                 onResetBlock = onResetSpeakerProtBlock,
                             )
                         }
@@ -1380,22 +1378,10 @@ internal fun SpeakerParametricEqCard(
 @Composable
 internal fun SpeakerProtCard(
     blocks: List<AmpSpeakerProtSummary>,
-    eqBanks: List<AmpDspEqBank>,
     currentRecipe: AmpPatchRecipe?,
     detailedMode: Boolean,
     onUpdateFlag: (AmpSpeakerProtSummary, AmpSpeakerProtFlag, Boolean) -> Unit,
     onUpdateWord: (sourcePath: String, poolHex: String, keyPrefix: String, wordIndex: Int, newValue: Int, stockValue: Int) -> Unit,
-    onUpdateBqfbBand: (
-        bank: AmpDspEqBank,
-        slotIndex: Int,
-        channelBank: Int,
-        stockBand: AmpBiquadBand?,
-        newType: AmpFilterType,
-        newFreqHz: Double,
-        newGainDb: Double,
-        newQ: Double,
-        newBypassed: Boolean,
-    ) -> Unit,
     onResetBlock: (AmpSpeakerProtSummary) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
@@ -1471,111 +1457,17 @@ internal fun SpeakerProtCard(
         op?.intValue?.let { it / 32_768.0 } ?: stockExLimitDb
     }
 
-    // Link matching BQFB HPF for this profile & channel
-    val linkedBank = remember(eqBanks, block.profileGroupKey, block.isMono) {
-        eqBanks.firstOrNull { it.profileGroupKey == block.profileGroupKey }
-            ?: eqBanks.firstOrNull { it.isMono == block.isMono }
-    }
-    val stockHpfBands = remember(linkedBank, safeCh) {
-        linkedBank?.bands?.filter { it.channelBank == safeCh && it.filterType == AmpFilterType.HPF }.orEmpty()
-    }
-    val stockHpfBand = stockHpfBands.firstOrNull()
-    val bqfbOpMap = remember(currentRecipe, linkedBank, stockHpfBands) {
-        if (linkedBank != null && stockHpfBands.isNotEmpty()) {
-            val pHex = linkedBank.sourceId.substringAfterLast(':')
-            stockHpfBands.mapNotNull { b ->
-                val opId = "bqfb:${linkedBank.sourcePath}:$pHex:slot:${b.slotIndex}"
-                currentRecipe?.binaryOps?.firstOrNull { it.id == opId && it.enabled }?.let { b.slotIndex to it }
-            }.toMap()
-        } else {
-            emptyMap()
-        }
-    }
-    val bqfbOp = stockHpfBand?.let { bqfbOpMap[it.slotIndex] }
-    val hpfKv = remember(bqfbOp) {
-        bqfbOp?.bytesHex?.split(';')?.mapNotNull { seg ->
-            val eq = seg.indexOf('=')
-            if (eq > 0) seg.substring(0, eq) to seg.substring(eq + 1) else null
-        }?.toMap().orEmpty()
-    }
-    val effHpfFreqHz = hpfKv["freq"]?.toDoubleOrNull() ?: stockHpfBand?.frequencyHz
-    val effHpfQ = hpfKv["q"]?.toDoubleOrNull() ?: stockHpfBand?.q ?: 0.707
-    val effHpfBypass = hpfKv["bypass"] == "1" || (stockHpfBands.isNotEmpty() && stockHpfBands.all { it.bypassed })
-    val hpfActiveInChain = masterOn && stockHpfBands.isNotEmpty() && !effHpfBypass && effHpfFreqHz != null
-
     val chartModel = remember(
-        stockHpfBands,
-        bqfbOpMap,
-        effHpfFreqHz,
-        effHpfQ,
-        hpfActiveInChain,
         chData?.f0Hz,
         chData?.qResonance,
         stockXmaxMm,
         effectiveXmaxMm,
         exActiveInChain,
-        linkedBank?.sampleRateHz,
     ) {
         val count = 96
-        val sr = linkedBank?.sampleRateHz ?: TfaSpeakerBoostCodec.DEFAULT_SAMPLE_RATE_HZ
         val minLog = ln(20.0)
         val maxLog = ln(4_000.0)
         val freqs = DoubleArray(count) { i -> exp(minLog + (maxLog - minLog) * i / (count - 1)) }
-        val stockHpfDb = if (stockHpfBands.isNotEmpty()) {
-            val pb = stockHpfBands.sumOf { it.passbandGainDb }
-            TfaSpeakerBoostCodec.evaluateBankResponseDb(stockHpfBands, freqs, sr)
-                .map { (it - pb).coerceIn(-48.0, 6.0) }
-        } else {
-            List(count) { 0.0 }
-        }
-        val activeHpfBands = if (hpfActiveInChain) {
-            stockHpfBands.mapNotNull { band ->
-                val op = bqfbOpMap[band.slotIndex]
-                val kv = op?.bytesHex?.split(';')?.mapNotNull { seg ->
-                    val eq = seg.indexOf('=')
-                    if (eq > 0) seg.substring(0, eq) to seg.substring(eq + 1) else null
-                }?.toMap().orEmpty()
-                if (kv["bypass"] == "1") return@mapNotNull null
-                val fHz = kv["freq"]?.toDoubleOrNull() ?: band.frequencyHz
-                val qVal = kv["q"]?.toDoubleOrNull() ?: band.q
-                val encoded = TfaSpeakerBoostCodec.encodeBiquadSlot(
-                    filterType = AmpFilterType.HPF,
-                    frequencyHz = fHz,
-                    q = qVal,
-                    gainDb = 0.0,
-                    passbandGainDb = 0.0,
-                    sampleRateHz = sr,
-                )
-                if (encoded != null && encoded[0] >= 0) {
-                    val scale = (1 shl (23 - encoded[0])).toDouble()
-                    AmpBiquadBand(
-                        slotIndex = band.slotIndex,
-                        channelBank = safeCh,
-                        filterType = AmpFilterType.HPF,
-                        bypassed = false,
-                        frequencyHz = fHz,
-                        q = qVal,
-                        gainDb = 0.0,
-                        passbandGainDb = 0.0,
-                        a2 = -encoded[1] / scale,
-                        a1 = -encoded[2] / scale,
-                        b2 = encoded[3] / scale,
-                        b1 = encoded[4] / scale,
-                        b0 = encoded[5] / scale,
-                    )
-                } else {
-                    band
-                }
-            }
-        } else {
-            emptyList()
-        }
-        val activeHpfDb = if (activeHpfBands.isNotEmpty()) {
-            TfaSpeakerBoostCodec.evaluateBankResponseDb(activeHpfBands, freqs, sr)
-                .map { it.coerceIn(-48.0, 6.0) }
-        } else {
-            List(count) { 0.0 }
-        }
         val f0 = chData?.f0Hz?.toDouble()
         val qRes = chData?.qResonance ?: 2.5
         val stockExDb = if (f0 != null) {
@@ -1595,15 +1487,15 @@ internal fun SpeakerProtCard(
 
         AcdbSpeakerProtChartModel(
             freqsHz = freqs.toList(),
-            stockHpfDb = stockHpfDb,
-            activeHpfDb = activeHpfDb,
+            stockHpfDb = emptyList(),
+            activeHpfDb = emptyList(),
             stockExcursionDb = stockExDb,
             activeExcursionDb = activeExDb,
-            stockCutoffHz = stockHpfBand?.frequencyHz,
-            activeCutoffHz = if (hpfActiveInChain) effHpfFreqHz else null,
-            activeOrder = if (activeHpfBands.isNotEmpty()) activeHpfBands.size * 2 else 0,
+            stockCutoffHz = null,
+            activeCutoffHz = null,
+            activeOrder = 0,
             resonancePeakHz = f0,
-            hpfActiveInChain = hpfActiveInChain,
+            hpfActiveInChain = false,
             excursionActiveInChain = exActiveInChain,
         )
     }
@@ -1683,27 +1575,13 @@ internal fun SpeakerProtCard(
                         )
                     }
 
-                    AcdbSpeakerProtectionChart(
-                        model = chartModel,
-                        isEditable = hpfActiveInChain && linkedBank != null,
-                        onCutoffFreqChange = { snappedHz ->
-                            if (linkedBank != null && stockHpfBands.isNotEmpty()) {
-                                stockHpfBands.forEach { hpfBand ->
-                                    onUpdateBqfbBand(
-                                        linkedBank,
-                                        hpfBand.slotIndex,
-                                        safeCh,
-                                        hpfBand,
-                                        AmpFilterType.HPF,
-                                        snappedHz,
-                                        0.0,
-                                        hpfBand.q,
-                                        false,
-                                    )
-                                }
-                            }
-                        },
-                    )
+                    if (chartModel.stockExcursionDb.isNotEmpty()) {
+                        AcdbSpeakerProtectionChart(
+                            model = chartModel,
+                            isEditable = false,
+                            onCutoffFreqChange = {},
+                        )
+                    }
 
                     val xmaxWordIdx = chData?.xmaxWordIndex
                     if (lsPoolHex != null && xmaxWordIdx != null && stockXmaxMm != null && effectiveXmaxMm != null) {
@@ -1727,7 +1605,9 @@ internal fun SpeakerProtCard(
                     }
 
                     val exLimWordIdx = chData?.exGainLimitWordIndex
-                    if (exLimWordIdx != null && stockExLimitDb != null && effectiveExLimitDb != null) {
+                    if (exLimWordIdx != null && stockExLimitDb != null && effectiveExLimitDb != null &&
+                        (detailedMode || kotlin.math.abs(effectiveExLimitDb - stockExLimitDb) >= 0.05)
+                    ) {
                         AmpLabeledSliderRow(
                             label = stringResource(R.string.amp_tuner_sp_ex_limit_label),
                             valueText = "${formatSignedDbValue(effectiveExLimitDb.toFloat())}\u00A0$unitDb",

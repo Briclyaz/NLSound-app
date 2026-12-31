@@ -128,7 +128,7 @@ internal fun RxGainTuningCard(
         if (rxEnabled) {
             Spacer(Modifier.height(12.dp))
             val displayRx = localRx.roundToInt()
-            val aboveZeroWarn = rxScale.isAboveDigitalZero(displayRx) && displayRx > rxScale.stockRaw
+            val aboveSafeCapWarn = displayRx > caps.rxSafeCap
             val labelText = formatGainValue(rxScale, displayRx, caps.stockRxVolume, useTechnicalLabels)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
@@ -140,7 +140,7 @@ internal fun RxGainTuningCard(
                     text = labelText,
                     style = MaterialTheme.typography.labelLarge.tabularMono(),
                     fontWeight = FontWeight.Bold,
-                    color = if (displayRx > caps.rxSafeCap || aboveZeroWarn) palette.warn else MaterialTheme.colorScheme.primary,
+                    color = if (aboveSafeCapWarn) palette.warn else MaterialTheme.colorScheme.primary,
                 )
             }
             ExpressiveSlider(
@@ -152,7 +152,7 @@ internal fun RxGainTuningCard(
                 valueRange = caps.rxVolumeMin.toFloat()..rxMax.toFloat(),
                 safeCapValue = if (expert) caps.rxSafeCap.toFloat() else null,
             )
-            if (aboveZeroWarn) {
+            if (aboveSafeCapWarn) {
                 Text(
                     text = stringResource(R.string.tweak_gain_above_zero_db_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -226,7 +226,7 @@ internal fun MicGainTuningCard(
         if (micEnabled) {
             Spacer(Modifier.height(12.dp))
             val displayMic = localMic.roundToInt()
-            val aboveZeroWarn = micScale.isAboveDigitalZero(displayMic) && displayMic > micScale.stockRaw
+            val aboveSafeCapWarn = displayMic > caps.micSafeCap
             val labelText = formatGainValue(micScale, displayMic, caps.stockMicVolume, useTechnicalLabels)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.label_target_value), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -234,7 +234,7 @@ internal fun MicGainTuningCard(
                     text = labelText,
                     style = MaterialTheme.typography.labelLarge.tabularMono(),
                     fontWeight = FontWeight.Bold,
-                    color = if (displayMic > caps.micSafeCap || aboveZeroWarn) palette.warn else MaterialTheme.colorScheme.primary,
+                    color = if (aboveSafeCapWarn) palette.warn else MaterialTheme.colorScheme.primary,
                 )
             }
             ExpressiveSlider(
@@ -246,7 +246,7 @@ internal fun MicGainTuningCard(
                 valueRange = caps.micVolumeMin.toFloat()..micMax.toFloat(),
                 safeCapValue = if (expert) caps.micSafeCap.toFloat() else null,
             )
-            if (aboveZeroWarn) {
+            if (aboveSafeCapWarn) {
                 Text(
                     text = stringResource(R.string.tweak_gain_above_zero_db_hint),
                     style = MaterialTheme.typography.bodySmall,

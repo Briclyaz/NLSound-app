@@ -110,7 +110,6 @@ private enum class OverridifyMode {
 
 private enum class AudioFilterChip {
     ALL,
-    MANAGED,
     HAL_DSP,
     VENDOR_OEM,
     BLUETOOTH,
@@ -123,7 +122,6 @@ private enum class AllFilterChip {
     ELF,
     DEX,
     RC,
-    CUSTOM,
     MODIFIED,
 }
 
@@ -141,9 +139,8 @@ private data class OverridifyPropertyItem(
     val isCustomDirty: Boolean get() = activeOverride != draftOverride
     val isModified: Boolean
         get() = hasDraftOverride ||
-            truth?.valueOrigin == PropValueOrigin.NLSOUND_MODULE ||
-            truth?.valueOrigin == PropValueOrigin.EXTERNAL_MODULE ||
-            truth?.valueOrigin == PropValueOrigin.PERSIST_DATA
+            activeOverride != null ||
+            truth?.valueOrigin == PropValueOrigin.NLSOUND_MODULE
 
     val sourceKind: PropHookSource?
         get() = truth?.hits?.firstOrNull()?.hookSource
@@ -222,7 +219,6 @@ fun OverridifyCenterScreen(
                 val sub = OverridifyAudioClassifier.classifyAudioSubcategory(
                     key = key,
                     entry = truth,
-                    isCustomOverride = draftVal != null || activeVal != null,
                 )
                 OverridifyPropertyItem(
                     key = key,
@@ -250,7 +246,6 @@ fun OverridifyCenterScreen(
             OverridifyMode.AUDIO -> audioItems.filter { item ->
                 val matchFilter = when (audioFilter) {
                     AudioFilterChip.ALL -> true
-                    AudioFilterChip.MANAGED -> item.subcategory == AudioPropSubcategory.MANAGED
                     AudioFilterChip.HAL_DSP -> item.subcategory == AudioPropSubcategory.HAL_DSP
                     AudioFilterChip.VENDOR_OEM -> item.subcategory == AudioPropSubcategory.VENDOR_OEM
                     AudioFilterChip.BLUETOOTH -> item.subcategory == AudioPropSubcategory.BLUETOOTH
@@ -266,7 +261,6 @@ fun OverridifyCenterScreen(
                     AllFilterChip.ELF -> item.truth?.hits?.any { it.hookSource == PropHookSource.ELF_NATIVE } == true
                     AllFilterChip.DEX -> item.truth?.hits?.any { it.hookSource == PropHookSource.DEX_BYTECODE } == true
                     AllFilterChip.RC -> item.truth?.hits?.any { it.hookSource == PropHookSource.INIT_RC } == true
-                    AllFilterChip.CUSTOM -> item.hasDraftOverride
                     AllFilterChip.MODIFIED -> item.isModified
                 }
                 matchFilter && (query.isEmpty() || item.key.lowercase().contains(query) ||
@@ -578,7 +572,6 @@ fun OverridifyCenterScreen(
                                     items(AudioFilterChip.entries, key = { it.name }) { chip ->
                                         val label = when (chip) {
                                             AudioFilterChip.ALL -> stringResource(R.string.overridify_filter_all)
-                                            AudioFilterChip.MANAGED -> stringResource(R.string.overridify_filter_managed)
                                             AudioFilterChip.HAL_DSP -> stringResource(R.string.overridify_filter_hal_dsp)
                                             AudioFilterChip.VENDOR_OEM -> stringResource(R.string.overridify_filter_vendor)
                                             AudioFilterChip.BLUETOOTH -> stringResource(R.string.overridify_filter_bt)
@@ -602,7 +595,6 @@ fun OverridifyCenterScreen(
                                             AllFilterChip.ELF -> "ELF"
                                             AllFilterChip.DEX -> "DEX"
                                             AllFilterChip.RC -> "RC"
-                                            AllFilterChip.CUSTOM -> stringResource(R.string.overridify_filter_custom)
                                             AllFilterChip.MODIFIED -> stringResource(R.string.overridify_filter_modified)
                                         }
                                         FilterChip(

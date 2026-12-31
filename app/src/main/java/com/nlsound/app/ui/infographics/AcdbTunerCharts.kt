@@ -1812,30 +1812,35 @@ fun AcdbSpeakerProtectionChart(
                 }
             }
 
-            DaxChartHud(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = DaxChartTokens.HudTopPadding, end = DaxChartTokens.HudEndPadding),
-            ) {
-                val activeHud = hudOverride
-                if (activeHud != null) {
-                    DaxChartHudDot(colors.primary)
-                    DaxChartHudText(activeHud, color = colors.onSurface)
-                } else {
-                    DaxChartHudDot(colors.primary)
-                    val hudCutoff = model.activeCutoffHz
-                    val hpfText = if (model.hpfActiveInChain && model.activeOrder > 0 && hudCutoff != null) {
-                        stringResource(R.string.acdb_tuner_sp_hud_hpf, hudCutoff.roundToInt())
+            val showHpfHud = model.stockHpfDb.isNotEmpty() || model.activeHpfDb.isNotEmpty() || model.hpfActiveInChain
+            val activeHud = hudOverride
+            if (activeHud != null || showHpfHud || model.resonancePeakHz != null) {
+                DaxChartHud(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = DaxChartTokens.HudTopPadding, end = DaxChartTokens.HudEndPadding),
+                ) {
+                    if (activeHud != null) {
+                        DaxChartHudDot(colors.primary)
+                        DaxChartHudText(activeHud, color = colors.onSurface)
                     } else {
-                        stringResource(R.string.acdb_tuner_sp_hud_bypass)
-                    }
-                    DaxChartHudText(hpfText, color = colors.onSurface)
-                    model.resonancePeakHz?.let { f0 ->
-                        DaxChartHudDot(colors.tertiary)
-                        DaxChartHudText(
-                            stringResource(R.string.acdb_tuner_sp_hud_f0, f0.roundToInt()),
-                            color = colors.onSurfaceVariant,
-                        )
+                        if (showHpfHud) {
+                            DaxChartHudDot(colors.primary)
+                            val hudCutoff = model.activeCutoffHz
+                            val hpfText = if (model.hpfActiveInChain && model.activeOrder > 0 && hudCutoff != null) {
+                                stringResource(R.string.acdb_tuner_sp_hud_hpf, hudCutoff.roundToInt())
+                            } else {
+                                stringResource(R.string.acdb_tuner_sp_hud_bypass)
+                            }
+                            DaxChartHudText(hpfText, color = colors.onSurface)
+                        }
+                        model.resonancePeakHz?.let { f0 ->
+                            DaxChartHudDot(colors.tertiary)
+                            DaxChartHudText(
+                                stringResource(R.string.acdb_tuner_sp_hud_f0, f0.roundToInt()),
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

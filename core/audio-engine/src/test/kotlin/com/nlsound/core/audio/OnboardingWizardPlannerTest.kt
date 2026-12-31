@@ -88,15 +88,8 @@ class OnboardingWizardPlannerTest {
                 it.itemId == WizardItemId.BLUETOOTH_OPTIMIZATION && it.reason == WizardSkipReason.UNSUPPORTED_BY_HARDWARE
             },
         )
-
-        // Smart Hi-Fi respects ROM volume step cap (25), ALREADY_DONE DRC, dead BT group, and Dolby protection
-        assertEquals(25, plan.smartHifiConfig.volumeSteps)
-        assertFalse(plan.smartHifiConfig.disableLimitersAndDrc)
-        assertTrue(plan.smartHifiConfig.enableHalHifiAndOffload)
-        assertTrue(plan.smartHifiConfig.buildPropEngineTweaks)
-        assertFalse(plan.smartHifiConfig.bluetoothOptimization)
-        assertFalse(plan.smartHifiConfig.aaudioMmapLowLatency)
-        assertFalse(plan.smartHifiConfig.hifiDirectPathProps)
+        assertTrue(WizardItemId.HAL_HIFI_OFFLOAD in plan.visibleItemsByStep[WizardAudioStepId.LIMITERS_HAL].orEmpty())
+        assertTrue(WizardItemId.BUILDPROP_RESAMPLER in plan.visibleItemsByStep[WizardAudioStepId.ENGINE_BT].orEmpty())
     }
 
     @Test

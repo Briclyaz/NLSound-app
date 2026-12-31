@@ -11,23 +11,26 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #define MAX_ACDB_FILE_BYTES (128U * 1024U * 1024U)
 #define MAX_SAMPLE_GKVS 12
 #define MAX_SAMPLE_CAL_PROBES 16
-#define MAX_KV_PAIRS 16
+#define MAX_KV_PAIRS 32
 
 /* Qualcomm AudioReach libar-acdb.so ABI constants & packed structures */
 #define ACDB_CMD_GET_GRAPH                          0xACDB0001U
 #define ACDB_CMD_GET_SUBGRAPH_DATA                  0xACDB0002U
 #define ACDB_CMD_GET_SUBGRAPH_CONNECTIONS           0xACDB0003U
 #define ACDB_CMD_GET_SUBGRAPH_CAL_DATA_NONPERSIST   0xACDB0004U
+#define ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST      0xACDB0005U
 
 #define AR_EOK        0
 #define AR_EFAILED    1
@@ -71,6 +74,63 @@ typedef struct __attribute__((packed)) {
     uint32_t size;
     void *buf;
 } acdb_blob_rsp_t; /* 12 bytes (0x0C) packed */
+
+typedef struct __attribute__((packed)) {
+    uint32_t num_sg_ids;
+    uint32_t cal_data_size;
+    void *cal_data;
+} acdb_sg_persist_cal_rsp_t; /* 16 bytes packed (AcdbSgIdPersistCalData) */
+
+static char g_temp_staged_path[256] = {0};
+static volatile sig_atomic_t g_vendor_in_progress = 0;
+
+static void write_all_raw(int fd, const char *s) {
+    if (!s) return;
+    size_t len = 0;
+    while (s[len] != '\0') len++;
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, s + off, len - off);
+        if (n <= 0) break;
+        off += (size_t)n;
+    }
+}
+
+static void vendor_crash_signal_handler(int sig) {
+    if (g_temp_staged_path[0] != '\0') {
+        unlink(g_temp_staged_path);
+        g_temp_staged_path[0] = '\0';
+    }
+    const char *sig_name = "UNKNOWN";
+    switch (sig) {
+        case SIGSEGV: sig_name = "SIGSEGV"; break;
+        case SIGBUS:  sig_name = "SIGBUS"; break;
+        case SIGILL:  sig_name = "SIGILL"; break;
+        case SIGABRT: sig_name = "SIGABRT"; break;
+        case SIGFPE:  sig_name = "SIGFPE"; break;
+        default: break;
+    }
+    write_all_raw(STDOUT_FILENO,
+        "{\"ok\":false,\"generation\":\"AUDIO_REACH\",\"structuralOk\":true,"
+        "\"vendorLibAvailable\":true,\"vendorLibVerified\":false,"
+        "\"engine\":\"libar-acdb.so\",\"error\":\"Vendor libar-acdb.so crashed with signal ");
+    write_all_raw(STDOUT_FILENO, sig_name);
+    write_all_raw(STDOUT_FILENO, "\"}\n");
+    _exit(128 + (sig & 0x7f));
+}
+
+static void install_vendor_crash_handlers(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = vendor_crash_signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
+    sigaction(SIGFPE, &sa, NULL);
+}
 
 typedef int32_t (*fn_acdb_init_t)(const acdb_init_files_t *files, const acdb_path_256_t *delta_dir);
 typedef int32_t (*fn_acdb_deinit_t)(void);
@@ -237,9 +297,12 @@ static void maybe_reexec_with_vendor_ld_path(int argc, char **argv, const char *
     ld_buf[0] = '\0';
 
     append_colon_path(ld_buf, sizeof(ld_buf), "/odm/lib64");
+    append_colon_path(ld_buf, sizeof(ld_buf), "/odm/lib64/hw");
     append_colon_path(ld_buf, sizeof(ld_buf), "/vendor/lib64");
+    append_colon_path(ld_buf, sizeof(ld_buf), "/vendor/lib64/hw");
     append_colon_path(ld_buf, sizeof(ld_buf), "/vendor/lib64/vndk");
     append_colon_path(ld_buf, sizeof(ld_buf), "/vendor/lib64/vndk-sp");
+    append_colon_path(ld_buf, sizeof(ld_buf), "/system_ext/lib64");
     append_colon_path(ld_buf, sizeof(ld_buf), "/system/lib64");
 
     DIR *apex = opendir("/apex");
@@ -276,34 +339,61 @@ static void maybe_reexec_with_vendor_ld_path(int argc, char **argv, const char *
     }
 }
 
-static uint8_t *read_entire_file(const char *path, uint32_t *out_size, char *err, size_t err_cap) {
+typedef struct {
+    uint8_t *data;
+    uint32_t size;
+    int is_mmap;
+} mapped_file_t;
+
+static void release_mapped_file(mapped_file_t *mf) {
+    if (!mf || !mf->data) return;
+    if (mf->is_mmap) {
+        munmap(mf->data, mf->size);
+    } else {
+        free(mf->data);
+    }
+    mf->data = NULL;
+    mf->size = 0;
+    mf->is_mmap = 0;
+}
+
+static int map_entire_file(const char *path, mapped_file_t *out, char *err, size_t err_cap) {
+    memset(out, 0, sizeof(*out));
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         snprintf(err, err_cap, "Cannot open '%s': %s", path, strerror(errno));
-        return NULL;
+        return 0;
     }
     struct stat st;
     if (fstat(fd, &st) != 0) {
         snprintf(err, err_cap, "fstat failed on '%s': %s", path, strerror(errno));
         close(fd);
-        return NULL;
+        return 0;
     }
     if (st.st_size <= 0) {
         snprintf(err, err_cap, "Empty ACDB file (0 bytes)");
         close(fd);
-        return NULL;
+        return 0;
     }
     if ((uint64_t)st.st_size > (uint64_t)MAX_ACDB_FILE_BYTES) {
         snprintf(err, err_cap, "File exceeds 128 MiB safety limit (%" PRId64 " bytes)", (int64_t)st.st_size);
         close(fd);
-        return NULL;
+        return 0;
     }
     uint32_t sz = (uint32_t)st.st_size;
+    void *mapped = mmap(NULL, sz, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (mapped != MAP_FAILED) {
+        close(fd);
+        out->data = (uint8_t *)mapped;
+        out->size = sz;
+        out->is_mmap = 1;
+        return 1;
+    }
     uint8_t *buf = (uint8_t *)malloc(sz);
     if (!buf) {
         snprintf(err, err_cap, "Out of memory allocating %" PRIu32 " bytes", sz);
         close(fd);
-        return NULL;
+        return 0;
     }
     uint32_t got = 0;
     while (got < sz) {
@@ -313,7 +403,7 @@ static uint8_t *read_entire_file(const char *path, uint32_t *out_size, char *err
             snprintf(err, err_cap, "Read error at offset %" PRIu32 ": %s", got, strerror(errno));
             free(buf);
             close(fd);
-            return NULL;
+            return 0;
         }
         if (n == 0) break;
         got += (uint32_t)n;
@@ -322,10 +412,12 @@ static uint8_t *read_entire_file(const char *path, uint32_t *out_size, char *err
     if (got != sz) {
         snprintf(err, err_cap, "Short read (%" PRIu32 " / %" PRIu32 " bytes)", got, sz);
         free(buf);
-        return NULL;
+        return 0;
     }
-    *out_size = sz;
-    return buf;
+    out->data = buf;
+    out->size = sz;
+    out->is_mmap = 0;
+    return 1;
 }
 
 static const chunk_slice_t *find_chunk(const chunk_slice_t *chunks, uint32_t count, const char *trimmed_tag) {
@@ -1114,6 +1206,11 @@ static int run_vendor_libar_acdb_verification(
         dlclose(handle);
         return 0;
     }
+    if (is_temp) {
+        snprintf(g_temp_staged_path, sizeof(g_temp_staged_path), "%s", staged_path);
+    }
+    g_vendor_in_progress = 1;
+    install_vendor_crash_handlers();
 
     acdb_init_files_t init_files;
     memset(&init_files, 0, sizeof(init_files));
@@ -1125,7 +1222,11 @@ static int run_vendor_libar_acdb_verification(
     rep->acdb_init_rc = rc;
     if (rc != AR_EOK) {
         snprintf(rep->error, sizeof(rep->error), "libar-acdb acdb_init rejected file (rc=%" PRId32 " / 0x%" PRIx32 ")", rc, (uint32_t)rc);
-        if (is_temp) unlink(staged_path);
+        if (is_temp) {
+            unlink(staged_path);
+            g_temp_staged_path[0] = '\0';
+        }
+        g_vendor_in_progress = 0;
         dlclose(handle);
         return 0;
     }
@@ -1257,8 +1358,86 @@ static int run_vendor_libar_acdb_verification(
         }
     }
 
+    /* 3. Verify ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST across sample probes */
+    if (!ioctl_failed) {
+        for (uint32_t i = 0; i < cal_probe_count; i++) {
+            uint32_t sg_id = cal_probes[i].subgraph_id;
+            acdb_kv_pair_t local_ckv[MAX_KV_PAIRS];
+            if (cal_probes[i].num_keys > 0U) {
+                memcpy(local_ckv, cal_probes[i].ckv, cal_probes[i].num_keys * sizeof(acdb_kv_pair_t));
+            }
+
+            acdb_sg_cal_req_t cal_req;
+            memset(&cal_req, 0, sizeof(cal_req));
+            cal_req.num_subgraphs = 1U;
+            cal_req.subgraph_ids = &sg_id;
+            cal_req.ckv_prior.num_keys = 0U;
+            cal_req.ckv_prior.kvs = NULL;
+            cal_req.ckv_new.num_keys = cal_probes[i].num_keys;
+            cal_req.ckv_new.kvs = cal_probes[i].num_keys > 0U ? local_ckv : NULL;
+
+            acdb_sg_persist_cal_rsp_t sz_rsp;
+            memset(&sz_rsp, 0, sizeof(sz_rsp));
+
+            int32_t prc = fn_ioctl(
+                ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST,
+                &cal_req,
+                (uint32_t)sizeof(cal_req),
+                &sz_rsp,
+                (uint32_t)sizeof(sz_rsp)
+            );
+            if (prc == AR_ENOTEXIST) {
+                continue;
+            }
+            if (prc != AR_EOK) {
+                snprintf(
+                    rep->error,
+                    sizeof(rep->error),
+                    "ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST size query failed for sg 0x%" PRIx32 " (rc=%" PRId32 ")",
+                    sg_id,
+                    prc
+                );
+                ioctl_failed = 1;
+                break;
+            }
+            if (sz_rsp.cal_data_size > 0U && sz_rsp.cal_data_size <= (16U * 1024U * 1024U)) {
+                void *pbuf = calloc(1U, sz_rsp.cal_data_size);
+                if (pbuf) {
+                    acdb_sg_persist_cal_rsp_t data_rsp;
+                    memset(&data_rsp, 0, sizeof(data_rsp));
+                    data_rsp.num_sg_ids = sz_rsp.num_sg_ids;
+                    data_rsp.cal_data_size = sz_rsp.cal_data_size;
+                    data_rsp.cal_data = pbuf;
+                    prc = fn_ioctl(
+                        ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST,
+                        &cal_req,
+                        (uint32_t)sizeof(cal_req),
+                        &data_rsp,
+                        (uint32_t)sizeof(data_rsp)
+                    );
+                    free(pbuf);
+                    if (prc != AR_EOK) {
+                        snprintf(
+                            rep->error,
+                            sizeof(rep->error),
+                            "ACDB_CMD_GET_SUBGRAPH_CAL_DATA_PERSIST payload read failed for sg 0x%" PRIx32 " (rc=%" PRId32 ")",
+                            sg_id,
+                            prc
+                        );
+                        ioctl_failed = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     fn_deinit();
-    if (is_temp) unlink(staged_path);
+    g_vendor_in_progress = 0;
+    if (is_temp) {
+        unlink(staged_path);
+        g_temp_staged_path[0] = '\0';
+    }
     /* Intentionally skip dlclose(handle) if vendor atexit/__on_dlclose hooks exist?
      * Note: libar-acdb.so exports clean __on_dlclose, and our process exits immediately right after printing JSON. */
 
@@ -1316,12 +1495,13 @@ int main(int argc, char **argv) {
     rep.acdb_init_rc = -1;
     snprintf(rep.engine, sizeof(rep.engine), "acdb_probe-structural");
 
-    uint32_t file_size = 0;
-    uint8_t *buf = read_entire_file(verify_path, &file_size, rep.error, sizeof(rep.error));
-    if (!buf) {
+    mapped_file_t mf;
+    if (!map_entire_file(verify_path, &mf, rep.error, sizeof(rep.error))) {
         print_report_json(&rep);
         return 1;
     }
+    uint8_t *buf = mf.data;
+    uint32_t file_size = mf.size;
     rep.file_size = file_size;
 
     int all_zero = 1;
@@ -1334,7 +1514,7 @@ int main(int argc, char **argv) {
     if (all_zero) {
         rep.generation = "ZEROED_EMPTY";
         snprintf(rep.error, sizeof(rep.error), "Zeroed ACDB placeholder file");
-        free(buf);
+        release_mapped_file(&mf);
         print_report_json(&rep);
         return 1;
     }
@@ -1353,11 +1533,11 @@ int main(int argc, char **argv) {
                 &sample_gkv_count,
                 sample_cals,
                 &sample_cal_count)) {
-            free(buf);
+            release_mapped_file(&mf);
             print_report_json(&rep);
             return 1;
         }
-        free(buf);
+        release_mapped_file(&mf);
         buf = NULL;
 
         if (!structural_only) {
@@ -1387,7 +1567,7 @@ int main(int argc, char **argv) {
 
     if (file_size >= 32U && memcmp(buf, "QCMSNDDB", 8) == 0) {
         int ok = verify_legacy_structure(buf, file_size, &rep);
-        free(buf);
+        release_mapped_file(&mf);
         if (!ok) {
             print_report_json(&rep);
             return 1;
@@ -1398,7 +1578,7 @@ int main(int argc, char **argv) {
     }
 
     snprintf(rep.error, sizeof(rep.error), "Unrecognized ACDB magic header");
-    free(buf);
+    release_mapped_file(&mf);
     print_report_json(&rep);
     return 1;
 }

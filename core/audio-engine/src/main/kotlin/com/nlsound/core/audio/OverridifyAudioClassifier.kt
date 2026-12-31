@@ -5,7 +5,6 @@ package com.nlsound.core.audio
  * and live system properties without device-specific hardcoding.
  */
 enum class AudioPropSubcategory {
-    MANAGED,
     HAL_DSP,
     VENDOR_OEM,
     BLUETOOTH,
@@ -109,11 +108,7 @@ object OverridifyAudioClassifier {
     fun classifyAudioSubcategory(
         key: String,
         entry: PropTruthEntry? = null,
-        isCustomOverride: Boolean = false,
     ): AudioPropSubcategory {
-        if (isCustomOverride || key in SystemPropCatalog.allCandidateKeys()) {
-            return AudioPropSubcategory.MANAGED
-        }
         if (BLUETOOTH_REGEX.containsMatchIn(key) ||
             entry?.hits?.any { BLUETOOTH_REGEX.containsMatchIn(it.binaryPath) } == true
         ) {

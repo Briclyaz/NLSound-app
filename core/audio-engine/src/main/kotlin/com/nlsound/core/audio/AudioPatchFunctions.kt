@@ -1216,6 +1216,37 @@ object AudioPatchFunctions {
         return out
     }
 
+    private val HIFI_FILTER_COMMENT_BLOCK_REGEX = Regex("""<!--([\s\S]*?)-->""")
+
+    internal fun hasCommentedHifiFilterHeadphoneSection(xml: String): Boolean {
+        return HIFI_FILTER_COMMENT_BLOCK_REGEX.findAll(xml).any { m ->
+            val body = m.groupValues[1]
+            body.contains("headphones-hifi-filter") &&
+                body.contains("<usecase") &&
+                body.contains("</usecase>")
+        }
+    }
+
+    internal fun uncommentHifiFilterHeadphoneSections(xml: String): String {
+        return HIFI_FILTER_COMMENT_BLOCK_REGEX.replace(xml) { m ->
+            val body = m.groupValues[1]
+            if (body.contains("headphones-hifi-filter") &&
+                body.contains("<usecase") &&
+                body.contains("</usecase>")
+            ) {
+                val firstUsecase = body.indexOf("<usecase")
+                val lastClose = body.lastIndexOf("</usecase>")
+                if (firstUsecase >= 0 && lastClose > firstUsecase) {
+                    body.substring(firstUsecase, lastClose + "</usecase>".length)
+                } else {
+                    m.value
+                }
+            } else {
+                m.value
+            }
+        }
+    }
+
     /**
      * Pure PAL / SmartPA battery & power throttling bypass in resourcemanager*.xml
      * (belongs strictly to disablePalPowerThrottling).
@@ -1228,12 +1259,15 @@ object AudioPatchFunctions {
         for (key in PAL_THROTTLING_FALSE_KEYS) {
             if (halTruth != null && !halTruth.isKeyAlive(key)) continue
             out = out.replace(
-                Regex("""param key="${Regex.escape(key)}" value="true""""),
+                Regex("""param\s+key\s*=\s*"${Regex.escape(key)}"\s+value\s*=\s*"true""""),
                 """param key="$key" value="false"""",
             )
         }
         if (halTruth == null || halTruth.isKeyAlive("logging_level")) {
-            out = out.replace(Regex("""param key="logging_level" value="[0-9]+""""), """param key="logging_level" value="0"""")
+            out = out.replace(
+                Regex("""param\s+key\s*=\s*"logging_level"\s+value\s*=\s*"[0-9]+""""),
+                """param key="logging_level" value="0"""",
+            )
         }
         out = BlockTextTransformer.transformLineRangeBlocks(
             out,
@@ -1241,8 +1275,13 @@ object AudioPatchFunctions {
             Regex("""</[^>]*gain[^>]*>""", RegexOption.IGNORE_CASE),
         ) { block ->
             block
-                .replace(Regex("""gain="-[0-9.]+""""), """gain="0"""")
-                .replace(Regex("""value="-[0-9.]+""""), """value="0"""")
+                .replace(Regex("""gain\s*=\s*"-[0-9.]+""""), """gain="0"""")
+                .replace(Regex("""value\s*=\s*"-[0-9.]+""""), """value="0"""")
+                .replace(
+                    Regex("""(<bat_to_dblvl_map\b[^>]*\blevel\s*=\s*")([1-9][0-9]*)(")""", RegexOption.IGNORE_CASE),
+                ) { m ->
+                    "${m.groupValues[1]}0${m.groupValues[3]}"
+                }
         }
         return out
     }
@@ -1263,17 +1302,21 @@ object AudioPatchFunctions {
 
         var out = xml
         if (halTruth == null || halTruth.isKeyAlive("hifi_filter")) {
-            out = out.replace("""param key="hifi_filter" value="false"""", """param key="hifi_filter" value="true"""")
+            out = out.replace(
+                Regex("""param\s+key\s*=\s*"hifi_filter"\s+value\s*=\s*"false""""),
+                """param key="hifi_filter" value="true"""",
+            )
+            out = uncommentHifiFilterHeadphoneSections(out)
         }
         if (halTruth == null || halTruth.isKeyAlive("native_audio_mode")) {
             out = out.replace(
-                Regex("""param\s+key="native_audio_mode"\s+value="false""""),
+                Regex("""param\s+key\s*=\s*"native_audio_mode"\s+value\s*=\s*"false""""),
                 """param key="native_audio_mode" value="true"""",
             )
         }
         if (halTruth == null || halTruth.isKeyAlive("max_nonTunnel_sessions")) {
             out = out.replace(
-                Regex("""(param\s+key="max_nonTunnel_sessions"\s+value=")([0-9]+)""""),
+                Regex("""(param\s+key\s*=\s*"max_nonTunnel_sessions"\s+value\s*=\s*")([0-9]+)""""),
             ) { m ->
                 val cur = m.groupValues[2].toIntOrNull() ?: return@replace m.value
                 if (cur < 8) """${m.groupValues[1]}8"""" else m.value

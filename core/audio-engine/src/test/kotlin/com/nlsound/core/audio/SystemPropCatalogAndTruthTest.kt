@@ -64,6 +64,32 @@ class SystemPropCatalogAndTruthTest {
     }
 
     @Test
+    fun `separates AAC DRC props into LIMITERS_DRC and includes audio safemedia force in SAFE_VOLUME_AAC_DRC`() {
+        val hw = DeviceHardwareProfile()
+        val safeProps = AudioPatchFunctions.synthesizeSystemProps(
+            TweakConfig(bypassSafeVolumeAndAacDrc = true),
+            hw,
+        )
+        assertEquals("true", safeProps["audio.safemedia.bypass"])
+        assertEquals("false", safeProps["audio.safemedia.force"])
+        assertEquals("false", safeProps["audio.safemedia.csd.force"])
+        assertFalse(safeProps.containsKey("ro.aac_drc_effect_type"))
+        assertFalse(safeProps.containsKey("aac_drc_heavy"))
+
+        val drcProps = AudioPatchFunctions.synthesizeSystemProps(
+            TweakConfig(disableLimitersAndDrc = true),
+            hw,
+        )
+        assertEquals("-1", drcProps["ro.aac_drc_effect_type"])
+        assertEquals("0", drcProps["aac_drc_heavy"])
+        assertEquals("0", drcProps["aac_drc_cut"])
+        assertEquals("0", drcProps["aac_drc_boost"])
+        assertEquals("0", drcProps["aac_drc_enc_target_level"])
+        assertEquals("-1", drcProps["aac_drc_reference_level"])
+        assertFalse(drcProps.containsKey("audio.safemedia.bypass"))
+    }
+
+    @Test
     fun `applies prop when external module overrides satisfied compiled default`() {
         val truth = PropTruthReport(
             isComplete = true,

@@ -260,6 +260,134 @@ class Module4HalBinaryTruthTest {
     }
 
     @Test
+    fun `HAL Hi-Fi uncomments headphones-hifi-filter sections and matches auditor 1to1`() {
+        val palTruth = HalBinaryTruthReport(
+            isComplete = true,
+            architecture = HalArchitecture.PAL_ARSPF,
+            scannedLibraries = listOf("libar-pal.so"),
+            aliveKeys = setOf("hifi_filter", "native_audio_mode", "max_nonTunnel_sessions", "fractional_sr"),
+        )
+        val xml = """
+            <resource_manager_info>
+                <config_params>
+                    <param key="hifi_filter" value="false"/>
+                    <param key="native_audio_mode" value="false"/>
+                    <param key="max_nonTunnel_sessions" value="4"/>
+                </config_params>
+                <out-device>
+                    <id>PAL_DEVICE_OUT_WIRED_HEADPHONE</id>
+                    <fractional_sr>1</fractional_sr>
+                    <snd_device_name>headphones</snd_device_name>
+                <!--HIFI Filter Headphones-Uncomment this when param key hifi_filter is true
+                    <usecase>
+                        <name>PAL_STREAM_COMPRESSED</name>
+                        <custom-config key="hifi-filter_custom_key">
+                            <snd_device_name>headphones-hifi-filter</snd_device_name>
+                        </custom-config>
+                    </usecase>
+                    <usecase>
+                        <name>PAL_STREAM_DEEP_BUFFER</name>
+                        <custom-config key="hifi-filter_custom_key">
+                            <snd_device_name>headphones-hifi-filter</snd_device_name>
+                        </custom-config>
+                    </usecase>
+                -->
+                </out-device>
+            </resource_manager_info>
+        """.trimIndent()
+
+        val hw = DeviceHardwareProfile(
+            inventory = AudioFileInventory(resourceManagers = listOf("/odm/etc/resourcemanager.xml")),
+            capabilities = AudioCapabilities(halTruth = palTruth),
+        )
+        val beforeAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = hw, resourceManagerXmlSamples = listOf(xml)),
+        )
+        assertEquals(TweakComplianceState.PARTIAL, beforeAudit[TweakCheckId.HAL_HIFI_OFFLOAD]?.state)
+
+        val patched = AudioPatchFunctions.patchResourceManagerHifiAndOffload(
+            xml = xml,
+            config = TweakConfig(enableHalHifiAndOffload = true),
+            halTruth = palTruth,
+        )
+        assertTrue(patched.contains("""param key="hifi_filter" value="true""""))
+        assertFalse(AudioPatchFunctions.hasCommentedHifiFilterHeadphoneSection(patched))
+        assertTrue(patched.contains("<snd_device_name>headphones-hifi-filter</snd_device_name>"))
+        assertFalse(patched.contains("HIFI Filter Headphones-Uncomment"))
+        assertTrue(XmlBalanceValidator.validate(patched).isValid)
+
+        // Idempotent second pass
+        assertEquals(
+            patched,
+            AudioPatchFunctions.patchResourceManagerHifiAndOffload(
+                xml = patched,
+                config = TweakConfig(enableHalHifiAndOffload = true),
+                halTruth = palTruth,
+            ),
+        )
+
+        val afterAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = hw, resourceManagerXmlSamples = listOf(patched)),
+        )
+        assertEquals(TweakComplianceState.ALREADY_DONE, afterAudit[TweakCheckId.HAL_HIFI_OFFLOAD]?.state)
+    }
+
+    @Test
+    fun `PAL throttling zeros smartpa_gain_mapping bat_to_dblvl_map levels and spaced logging_level without touching gain_db_to_level_mapping`() {
+        val palTruth = HalBinaryTruthReport(
+            isComplete = true,
+            architecture = HalArchitecture.PAL_ARSPF,
+            scannedLibraries = listOf("libar-pal.so"),
+            aliveKeys = setOf("logging_level", "support_smartpa_pm", "power_analysis_enable", "bat_to_dblvl_map"),
+        )
+        val xml = """
+            <resource_manager_info>
+                <config_params>
+                    <param key="logging_level" value ="7" />
+                    <param key="support_smartpa_pm" value="true"/>
+                    <param key="power_analysis_enable" value="true"/>
+                </config_params>
+                <gain_db_to_level_mapping>
+                    <gain_level_map db="-59" level="5"/>
+                    <gain_level_map db="0" level="1"/>
+                </gain_db_to_level_mapping>
+                <smartpa_gain_mapping>
+                    <bat_to_dblvl_map battery="100" level="0"/>
+                    <bat_to_dblvl_map battery="85" level="1"/>
+                    <bat_to_dblvl_map battery="75" level="2"/>
+                    <bat_to_dblvl_map battery="20" level="3"/>
+                </smartpa_gain_mapping>
+            </resource_manager_info>
+        """.trimIndent()
+
+        val hw = DeviceHardwareProfile(
+            inventory = AudioFileInventory(resourceManagers = listOf("/odm/etc/resourcemanager.xml")),
+            capabilities = AudioCapabilities(halTruth = palTruth),
+        )
+        val beforeAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = hw, resourceManagerXmlSamples = listOf(xml)),
+        )
+        assertEquals(TweakComplianceState.RECOMMENDED, beforeAudit[TweakCheckId.PAL_POWER_THROTTLING]?.state)
+
+        val patched = AudioPatchFunctions.patchResourceManagerPowerThrottling(xml, palTruth)
+        assertTrue(patched.contains("""param key="logging_level" value="0""""))
+        assertTrue(patched.contains("""param key="support_smartpa_pm" value="false""""))
+        assertTrue(patched.contains("""param key="power_analysis_enable" value="false""""))
+        assertTrue(patched.contains("""<bat_to_dblvl_map battery="85" level="0"/>"""))
+        assertTrue(patched.contains("""<bat_to_dblvl_map battery="75" level="0"/>"""))
+        assertTrue(patched.contains("""<bat_to_dblvl_map battery="20" level="0"/>"""))
+        // Must NOT touch general PAL volume calibration table
+        assertTrue(patched.contains("""<gain_level_map db="-59" level="5"/>"""))
+        assertTrue(patched.contains("""<gain_level_map db="0" level="1"/>"""))
+        assertTrue(XmlBalanceValidator.validate(patched).isValid)
+
+        val afterAudit = TweakComplianceAuditor.audit(
+            TweakComplianceAuditor.AuditInputs(hw = hw, resourceManagerXmlSamples = listOf(patched)),
+        )
+        assertEquals(TweakComplianceState.ALREADY_DONE, afterAudit[TweakCheckId.PAL_POWER_THROTTLING]?.state)
+    }
+
+    @Test
     fun `HalBinaryTruthCatalog verifies live libar-pal when readable on device`() {
         val pal = File("/vendor/lib64/libar-pal.so")
         if (!pal.isFile || !pal.canRead()) return

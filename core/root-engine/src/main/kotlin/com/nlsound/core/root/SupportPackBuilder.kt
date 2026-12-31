@@ -256,7 +256,28 @@ class SupportPackBuilder(
             val tm = shellQuote(backend.tinymixPath)
             files["audio_flinger.txt"] = backend.exec("dumpsys media.audio_flinger 2>&1").outputText
             files["audio_policy.txt"] = backend.exec("dumpsys media.audio_policy 2>&1").outputText
-            files["tinymix_contents.txt"] = backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
+            val liveAlsaControls = runCatching { backend.readLiveAlsaControls() }.getOrDefault(emptyList())
+            files["tinymix_contents.txt"] = if (liveAlsaControls.isNotEmpty()) {
+                buildString {
+                    appendLine("# ALSA controls via libalsa_pcm_probe.so (${liveAlsaControls.size} controls)")
+                    appendLine("# id\ttype\taccess\tcount\tname\tvalue\tbounds\tenums\ttlv")
+                    for (c in liveAlsaControls) {
+                        val rw = if (c.isMutableByUserspace) "rw" else "ro"
+                        val bounds = if (c.minInt != null && c.maxInt != null) "${c.minInt}..${c.maxInt}" else ""
+                        val enums = c.enumOptions.joinToString("|")
+                        val tlv = when {
+                            c.tlvMinCentibel != null && c.tlvStepCentibel != null ->
+                                "SCALE:${c.tlvMinCentibel}:${c.tlvStepCentibel}:${if (c.tlvMuteAtMin) 1 else 0}"
+                            c.tlvMinCentibel != null && c.tlvMaxCentibel != null ->
+                                "MINMAX:${c.tlvMinCentibel}:${c.tlvMaxCentibel}:${if (c.tlvMuteAtMin) 1 else 0}"
+                            else -> ""
+                        }
+                        appendLine("${c.id}\t${c.type}\t$rw\t${c.valueCount}\t${c.name}\t${c.currentValue}\t$bounds\t$enums\t$tlv")
+                    }
+                }
+            } else {
+                backend.exec("$tm -t contents 2>&1 || $tm contents 2>&1").outputText
+            }
             files["system_props.txt"] = PropPrivacyFilter.filterGetpropOutput(
                 backend.exec("getprop 2>&1").outputText,
             )

@@ -162,14 +162,16 @@ class RollbackCoordinator(
         companionManager.restartAudioStack(backend)
         val restoredAlsa = mutableListOf<AlsaChangeRecord>()
         if (meta.originalAlsa.isNotEmpty()) {
-            val tm = shellQuote(backend.tinymixPath)
-            val cmds = meta.originalAlsa.entries.mapNotNull { (ctrl, origVal) ->
-                if (origVal.isNullOrBlank()) return@mapNotNull null
+            for ((ctrl, origVal) in meta.originalAlsa) {
+                if (origVal.isNullOrBlank()) continue
                 restoredAlsa += AlsaChangeRecord(ctrl, null, origVal)
-                val valArgs = origVal.trim().split(Regex("\\s+")).joinToString(" ") { shellQuote(it) }
-                "$tm set ${shellQuote(ctrl)} $valArgs 2>/dev/null || true"
+                backend.writeLiveAlsaControl(
+                    cardId = 0,
+                    controlId = -1,
+                    controlName = ctrl,
+                    value = origVal.trim(),
+                )
             }
-            if (cmds.isNotEmpty()) backend.execLines(cmds)
         }
 
         baselineStore.saveMeta(backend, meta)

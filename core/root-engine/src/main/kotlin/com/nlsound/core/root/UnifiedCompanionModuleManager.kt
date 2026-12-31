@@ -125,11 +125,11 @@ class UnifiedCompanionModuleManager(
         }
 
         if (state.tinymixRules.isNotEmpty()) {
-            sb.appendLine("# --- Dynamic ALSA tinymix controls ---")
+            sb.appendLine("# --- Dynamic ALSA mixer controls (native alsa_ctl) ---")
             for (rule in state.tinymixRules) {
                 val qCtrl = shellQuote(rule.control)
                 val valueArgs = rule.value.trim().split(Regex("\\s+")).joinToString(" ") { shellQuote(it) }
-                sb.appendLine("\"\$MODDIR/bin/alsa_ctl\" --set --card ${rule.cardId} --name $qCtrl $valueArgs 2>/dev/null || tinymix_ext -D ${rule.cardId} set $qCtrl $valueArgs 2>/dev/null || tinymix_ext set $qCtrl $valueArgs 2>/dev/null")
+                sb.appendLine("\"\$MODDIR/bin/alsa_ctl\" --set --card ${rule.cardId} --name $qCtrl $valueArgs 2>/dev/null || tinymix -D ${rule.cardId} set $qCtrl $valueArgs 2>/dev/null || true")
             }
             sb.appendLine()
         }
@@ -243,14 +243,8 @@ class UnifiedCompanionModuleManager(
         backend.deleteRecursive(RootPaths.INTEGRITY_BOOT_ALERT_FILE)
         backend.writeText(RootPaths.BOOT_ATTEMPTS_FILE, "0", "0600")
 
-        val deployedTinymix = "$modDir/bin/tinymix_ext"
-        if (backend.tinymixPath.startsWith("/") && backend.tinymixPath != deployedTinymix) {
-            backend.copyFile(backend.tinymixPath, deployedTinymix)
-            backend.exec(
-                "chmod 0755 ${shellQuote(deployedTinymix)} && chown 0:0 ${shellQuote(deployedTinymix)} && " +
-                    "chcon u:object_r:system_file:s0 ${shellQuote(deployedTinymix)} 2>/dev/null || true",
-            )
-        }
+        // Clean up legacy tinymix_ext binary from older companion deployments; alsa_ctl replaces it 100%.
+        backend.deleteRecursive("$modDir/bin/tinymix_ext")
         val deployedAlsaCtl = "$modDir/bin/alsa_ctl"
         if (backend.alsaProbePath.startsWith("/") && backend.alsaProbePath != deployedAlsaCtl) {
             backend.copyFile(backend.alsaProbePath, deployedAlsaCtl)

@@ -33,11 +33,7 @@ class OverridifyAudioClassifierTest {
     }
 
     @Test
-    fun `classifyAudioSubcategory prioritizes managed, bluetooth, voice, vendor`() {
-        assertEquals(
-            AudioPropSubcategory.MANAGED,
-            OverridifyAudioClassifier.classifyAudioSubcategory("vendor.custom.x", null, isCustomOverride = true),
-        )
+    fun `classifyAudioSubcategory prioritizes bluetooth, voice, vendor, then hal_dsp`() {
         assertEquals(
             AudioPropSubcategory.BLUETOOTH,
             OverridifyAudioClassifier.classifyAudioSubcategory("persist.bluetooth.a2dp_offload.disabled", null),

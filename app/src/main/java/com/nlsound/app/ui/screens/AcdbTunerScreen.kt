@@ -191,7 +191,10 @@ fun AcdbTunerScreen(
     val workspace = state.workspace
     val tractSnap = state.activeTractSnapshot
     val tractDraft = state.activeTractDraft
-    val hasAnyEdits = state.draftBundle.hasAnyEdits
+    val hasSmartPaAcdbEdits = remember(smartPaRecipe) {
+        smartPaRecipe?.binaryOps?.any { it.enabled && it.targetPath.endsWith(".acdb", ignoreCase = true) } == true
+    }
+    val hasAnyEdits = state.draftBundle.hasAnyEdits || hasSmartPaAcdbEdits
     val compiledOpsCount = remember(state.draftBundle, smartPaRecipe) {
         val acdbOps = AcdbTunerRecipeCodec.toRecipe(state.draftBundle).enabledOperations.size
         val smartPaAcdbOps = smartPaRecipe?.binaryOps
@@ -222,9 +225,10 @@ fun AcdbTunerScreen(
                 },
                 actions = {
                     if (hasAnyEdits) {
-                        com.nlsound.app.ui.components.ExpressiveTopBarTextButton(
-                            onClick = onResetAll,
-                            text = stringResource(R.string.acdb_tuner_reset_all),
+                        com.nlsound.app.ui.components.ExpressiveTopBarIconButton(
+                            onClick = { haptics.click(); onResetAll() },
+                            icon = AppIcons.Restore,
+                            contentDescription = stringResource(R.string.acdb_tuner_reset_all),
                         )
                     }
                     if (detailedMode && onOpenGraphInspector != null) {
@@ -621,12 +625,10 @@ fun AcdbTunerScreen(
                                         Box(modifier = cardPad) {
                                             SpeakerProtCard(
                                                 blocks = vendorWs.speakerProtBlocks,
-                                                eqBanks = vendorWs.dspEqBanks,
                                                 currentRecipe = smartPaRecipe,
                                                 detailedMode = detailedMode,
                                                 onUpdateFlag = onUpdateSpeakerProtFlag,
                                                 onUpdateWord = onUpdateSpeakerProtWord,
-                                                onUpdateBqfbBand = onUpdateBqfbBand,
                                                 onResetBlock = onResetSpeakerProtBlock,
                                             )
                                         }
@@ -1896,40 +1898,46 @@ private fun SpeakerProtectionSection(
                     )
                 } else {
                     sp.dcExcursionFeatureEnabled?.let { stockDcEx ->
-                        SwitchRow(
-                            title = stringResource(R.string.acdb_tuner_sp_feat_dc_ex),
-                            subtitle = stringResource(R.string.acdb_tuner_sp_feat_dc_ex_desc),
-                            checked = dcExFeatOn,
-                            onCheckedChange = { on ->
-                                onUpdateDraft {
-                                    it.copy(spDcExcursionEnabledOverride = if (on == stockDcEx) null else on)
-                                }
-                            },
-                        )
+                        if (detailedMode || draft.spDcExcursionEnabledOverride != null) {
+                            SwitchRow(
+                                title = stringResource(R.string.acdb_tuner_sp_feat_dc_ex),
+                                subtitle = stringResource(R.string.acdb_tuner_sp_feat_dc_ex_desc),
+                                checked = dcExFeatOn,
+                                onCheckedChange = { on ->
+                                    onUpdateDraft {
+                                        it.copy(spDcExcursionEnabledOverride = if (on == stockDcEx) null else on)
+                                    }
+                                },
+                            )
+                        }
                     }
                     sp.dcFeedbackFeatureEnabled?.let { stockDcFb ->
-                        SwitchRow(
-                            title = stringResource(R.string.acdb_tuner_sp_feat_dc_fb),
-                            subtitle = stringResource(R.string.acdb_tuner_sp_feat_dc_fb_desc),
-                            checked = dcFbFeatOn,
-                            onCheckedChange = { on ->
-                                onUpdateDraft {
-                                    it.copy(spDcFeedbackEnabledOverride = if (on == stockDcFb) null else on)
-                                }
-                            },
-                        )
+                        if (detailedMode || draft.spDcFeedbackEnabledOverride != null) {
+                            SwitchRow(
+                                title = stringResource(R.string.acdb_tuner_sp_feat_dc_fb),
+                                subtitle = stringResource(R.string.acdb_tuner_sp_feat_dc_fb_desc),
+                                checked = dcFbFeatOn,
+                                onCheckedChange = { on ->
+                                    onUpdateDraft {
+                                        it.copy(spDcFeedbackEnabledOverride = if (on == stockDcFb) null else on)
+                                    }
+                                },
+                            )
+                        }
                     }
                     sp.linearizationFeatureEnabled?.let { stockLin ->
-                        SwitchRow(
-                            title = stringResource(R.string.acdb_tuner_sp_feat_lin),
-                            subtitle = stringResource(R.string.acdb_tuner_sp_feat_lin_desc),
-                            checked = linFeatOn,
-                            onCheckedChange = { on ->
-                                onUpdateDraft {
-                                    it.copy(spLinearizationEnabledOverride = if (on == stockLin) null else on)
-                                }
-                            },
-                        )
+                        if (detailedMode || draft.spLinearizationEnabledOverride != null) {
+                            SwitchRow(
+                                title = stringResource(R.string.acdb_tuner_sp_feat_lin),
+                                subtitle = stringResource(R.string.acdb_tuner_sp_feat_lin_desc),
+                                checked = linFeatOn,
+                                onCheckedChange = { on ->
+                                    onUpdateDraft {
+                                        it.copy(spLinearizationEnabledOverride = if (on == stockLin) null else on)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
                 }
@@ -2503,7 +2511,7 @@ private fun MfcFormatSection(
                             val base = when (q) {
                                 0 -> "FIR"
                                 1 -> "IIR"
-                                2 -> "IIR+FIR"
+                                2 -> stringResource(R.string.acdb_tuner_mfc_quality_iir_pref)
                                 else -> stringResource(R.string.acdb_tuner_mfc_quality_fmt, q)
                             }
                             if (q == stockQual) "$base*" else base

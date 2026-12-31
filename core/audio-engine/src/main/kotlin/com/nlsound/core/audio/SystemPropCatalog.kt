@@ -44,18 +44,19 @@ object SystemPropCatalog {
         key.startsWith("ro.") || key.startsWith("aaudio.") || key.startsWith("audio.") || key.startsWith("af.")
 
     private val staticRules: List<PropRuleCandidate> = listOf(
-        // LIMITERS_DRC (MTK BesLoudness only; SafeMedia & AAC DRC are separate)
+        // LIMITERS_DRC (MTK BesLoudness + Android AAC decoder DRC; Dolby-safe)
         PropRuleCandidate("persist.vendor.audiohal.besloudness_state", PropTweakGroup.LIMITERS_DRC, "0", legacyPlatformGuard = { it.isMtk }),
+        PropRuleCandidate("ro.aac_drc_effect_type", PropTweakGroup.LIMITERS_DRC, "-1"),
+        PropRuleCandidate("aac_drc_heavy", PropTweakGroup.LIMITERS_DRC, "0"),
+        PropRuleCandidate("aac_drc_cut", PropTweakGroup.LIMITERS_DRC, "0"),
+        PropRuleCandidate("aac_drc_boost", PropTweakGroup.LIMITERS_DRC, "0"),
+        PropRuleCandidate("aac_drc_enc_target_level", PropTweakGroup.LIMITERS_DRC, "0"),
+        PropRuleCandidate("aac_drc_reference_level", PropTweakGroup.LIMITERS_DRC, "-1"),
 
-        // SAFE_VOLUME_AAC_DRC (100% Dolby-safe)
-        PropRuleCandidate("audio.safemedia.csd.force", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "false"),
+        // SAFE_VOLUME_AAC_DRC (Safe headphone volume bypass only; 100% Dolby-safe)
         PropRuleCandidate("audio.safemedia.bypass", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "true"),
-        PropRuleCandidate("ro.aac_drc_effect_type", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "-1"),
-        PropRuleCandidate("aac_drc_heavy", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "0"),
-        PropRuleCandidate("aac_drc_cut", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "0"),
-        PropRuleCandidate("aac_drc_boost", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "0"),
-        PropRuleCandidate("aac_drc_enc_target_level", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "0"),
-        PropRuleCandidate("aac_drc_reference_level", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "-1"),
+        PropRuleCandidate("audio.safemedia.force", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "false"),
+        PropRuleCandidate("audio.safemedia.csd.force", PropTweakGroup.SAFE_VOLUME_AAC_DRC, "false"),
 
         // RESAMPLER_ENGINE (static subset; cutoff_percent depends on active output sample rate).
         // Verified against AOSP AudioResampler.cpp / AudioResamplerDyn.cpp (libaudioprocessing.so):
