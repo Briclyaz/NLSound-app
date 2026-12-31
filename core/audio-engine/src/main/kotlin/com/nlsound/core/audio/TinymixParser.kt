@@ -12,6 +12,7 @@ object TinymixParser {
 
     private const val ACCESS_WRITE = 1 shl 1
     private const val ACCESS_VOLATILE = 1 shl 2
+    private const val ACCESS_TLV_WRITE = 1 shl 5
     private const val ACCESS_INACTIVE = 1 shl 8
     private const val ACCESS_LOCK = 1 shl 9
 
@@ -93,7 +94,8 @@ object TinymixParser {
                 minInt = minInt,
                 maxInt = maxInt,
                 enumOptions = enumOptions,
-                isWritable = (accessFlags and ACCESS_WRITE) != 0,
+                isWritable = (accessFlags and ACCESS_WRITE) != 0 ||
+                    (type == AlsaControlType.BYTE && (accessFlags and ACCESS_TLV_WRITE) != 0),
                 isVolatile = (accessFlags and ACCESS_VOLATILE) != 0,
                 isInactive = (accessFlags and ACCESS_INACTIVE) != 0,
                 isLocked = (accessFlags and ACCESS_LOCK) != 0,

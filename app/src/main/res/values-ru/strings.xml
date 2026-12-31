@@ -31,7 +31,7 @@
     <string name="action_rescan">Обновить</string>
     <string name="action_reset">Сброс</string>
     <string name="action_retry_root">Повторить Root</string>
-    <string name="action_review_apply">Проверить и применить</string>
+    <string name="action_review_apply">Применить</string>
     <string name="action_save">Сохранить</string>
     <string name="action_save_file">Сохранить файл</string>
 
@@ -128,14 +128,14 @@
     <string name="tweak_sample_rate_title">Частота дискретизации</string>
     <string name="tweak_direct_pcm_title">Прямой вывод PCM (DIRECT_PCM)</string>
     <string name="tweak_direct_pcm_desc">Добавляет флаг AUDIO_OUTPUT_FLAG_DIRECT_PCM в audio_io_policy. Hi-Res плееры обходят микшер и могут обходить глобальные эффекты.</string>
-    <string name="tweak_drc_title">Отключение аппаратного DRC и лимитеров</string>
-    <string name="tweak_drc_desc">Выключает speaker_drc_enabled в audio_policy, компандеры/Softclip/MBDRC в медиа-ветках mixer_paths и MTK BesLoudness. Безопасно для Dolby.</string>
-    <string name="tweak_safe_vol_aac_title">Обход безопасной громкости (CSD) и AAC DRC</string>
-    <string name="tweak_safe_vol_aac_desc">Задаёт audio.safemedia.bypass=true, отключает принудительный CSD и обнуляет системные свойства AAC DRC. Безопасно для Dolby.</string>
+    <string name="tweak_drc_title">Отключение DRC и лимитеров</string>
+    <string name="tweak_drc_desc">Выключает speaker_drc_enabled в audio_policy, компандеры/Softclip/MBDRC в медиа-ветках mixer_paths, системные свойства AAC DRC и MTK BesLoudness. Безопасно для Dolby.</string>
+    <string name="tweak_safe_vol_aac_title">Обход безопасной громкости наушников</string>
+    <string name="tweak_safe_vol_aac_desc">Задаёт audio.safemedia.bypass=true и сбрасывает audio.safemedia.force / audio.safemedia.csd.force, убирая ограничение и предупреждение о высокой громкости. Безопасно для Dolby.</string>
     <string name="tweak_pal_throttling_title">Отключение троттлинга PAL / SmartPA от батареи</string>
-    <string name="tweak_pal_throttling_desc">Выключает снижение громкости при низком заряде, мониторинг батареи, анализ питания и отрицательные лимиты vbat в resourcemanager.xml. Безопасно для Dolby.</string>
+    <string name="tweak_pal_throttling_desc">Выключает снижение громкости при низком заряде, таблицы ослабления от заряда (smartpa_gain_mapping), мониторинг батареи, анализ питания и отрицательные лимиты vbat в resourcemanager.xml. Безопасно для Dolby.</string>
     <string name="tweak_hal_hifi_title">HAL Hi-Fi, нативные 44.1 кГц и Offload</string>
-    <string name="tweak_hal_hifi_desc">Включает native 44.1 kHz, bit-perfect, fractional SR для наушников, аппаратный PCM/FLAC offload в XML и sysfs ядра. Безопасно для Dolby.</string>
+    <string name="tweak_hal_hifi_desc">Включает native audio, hifi_filter (и раскомментирует секции headphones-hifi-filter), fractional SR для наушников, аппаратный PCM/FLAC offload в XML и sysfs ядра. Безопасно для Dolby.</string>
     <string name="tweak_hpf_title">ФВЧ 4 Гц (срез НЧ в наушниках)</string>
     <string name="tweak_hpf_desc">Сдвигает частоту среза фильтра высоких частот кодека (RX HPF cut off) с ~25 Гц до 4 Гц для глубокого суббаса. Безопасно для Dolby.</string>
     <string name="tweak_analog_hifi_title">Hi-Fi питание кодека и тюнинг SmartPA</string>
@@ -690,7 +690,7 @@
     <string name="cfg_graph_proof_live_match">Живое совп.</string>
     <string name="cfg_graph_skipped_count">Пропущено неактивных шаблонов: %1$d</string>
     <string name="tweak_gain_db_meta">Сток: %1$d (%2$s) · 0 dB = %3$d · %4$s dB/шаг</string>
-    <string name="tweak_gain_above_zero_db_hint">Выше 0 dB — возможен клиппинг</string>
+    <string name="tweak_gain_above_zero_db_hint">Выше безопасного порога — возможен клиппинг</string>
     <string name="tweak_volume_steps_stock_cap_meta">В стоке: %1$d шагов · лимит ROM: %2$d</string>
     <string name="tweak_volume_steps_selected_with_fine">%1$d шагов (%2$d плавных)</string>
     <string name="tweak_volume_steps_rom_cap_hint">Предел этой прошивки — %1$d шагов (выше система игнорирует)</string>
@@ -881,8 +881,6 @@
     <string name="wizard_path_subtitle">Неподдерживаемые и уже активные в прошивке пункты автоматически скрываются по доказательной базе железа.</string>
     <string name="wizard_path_guided_title">Пошаговая настройка (NLSound 2.0)</string>
     <string name="wizard_path_guided_desc">Последовательный проход по %1$d применимым разделам под ваш телефон — наглядно и без лишних флагов.</string>
-    <string name="wizard_path_smart_title">Умный Hi-Fi в 1 тап</string>
-    <string name="wizard_path_smart_desc">Автоматически собирает безопасный профиль с учётом Dolby (%1$d проверенных пунктов) и открывает сводку.</string>
     <string name="wizard_path_skip_title">Пропустить и открыть на стоке</string>
     <string name="wizard_path_skip_desc">Войти в приложение без изменения системных настроек звука.</string>
     <string name="wizard_reopen_close">Закрыть мастер</string>
@@ -922,8 +920,7 @@
     <string name="wizard_skip_reason_already">Уже активно в прошивке</string>
     <string name="wizard_skip_reason_unsupported">Не поддерживается железом/HAL</string>
     <string name="wizard_skip_reason_dolby">Скрыто для защиты Dolby Atmos</string>
-    <string name="wizard_action_apply_plan">Проверить и применить</string>
-    <string name="wizard_action_save_draft">Сохранить в черновик</string>
+    <string name="wizard_action_apply_plan">Применить</string>
     <string name="wizard_action_open_app">Открыть NLSound</string>
 
     <!-- Stage 5: Visual ACDB Tuner -->
@@ -936,7 +933,7 @@
     <string name="acdb_tuner_pending_ops">Рецепт ACDB: %1$d активных операций</string>
     <string name="acdb_tuner_pending_reset_stock">Сброс ACDB к стоку</string>
     <string name="acdb_tuner_pending_hint">Накатывается поверх чистых оригиналов через Copy-on-Write</string>
-    <string name="acdb_tuner_review_apply">Проверить и применить</string>
+    <string name="acdb_tuner_review_apply">Применить</string>
     <string name="acdb_tuner_loading">Разбор заводских ACDB-контейнеров…</string>
     <string name="acdb_tuner_empty_title">Файлы ACDB не загружены</string>
     <string name="acdb_tuner_empty_desc">Не удалось разобрать заводские файлы калибровки .acdb на этом устройстве.</string>
@@ -1206,6 +1203,7 @@
     <string name="acdb_tuner_mfc_dyn_off">Фиксированный (0)</string>
     <string name="acdb_tuner_mfc_dyn_on">Динамический (1)</string>
     <string name="acdb_tuner_mfc_quality_label">Качество фильтра ресемплера</string>
+    <string name="acdb_tuner_mfc_quality_iir_pref">IIR (авто)</string>
     <string name="acdb_tuner_mfc_quality_fmt">Уровень %1$d</string>
     <string name="acdb_tuner_dynamics_subtitle_friendly">Ограничение пиков и компрессия (пунктир — сток)</string>
     <string name="acdb_tuner_limiter_badge_friendly">Лимитер · %1$s</string>
@@ -1345,7 +1343,7 @@
     <string name="amp_tuner_cat_calibration">Калибровка и телеметрия</string>
     <string name="amp_tuner_cat_raw">Сырые регистры</string>
     <string name="amp_tuner_pending_fmt">прошивка: %1$d · live: %2$d</string>
-    <string name="amp_tuner_review_apply">Проверить и применить</string>
+    <string name="amp_tuner_review_apply">Применить</string>
     <string name="amp_tuner_eq_title">НЧ-срез и эквалайзер динамиков</string>
     <string name="amp_tuner_eq_channel_fmt">Канал %1$d</string>
     <string name="amp_tuner_hpf_label">НЧ-срез (HPF)</string>
@@ -1539,12 +1537,10 @@
     <string name="overridify_tab_verify">Проверка</string>
     <string name="overridify_search_hint">Поиск ключа или бинаря…</string>
     <string name="overridify_filter_all">Все</string>
-    <string name="overridify_filter_managed">NLSound</string>
     <string name="overridify_filter_hal_dsp">HAL / DSP</string>
     <string name="overridify_filter_vendor">Вендорские</string>
     <string name="overridify_filter_bt">Bluetooth</string>
     <string name="overridify_filter_voice_mic">Голос / Микрофон</string>
-    <string name="overridify_filter_custom">Свои правила</string>
     <string name="overridify_filter_modified">Изменённые</string>
     <string name="overridify_empty_results">Подходящие системные свойства не найдены</string>
     <string name="overridify_show_more">Показать ещё %1$d</string>
@@ -1560,7 +1556,7 @@
     <string name="overridify_copy_action">Копировать</string>
     <string name="overridify_clear_action">Очистить</string>
     <string name="overridify_paste_action">Вставить</string>
-    <string name="overridify_pending_count">Изменено свойств: %1$d</string>
+    <string name="overridify_pending_count">Изменено: %1$d</string>
     <string name="overridify_pending_hint">Будет безопасно применено через план</string>
     <string name="overridify_stage_collect">Сбор бинарей…</string>
     <string name="overridify_stage_index">Индексация экспортов…</string>

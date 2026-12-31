@@ -56,7 +56,6 @@ data class WizardSessionPlan(
     val visibleItemsByStep: Map<WizardAudioStepId, List<WizardItemId>>,
     val skippedItems: List<WizardSkippedItem>,
     val dynamicAlsaRuleCount: Int,
-    val smartHifiConfig: TweakConfig,
 )
 
 /**
@@ -66,7 +65,6 @@ data class WizardSessionPlan(
  * 1. Hide unsupported or already-satisfied tweaks from the step-by-step flow and report
  *    each skipped item with its exact proof reason on the final summary screen.
  * 2. Automatically gate Dolby-conflicting DSP bypass flags when Dolby Atmos is preserved.
- * 3. Synthesize a safe, proven 1-tap "Smart Hi-Fi" [TweakConfig] tailored to the device.
  */
 object OnboardingWizardPlanner {
 
@@ -207,31 +205,31 @@ object OnboardingWizardPlanner {
         }
 
         // 4. LIMITERS & HAL HI-FI
-        val canDrc = checkCompliance(WizardAudioStepId.LIMITERS_HAL, WizardItemId.DRC_LIMITERS, TweakCheckId.DRC_LIMITERS)
-        val canSafeVol = checkCompliance(
+        checkCompliance(WizardAudioStepId.LIMITERS_HAL, WizardItemId.DRC_LIMITERS, TweakCheckId.DRC_LIMITERS)
+        checkCompliance(
             WizardAudioStepId.LIMITERS_HAL,
             WizardItemId.SAFE_VOLUME_AAC_DRC,
             TweakCheckId.SAFE_VOLUME_AAC_DRC,
             PropTweakGroup.SAFE_VOLUME_AAC_DRC,
         )
-        val canPalThrottle = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.LIMITERS_HAL,
             WizardItemId.PAL_POWER_THROTTLING,
             TweakCheckId.PAL_POWER_THROTTLING,
             extraSupported = hw.inventory.resourceManagers.isNotEmpty() || compliance[TweakCheckId.PAL_POWER_THROTTLING] != null,
         )
-        val canHalHifi = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.LIMITERS_HAL,
             WizardItemId.HAL_HIFI_OFFLOAD,
             TweakCheckId.HAL_HIFI_OFFLOAD,
         )
-        val canHpf = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.LIMITERS_HAL,
             WizardItemId.HPF_4HZ,
             TweakCheckId.HPF_4HZ,
             extraSupported = caps.hasHpfSupport,
         )
-        val canAnalogHifi = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.LIMITERS_HAL,
             WizardItemId.HEADPHONE_ANALOG_HIFI,
             TweakCheckId.HEADPHONE_ANALOG_HIFI,
@@ -246,13 +244,13 @@ object OnboardingWizardPlanner {
 
         // 5. ENGINE, BLUETOOTH & DIRECT PCM
         val preserveDolby = isDolbyDetected && effectsSchemeOf(currentDraft) != WizardEffectsScheme.PURE_DIRECT
-        val canResampler = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.ENGINE_BT,
             WizardItemId.BUILDPROP_RESAMPLER,
             TweakCheckId.BUILDPROP_RESAMPLER,
             PropTweakGroup.RESAMPLER_ENGINE,
         )
-        val canBluetooth = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.ENGINE_BT,
             WizardItemId.BLUETOOTH_OPTIMIZATION,
             TweakCheckId.BLUETOOTH_OPTIMIZATION,
@@ -286,7 +284,7 @@ object OnboardingWizardPlanner {
             config = currentDraft.copy(hardwareTinymixTweaks = true),
             hw = hw,
         )
-        val canTinymix = checkCompliance(
+        checkCompliance(
             WizardAudioStepId.HARDWARE_ALSA,
             WizardItemId.HARDWARE_TINYMIX,
             TweakCheckId.HARDWARE_TINYMIX,
@@ -303,86 +301,11 @@ object OnboardingWizardPlanner {
             TweakCheckId.USB_DAC_MIC_FIX,
         )
 
-        val smartHifi = buildSmartHifiConfig(
-            hw = hw,
-            canDrc = canDrc,
-            canSafeVol = canSafeVol,
-            canPalThrottle = canPalThrottle,
-            canHalHifi = canHalHifi,
-            canHpf = canHpf,
-            canAnalogHifi = canAnalogHifi,
-            canResampler = canResampler,
-            canBluetooth = canBluetooth,
-            canTinymix = canTinymix,
-        )
-
         return WizardSessionPlan(
             visibleSteps = visibleByStep.keys.toList(),
             visibleItemsByStep = visibleByStep.mapValues { it.value.toList() },
             skippedItems = skipped,
             dynamicAlsaRuleCount = probeAlsaRules.size,
-            smartHifiConfig = smartHifi,
-        )
-    }
-
-    private fun buildSmartHifiConfig(
-        hw: DeviceHardwareProfile,
-        canDrc: Boolean,
-        canSafeVol: Boolean,
-        canPalThrottle: Boolean,
-        canHalHifi: Boolean,
-        canHpf: Boolean,
-        canAnalogHifi: Boolean,
-        canResampler: Boolean,
-        canBluetooth: Boolean,
-        canTinymix: Boolean,
-    ): TweakConfig {
-        val caps = hw.capabilities
-        val volTruth = caps.volumeTruth
-        val stockSteps = volTruth.classicStockSteps ?: caps.stockVolumeSteps
-        val targetSteps = if (volTruth.stepsStatus == VolumeStepsSupportStatus.SUPPORTED && stockSteps < 30) {
-            30.coerceAtMost(volTruth.effectiveMaxVolumeSteps).takeIf { it > stockSteps }
-        } else {
-            null
-        }
-
-        val wiredCap = caps.pcmTruth.route(PcmOutputRoute.WIRED)
-        val targetBitDepth = when {
-            wiredCap != null -> caps.pcmTruth.effectiveBitDepth(BitDepthOption.BIT_24, PcmOutputRoute.WIRED)
-            BitDepthOption.BIT_24 in caps.supportedBitDepths -> BitDepthOption.BIT_24
-            else -> BitDepthOption.STOCK
-        }
-        val targetSampleRate = when {
-            wiredCap != null -> caps.pcmTruth.effectiveSampleRate(SampleRateOption.HZ_96000, PcmOutputRoute.WIRED)
-            SampleRateOption.HZ_96000 in caps.supportedSampleRates -> SampleRateOption.HZ_96000
-            else -> SampleRateOption.STOCK
-        }
-
-        val spatActionable = caps.compliance[TweakCheckId.DISABLE_SPATIALIZER]?.state
-            .let { it != TweakComplianceState.ALREADY_DONE && it != TweakComplianceState.UNAVAILABLE }
-        val oemFxActionable = caps.compliance[TweakCheckId.DISABLE_OEM_EFFECTS]?.state
-            .let { it != TweakComplianceState.ALREADY_DONE && it != TweakComplianceState.UNAVAILABLE }
-
-        return TweakConfig(
-            volumeSteps = targetSteps,
-            mediaVolumeGain = null,
-            micSensitivityGain = null,
-            bitDepth = targetBitDepth,
-            sampleRate = targetSampleRate,
-            disableLimitersAndDrc = canDrc,
-            bypassSafeVolumeAndAacDrc = canSafeVol,
-            disablePalPowerThrottling = canPalThrottle,
-            enableHalHifiAndOffload = canHalHifi,
-            headphoneHpf4Hz = canHpf,
-            headphoneAnalogHifi = canAnalogHifi,
-            buildPropEngineTweaks = canResampler,
-            bluetoothOptimization = canBluetooth,
-            disableSpatializer = spatActionable,
-            disableOemEffects = oemFxActionable,
-            effectsPolicy = EffectsPolicyOption.STOCK,
-            aaudioMmapLowLatency = false,
-            hifiDirectPathProps = false,
-            hardwareTinymixTweaks = canTinymix,
         )
     }
 

@@ -31,7 +31,7 @@
     <string name="action_rescan">Rescan</string>
     <string name="action_reset">Reset</string>
     <string name="action_retry_root">Retry Root</string>
-    <string name="action_review_apply">Review &amp; Apply</string>
+    <string name="action_review_apply">Apply</string>
     <string name="action_save">Save</string>
     <string name="action_save_file">Save file</string>
 
@@ -128,14 +128,14 @@
     <string name="tweak_sample_rate_title">Output sample rate</string>
     <string name="tweak_direct_pcm_title">Direct PCM Output (DIRECT_PCM)</string>
     <string name="tweak_direct_pcm_desc">Adds AUDIO_OUTPUT_FLAG_DIRECT_PCM in audio_io_policy. Hi-Res players bypass the mixer and may bypass global effects.</string>
-    <string name="tweak_drc_title">Disable Hardware DRC &amp; Limiters</string>
-    <string name="tweak_drc_desc">Disables speaker_drc_enabled in audio_policy, non-voice codec companders/Softclip/MBDRC in mixer_paths, and MTK BesLoudness. Dolby-safe.</string>
-    <string name="tweak_safe_vol_aac_title">Bypass Safe Volume (CSD) &amp; AAC DRC</string>
-    <string name="tweak_safe_vol_aac_desc">Sets audio.safemedia.bypass=true, disables CSD force, and zeroes Android AAC decoder DRC properties. Dolby-safe.</string>
+    <string name="tweak_drc_title">Disable DRC &amp; Limiters</string>
+    <string name="tweak_drc_desc">Disables speaker_drc_enabled in audio_policy, non-voice codec companders/Softclip/MBDRC in mixer_paths, Android AAC decoder DRC properties, and MTK BesLoudness. Dolby-safe.</string>
+    <string name="tweak_safe_vol_aac_title">Bypass Safe Headphone Volume</string>
+    <string name="tweak_safe_vol_aac_desc">Sets audio.safemedia.bypass=true and disables audio.safemedia.force / audio.safemedia.csd.force to remove index-based headphone volume warnings. Dolby-safe.</string>
     <string name="tweak_pal_throttling_title">Disable PAL / SmartPA Battery Throttling</string>
-    <string name="tweak_pal_throttling_desc">Turns off low-battery speaker limiting, battery monitor, power analysis, and negative vbat gain attenuation in resourcemanager.xml. Dolby-safe.</string>
+    <string name="tweak_pal_throttling_desc">Turns off low-battery speaker limiting, battery gain tables (smartpa_gain_mapping), battery monitor, power analysis, and negative vbat gain attenuation in resourcemanager.xml. Dolby-safe.</string>
     <string name="tweak_hal_hifi_title">HAL Hi-Fi, Native 44.1 kHz &amp; Offload</string>
-    <string name="tweak_hal_hifi_desc">Enables native 44.1 kHz, bit-perfect, wired fractional sample rate, hardware PCM/FLAC offload XML flags, and kernel audio sysfs. Dolby-safe.</string>
+    <string name="tweak_hal_hifi_desc">Enables native audio, hifi_filter (and uncomments headphones-hifi-filter sections), wired fractional sample rate, hardware PCM/FLAC offload XML flags, and kernel audio sysfs. Dolby-safe.</string>
     <string name="tweak_hpf_title">4 Hz High-Pass Filter (Sub-Bass Cut)</string>
     <string name="tweak_hpf_desc">Shifts the codec headphone high-pass filter (RX HPF cut off) from ~25 Hz down to 4 Hz for deep sub-bass extension. Dolby-safe.</string>
     <string name="tweak_analog_hifi_title">Codec Hi-Fi Analog Mode &amp; SmartPA</string>
@@ -690,7 +690,7 @@
     <string name="cfg_graph_proof_live_match">Live match</string>
     <string name="cfg_graph_skipped_count">Skipped inactive templates: %1$d</string>
     <string name="tweak_gain_db_meta">Stock: %1$d (%2$s) · 0 dB = %3$d · %4$s dB/step</string>
-    <string name="tweak_gain_above_zero_db_hint">Above 0 dB — watch for clipping</string>
+    <string name="tweak_gain_above_zero_db_hint">Above safe limit — watch for clipping</string>
     <string name="tweak_volume_steps_stock_cap_meta">Stock: %1$d steps · ROM limit: %2$d</string>
     <string name="tweak_volume_steps_selected_with_fine">%1$d steps (%2$d fine)</string>
     <string name="tweak_volume_steps_rom_cap_hint">ROM limit is %1$d steps (higher values are ignored by the system)</string>
@@ -881,8 +881,6 @@
     <string name="wizard_path_subtitle">Unsupported and already-active ROM tweaks are skipped automatically based on your hardware proof.</string>
     <string name="wizard_path_guided_title">Step-by-step setup (NLSound 2.0)</string>
     <string name="wizard_path_guided_desc">Walk through %1$d proven categories tailored to your device — clear controls, zero clutter.</string>
-    <string name="wizard_path_smart_title">Smart Hi-Fi in 1 tap</string>
-    <string name="wizard_path_smart_desc">Builds a safe, Dolby-aware Hi-Fi plan (%1$d proven changes) and opens the summary for review.</string>
     <string name="wizard_path_skip_title">Skip tuning &amp; open on stock</string>
     <string name="wizard_path_skip_desc">Enter the app without modifying any system audio settings yet.</string>
     <string name="wizard_reopen_close">Close wizard</string>
@@ -922,8 +920,7 @@
     <string name="wizard_skip_reason_already">Already active in ROM</string>
     <string name="wizard_skip_reason_unsupported">Not supported by device hardware/HAL</string>
     <string name="wizard_skip_reason_dolby">Hidden to protect Dolby Atmos</string>
-    <string name="wizard_action_apply_plan">Review &amp; apply plan</string>
-    <string name="wizard_action_save_draft">Save to draft</string>
+    <string name="wizard_action_apply_plan">Apply</string>
     <string name="wizard_action_open_app">Open NLSound</string>
 
     <!-- Stage 5: Visual ACDB Tuner -->
@@ -936,7 +933,7 @@
     <string name="acdb_tuner_pending_ops">ACDB recipe: %1$d active operations</string>
     <string name="acdb_tuner_pending_reset_stock">ACDB reset to stock</string>
     <string name="acdb_tuner_pending_hint">Applied non-destructively over stock originals via Copy-on-Write</string>
-    <string name="acdb_tuner_review_apply">Review &amp; apply</string>
+    <string name="acdb_tuner_review_apply">Apply</string>
     <string name="acdb_tuner_loading">Inspecting factory ACDB containers…</string>
     <string name="acdb_tuner_empty_title">No tunable ACDB files loaded</string>
     <string name="acdb_tuner_empty_desc">Factory .acdb calibration files could not be parsed on this device.</string>
@@ -1206,6 +1203,7 @@
     <string name="acdb_tuner_mfc_dyn_off">Fixed (0)</string>
     <string name="acdb_tuner_mfc_dyn_on">Dynamic (1)</string>
     <string name="acdb_tuner_mfc_quality_label">Resampler filter quality</string>
+    <string name="acdb_tuner_mfc_quality_iir_pref">IIR pref</string>
     <string name="acdb_tuner_mfc_quality_fmt">Q%1$d</string>
     <string name="acdb_tuner_dynamics_subtitle_friendly">Peak limiting and compression (dashed = stock)</string>
     <string name="acdb_tuner_limiter_badge_friendly">Limiter · %1$s</string>
@@ -1345,7 +1343,7 @@
     <string name="amp_tuner_cat_calibration">Calibration &amp; telemetry</string>
     <string name="amp_tuner_cat_raw">Raw registers</string>
     <string name="amp_tuner_pending_fmt">%1$d firmware · %2$d live</string>
-    <string name="amp_tuner_review_apply">Review &amp; apply</string>
+    <string name="amp_tuner_review_apply">Apply</string>
     <string name="amp_tuner_eq_title">Speaker HPF &amp; EQ</string>
     <string name="amp_tuner_eq_channel_fmt">Channel %1$d</string>
     <string name="amp_tuner_hpf_label">Low-cut filter (HPF)</string>
@@ -1539,12 +1537,10 @@
     <string name="overridify_tab_verify">Verify</string>
     <string name="overridify_search_hint">Search key or binary…</string>
     <string name="overridify_filter_all">All</string>
-    <string name="overridify_filter_managed">NLSound</string>
     <string name="overridify_filter_hal_dsp">HAL / DSP</string>
     <string name="overridify_filter_vendor">Vendor</string>
     <string name="overridify_filter_bt">Bluetooth</string>
     <string name="overridify_filter_voice_mic">Voice / Mic</string>
-    <string name="overridify_filter_custom">Custom</string>
     <string name="overridify_filter_modified">Modified</string>
     <string name="overridify_empty_results">No matching system properties</string>
     <string name="overridify_show_more">Show %1$d more</string>
@@ -1560,7 +1556,7 @@
     <string name="overridify_copy_action">Copy</string>
     <string name="overridify_clear_action">Clear</string>
     <string name="overridify_paste_action">Paste</string>
-    <string name="overridify_pending_count">%1$d custom property change(s)</string>
+    <string name="overridify_pending_count">Modified: %1$d</string>
     <string name="overridify_pending_hint">Will be applied safely through the plan</string>
     <string name="overridify_stage_collect">Collecting binaries…</string>
     <string name="overridify_stage_index">Indexing exports…</string>

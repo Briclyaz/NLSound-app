@@ -146,7 +146,7 @@ android {
     packaging {
         jniLibs {
             // Keep legacy packaging so standalone ARM64 CLI binaries (liboverridify_scan.so,
-            // libtinymix_ext.so, libalsa_pcm_probe.so, libacdb_probe.so) are extracted to
+            // libalsa_pcm_probe.so, libacdb_probe.so) are extracted to
             // nativeLibraryDir with +x and apk_data_file SELinux context for execve().
             useLegacyPackaging = true
         }

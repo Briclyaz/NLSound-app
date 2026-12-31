@@ -99,7 +99,7 @@ private const val STAGE_SUMMARY = 200
  * Supports three entry modes via [AppUiState.onboardingMode]:
  * - [OnboardingLaunchMode.FULL_COLD_START]: Quick Start (Language+Theme) -> Hardware Proof & Guide
  *   -> Anonymous Telemetry Notice & Opt-out -> Mandatory Disclaimer Gate (non-bypassable)
- *   -> Path Choice -> Optional 6-step Audio Wizard / 1-tap Smart Hi-Fi.
+ *   -> Path Choice -> Optional 6-step Audio Wizard.
  * - [OnboardingLaunchMode.DISCLAIMER_ONLY]: Upgrading user with onboarding already completed -> single
  *   non-bypassable Disclaimer Gate, then enters MAIN immediately.
  * - [OnboardingLaunchMode.REOPENED_FROM_SETTINGS]: Re-opened after disclaimer acceptance -> Hardware & Guide
@@ -135,7 +135,6 @@ fun OnboardingScreen(
 
     var stage by rememberSaveable(launchMode) { mutableIntStateOf(initialStage) }
     var wizardDraft by remember { mutableStateOf(uiState.draftConfig) }
-    var enteredViaSmartHifi by rememberSaveable { mutableStateOf(false) }
 
     val wizardPlan = remember(uiState.hardware, isDolbyDetected, wizardDraft) {
         OnboardingWizardPlanner.analyze(
@@ -165,7 +164,7 @@ fun OnboardingScreen(
             if (idx > 0) STAGE_AUDIO_BASE + idx - 1 else STAGE_PATH_CHOICE
         }
         current == STAGE_SUMMARY -> {
-            if (enteredViaSmartHifi || audioSteps.isEmpty()) STAGE_PATH_CHOICE
+            if (audioSteps.isEmpty()) STAGE_PATH_CHOICE
             else STAGE_AUDIO_BASE + (audioSteps.size - 1)
         }
         else -> null
@@ -316,19 +315,10 @@ fun OnboardingScreen(
                         )
                         activeStage == STAGE_PATH_CHOICE -> OnboardingPathChoiceStep(
                             audioStepCount = audioSteps.size,
-                            smartHifiChangeCount = OnboardingWizardPlanner
-                                .summarizeChangedItems(uiState.activeConfig, wizardPlan.smartHifiConfig).size,
                             onStartGuided = {
                                 haptics.click()
-                                enteredViaSmartHifi = false
                                 wizardDraft = uiState.activeConfig
                                 stage = if (audioSteps.isNotEmpty()) STAGE_AUDIO_BASE else STAGE_SUMMARY
-                            },
-                            onStartSmartHifi = {
-                                haptics.click()
-                                enteredViaSmartHifi = true
-                                wizardDraft = wizardPlan.smartHifiConfig
-                                stage = STAGE_SUMMARY
                             },
                             onSkipToStock = {
                                 haptics.click()
@@ -465,20 +455,12 @@ fun OnboardingScreen(
                                     ExpressiveActionItem(
                                         label = stringResource(R.string.action_back),
                                         style = ExpressiveButtonStyle.TONAL,
-                                        weight = 0.48f,
+                                        weight = 0.56f,
                                         onClick = { stage = backTarget },
                                     ),
                                 )
                             }
                             if (hasChanges) {
-                                add(
-                                    ExpressiveActionItem(
-                                        label = stringResource(R.string.wizard_action_save_draft),
-                                        style = ExpressiveButtonStyle.TONAL,
-                                        weight = 0.72f,
-                                        onClick = { onFinish(wizardDraft, false) },
-                                    ),
-                                )
                                 add(
                                     ExpressiveActionItem(
                                         label = stringResource(R.string.wizard_action_apply_plan),
@@ -1091,9 +1073,7 @@ private fun OnboardingDisclaimerGateStep(
 @Composable
 private fun OnboardingPathChoiceStep(
     audioStepCount: Int,
-    smartHifiChangeCount: Int,
     onStartGuided: () -> Unit,
-    onStartSmartHifi: () -> Unit,
     onSkipToStock: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -1124,15 +1104,6 @@ private fun OnboardingPathChoiceStep(
             badgeText = stringResource(R.string.wizard_badge_recommended),
             badgeTone = BadgeTone.SUCCESS,
             onClick = onStartGuided,
-        )
-
-        WizardSelectableCard(
-            title = stringResource(R.string.wizard_path_smart_title),
-            subtitle = stringResource(R.string.wizard_path_smart_desc, smartHifiChangeCount),
-            selected = false,
-            badgeText = stringResource(R.string.wizard_badge_safe),
-            badgeTone = BadgeTone.INFO,
-            onClick = onStartSmartHifi,
         )
 
         WizardSelectableCard(

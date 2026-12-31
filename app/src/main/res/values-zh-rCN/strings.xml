@@ -31,7 +31,7 @@
     <string name="action_rescan">重新扫描</string>
     <string name="action_reset">重置</string>
     <string name="action_retry_root">重试 Root</string>
-    <string name="action_review_apply">检查并应用</string>
+    <string name="action_review_apply">应用</string>
     <string name="action_save">保存</string>
     <string name="action_save_file">保存文件</string>
 
@@ -128,14 +128,14 @@
     <string name="tweak_sample_rate_title">输出采样率</string>
     <string name="tweak_direct_pcm_title">Direct PCM 直出（DIRECT_PCM）</string>
     <string name="tweak_direct_pcm_desc">在 audio_io_policy 中添加 AUDIO_OUTPUT_FLAG_DIRECT_PCM 标志。Hi-Res 播放器将绕过系统混音器，可能同时绕过全局音效。</string>
-    <string name="tweak_drc_title">关闭硬件 DRC 与限幅器</string>
-    <string name="tweak_drc_desc">关闭 audio_policy 中的 speaker_drc_enabled、mixer_paths 非通话路径中的压扩器/Softclip/MBDRC 以及 MTK BesLoudness。不影响杜比。</string>
-    <string name="tweak_safe_vol_aac_title">绕过安全音量（CSD）与 AAC DRC</string>
-    <string name="tweak_safe_vol_aac_desc">设置 audio.safemedia.bypass=true、关闭强制 CSD 提示，并清零 Android AAC 解码器 DRC 属性。不影响杜比。</string>
+    <string name="tweak_drc_title">关闭 DRC 与限幅器</string>
+    <string name="tweak_drc_desc">关闭 audio_policy 中的 speaker_drc_enabled、mixer_paths 非通话路径中的压扩器/Softclip/MBDRC、Android AAC 解码器 DRC 属性以及 MTK BesLoudness。不影响杜比。</string>
+    <string name="tweak_safe_vol_aac_title">绕过耳机安全音量限制</string>
+    <string name="tweak_safe_vol_aac_desc">设置 audio.safemedia.bypass=true 并关闭 audio.safemedia.force / audio.safemedia.csd.force，解除耳机安全音量限制与提示。不影响杜比。</string>
     <string name="tweak_pal_throttling_title">关闭 PAL / SmartPA 电量限流</string>
-    <string name="tweak_pal_throttling_desc">关闭 resourcemanager.xml 中的低电量扬声器限幅、电池监控、功耗分析及负值 vbat 增益衰减。不影响杜比。</string>
+    <string name="tweak_pal_throttling_desc">关闭 resourcemanager.xml 中的低电量扬声器限幅、电量增益衰减表（smartpa_gain_mapping）、电池监控、功耗分析及负值 vbat 增益衰减。不影响杜比。</string>
     <string name="tweak_hal_hifi_title">HAL Hi-Fi、原生 44.1 kHz 与 Offload</string>
-    <string name="tweak_hal_hifi_desc">开启原生 44.1 kHz、bit-perfect、有线耳机分数采样率（fractional SR）、硬件 PCM/FLAC Offload XML 标志及内核音频 sysfs。不影响杜比。</string>
+    <string name="tweak_hal_hifi_desc">开启原生音频、hifi_filter（并取消注释 headphones-hifi-filter 段）、有线耳机分数采样率（fractional SR）、硬件 PCM/FLAC Offload XML 标志及内核音频 sysfs。不影响杜比。</string>
     <string name="tweak_hpf_title">4 Hz 高通滤波（低频下潜解锁）</string>
     <string name="tweak_hpf_desc">将编解码器耳机高通滤波截止频率（RX HPF cut off）从 ~25 Hz 降至 4 Hz，释放极低频下潜。不影响杜比。</string>
     <string name="tweak_analog_hifi_title">编解码器 Hi-Fi 模拟供电与 SmartPA</string>
@@ -690,7 +690,7 @@
     <string name="cfg_graph_proof_live_match">实时匹配</string>
     <string name="cfg_graph_skipped_count">已跳过非活跃模板：%1$d</string>
     <string name="tweak_gain_db_meta">原厂：%1$d (%2$s) · 0 dB = %3$d · %4$s dB/步</string>
-    <string name="tweak_gain_above_zero_db_hint">高于 0 dB — 注意削波失真</string>
+    <string name="tweak_gain_above_zero_db_hint">高于安全阈值 — 注意削波失真</string>
     <string name="tweak_volume_steps_stock_cap_meta">原厂：%1$d 级 · 系统上限：%2$d 级</string>
     <string name="tweak_volume_steps_selected_with_fine">%1$d 级（%2$d 级微调）</string>
     <string name="tweak_volume_steps_rom_cap_hint">当前系统上限为 %1$d 级（超过此值会被系统忽略）</string>
@@ -881,8 +881,6 @@
     <string name="wizard_path_subtitle">根据您的真实硬件扫描结果，不支持或 ROM 已启用的条目将自动隐藏。</string>
     <string name="wizard_path_guided_title">分步设置 (NLSound 2.0)</string>
     <string name="wizard_path_guided_desc">按 %1$d 个适配当前设备的音频分类逐步配置，清晰直观、无冗余开关。</string>
-    <string name="wizard_path_smart_title">一键智能 Hi-Fi</string>
-    <string name="wizard_path_smart_desc">自动生成兼容杜比的安全高保真方案（%1$d 项已验证优化）并进入方案摘要。</string>
     <string name="wizard_path_skip_title">跳过调音，保持原厂进入</string>
     <string name="wizard_path_skip_desc">暂不修改任何系统音频设置，直接打开应用主界面。</string>
     <string name="wizard_reopen_close">关闭向导</string>
@@ -922,8 +920,7 @@
     <string name="wizard_skip_reason_already">ROM 已生效</string>
     <string name="wizard_skip_reason_unsupported">当前硬件 / HAL 不支持</string>
     <string name="wizard_skip_reason_dolby">为保护杜比全景声已隐藏</string>
-    <string name="wizard_action_apply_plan">预览并应用方案</string>
-    <string name="wizard_action_save_draft">保存到草稿</string>
+    <string name="wizard_action_apply_plan">应用</string>
     <string name="wizard_action_open_app">打开 NLSound</string>
 
     <!-- Stage 5: Visual ACDB Tuner -->
@@ -936,7 +933,7 @@
     <string name="acdb_tuner_pending_ops">ACDB 配方：%1$d 项已启用操作</string>
     <string name="acdb_tuner_pending_reset_stock">将 ACDB 重置为原厂</string>
     <string name="acdb_tuner_pending_hint">通过 Copy-on-Write 无损叠加于原厂备份之上</string>
-    <string name="acdb_tuner_review_apply">预览并应用</string>
+    <string name="acdb_tuner_review_apply">应用</string>
     <string name="acdb_tuner_loading">正在解析原厂 ACDB 容器…</string>
     <string name="acdb_tuner_empty_title">未加载可调校的 ACDB 文件</string>
     <string name="acdb_tuner_empty_desc">无法在此设备上解析原厂 .acdb 校准文件。</string>
@@ -1206,6 +1203,7 @@
     <string name="acdb_tuner_mfc_dyn_off">固定 (0)</string>
     <string name="acdb_tuner_mfc_dyn_on">动态 (1)</string>
     <string name="acdb_tuner_mfc_quality_label">重采样滤波器精度</string>
+    <string name="acdb_tuner_mfc_quality_iir_pref">IIR 优先</string>
     <string name="acdb_tuner_mfc_quality_fmt">级别 %1$d</string>
     <string name="acdb_tuner_dynamics_subtitle_friendly">峰值限制与动态压缩（虚线为原厂曲线）</string>
     <string name="acdb_tuner_limiter_badge_friendly">限幅器 · %1$s</string>
@@ -1345,7 +1343,7 @@
     <string name="amp_tuner_cat_calibration">校准与遥测</string>
     <string name="amp_tuner_cat_raw">原始寄存器</string>
     <string name="amp_tuner_pending_fmt">固件 %1$d · 实时 %2$d</string>
-    <string name="amp_tuner_review_apply">审核并应用</string>
+    <string name="amp_tuner_review_apply">应用</string>
     <string name="amp_tuner_eq_title">扬声器低切与均衡</string>
     <string name="amp_tuner_eq_channel_fmt">声道 %1$d</string>
     <string name="amp_tuner_hpf_label">低切滤波 (HPF)</string>
@@ -1539,12 +1537,10 @@
     <string name="overridify_tab_verify">验证</string>
     <string name="overridify_search_hint">搜索键名或二进制文件…</string>
     <string name="overridify_filter_all">全部</string>
-    <string name="overridify_filter_managed">NLSound</string>
     <string name="overridify_filter_hal_dsp">HAL / DSP</string>
     <string name="overridify_filter_vendor">厂商专属</string>
     <string name="overridify_filter_bt">蓝牙</string>
     <string name="overridify_filter_voice_mic">语音 / 麦克风</string>
-    <string name="overridify_filter_custom">自定义规则</string>
     <string name="overridify_filter_modified">已修改</string>
     <string name="overridify_empty_results">未找到匹配的系统属性</string>
     <string name="overridify_show_more">再显示 %1$d 项</string>
@@ -1560,7 +1556,7 @@
     <string name="overridify_copy_action">复制</string>
     <string name="overridify_clear_action">清空</string>
     <string name="overridify_paste_action">粘贴</string>
-    <string name="overridify_pending_count">已修改 %1$d 项自定义属性</string>
+    <string name="overridify_pending_count">已修改：%1$d</string>
     <string name="overridify_pending_hint">将通过应用计划安全写入</string>
     <string name="overridify_stage_collect">正在收集二进制文件…</string>
     <string name="overridify_stage_index">正在索引导出符号…</string>

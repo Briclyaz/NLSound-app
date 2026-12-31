@@ -75,13 +75,7 @@ class RealRootBackend(
     @Volatile
     private var lastDetectedCardId: Int = 0
 
-    private fun resolveTinymixBinary(): String {
-        val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libtinymix_ext.so")
-        if (nativeLib.isFile && nativeLib.canExecute()) return nativeLib.absolutePath
-        val companion = File("${RootPaths.COMPANION_DIR}/bin/tinymix_ext")
-        if (companion.isFile) return companion.absolutePath
-        return "tinymix"
-    }
+    private fun resolveTinymixBinary(): String = "tinymix"
 
     override suspend fun detectRootStatus(): RootStatus = withContext(Dispatchers.IO) {
         val cached = Shell.getCachedShell()

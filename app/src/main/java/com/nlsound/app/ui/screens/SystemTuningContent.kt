@@ -10,6 +10,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -377,21 +379,20 @@ fun SystemTuningContent(
     }
 
     val bottomPadding = 20.dp
+    val listBottomPadding = bottomPadding + if (pendingCount > 0) 136.dp else 0.dp
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val motion = MaterialTheme.motionScheme
     val surfaceStyle = LocalSurfaceStyle.current
 
     @OptIn(ExperimentalMaterial3Api::class)
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
         PredictiveBackDrillHost(
             current = selectedCategory,
             canGoBack = selectedCategory != null,
             backTarget = null,
             onBackCommit = { selectedCategory = null },
             isForward = { _, to -> to != null },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
         ) { currentCat ->
             if (currentCat == null) {
                 // === VISUAL CATEGORY HUB ===
@@ -426,7 +427,7 @@ fun SystemTuningContent(
                     AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPadding),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                         // Live prop truth scan indicator with real progress (isolated StateFlow avoids root recompositions)
@@ -671,7 +672,7 @@ fun SystemTuningContent(
                         AdaptiveContentContainer(modifier = Modifier.padding(innerPadding)) {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = listBottomPadding),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
 
@@ -1118,10 +1119,14 @@ fun SystemTuningContent(
                 }
             }
 
-            // Non-overlapping Docked Pending Changes Action Bar
-            ExpressiveExpandable(
+            // Floating Pending Changes Action Bar over transparent overlay
+            AnimatedVisibility(
                 visible = pendingCount > 0,
-                modifier = Modifier.fillMaxWidth(),
+                enter = if (animationsEnabled) slideInVertically { it } + fadeIn() else fadeIn(snap()),
+                exit = if (animationsEnabled) slideOutVertically { it } + fadeOut() else fadeOut(snap()),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
             ) {
                 AdaptiveContentContainer {
                 ExpressiveCard(

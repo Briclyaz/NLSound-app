@@ -183,7 +183,7 @@ object TweakComplianceAuditor {
             notes += if (mixerOff == mixerTot) "mixer DRC=off" else "mixer DRC $mixerOff/$mixerTot"
         }
 
-        // 3. MTK BesLoudness (only if AudioParamOptions or MTK platform present)
+        // 3. MTK BesLoudness & Android AAC Decoder DRC props (PropTweakGroup.LIMITERS_DRC)
         val paramOptClean = inputs.audioParamOptionsXmlSamples.joinToString("\n") { AudioPatchFunctions.stripXmlComments(it) }
         var mtkSat = 0
         var mtkTot = 0
@@ -196,18 +196,40 @@ object TweakComplianceAuditor {
         }
         val truth = inputs.hw.propTruth
         if (truth != null && truth.isComplete) {
-            val entry = truth.lookup("persist.vendor.audiohal.besloudness_state")
-            if (entry != null && entry.isAlive) {
-                mtkTot++
-                val eff = inputs.liveProps[entry.key]?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: entry.effectiveCurrentValue()
-                if (eff != null && SystemPropCatalog.isPropValueEquivalent(eff, "0")) {
-                    mtkSat++
-                }
+            val resolution = AudioPatchFunctions.resolveSystemProps(
+                TweakConfig(disableLimitersAndDrc = true),
+                inputs.hw,
+                inputs.liveProps,
+            )
+            val drcPropsAudit = auditPropsGroup(TweakCheckId.DRC_LIMITERS, resolution, inputs.liveProps)
+            if (drcPropsAudit.state != TweakComplianceState.UNAVAILABLE && drcPropsAudit.totalCount > 0) {
+                satisfied += drcPropsAudit.satisfiedCount
+                total += drcPropsAudit.totalCount
+                notes += "AAC/DRC props ${drcPropsAudit.satisfiedCount}/${drcPropsAudit.totalCount}"
             }
-        } else if (inputs.hw.isMtk) {
-            mtkTot++
-            if (inputs.liveProps["persist.vendor.audiohal.besloudness_state"]?.trim() == "0") mtkSat++
+        } else {
+            if (inputs.hw.isMtk) {
+                mtkTot++
+                if (inputs.liveProps["persist.vendor.audiohal.besloudness_state"]?.trim() == "0") mtkSat++
+            }
+            val aacExpected = listOf(
+                "ro.aac_drc_effect_type" to "-1",
+                "aac_drc_heavy" to "0",
+                "aac_drc_cut" to "0",
+                "aac_drc_boost" to "0",
+                "aac_drc_enc_target_level" to "0",
+                "aac_drc_reference_level" to "-1",
+            )
+            val anyAacPropPresent = aacExpected.any { (k, _) -> !inputs.liveProps[k].isNullOrBlank() }
+            if (anyAacPropPresent) {
+                var aacSat = 0
+                for ((k, want) in aacExpected) {
+                    if (inputs.liveProps[k]?.trim().equals(want, ignoreCase = true)) aacSat++
+                }
+                satisfied += aacSat
+                total += aacExpected.size
+                notes += "AAC DRC $aacSat/${aacExpected.size}"
+            }
         }
         if (mtkTot > 0) {
             satisfied += mtkSat
@@ -222,7 +244,7 @@ object TweakComplianceAuditor {
     }
 
     /**
-     * 2. Android Safe Media Volume (CSD) & AAC Decoder DRC Bypass Props.
+     * 2. Android Safe Headphone Volume Bypass Props (`audio.safemedia.*`).
      */
     private fun auditSafeVolumeAndAacDrc(inputs: AuditInputs): TweakComplianceItem {
         val truth = inputs.hw.propTruth
@@ -240,29 +262,15 @@ object TweakComplianceAuditor {
         if (inputs.liveProps["audio.safemedia.bypass"]?.trim().equals("true", ignoreCase = true)) {
             safeSat++
         }
-        val csdRaw = inputs.liveProps["audio.safemedia.csd.force"]?.trim().orEmpty()
-        if (csdRaw.isNotEmpty()) {
-            safeTot++
-            if (csdRaw.equals("false", ignoreCase = true)) safeSat++
+        for (forceKey in listOf("audio.safemedia.force", "audio.safemedia.csd.force")) {
+            val raw = inputs.liveProps[forceKey]?.trim().orEmpty()
+            if (raw.isNotEmpty()) {
+                safeTot++
+                if (SystemPropCatalog.isPropValueEquivalent(raw, "false")) safeSat++
+            }
         }
 
-        val aacExpected = listOf(
-            "ro.aac_drc_effect_type" to "-1",
-            "aac_drc_heavy" to "0",
-            "aac_drc_cut" to "0",
-            "aac_drc_boost" to "0",
-            "aac_drc_enc_target_level" to "0",
-            "aac_drc_reference_level" to "-1",
-        )
-        var aacSat = 0
-        for ((k, want) in aacExpected) {
-            if (inputs.liveProps[k]?.trim().equals(want, ignoreCase = true)) aacSat++
-        }
-
-        val total = safeTot + aacExpected.size
-        val sat = safeSat + aacSat
-        val evidence = "SafeVol $safeSat/$safeTot · AAC DRC $aacSat/${aacExpected.size}"
-        return buildItem(TweakCheckId.SAFE_VOLUME_AAC_DRC, sat, total, evidence)
+        return buildItem(TweakCheckId.SAFE_VOLUME_AAC_DRC, safeSat, safeTot, "SafeVol $safeSat/$safeTot")
     }
 
     /**
@@ -280,14 +288,14 @@ object TweakComplianceAuditor {
 
         for (key in AudioPatchFunctions.PAL_THROTTLING_FALSE_KEYS) {
             if (!halTruth.isKeyAlive(key)) continue
-            val matches = Regex("""param\s+key="${Regex.escape(key)}"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            val matches = Regex("""param\s+key\s*=\s*"${Regex.escape(key)}"\s+value\s*=\s*"([^"]*)"""").findAll(rmClean).toList()
             if (matches.isNotEmpty()) {
                 tot++
                 if (matches.all { it.groupValues[1].equals("false", ignoreCase = true) }) sat++
             }
         }
         if (halTruth.isKeyAlive("logging_level")) {
-            val logMatches = Regex("""param\s+key="logging_level"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            val logMatches = Regex("""param\s+key\s*=\s*"logging_level"\s+value\s*=\s*"([^"]*)"""").findAll(rmClean).toList()
             if (logMatches.isNotEmpty()) {
                 tot++
                 if (logMatches.all { it.groupValues[1].trim() == "0" }) sat++
@@ -301,14 +309,15 @@ object TweakComplianceAuditor {
         )
         if (batGainBlocks.isNotEmpty()) {
             tot++
-            val anyNegative = batGainBlocks.any { block ->
-                Regex("""(?:gain|value)="-[0-9.]+"""").containsMatchIn(block)
+            val anyThrottled = batGainBlocks.any { block ->
+                Regex("""(?:gain|value)\s*=\s*"-[0-9.]+"""").containsMatchIn(block) ||
+                    Regex("""<bat_to_dblvl_map\b[^>]*\blevel\s*=\s*"[1-9][0-9]*"""", RegexOption.IGNORE_CASE).containsMatchIn(block)
             }
-            if (!anyNegative) {
+            if (!anyThrottled) {
                 sat++
                 notes += "vbat gain=0"
             } else {
-                notes += "vbat gain<0"
+                notes += "vbat throttled"
             }
         }
 
@@ -334,7 +343,7 @@ object TweakComplianceAuditor {
         var piTot = 0
         for ((k, want) in AudioPatchFunctions.PLATFORM_INFO_HIFI_KEYS) {
             if (!halTruth.isKeyAlive(k)) continue
-            val matches = Regex("""param\s+key="${Regex.escape(k)}"\s+value="([^"]*)"""").findAll(piClean).toList()
+            val matches = Regex("""param\s+key\s*=\s*"${Regex.escape(k)}"\s+value\s*=\s*"([^"]*)"""").findAll(piClean).toList()
             if (matches.isNotEmpty()) {
                 piTot++
                 if (matches.all { it.groupValues[1].equals(want, ignoreCase = true) }) piSat++
@@ -351,21 +360,29 @@ object TweakComplianceAuditor {
         var rmSat = 0
         var rmTot = 0
         if (halTruth.isKeyAlive("hifi_filter")) {
-            val hifiMatches = Regex("""param\s+key="hifi_filter"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            val hifiMatches = Regex("""param\s+key\s*=\s*"hifi_filter"\s+value\s*=\s*"([^"]*)"""").findAll(rmClean).toList()
             if (hifiMatches.isNotEmpty()) {
                 rmTot++
                 if (hifiMatches.all { it.groupValues[1].equals("true", ignoreCase = true) }) rmSat++
             }
+            val hasCommentedHifiFilter = inputs.resourceManagerXmlSamples.any {
+                AudioPatchFunctions.hasCommentedHifiFilterHeadphoneSection(it)
+            }
+            val hasActiveHifiFilterSection = rmClean.contains("headphones-hifi-filter")
+            if (hasCommentedHifiFilter || hasActiveHifiFilterSection) {
+                rmTot++
+                if (!hasCommentedHifiFilter && hasActiveHifiFilterSection) rmSat++
+            }
         }
         if (halTruth.isKeyAlive("native_audio_mode")) {
-            val naMatches = Regex("""param\s+key="native_audio_mode"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            val naMatches = Regex("""param\s+key\s*=\s*"native_audio_mode"\s+value\s*=\s*"([^"]*)"""").findAll(rmClean).toList()
             if (naMatches.isNotEmpty()) {
                 rmTot++
                 if (naMatches.all { it.groupValues[1].lowercase() in HalBinaryTruthCatalog.NATIVE_AUDIO_MODE_ENABLED_VALUES }) rmSat++
             }
         }
         if (halTruth.isKeyAlive("max_nonTunnel_sessions")) {
-            val ntMatches = Regex("""param\s+key="max_nonTunnel_sessions"\s+value="([^"]*)"""").findAll(rmClean).toList()
+            val ntMatches = Regex("""param\s+key\s*=\s*"max_nonTunnel_sessions"\s+value\s*=\s*"([^"]*)"""").findAll(rmClean).toList()
             if (ntMatches.isNotEmpty()) {
                 rmTot++
                 if (ntMatches.all { (it.groupValues[1].toIntOrNull() ?: 0) >= 8 }) rmSat++
