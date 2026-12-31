@@ -260,7 +260,7 @@ data class AppUiState(
     val isRepairingIntegrity: Boolean = false,
     val showIntegritySheet: Boolean = false,
     val integrityNotificationsEnabled: Boolean = true,
-    val telemetryEnabled: Boolean = true,
+    val telemetryEnabled: Boolean = false,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val themePreset: AppThemePreset = AppThemePreset.MIDNIGHT_CORAL,
     val hapticsEnabled: Boolean = true,
@@ -341,7 +341,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var isPipelineVisible: Boolean = true
     private var liveRefreshInFlight: Boolean = false
     private var lastIntegrityCheckAtMs: Long = 0L
-    private var lastTrackedScreen: String? = null
     private var hasTrackedInitialSession: Boolean = false
 
     private val audioManager: AudioManager? =
@@ -434,7 +433,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             expertMode = prefs.getBoolean("expert_mode", false),
             detailedMode = prefs.getBoolean("detailed_mode", false),
             integrityNotificationsEnabled = prefs.getBoolean(IntegrityNotificationHelper.PREF_NOTIFICATIONS_ENABLED, true),
-            telemetryEnabled = prefs.getBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, true),
+            telemetryEnabled = prefs.getBoolean(com.nlsound.app.AppPreferences.KEY_TELEMETRY_ENABLED, false),
             languageTag = resolvedLang,
             overviewCards = savedCards,
             hardware = WarmHardwareCache.buildInstantColdIdentity(app),
@@ -570,7 +569,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                trackOperationFailed("bootstrap", t.javaClass.simpleName, t.message)
                 _uiState.update {
                     it.copy(
                         isScanningHardware = false,
@@ -615,9 +615,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (_uiState.value.draftConfig != _uiState.value.activeConfig) {
                         schedulePlanRebuild()
                     }
-                    if (dax.dolbyProps.isNotEmpty()) {
-                        dax.scanDolbyProperties()
-                    }
+                } else {
+                    trackOperationFailed("overridify_scan", "incomplete", truth.errorMessage)
                 }
             } finally {
                 _propTruthScanState.value = PropTruthScanUiState(isScanning = false, progress = null)
@@ -924,14 +923,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val rootStatus = backend.detectRootStatus()
         container.telemetry.track(
             "tweaks_applied",
-            mapOf(
-                "trigger" to trigger.name.lowercase(),
-                "success" to res.success,
-                "requires_reboot" to plan.requiresReboot,
-                "hot_restart" to hotRestartAudio,
-                "clean_rebuild" to cleanRebuild,
-                "change_count" to plan.totalChanges,
-            ),
+            buildMap {
+                put("trigger", trigger.name.lowercase())
+                put("success", res.success)
+                put("requires_reboot", plan.requiresReboot)
+                put("hot_restart", hotRestartAudio)
+                put("clean_rebuild", cleanRebuild)
+                put("change_count", plan.totalChanges)
+                put("mount_strategy", rootStatus.mountEnv.strategy.name.lowercase())
+                put("has_acdb_tuner", plan.targetConfig.acdbMode != AcdbModeOption.STOCK || plan.targetConfig.acdbRecipe != null)
+                put("has_amp_tuner", plan.targetConfig.smartPaRecipe?.hasActiveOperations == true)
+                put("has_custom_props", plan.targetConfig.customSystemProps.isNotEmpty())
+                if (!res.success) {
+                    com.nlsound.app.core.telemetry.TelemetrySanitizer.sanitizeErrorMessage(res.errorMessage)
+                        ?.let { put("error", it) }
+                }
+            },
             immediate = true,
         )
         _uiState.update { cur ->
@@ -1181,6 +1188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     _messages.tryEmit(UiMessage.Res(R.string.overridify_rescan_done))
                 } else {
+                    trackOperationFailed("overridify_scan", "incomplete", truth.errorMessage)
                     truth.errorMessage?.let { _messages.tryEmit(UiMessage.Raw(it)) }
                 }
             } finally {
@@ -1253,10 +1261,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isApplying = false) }
             container.telemetry.track(
                 "rollback_executed",
-                mapOf(
-                    "action" to telemetryAction,
-                    "success" to res.success,
-                ),
+                buildMap {
+                    put("action", telemetryAction)
+                    put("success", res.success)
+                    if (!res.success) {
+                        com.nlsound.app.core.telemetry.TelemetrySanitizer.sanitizeErrorMessage(res.errorMessage)
+                            ?.let { put("error", it) }
+                    }
+                },
                 immediate = true,
             )
             if (res.success) {
@@ -1436,7 +1448,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRestartingAudio = true) }
             try {
                 val ok = container.companionManager.restartAudioStack(backend)
-                container.telemetry.track("audio_stack_restarted", mapOf("success" to ok))
                 _messages.tryEmit(UiMessage.Res(if (ok) R.string.msg_audio_restarted else R.string.msg_action_failed))
                 delay(600L)
             } finally {
@@ -1462,7 +1473,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _uiState.update { it.copy(isExportingSupportPack = false) }
             }
-            container.telemetry.track("support_pack_exported", mapOf("success" to (res.success && res.shareableFile != null)))
             if (res.success && res.shareableFile != null) {
                 _uiState.update { it.copy(lastSupportPackFile = res.shareableFile) }
                 _messages.tryEmit(UiMessage.Res(R.string.msg_support_pack_saved, listOf(res.publicPath ?: res.shareableFile!!.name)))
@@ -1482,7 +1492,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ok = runCatching {
                 app.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
             }.isSuccess
-            container.telemetry.track("profile_exported", mapOf("success" to ok))
             _messages.tryEmit(UiMessage.Res(if (ok) R.string.msg_profile_exported else R.string.msg_action_failed))
         }
     }
@@ -1493,7 +1502,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             }.getOrNull()
             val parsed = raw?.let { ProfileSerializer.importFromJson(it).getOrNull() }
-            container.telemetry.track("profile_imported", mapOf("success" to (parsed != null)))
             if (parsed != null) {
                 val st = _uiState.value
                 _uiState.update { it.copy(draftConfig = parsed.config.sanitizedForHardware(st.hardware, st.expertMode)) }
@@ -1544,14 +1552,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 IntegrityNotificationHelper.cancelAlert(app)
             }
             _uiState.update { it.copy(integrityReport = report, isCheckingIntegrity = false) }
-            if (!silent || report.hasAlert) {
+            if (report.hasAlert) {
                 container.telemetry.track(
-                    "integrity_checked",
-                    mapOf(
-                        "silent" to silent,
-                        "has_alert" to report.hasAlert,
-                        "issue_count" to report.activeIssues.size,
-                    ),
+                    "integrity_alert",
+                    buildMap {
+                        put("status", report.status.name.lowercase())
+                        put("issue_count", report.activeIssues.size)
+                        val kinds = report.activeIssues
+                            .map { it.kind.name.lowercase() }
+                            .distinct()
+                            .take(6)
+                            .joinToString(",")
+                        if (kinds.isNotEmpty()) put("issue_kinds", kinds)
+                    },
+                    immediate = true,
                 )
             }
             if (!silent) {
@@ -1640,11 +1654,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRepairingIntegrity = false, showIntegritySheet = false) }
             container.telemetry.track(
                 "integrity_repaired",
-                mapOf(
-                    "action" to telemetryAction,
-                    "success" to result.success,
-                    "requires_reboot" to result.requiresReboot,
-                ),
+                buildMap {
+                    put("action", telemetryAction)
+                    put("success", result.success)
+                    put("requires_reboot", result.requiresReboot)
+                    if (!result.success) {
+                        com.nlsound.app.core.telemetry.TelemetrySanitizer.sanitizeErrorMessage(result.errorMessage)
+                            ?.let { put("error", it) }
+                    }
+                },
                 immediate = true,
             )
             if (result.success) {
@@ -1713,6 +1731,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         container.telemetry.setEnabled(enabled)
         _uiState.update { it.copy(telemetryEnabled = enabled) }
+        if (enabled) {
+            com.nlsound.app.core.telemetry.TelemetryCrashReporter.dispatchPendingCrashIfAny(
+                filesDir = app.filesDir,
+                tracker = container.telemetry,
+            )
+            if (!hasTrackedInitialSession) {
+                val st = _uiState.value
+                trackEnvironmentBootstrapped(
+                    status = st.rootStatus,
+                    hw = if (st.rootStatus.isRootGranted) st.hardware else null,
+                )
+            }
+        }
     }
 
     fun setOnboardingTelemetrySelection(enabled: Boolean) {
@@ -1730,54 +1761,145 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         container.telemetry.setEnabled(enabled)
         _uiState.update { it.copy(telemetryEnabled = enabled) }
-        if (enabled && !hasTrackedInitialSession) {
-            container.telemetry.track("app_started", immediate = true)
-            val st = _uiState.value
-            trackEnvironmentBootstrapped(
-                status = st.rootStatus,
-                hw = if (st.rootStatus.isRootGranted) st.hardware else null,
+        if (enabled) {
+            com.nlsound.app.core.telemetry.TelemetryCrashReporter.dispatchPendingCrashIfAny(
+                filesDir = app.filesDir,
+                tracker = container.telemetry,
             )
+            if (!hasTrackedInitialSession) {
+                val st = _uiState.value
+                trackEnvironmentBootstrapped(
+                    status = st.rootStatus,
+                    hw = if (st.rootStatus.isRootGranted) st.hardware else null,
+                )
+            }
+        }
+    }
+
+    fun buildTelemetryPreviewJson(): String {
+        val st = _uiState.value
+        val hw = if (st.rootStatus.isRootGranted) st.hardware else null
+        val props = buildEnvironmentTelemetryProps(
+            status = st.rootStatus,
+            hw = hw,
+            activeConfig = st.activeConfig,
+            hasDolbyPresent = dax.isDolbyPresentOnDevice,
+            hasDolbyOverlay = dax.env?.dolbyOverlayInstalled == true,
+        )
+        return container.telemetry.buildPreviewJson("environment_bootstrapped", props)
+    }
+
+    private fun buildEnvironmentTelemetryProps(
+        status: RootStatus,
+        hw: DeviceHardwareProfile?,
+        activeConfig: TweakConfig,
+        hasDolbyPresent: Boolean,
+        hasDolbyOverlay: Boolean,
+    ): Map<String, Any?> = buildMap {
+        put("root_granted", status.isRootGranted)
+        put("root_manager", status.managerType.name.lowercase())
+        put("mount_strategy", status.mountEnv.strategy.name.lowercase())
+        put("android_sdk", Build.VERSION.SDK_INT)
+        if (hw != null && status.isRootGranted) {
+            val codename = hw.deviceCodename.takeIf { it.isNotBlank() && !it.equals("unknown", true) }
+                ?: Build.DEVICE.orEmpty()
+            if (codename.isNotBlank()) put("codename", codename)
+            put("rom_family", hw.romFamily.name.lowercase())
+            put(
+                "soc_vendor",
+                when {
+                    hw.isQualcomm -> "qualcomm"
+                    hw.isMtk -> "mtk"
+                    else -> "other"
+                },
+            )
+            val socPlatform = hw.socPlatform.ifBlank { hw.hardware }.trim().lowercase()
+            if (socPlatform.isNotEmpty()) put("soc_platform", socPlatform.take(40))
+            put(
+                "hal_arch",
+                when {
+                    hw.inventory.resourceManagers.isNotEmpty() -> "pal"
+                    hw.isMtk -> "mtk"
+                    else -> "legacy_hal"
+                },
+            )
+            put(
+                "acdb_generation",
+                when {
+                    hw.inventory.hasLegacyAcdbFiles -> "legacy"
+                    hw.inventory.hasTunableAcdbFiles -> "audioreach"
+                    else -> "none"
+                },
+            )
+            put("amp_vendor", hw.ampVendor.name.lowercase())
+            hw.ampChip?.chipModel?.takeIf { it.isNotBlank() }?.let { put("amp_chip", it.take(40)) }
+            put("codec_vendor", hw.codecVendor.name.lowercase())
+            hw.codecChip?.chipModel?.takeIf { it.isNotBlank() }?.let { put("codec_chip", it.take(40)) }
+            put("has_dolby", hasDolbyPresent)
+            put("companion_installed", status.companionModuleInstalled)
+            put("active_tweaks_count", activeConfig.activeCount)
+            put("has_system_tweaks", activeConfig.activeCount > 0)
+            put("has_acdb_tuner", activeConfig.acdbMode != AcdbModeOption.STOCK || activeConfig.acdbRecipe != null)
+            put("has_amp_tuner", activeConfig.smartPaRecipe?.hasActiveOperations == true)
+            put("has_dolby_overlay", hasDolbyOverlay)
+            put("has_custom_props", activeConfig.customSystemProps.isNotEmpty())
         }
     }
 
     private fun trackEnvironmentBootstrapped(status: RootStatus, hw: DeviceHardwareProfile?) {
         if (!container.telemetry.isEnabled) return
         hasTrackedInitialSession = true
-        if (hw == null || !status.isRootGranted) {
+        val st = _uiState.value
+        val props = buildEnvironmentTelemetryProps(
+            status = status,
+            hw = hw,
+            activeConfig = st.activeConfig,
+            hasDolbyPresent = dax.isDolbyPresentOnDevice,
+            hasDolbyOverlay = dax.env?.dolbyOverlayInstalled == true,
+        )
+        container.telemetry.track("environment_bootstrapped", props, immediate = true)
+
+        val watchdogReason = status.watchdogTriggeredReason
+        if (!watchdogReason.isNullOrBlank()) {
             container.telemetry.track(
-                "environment_bootstrapped",
-                mapOf(
-                    "root_granted" to false,
-                    "root_manager" to status.managerType.name.lowercase(),
-                ),
-                immediate = true,
-            )
-        } else {
-            container.telemetry.track(
-                "environment_bootstrapped",
-                mapOf(
-                    "root_granted" to true,
-                    "root_manager" to status.managerType.name.lowercase(),
-                    "rom_family" to hw.romFamily.name.lowercase(),
-                    "soc_vendor" to when {
-                        hw.isQualcomm -> "qualcomm"
-                        hw.isMtk -> "mtk"
-                        else -> "other"
-                    },
-                    "amp_vendor" to hw.ampVendor.name.lowercase(),
-                    "codec_vendor" to hw.codecVendor.name.lowercase(),
-                    "has_dolby" to dax.isDolbyPresentOnDevice,
-                    "companion_installed" to status.companionModuleInstalled,
-                ),
+                "watchdog_alert",
+                buildMap {
+                    com.nlsound.app.core.telemetry.TelemetrySanitizer.sanitizeErrorMessage(watchdogReason)
+                        ?.let { put("reason", it) }
+                    put("mount_strategy", status.mountEnv.strategy.name.lowercase())
+                    put("root_manager", status.managerType.name.lowercase())
+                    if (hw != null) {
+                        put("rom_family", hw.romFamily.name.lowercase())
+                        val soc = hw.socPlatform.ifBlank { hw.hardware }.trim().lowercase()
+                        if (soc.isNotEmpty()) put("soc_platform", soc.take(40))
+                    }
+                },
                 immediate = true,
             )
         }
     }
 
+    private fun trackOperationFailed(component: String, errorType: String, errorMessage: String?) {
+        if (!container.telemetry.isEnabled) return
+        val st = _uiState.value
+        container.telemetry.track(
+            "operation_failed",
+            buildMap {
+                put("component", component)
+                put("error_type", errorType.take(64))
+                com.nlsound.app.core.telemetry.TelemetrySanitizer.sanitizeErrorMessage(errorMessage)
+                    ?.let { put("error", it) }
+                put("mount_strategy", st.rootStatus.mountEnv.strategy.name.lowercase())
+                val soc = st.hardware.socPlatform.ifBlank { st.hardware.hardware }.trim().lowercase()
+                if (soc.isNotEmpty()) put("soc_platform", soc.take(40))
+            },
+            immediate = true,
+        )
+    }
+
     fun trackScreenView(screenName: String) {
-        if (screenName.isBlank() || screenName == lastTrackedScreen) return
-        lastTrackedScreen = screenName
-        container.telemetry.track("screen_viewed", mapOf("screen" to screenName))
+        if (screenName.isBlank()) return
+        com.nlsound.app.core.telemetry.TelemetryCrashReporter.recordScreen(screenName)
     }
 
     // --- Unified Settings ---
@@ -1785,7 +1907,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: AppThemeMode) {
         prefs.edit { putString("theme_mode", mode.name) }
         _uiState.update { it.copy(themeMode = mode) }
-        container.telemetry.track("settings_changed", mapOf("setting" to "theme_mode", "value" to mode.name.lowercase()))
     }
 
     fun setThemePreset(preset: AppThemePreset) {
@@ -1794,7 +1915,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putBoolean("use_dynamic_color", preset == AppThemePreset.DYNAMIC_MONET)
         }
         _uiState.update { it.copy(themePreset = preset) }
-        container.telemetry.track("settings_changed", mapOf("setting" to "theme_preset", "value" to preset.name.lowercase()))
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
@@ -1809,7 +1929,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val sanitizedDraft = st.draftConfig.sanitizedForHardware(st.hardware, enabled)
             st.copy(expertMode = enabled, draftConfig = sanitizedDraft)
         }
-        container.telemetry.track("settings_changed", mapOf("setting" to "expert_mode", "value" to enabled))
         schedulePlanRebuild()
     }
 
@@ -1817,7 +1936,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit { putBoolean("detailed_mode", enabled) }
         dax.setDetailedMode(enabled)
         _uiState.update { it.copy(detailedMode = enabled) }
-        container.telemetry.track("settings_changed", mapOf("setting" to "detailed_mode", "value" to enabled))
     }
 
     fun syncLanguageTag(tag: String) {
@@ -1833,7 +1951,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prefs.edit(commit = true) { putString("language_tag", resolved) }
         }
         _uiState.update { it.copy(languageTag = resolved) }
-        container.telemetry.track("settings_changed", mapOf("setting" to "language", "value" to resolved))
     }
 
     fun setOverviewCards(cards: List<OverviewCardId>) {
@@ -1869,14 +1986,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         prefs.edit { putBoolean("onboarding_completed", true) }
-        container.telemetry.track(
-            "onboarding_completed",
-            mapOf(
-                "applied_draft" to (applyDraft != null),
-                "open_plan_sheet" to openPlanSheet,
-            ),
-            immediate = true,
-        )
         if (applyDraft != null) {
             _uiState.update {
                 it.copy(
@@ -2434,6 +2543,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
+                trackOperationFailed("acdb_tuner_load", t.javaClass.simpleName, t.message)
                 _acdbTunerState.update {
                     it.copy(isLoading = false, errorMessage = t.message ?: t.javaClass.simpleName)
                 }
@@ -2815,6 +2925,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val failures = withContext(Dispatchers.IO) {
                 backend.applySmartPaLiveOverrides(recipe.liveControls, recipe.sysfsOverrides)
+            }
+            if (failures.isNotEmpty()) {
+                trackOperationFailed("amp_live_apply", "live_override_failed", failures.firstOrNull())
             }
             _ampTunerState.update {
                 it.copy(

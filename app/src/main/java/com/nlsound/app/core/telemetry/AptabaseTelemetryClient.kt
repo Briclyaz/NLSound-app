@@ -27,6 +27,7 @@ interface TelemetryTracker {
 
     fun setEnabled(enabled: Boolean)
     fun track(eventName: String, props: Map<String, Any?> = emptyMap(), immediate: Boolean = false)
+    fun buildPreviewJson(eventName: String, props: Map<String, Any?> = emptyMap()): String
     fun flush()
     suspend fun flushAndAwait(timeoutMs: Long = DEFAULT_AWAIT_FLUSH_TIMEOUT_MS)
 
@@ -55,6 +56,7 @@ class AptabaseTelemetryClient(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val json = Json { encodeDefaults = true }
+    private val prettyJson = Json { encodeDefaults = true; prettyPrint = true }
     private val batchSerializer = ListSerializer(AptabaseEventPayload.serializer())
     private val random = SecureRandom()
 
@@ -115,6 +117,18 @@ class AptabaseTelemetryClient(
         } else {
             scheduleDebouncedFlush()
         }
+    }
+
+    override fun buildPreviewJson(eventName: String, props: Map<String, Any?>): String {
+        val cleanName = eventName.trim().take(MAX_EVENT_NAME_LENGTH).ifEmpty { "environment_bootstrapped" }
+        val preview = AptabaseEventPayload(
+            timestamp = Instant.ofEpochMilli(clockMs()).toString(),
+            sessionId = "<anonymous-1h-session>",
+            eventName = cleanName,
+            systemProps = environment.toSystemProps(),
+            props = AptabasePropsSanitizer.sanitize(props),
+        )
+        return prettyJson.encodeToString(AptabaseEventPayload.serializer(), preview)
     }
 
     override fun flush() {

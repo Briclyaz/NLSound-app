@@ -210,7 +210,6 @@ fun DolbyProfileTilesGrid(
 @Composable
 fun DolbyRouteAndProfileSelector(
     selectedEndpoint: String,
-    detectedRouteLabel: String,
     selectedProfileId: Int,
     selectedTuningName: String,
     profiles: List<DaxProfile>,
@@ -240,22 +239,12 @@ fun DolbyRouteAndProfileSelector(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(stringResource(R.string.dax_tuner_output_device), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(detectedRouteLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    SegmentedPillBar(
-                        options = listOf(stringResource(R.string.pipeline_out_speaker), stringResource(R.string.dax_endpoint_headphone)),
-                        selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
-                        onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
-                        height = 38.dp,
-                    )
-                }
+                SegmentedPillBar(
+                    options = listOf(stringResource(R.string.pipeline_out_speaker), stringResource(R.string.dax_endpoint_headphone)),
+                    selectedIndex = if (selectedEndpoint == "headphone") 1 else 0,
+                    onSelected = { idx -> onSelectEndpoint(if (idx == 1) "headphone" else "speaker") },
+                    height = 38.dp,
+                )
 
                 if (matchingTunings.isNotEmpty()) {
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.extendedColors.dividerSubtle)

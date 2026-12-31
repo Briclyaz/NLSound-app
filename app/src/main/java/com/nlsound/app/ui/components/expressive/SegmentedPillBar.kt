@@ -40,9 +40,17 @@ import com.nlsound.app.ui.components.rememberAppHaptics
 import com.nlsound.app.ui.components.rememberSystemAnimationsEnabled
 import com.nlsound.app.ui.theme.extendedColors
 
+private fun estimateSegmentWeight(label: String): Float {
+    var units = 0f
+    for (ch in label) {
+        units += if (ch.code >= 0x2E80) 1.8f else 1f
+    }
+    return units.coerceIn(3f, 14f) + 4f
+}
+
 /**
  * Material Design 3 Expressive segmented pill bar with a smoothly sliding capsule indicator
- * (`animateDpAsState` using spatial spring physics).
+ * (`animateFloatAsState` using spatial spring physics).
  */
 @Composable
 fun SegmentedPillBar(
@@ -54,12 +62,34 @@ fun SegmentedPillBar(
     enabled: Boolean = true,
     usePrimaryPill: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    proportionalWeights: Boolean = false,
 ) {
     if (options.isEmpty()) return
+    val hasSelection = selectedIndex in options.indices
     val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val haptics = rememberAppHaptics()
     val animationsEnabled = rememberSystemAnimationsEnabled()
     val compactLabels = options.size >= 4 || (options.size == 3 && options.any { it.length > 10 })
+
+    val weights = remember(options, proportionalWeights) {
+        if (proportionalWeights && options.size >= 3) {
+            options.map(::estimateSegmentWeight)
+        } else {
+            List(options.size) { 1f }
+        }
+    }
+    val totalWeight = remember(weights) { weights.sum().coerceAtLeast(1f) }
+    val startFractions = remember(weights, totalWeight) {
+        var acc = 0f
+        weights.map { w ->
+            val start = acc / totalWeight
+            acc += w
+            start
+        }
+    }
+    val widthFractions = remember(weights, totalWeight) {
+        weights.map { it / totalWeight }
+    }
 
     val pillColor = if (usePrimaryPill) {
         MaterialTheme.colorScheme.primaryContainer
@@ -74,10 +104,15 @@ fun SegmentedPillBar(
 
     val density = LocalDensity.current
     var trackWidthPx by remember { mutableIntStateOf(0) }
-    val indicatorIndexState = animateFloatAsState(
-        targetValue = clampedIndex.toFloat(),
+    val animStartFracState = animateFloatAsState(
+        targetValue = startFractions[clampedIndex],
         animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.spatialSpring() else snap(),
-        label = "segmentedPillIndex",
+        label = "segmentedPillStart",
+    )
+    val animWidthFracState = animateFloatAsState(
+        targetValue = widthFractions[clampedIndex],
+        animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.spatialSpring() else snap(),
+        label = "segmentedPillWidth",
     )
 
     Surface(
@@ -95,16 +130,15 @@ fun SegmentedPillBar(
                 .padding(3.dp)
                 .onSizeChanged { trackWidthPx = it.width },
         ) {
-            val segmentWidthPx = if (trackWidthPx > 0) trackWidthPx.toFloat() / options.size else 0f
-            if (segmentWidthPx > 0f) {
-                val segmentWidthDp = with(density) { segmentWidthPx.toDp() }
+            if (hasSelection && trackWidthPx > 0) {
+                val pillWidthDp = with(density) { (animWidthFracState.value * trackWidthPx).coerceAtLeast(0f).toDp() }
                 // Sliding active pill background (pure draw/layer translation — zero per-frame relayout)
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
-                            translationX = indicatorIndexState.value * segmentWidthPx
+                            translationX = animStartFracState.value * trackWidthPx
                         }
-                        .width(segmentWidthDp)
+                        .width(pillWidthDp)
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .background(pillColor),
@@ -116,7 +150,7 @@ fun SegmentedPillBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 options.forEachIndexed { index, label ->
-                    val isSelected = index == clampedIndex
+                    val isSelected = hasSelection && index == selectedIndex
                     val textColor by animateColorAsState(
                         targetValue = if (isSelected) activeTextColor else MaterialTheme.extendedColors.secondaryText,
                         animationSpec = if (animationsEnabled) ExpressiveMotionSpecs.fastSpring<Color>() else snap<Color>(),
@@ -125,7 +159,7 @@ fun SegmentedPillBar(
                     val interactionSource = remember(index) { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(weights[index])
                             .fillMaxHeight()
                             .expressivePressScale(interactionSource, enabled = enabled, pressedScale = ExpressivePressScale.COMPACT)
                             .clip(CircleShape)

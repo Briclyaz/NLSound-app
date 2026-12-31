@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import com.nlsound.app.core.telemetry.TelemetryCrashReporter
 import com.topjohnwu.superuser.Shell
 
 class NLSoundApplication : Application(), ViewModelStoreOwner {
@@ -23,7 +24,15 @@ class NLSoundApplication : Application(), ViewModelStoreOwner {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        container.telemetry.track("app_started", immediate = true)
+        TelemetryCrashReporter.install(
+            filesDir = filesDir,
+            appVersion = BuildConfig.VERSION_NAME,
+            appBuildNumber = BuildConfig.VERSION_CODE.toString(),
+        )
+        TelemetryCrashReporter.dispatchPendingCrashIfAny(
+            filesDir = filesDir,
+            tracker = container.telemetry,
+        )
     }
 
     companion object {

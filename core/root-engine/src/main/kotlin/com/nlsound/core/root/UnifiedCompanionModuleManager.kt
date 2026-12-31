@@ -21,12 +21,10 @@ class UnifiedCompanionModuleManager(
 
     fun buildModuleProp(activeChangesCount: Int, hasDolbyOverlay: Boolean = false): String {
         val desc = when {
-            activeChangesCount > 0 && hasDolbyOverlay ->
-                "NLSound 2.0 unified audio engine ($activeChangesCount system tweaks + Dolby Atmos DAX3). Disable to revert at boot."
             activeChangesCount > 0 ->
                 "NLSound 2.0 unified audio engine ($activeChangesCount active system audio tweaks). Disable to revert at boot."
             hasDolbyOverlay ->
-                "NLSound 2.0 unified audio engine (Dolby Atmos DAX3 overlay active). Disable to revert at boot."
+                "NLSound 2.0 unified audio engine. Disable to revert at boot."
             else ->
                 "NLSound 2.0 unified audio engine (stock / no active overlays)."
         }

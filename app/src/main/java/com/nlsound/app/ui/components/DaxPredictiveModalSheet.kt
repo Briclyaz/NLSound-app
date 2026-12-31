@@ -31,6 +31,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.nlsound.app.ui.theme.ApplyDialogMaxRefreshRate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -118,6 +119,7 @@ fun DaxPredictiveModalSheet(
             shouldDismissOnBackPress = false
         )
     ) {
+        ApplyDialogMaxRefreshRate()
         val sheetNavState = rememberNavigationEventState(NavigationEventInfo.None)
         var activeGestureGen by remember { mutableIntStateOf(-1) }
         var gestureStartOffset by remember { mutableFloatStateOf(0f) }

@@ -818,6 +818,7 @@ private fun NLSoundAppRoot(
                     onSetThemePreset = viewModel::setThemePreset,
                     onSetTelemetrySelection = viewModel::setOnboardingTelemetrySelection,
                     onConfirmTelemetry = viewModel::confirmOnboardingTelemetry,
+                    onBuildTelemetryPreviewJson = viewModel::buildTelemetryPreviewJson,
                     onRescanHardware = { viewModel.refreshHardwareAndState() },
                     onInspectTweak = viewModel::inspectTweak,
                     onCheckRemoteAcdb = viewModel::checkRemoteAcdbAvailability,
@@ -1039,6 +1040,7 @@ private fun NLSoundAppRoot(
                                                     }
                                                 },
                                                 onSetTelemetryEnabled = viewModel::setTelemetryEnabled,
+                                                onBuildTelemetryPreviewJson = viewModel::buildTelemetryPreviewJson,
                                                 onSetLanguageTag = onApplyLanguage,
                                                 onOpenAbout = { subRoute = SubRoute.ABOUT },
                                                 onOpenOnboarding = viewModel::openOnboarding,

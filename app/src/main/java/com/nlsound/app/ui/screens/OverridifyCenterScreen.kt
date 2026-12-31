@@ -110,6 +110,7 @@ private enum class OverridifyMode {
 
 private enum class AudioFilterChip {
     ALL,
+    DOLBY,
     HAL_DSP,
     VENDOR_OEM,
     BLUETOOTH,
@@ -246,6 +247,7 @@ fun OverridifyCenterScreen(
             OverridifyMode.AUDIO -> audioItems.filter { item ->
                 val matchFilter = when (audioFilter) {
                     AudioFilterChip.ALL -> true
+                    AudioFilterChip.DOLBY -> item.subcategory == AudioPropSubcategory.DOLBY
                     AudioFilterChip.HAL_DSP -> item.subcategory == AudioPropSubcategory.HAL_DSP
                     AudioFilterChip.VENDOR_OEM -> item.subcategory == AudioPropSubcategory.VENDOR_OEM
                     AudioFilterChip.BLUETOOTH -> item.subcategory == AudioPropSubcategory.BLUETOOTH
@@ -572,6 +574,7 @@ fun OverridifyCenterScreen(
                                     items(AudioFilterChip.entries, key = { it.name }) { chip ->
                                         val label = when (chip) {
                                             AudioFilterChip.ALL -> stringResource(R.string.overridify_filter_all)
+                                            AudioFilterChip.DOLBY -> stringResource(R.string.overridify_filter_dolby)
                                             AudioFilterChip.HAL_DSP -> stringResource(R.string.overridify_filter_hal_dsp)
                                             AudioFilterChip.VENDOR_OEM -> stringResource(R.string.overridify_filter_vendor)
                                             AudioFilterChip.BLUETOOTH -> stringResource(R.string.overridify_filter_bt)

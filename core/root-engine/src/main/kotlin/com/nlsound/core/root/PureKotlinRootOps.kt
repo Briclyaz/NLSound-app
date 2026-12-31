@@ -1749,16 +1749,15 @@ object PureKotlinRootOps {
 
         val propFile = File(RootPaths.SYSTEM_PROP_FILE)
         if (merged.isEmpty()) {
-            propFile.writeText("# Stock (no active NLSound / Dolby properties)\n")
+            propFile.writeText("# Stock (no active NLSound properties)\n")
         } else {
             val body = buildString {
-                appendLine("# Managed by NLSound 2.0 (Unified System Audio + Dolby Atmos)")
+                appendLine("# Managed by NLSound 2.0")
                 if (sysProps.isNotEmpty()) {
                     appendLine("# --- System Audio Engine ---")
                     sysProps.forEach { (k, v) -> appendLine("$k=$v") }
                 }
                 if (dolbyProps.isNotEmpty()) {
-                    appendLine("# --- Dolby Atmos Engine ---")
                     dolbyProps.forEach { (k, v) -> appendLine("$k=$v") }
                 }
             }
