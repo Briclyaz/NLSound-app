@@ -29,6 +29,10 @@ jobs:
   build_and_publish:
     name: Test, Sign & Publish APK
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'push' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      !contains(format('{0}', github.event.head_commit.message), '[skip-main-ci]')
 
     steps:
       - name: Checkout repository
@@ -45,11 +49,39 @@ jobs:
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           RUN_NUM="${GITHUB_RUN_NUMBER}"
+          RELEASE_TITLE=""
+          PRERELEASE="false"
+          DRAFT="false"
+          SKIP_TELEGRAM="false"
+          NOTES_FILE=""
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
             VERSION_NAME="${TAG_NAME#v}"
+            RELEASE_TITLE="${TAG_NAME}"
             APK_NAME="NLSound-${TAG_NAME}.apk"
             IS_TAG="true"
+            TAG_LOWER=$(printf '%s' "$TAG_NAME" | tr '[:upper:]' '[:lower:]')
+            if [[ "$TAG_LOWER" == *alpha* || "$TAG_LOWER" == *beta* || "$TAG_LOWER" == *rc* ]]; then
+              PRERELEASE="true"
+            fi
+            META_ENV_FILE=".github/release-notes/${TAG_NAME}.env"
+            if [ -f "$META_ENV_FILE" ]; then
+              while IFS='=' read -r key value || [ -n "$key" ]; do
+                key=$(printf '%s' "$key" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                value=$(printf '%s' "$value" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                case "$key" in
+                  RELEASE_TITLE) [ -n "$value" ] && RELEASE_TITLE="$value" ;;
+                  VERSION_NAME) [ -n "$value" ] && VERSION_NAME="$value" ;;
+                  APK_NAME) [ -n "$value" ] && APK_NAME="$value" ;;
+                  PRERELEASE) [ -n "$value" ] && PRERELEASE="$value" ;;
+                  DRAFT) [ -n "$value" ] && DRAFT="$value" ;;
+                  SKIP_TELEGRAM) [ -n "$value" ] && SKIP_TELEGRAM="$value" ;;
+                esac
+              done < "$META_ENV_FILE"
+            fi
+            if [ -f ".github/release-notes/${TAG_NAME}.md" ]; then
+              NOTES_FILE=".github/release-notes/${TAG_NAME}.md"
+            fi
           else
             TAG_NAME=""
             VERSION_NAME="2.0.${RUN_NUM}-${SHORT_SHA}"
@@ -62,6 +94,11 @@ jobs:
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_title=${RELEASE_TITLE}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "draft=${DRAFT}" >> "$GITHUB_OUTPUT"
+          echo "skip_telegram=${SKIP_TELEGRAM}" >> "$GITHUB_OUTPUT"
+          echo "notes_file=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
 
       - name: Decode permanent signing keystore
         id: signing
@@ -119,19 +156,22 @@ jobs:
       - name: Verify APK signature & collect checksums
         id: apk
         shell: bash
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
         run: |
           SRC_APK="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$SRC_APK" ]; then
             echo "::error::Signed release APK not found at ${SRC_APK}"
             exit 1
           fi
-          OUT_APK="${RUNNER_TEMP}/${{ steps.meta.outputs.apk_name }}"
+          OUT_APK="${RUNNER_TEMP}/${APK_NAME}"
           cp "$SRC_APK" "$OUT_APK"
 
           "${ANDROID_HOME}/build-tools/38.0.0-rc2/apksigner" verify --print-certs "$OUT_APK"
 
           SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
-          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $(stat -c%s "$OUT_APK") / 1048576}")
+          SIZE_BYTES=$(stat -c%s "$OUT_APK")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", ${SIZE_BYTES} / 1048576}")
           echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
           echo "size_mb=${SIZE_MB}" >> "$GITHUB_OUTPUT"
@@ -146,16 +186,49 @@ jobs:
 
       - name: Create GitHub Release (on v* tag)
         if: steps.meta.outputs.is_tag == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ steps.apk.outputs.apk_path }}
-          generate_release_notes: true
-          body: |
-            **SHA-256:** `${{ steps.apk.outputs.sha256 }}`
-            **Size:** ${{ steps.apk.outputs.size_mb }} MB
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
+          APK_PATH: ${{ steps.apk.outputs.apk_path }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          SHA256: ${{ steps.apk.outputs.sha256 }}
+          SIZE_MB: ${{ steps.apk.outputs.size_mb }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          DRAFT: ${{ steps.meta.outputs.draft }}
+          NOTES_FILE: ${{ steps.meta.outputs.notes_file }}
+        run: |
+          BODY_FILE="${RUNNER_TEMP}/release-body.md"
+          if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
+            cp "$NOTES_FILE" "$BODY_FILE"
+            printf '\n---\n\n## Информация о сборке\n\n- **Версия:** `%s` (сборка #%s)\n- **Файл:** `%s`\n- **Размер:** %s MB\n- **SHA-256:** `%s`\n- **Коммит:** `%s`\n' \
+              "$VERSION_NAME" "$VERSION_CODE" "$APK_NAME" "$SIZE_MB" "$SHA256" "$SHORT_SHA" >> "$BODY_FILE"
+            NOTES_ARGS=(--notes-file "$BODY_FILE")
+          else
+            printf '**SHA-256:** `%s`\n**Size:** %s MB\n' "$SHA256" "$SIZE_MB" > "$BODY_FILE"
+            NOTES_ARGS=(--generate-notes --notes-file "$BODY_FILE")
+          fi
+
+          EXTRA_ARGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          if [ "$DRAFT" = "true" ]; then
+            EXTRA_ARGS+=(--draft)
+          fi
+
+          gh release create "$TAG_NAME" "${APK_PATH}#${APK_NAME}" \
+            --title "$RELEASE_TITLE" \
+            --verify-tag \
+            "${NOTES_ARGS[@]}" \
+            "${EXTRA_ARGS[@]}"
 
       - name: Auto-post signed APK to Telegram channel
-        if: github.event_name != 'workflow_dispatch' || inputs.publish_telegram
+        if: (github.event_name != 'workflow_dispatch' || inputs.publish_telegram) && steps.meta.outputs.skip_telegram != 'true'
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
