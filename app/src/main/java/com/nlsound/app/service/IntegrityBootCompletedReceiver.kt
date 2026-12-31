@@ -12,6 +12,12 @@ import android.content.Intent
 class IntegrityBootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
-        IntegrityAlertReceiver().onReceive(context, intent)
+        if (!IntegrityNotificationHelper.isEnabled(context)) return
+        val pendingResult: PendingResult? = goAsync()
+        IntegrityAlertReceiver.verifyAndNotifyAsync(
+            appContext = context.applicationContext,
+            fallbackCount = 0,
+            pendingResult = pendingResult,
+        )
     }
 }
