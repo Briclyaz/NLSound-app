@@ -205,12 +205,21 @@ jobs:
           BODY_FILE="${RUNNER_TEMP}/release-body.md"
           if [ -n "$NOTES_FILE" ] && [ -f "$NOTES_FILE" ]; then
             cp "$NOTES_FILE" "$BODY_FILE"
-            printf '\n---\n\n## Информация о сборке\n\n- **Версия:** `%s` (сборка #%s)\n- **Файл:** `%s`\n- **Размер:** %s MB\n- **SHA-256:** `%s`\n- **Коммит:** `%s`\n' \
+            printf '\n---\n\n## Build Information\n\n- **Version:** `%s` (build #%s)\n- **File:** `%s`\n- **Size:** %s MB\n- **SHA-256:** `%s`\n- **Commit:** `%s`\n' \
               "$VERSION_NAME" "$VERSION_CODE" "$APK_NAME" "$SIZE_MB" "$SHA256" "$SHORT_SHA" >> "$BODY_FILE"
             NOTES_ARGS=(--notes-file "$BODY_FILE")
           else
             printf '**SHA-256:** `%s`\n**Size:** %s MB\n' "$SHA256" "$SIZE_MB" > "$BODY_FILE"
             NOTES_ARGS=(--generate-notes --notes-file "$BODY_FILE")
+          fi
+
+          if [ "$DRAFT" = "true" ]; then
+            EXISTING_DRAFT_IDS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
+              --jq ".[] | select(.draft == true and .tag_name == \"${TAG_NAME}\") | .id" || true)
+            for DRAFT_ID in $EXISTING_DRAFT_IDS; do
+              echo "Removing previous draft release #${DRAFT_ID} for ${TAG_NAME}..."
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${DRAFT_ID}"
+            done
           fi
 
           EXTRA_ARGS=()
