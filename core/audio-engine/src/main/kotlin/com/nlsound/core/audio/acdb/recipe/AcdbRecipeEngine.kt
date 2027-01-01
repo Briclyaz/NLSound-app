@@ -43,6 +43,7 @@ import com.nlsound.core.audio.acdb.codec.LegacyMbdrcConfig
 import com.nlsound.core.audio.acdb.codec.LegacyMsiirBiquadCodec
 import com.nlsound.core.audio.acdb.codec.LegacyMsiirEnableCodec
 import com.nlsound.core.audio.acdb.codec.LegacyMsiirPregainCodec
+import com.nlsound.core.audio.acdb.codec.LegacyResamplerModeConfig
 import com.nlsound.core.audio.acdb.codec.SoftPauseRampParams
 import com.nlsound.core.audio.acdb.codec.MbdrcSubbandConfig
 import com.nlsound.core.audio.acdb.codec.MfcMediaFormatCodec
@@ -152,6 +153,8 @@ object AcdbRecipeEngine {
         AcdbKeyCatalog.LEGACY_PID_IIR_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_IIR_AUX_ENABLE,
         AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_MAIN_ENABLE,
+        AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_CFG1_ENABLE,
     )
 
     fun applyToBytes(
@@ -1455,7 +1458,7 @@ object AcdbRecipeEngine {
                 emptyMap()
             }
 
-            // Single-gain guard for Legacy: prevent multiplicative +XdB stacking across RX_CODEC/DEC/MASTER/STEREO gain
+            // Single-gain guard for Legacy: prevent multiplicative +XdB stacking across RX_CODEC/TX_MIC/MASTER/STEREO gain
             val preferredLegacyGainPidByDev: Map<Int, UInt> = if (
                 op is AcdbRecipeOperation.GainAndVolCtrlTune &&
                 (op.gainDb != null || op.gainDeltaDb != null) &&
@@ -1466,8 +1469,7 @@ object AcdbRecipeEngine {
                     AcdbKeyCatalog.LEGACY_PID_STEREO_GAIN,
                     AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN,
                     AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN,
-                    AcdbKeyCatalog.LEGACY_PID_DEC_GAIN,
-                    AcdbKeyCatalog.LEGACY_PID_PEAK_GAIN,
+                    AcdbKeyCatalog.LEGACY_PID_TX_MIC_GAIN,
                 )
                 val gainPids = priority.toSet()
                 db.parameters
@@ -1628,8 +1630,7 @@ object AcdbRecipeEngine {
 
         is AcdbRecipeOperation.GainAndVolCtrlTune ->
             rec.paramId == AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN ||
-                rec.paramId == AcdbKeyCatalog.LEGACY_PID_PEAK_GAIN ||
-                rec.paramId == AcdbKeyCatalog.LEGACY_PID_DEC_GAIN ||
+                rec.paramId == AcdbKeyCatalog.LEGACY_PID_TX_MIC_GAIN ||
                 rec.paramId == AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN ||
                 rec.paramId == AcdbKeyCatalog.LEGACY_PID_STEREO_GAIN ||
                 rec.paramId == AcdbKeyCatalog.LEGACY_PID_VOL_CTRL_SOFT_STEPPING
@@ -1643,7 +1644,10 @@ object AcdbRecipeEngine {
                 (rec.paramId == AcdbKeyCatalog.LEGACY_PID_VIRTUALIZER_ENABLE && op.virtualizerEnabled != null) ||
                 (rec.paramId == AcdbKeyCatalog.LEGACY_PID_REVERB_ENABLE && op.reverbEnabled != null)
 
-        is AcdbRecipeOperation.MfcAndResamplerTune -> false
+        is AcdbRecipeOperation.MfcAndResamplerTune ->
+            rec.moduleId == AcdbKeyCatalog.LEGACY_MID_RESAMPLER &&
+                rec.paramId == AcdbKeyCatalog.LEGACY_PID_DYNAMIC_RESAMPLER_MODE_CONFIG &&
+                (op.legacyResamplerMode != null || op.legacyResamplerDelayType != null)
 
         is AcdbRecipeOperation.SpeakerProtectionTune ->
             rec.moduleId == AcdbKeyCatalog.LEGACY_MID_FB_SPKR_PROT_RX && when (rec.paramId) {
@@ -1886,8 +1890,7 @@ object AcdbRecipeEngine {
 
                 when (rec.paramId) {
                     AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN,
-                    AcdbKeyCatalog.LEGACY_PID_PEAK_GAIN,
-                    AcdbKeyCatalog.LEGACY_PID_DEC_GAIN,
+                    AcdbKeyCatalog.LEGACY_PID_TX_MIC_GAIN,
                     AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN -> {
                         if (op.gainDb == null && combinedDeltaDb == null) return@runCatching null
                         val cfg = Q13GainCodec.decode(payload)
@@ -2042,8 +2045,26 @@ object AcdbRecipeEngine {
             is AcdbRecipeOperation.TypedBlobPatch ->
                 applyTypedBlobPatch(payload, op)
 
+            is AcdbRecipeOperation.MfcAndResamplerTune -> when (rec.paramId) {
+                AcdbKeyCatalog.LEGACY_PID_DYNAMIC_RESAMPLER_MODE_CONFIG -> {
+                    if (op.legacyResamplerMode == null && op.legacyResamplerDelayType == null) {
+                        return@runCatching null
+                    }
+                    if (payload.size != LegacyResamplerModeConfig.BYTE_SIZE) {
+                        warnings += "Legacy dev=${rec.deviceId} THD resampler mode-config: unexpected ${payload.size} B payload (expected ${LegacyResamplerModeConfig.BYTE_SIZE}), skipped"
+                        null
+                    } else {
+                        val cfg = LegacyResamplerModeConfig.decode(payload)
+                        cfg.copy(
+                            dynamicMode = op.legacyResamplerMode?.coerceIn(0, 1) ?: cfg.dynamicMode,
+                            delayType = op.legacyResamplerDelayType?.coerceIn(0, 1) ?: cfg.delayType,
+                        ).encode()
+                    }
+                }
+                else -> null
+            }
+
             is AcdbRecipeOperation.SalLimiterTune,
-            is AcdbRecipeOperation.MfcAndResamplerTune,
             is AcdbRecipeOperation.CrossGraphClone -> null
         }
     }.getOrElse { err ->
@@ -2173,7 +2194,6 @@ object AcdbRecipeEngine {
         val steppedPids = setOf(
             AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN,
             AcdbKeyCatalog.LEGACY_PID_STEREO_GAIN,
-            AcdbKeyCatalog.LEGACY_PID_DEC_GAIN,
             AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN,
         )
         data class LegacyGroupKey(
@@ -2524,8 +2544,7 @@ object AcdbRecipeEngine {
 
     private val LEGACY_GAIN_VALUE_PIDS: Set<UInt> = setOf(
         AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN,
-        AcdbKeyCatalog.LEGACY_PID_PEAK_GAIN,
-        AcdbKeyCatalog.LEGACY_PID_DEC_GAIN,
+        AcdbKeyCatalog.LEGACY_PID_TX_MIC_GAIN,
         AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN,
         AcdbKeyCatalog.LEGACY_PID_STEREO_GAIN,
     )

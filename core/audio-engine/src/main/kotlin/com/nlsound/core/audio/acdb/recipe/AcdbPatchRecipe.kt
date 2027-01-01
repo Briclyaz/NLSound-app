@@ -330,7 +330,7 @@ sealed interface AcdbRecipeOperation {
 
     /**
      * Tunes Q13 linear gains (`GAIN` `0x08001006`/`0x08001175`, `VOL_CTRL` master `0x08001035`,
-     * Legacy Q13 mono & stereo `0x00010911`/`10C36`/`10C38`/`111D4`/`111D5`), multichannel Q28 `VOL_CTRL`
+     * Legacy Q13 mono & stereo `10C36`/`10C38`/`111D4`/`111D5`), multichannel Q28 `VOL_CTRL`
      * (`0x08001038`/`0x08001A88`), mute flags, and soft-stepping ramp curves (`0x08001037`/`103D`/`0x00010C29`).
      */
     @Serializable
@@ -381,7 +381,9 @@ sealed interface AcdbRecipeOperation {
 
     /**
      * Tunes AudioReach `MFC` (`0x08001024` output media format, `0x0800104D` resampler config),
-     * `DYNAMIC_RESAMPLER` (`0x08001025` / `0x08001034`), and `IIR_RESAMPLER` (`0x08001033`).
+     * `DYNAMIC_RESAMPLER` (`0x08001025` / `0x08001034`), `IIR_RESAMPLER` (`0x08001033`), and the
+     * Legacy QDSP6 `AUDIO_HIGH_THD_RESAMPLER` (`0x00010719`) mode config
+     * (`0x00010911`, 4 bytes: `dynamic_mode` u8 + `delay_type` u8 + reserved u16).
      */
     @Serializable
     @SerialName("mfc_resampler")
@@ -394,6 +396,10 @@ sealed interface AcdbRecipeOperation {
         val iirResamplerOutRateHz: Int? = null,
         val useHwResampler: Int? = null,
         val delayType: Int? = null,
+        /** Legacy THD resampler `dynamic_mode`: `0` = Generic, `1` = Dynamic (MID `0x10719` / PID `0x10911`). */
+        val legacyResamplerMode: Int? = null,
+        /** Legacy THD resampler `delay_type`: `0` = High delay smooth, `1` = Low delay (only meaningful when mode = 1). */
+        val legacyResamplerDelayType: Int? = null,
     ) : AcdbRecipeOperation
 
     /**

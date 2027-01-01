@@ -60,6 +60,7 @@ val FRIENDLY_ACDB_TRACTS: List<AcdbTractCategory> = listOf(
 enum class AcdbSpecialModuleGroup {
     NOISE_REDUCTION,
     VOICE_ENHANCEMENT,
+    SPEAKER_FX,
 }
 
 enum class AcdbSpecialModuleKind(
@@ -88,6 +89,9 @@ enum class AcdbSpecialModuleKind(
     WIDE_VOICE(AcdbKeyCatalog.MID_WIDE_VOICE, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "Wide Voice"),
     POP_SUPPRESSOR(AcdbKeyCatalog.MID_POP_SUPPRESSOR, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "Pop Suppressor"),
     AVC_RX(AcdbKeyCatalog.MID_AVC_RX, AcdbSpecialModuleGroup.VOICE_ENHANCEMENT, "AVC"),
+
+    // Xiaomi legacy speaker-FX wrapper (bass attenuation when its config banks are empty)
+    MMISOUND_SPK_FX(AcdbKeyCatalog.LEGACY_MID_MMISOUND_SPK_FX, AcdbSpecialModuleGroup.SPEAKER_FX, "MMISOUND SPK FX"),
 }
 
 val FRIENDLY_SPECIAL_MODULE_BY_MID: Map<UInt, AcdbSpecialModuleKind> =
@@ -385,6 +389,21 @@ data class AcdbMfcSnapshot(
     val matchedRecordCount: Int = 0,
 )
 
+/**
+ * Legacy QDSP6 `AUDIO_HIGH_THD_RESAMPLER` (MID `0x00010719`) stock inventory —
+ * `AUDPROC_PARAM_ID_DYNAMIC_RESAMPLER_MODE_CONFIG` (PID `0x00010911`, 4 bytes):
+ * `dynamic_mode` (0 = Generic, 1 = Dynamic) + `delay_type` (0 = High smooth, 1 = Low) + reserved u16.
+ */
+data class AcdbLegacyResamplerSnapshot(
+    val stockDynamicMode: Int,
+    val stockDelayType: Int,
+    val sourceFileName: String,
+    val matchedRecordCount: Int,
+) {
+    val isStockDynamic: Boolean
+        get() = stockDynamicMode != 0
+}
+
 data class AcdbPipelineBlockSummary(
     val moduleId: UInt,
     val shortName: String,
@@ -507,12 +526,14 @@ data class AcdbTractSnapshot(
     val gain: AcdbGainSnapshot? = null,
     val pbe: AcdbPbeSnapshot? = null,
     val mfc: AcdbMfcSnapshot? = null,
+    val legacyResampler: AcdbLegacyResamplerSnapshot? = null,
     val speakerProtection: AcdbSpeakerProtectionSnapshot? = null,
     val audioSphere: AcdbAudioSphereSnapshot? = null,
     val aig: AcdbAigSnapshot? = null,
     val msppEnabled: Boolean? = null,
     val noiseReductionModules: List<AcdbToggleModuleSnapshot> = emptyList(),
     val voiceEnhancementModules: List<AcdbToggleModuleSnapshot> = emptyList(),
+    val speakerFxModules: List<AcdbToggleModuleSnapshot> = emptyList(),
     val devicePipelineBlocks: List<AcdbPipelineBlockSummary> = emptyList(),
     val vendorModules: List<AcdbVendorModuleSummary> = emptyList(),
     val oemCloneProfiles: List<AcdbOemCloneProfileOption> = emptyList(),
@@ -521,7 +542,7 @@ data class AcdbTractSnapshot(
 ) {
     val hasAnyDsp: Boolean
         get() = mbdrc != null || sal != null || iir != null || gain != null ||
-            pbe != null || mfc != null || speakerProtection != null ||
+            pbe != null || mfc != null || legacyResampler != null || speakerProtection != null ||
             audioSphere != null || aig != null || msppEnabled != null ||
             noiseReductionModules.isNotEmpty() || voiceEnhancementModules.isNotEmpty() ||
             vendorModules.isNotEmpty() || vendorSmartPaDsp != null
@@ -667,6 +688,9 @@ data class AcdbTractTunerDraft(
     val mfcBitWidth: Int? = null,
     val mfcDynamicResampler: Int? = null,
     val mfcResamplerQuality: Int? = null,
+    // Legacy QDSP6 THD Resampler (0x10719 / 0x10911 DYNAMIC_RESAMPLER_MODE_CONFIG)
+    val legacyResamplerMode: Int? = null,
+    val legacyResamplerDelayType: Int? = null,
     // Hardware ADSP Multi-Speaker Post-Processing (MSPP, 0x070010de) override
     val msppEnabledOverride: Boolean? = null,
     // Qualcomm AudioSphere speaker spatializer (0x07001063)
@@ -746,6 +770,9 @@ data class AcdbTractTunerDraft(
         get() = mfcSampleRateHz != null || mfcBitWidth != null ||
             mfcDynamicResampler != null || mfcResamplerQuality != null
 
+    val hasLegacyResamplerEdits: Boolean
+        get() = legacyResamplerMode != null || legacyResamplerDelayType != null
+
     val hasMsppEdits: Boolean
         get() = msppEnabledOverride != null
 
@@ -779,7 +806,7 @@ data class AcdbTractTunerDraft(
 
     val hasAnyEdits: Boolean
         get() = hasDynamicsEdits || hasSalEdits || hasEqEdits || hasGainEdits ||
-            hasBassEdits || hasMfcEdits || hasMsppEdits || hasAudioSphereEdits ||
+            hasBassEdits || hasMfcEdits || hasLegacyResamplerEdits || hasMsppEdits || hasAudioSphereEdits ||
             hasAigEdits || hasSpecialModuleEdits || hasSpeakerProtEdits
 }
 
@@ -980,6 +1007,12 @@ data class AcdbTunerDraftBundle(
                         mfcBitWidth = pDraft.mfcBitWidth ?: next.mfcBitWidth,
                         mfcDynamicResampler = pDraft.mfcDynamicResampler ?: next.mfcDynamicResampler,
                         mfcResamplerQuality = pDraft.mfcResamplerQuality ?: next.mfcResamplerQuality,
+                    )
+                }
+                if (pDraft.hasLegacyResamplerEdits) {
+                    next = next.copy(
+                        legacyResamplerMode = pDraft.legacyResamplerMode ?: next.legacyResamplerMode,
+                        legacyResamplerDelayType = pDraft.legacyResamplerDelayType ?: next.legacyResamplerDelayType,
                     )
                 }
                 if (pDraft.hasMsppEdits) {
@@ -1731,6 +1764,25 @@ object AcdbTunerRecipeCodec {
                 )
             }
 
+            // 7B. Legacy QDSP6 THD Resampler mode (0x10719 / 0x10911 DYNAMIC_RESAMPLER_MODE_CONFIG)
+            if (d.hasLegacyResamplerEdits) {
+                val lrLabel = when {
+                    d.legacyResamplerMode == 1 && d.legacyResamplerDelayType == 1 -> " (Dynamic · LowDelay)"
+                    d.legacyResamplerMode == 1 -> " (Dynamic)"
+                    d.legacyResamplerMode == 0 -> " (Generic)"
+                    else -> ""
+                }
+                ops += AcdbRecipeOperationEntry(
+                    id = "${ID_PREFIX}${tag}_legacy_resampler",
+                    label = "${tract.name}: THD Resampler$lrLabel",
+                    target = globalTractTarget,
+                    operation = AcdbRecipeOperation.MfcAndResamplerTune(
+                        legacyResamplerMode = d.legacyResamplerMode,
+                        legacyResamplerDelayType = d.legacyResamplerDelayType,
+                    ),
+                )
+            }
+
             // 8. Hardware ADSP Multi-Speaker Post-Processing (MSPP, 0x070010de) override in DevicePP
             if (d.msppEnabledOverride != null) {
                 ops += AcdbRecipeOperationEntry(
@@ -2330,6 +2382,8 @@ object AcdbTunerRecipeCodec {
                                     mfcBitWidth = op.bitWidth ?: cur.mfcBitWidth,
                                     mfcDynamicResampler = op.dynamicResamplerEnable ?: cur.mfcDynamicResampler,
                                     mfcResamplerQuality = op.resamplerQuality ?: cur.mfcResamplerQuality,
+                                    legacyResamplerMode = op.legacyResamplerMode ?: cur.legacyResamplerMode,
+                                    legacyResamplerDelayType = op.legacyResamplerDelayType ?: cur.legacyResamplerDelayType,
                                 )
                             }
                         }

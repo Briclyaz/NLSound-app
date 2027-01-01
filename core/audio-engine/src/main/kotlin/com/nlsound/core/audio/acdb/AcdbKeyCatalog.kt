@@ -220,7 +220,8 @@ object AcdbKeyCatalog {
     const val LEGACY_MID_FB_SPKR_PROT_RX: UInt = 0x0001025Fu
     const val LEGACY_MID_MSIIR: UInt = 0x0001031Fu
     const val LEGACY_MID_AIG: UInt = 0x00010716u
-    const val LEGACY_MID_RX_CODEC_GAIN: UInt = 0x00010719u
+    /** QACT 7.4 `AUDPROC_MODULE_ID_RESAMPLER` — "AUDIO HIGH THD RESAMPLER" (BLOCK_LIST v2). */
+    const val LEGACY_MID_RESAMPLER: UInt = 0x00010719u
     const val LEGACY_MID_BASS_BOOST: UInt = 0x000108A1u
     const val LEGACY_MID_VIRTUALIZER: UInt = 0x000108A5u
     const val LEGACY_MID_REVERB: UInt = 0x000108AAu
@@ -232,8 +233,10 @@ object AcdbKeyCatalog {
     const val LEGACY_MID_IIR_MBDRC_PRE: UInt = 0x00010C02u
     const val LEGACY_MID_MBDRC: UInt = 0x00010C06u
     const val LEGACY_MID_PBE: UInt = 0x00010C2Au
-    const val LEGACY_MID_PEAK_METER: UInt = 0x00010C35u
-    const val LEGACY_MID_DEC_GAIN: UInt = 0x00010C37u
+    /** QACT 7.4 `AUDPROC_MODULE_ID_TX_MIC_GAIN_CTRL` — "AUDIO MIC GAIN". */
+    const val LEGACY_MID_MIC_GAIN_CTRL: UInt = 0x00010C35u
+    /** QACT 7.4 `AUDPROC_MODULE_ID_RX_CODEC_GAIN_CTRL` — "AUDIO RX CODEC GAIN" (deprecated module). */
+    const val LEGACY_MID_RX_CODEC_GAIN_CTRL: UInt = 0x00010C37u
     const val LEGACY_MID_IIR_TUNING_FILTER: UInt = 0x00010C3Du
     const val LEGACY_MID_IIR_AUX: UInt = 0x00010C41u
     const val LEGACY_MID_VOICE_AIG: UInt = 0x00010F00u
@@ -245,6 +248,8 @@ object AcdbKeyCatalog {
     const val LEGACY_MID_FLUENCE_QMIC: UInt = 0x00010F36u
     const val LEGACY_MID_SOFT_VOL_MASTER: UInt = 0x000111D2u
     const val LEGACY_MID_SOFT_VOL_STEREO: UInt = 0x000111D3u
+    /** Xiaomi `MMISOUND_SPK_FX` speaker-FX wrapper (OEM `0x1000A100`); empty config banks attenuate bass. */
+    const val LEGACY_MID_MMISOUND_SPK_FX: UInt = 0x1000A100u
 
     const val LEGACY_PID_SP_ENABLE: UInt = 0x00010203u
     const val LEGACY_PID_SP_STATIC_CFG: UInt = 0x00010261u
@@ -263,7 +268,8 @@ object AcdbKeyCatalog {
     const val LEGACY_PID_REVERB_ENABLE: UInt = 0x000108AFu
     const val LEGACY_PID_MBDRC_V2_CONFIG: UInt = 0x0001090Cu
     const val LEGACY_PID_MBDRC_V2_XOVER: UInt = 0x0001090Du
-    const val LEGACY_PID_RX_CODEC_GAIN: UInt = 0x00010911u
+    /** QACT 7.4 `AUDPROC_PARAM_ID_DYNAMIC_RESAMPLER_MODE_CONFIG` (4 B) on `LEGACY_MID_RESAMPLER`. */
+    const val LEGACY_PID_DYNAMIC_RESAMPLER_MODE_CONFIG: UInt = 0x00010911u
     const val LEGACY_PID_IIR_MBDRC_ENABLE: UInt = 0x00010944u
     const val LEGACY_PID_IIR_MBDRC_CONFIG: UInt = 0x00010945u
     const val LEGACY_PID_IIR_MBDRC_XOVER: UInt = 0x00010946u
@@ -276,8 +282,10 @@ object AcdbKeyCatalog {
     const val LEGACY_PID_MBDRC_CONFIG: UInt = 0x00010C08u
     const val LEGACY_PID_VOL_CTRL_SOFT_STEPPING: UInt = 0x00010C29u
     const val LEGACY_PID_PBE_ENABLE: UInt = 0x00010C2Bu
-    const val LEGACY_PID_PEAK_GAIN: UInt = 0x00010C36u
-    const val LEGACY_PID_DEC_GAIN: UInt = 0x00010C38u
+    /** QACT 7.4 `AUDPROC_PARAM_ID_TX_MIC_GAIN` — Q13 u16 gain + reserved u16. */
+    const val LEGACY_PID_TX_MIC_GAIN: UInt = 0x00010C36u
+    /** QACT 7.4 `AUDPROC_PARAM_ID_RX_CODEC_GAIN` — Q13 u16 gain + reserved u16. */
+    const val LEGACY_PID_RX_CODEC_GAIN: UInt = 0x00010C38u
     const val LEGACY_PID_IIR_ENABLE: UInt = 0x00010C3Eu
     const val LEGACY_PID_IIR_PREGAIN: UInt = 0x00010C3Fu
     const val LEGACY_PID_IIR_CONFIG_PARAMS: UInt = 0x00010C40u
@@ -289,6 +297,10 @@ object AcdbKeyCatalog {
     const val LEGACY_PID_VOICE_AIG_CONFIG: UInt = 0x00010E17u
     const val LEGACY_PID_STEREO_GAIN: UInt = 0x000111D4u
     const val LEGACY_PID_MASTER_GAIN: UInt = 0x000111D5u
+    /** `MMISOUND_SPK_FX` main enable switch (4 B) on `LEGACY_MID_MMISOUND_SPK_FX`. */
+    const val LEGACY_PID_MMISOUND_SPK_MAIN_ENABLE: UInt = 0x1000A100u
+    /** `MMISOUND_SPK_FX` secondary enable switch (4 B) on `LEGACY_MID_MMISOUND_SPK_FX`. */
+    const val LEGACY_PID_MMISOUND_SPK_CFG1_ENABLE: UInt = 0x1000A101u
 
     val DEFAULT_PAL_KEY_NAMES: Map<UInt, String> = AcdbSpfMetadataCatalog.PAL_KEY_NAMES + mapOf(
         KEY_DEVICE_MUTE to "DeviceMute",
@@ -371,6 +383,7 @@ object AcdbKeyCatalog {
         102 to "SND_DEVICE_IN_CAPTURE_VI_FEEDBACK",
         124 to "SND_DEVICE_OUT_SPEAKER_PROTECTED",
         134 to "SND_DEVICE_OUT_SPEAKER_PROTECTED_VBAT",
+        150 to "SND_DEVICE_OUT_VOICE_SPEAKER_2_PROTECTED",
     )
 
     val DEFAULT_LEGACY_APP_TYPES: Map<Int, String> = mapOf(
@@ -389,7 +402,7 @@ object AcdbKeyCatalog {
         LEGACY_MID_FB_SPKR_PROT_RX to "AFE_FB_SPKR_PROT_RX",
         LEGACY_MID_MSIIR to "AUDPROC_MS_IIR_TUNING_FILTER",
         LEGACY_MID_AIG to "AUDPROC_AIG_AUTO_GAIN",
-        LEGACY_MID_RX_CODEC_GAIN to "AUDPROC_RX_CODEC_GAIN",
+        LEGACY_MID_RESAMPLER to "AUDIO_HIGH_THD_RESAMPLER",
         LEGACY_MID_BASS_BOOST to "AUDPROC_BASS_BOOST",
         LEGACY_MID_VIRTUALIZER to "AUDPROC_VIRTUALIZER",
         LEGACY_MID_REVERB to "AUDPROC_REVERB",
@@ -401,8 +414,8 @@ object AcdbKeyCatalog {
         LEGACY_MID_IIR_MBDRC_PRE to "AUDPROC_IIR_PRE_MBDRC",
         LEGACY_MID_MBDRC to "AUDPROC_MBDRC",
         LEGACY_MID_PBE to "AUDPROC_PBE_BASS",
-        LEGACY_MID_PEAK_METER to "AUDPROC_PEAK_GAIN",
-        LEGACY_MID_DEC_GAIN to "AUDPROC_DEC_GAIN",
+        LEGACY_MID_MIC_GAIN_CTRL to "AUDIO_MIC_GAIN",
+        LEGACY_MID_RX_CODEC_GAIN_CTRL to "AUDIO_RX_CODEC_GAIN",
         LEGACY_MID_IIR_TUNING_FILTER to "AUDPROC_IIR_TUNING_FILTER",
         LEGACY_MID_IIR_AUX to "AUDPROC_IIR_AUX_FILTER",
         LEGACY_MID_VOICE_AIG to "VOICE_AIG_AUTO_GAIN",
@@ -416,7 +429,7 @@ object AcdbKeyCatalog {
         LEGACY_MID_SOFT_VOL_STEREO to "AUDPROC_SOFT_VOL_STEREO",
         0x0001090Du to "AFE_HW_MAD",
         0x0001023Bu to "AFE_SPKR_PROT_FB_VI",
-        0x1000A100u to "XIAOMI_MISOUND",
+        LEGACY_MID_MMISOUND_SPK_FX to "XIAOMI_MISOUND",
         0x1000FF50u to "TI_TAS25XX_SMARTPA_RX",
         0x1000FF51u to "TI_TAS25XX_SMARTPA_TX",
     )
@@ -439,7 +452,7 @@ object AcdbKeyCatalog {
         LEGACY_PID_REVERB_ENABLE to "AUDPROC_PARAM_REVERB_ENABLE",
         LEGACY_PID_MBDRC_V2_CONFIG to "AUDPROC_PARAM_MBDRC_V2_CONFIG",
         LEGACY_PID_MBDRC_V2_XOVER to "AUDPROC_PARAM_MBDRC_V2_XOVER",
-        LEGACY_PID_RX_CODEC_GAIN to "AUDPROC_PARAM_RX_CODEC_GAIN",
+        LEGACY_PID_DYNAMIC_RESAMPLER_MODE_CONFIG to "AUDPROC_PARAM_DYNAMIC_RESAMPLER_MODE_CONFIG",
         LEGACY_PID_IIR_MBDRC_ENABLE to "AUDPROC_PARAM_IIR_MBDRC_ENABLE",
         LEGACY_PID_IIR_MBDRC_CONFIG to "AUDPROC_PARAM_IIR_MBDRC_CONFIG",
         LEGACY_PID_IIR_MBDRC_XOVER to "AUDPROC_PARAM_IIR_MBDRC_XOVER",
@@ -452,8 +465,8 @@ object AcdbKeyCatalog {
         LEGACY_PID_MBDRC_CONFIG to "AUDPROC_PARAM_MBDRC_CONFIG",
         LEGACY_PID_VOL_CTRL_SOFT_STEPPING to "AUDPROC_PARAM_VOL_SOFT_STEPPING",
         LEGACY_PID_PBE_ENABLE to "AUDPROC_PARAM_PBE_ENABLE",
-        LEGACY_PID_PEAK_GAIN to "AUDPROC_PARAM_PEAK_GAIN",
-        LEGACY_PID_DEC_GAIN to "AUDPROC_PARAM_DEC_GAIN",
+        LEGACY_PID_TX_MIC_GAIN to "AUDPROC_PARAM_TX_MIC_GAIN",
+        LEGACY_PID_RX_CODEC_GAIN to "AUDPROC_PARAM_RX_CODEC_GAIN",
         LEGACY_PID_IIR_ENABLE to "AUDPROC_PARAM_IIR_ENABLE",
         LEGACY_PID_IIR_PREGAIN to "AUDPROC_PARAM_IIR_PREGAIN",
         LEGACY_PID_IIR_CONFIG_PARAMS to "AUDPROC_PARAM_IIR_CONFIG_PARAMS",
@@ -463,6 +476,8 @@ object AcdbKeyCatalog {
         LEGACY_PID_PBE_CONFIG to "AUDPROC_PARAM_PBE_CONFIG",
         LEGACY_PID_VOICE_MOD_ENABLE to "VOICE_PARAM_MOD_ENABLE",
         LEGACY_PID_VOICE_AIG_CONFIG to "VOICE_PARAM_AIG_CONFIG",
+        LEGACY_PID_MMISOUND_SPK_MAIN_ENABLE to "MMISOUND_PARAM_SPK_MAIN_ENABLE",
+        LEGACY_PID_MMISOUND_SPK_CFG1_ENABLE to "MMISOUND_PARAM_SPK_CFG1_ENABLE",
         LEGACY_PID_STEREO_GAIN to "AUDPROC_PARAM_STEREO_GAIN",
         LEGACY_PID_MASTER_GAIN to "AUDPROC_PARAM_MASTER_GAIN",
     )
@@ -685,11 +700,18 @@ object AcdbKeyCatalog {
 
     fun classifyLegacyDevice(deviceName: String, fileCategory: String): AcdbTractCategory {
         val low = (deviceName + " " + fileCategory).lowercase()
+        val devLow = deviceName.lowercase()
         return when {
             low.contains("vi_feedback") || low.contains("spkr_calib") -> AcdbTractCategory.SPEAKER_FEEDBACK_VI
             low.contains("ultrasound") -> AcdbTractCategory.ULTRASOUND
             low.contains("haptic") -> AcdbTractCategory.HAPTICS
             low.contains("_in_") || low.contains("_mic") || low.contains("capture") -> AcdbTractCategory.CAPTURE_MIC
+            // Speakerphone routes (voice call played on the main loudspeaker, e.g. dev 34
+            // VOICE_SPEAKER, dev 101 VOICE_SPEAKER_PROTECTED, dev 150 VOICE_SPEAKER_2_PROTECTED/_VBAT)
+            // belong to the SPEAKER tract so SP/HPF recipes also cover loudspeaker calls.
+            // Checked against deviceName ONLY: fileCategory ("Speaker") is concatenated into
+            // `low` and would otherwise capture plain voice devices inside Speaker files.
+            devLow.contains("voice_") && devLow.contains("speaker") -> AcdbTractCategory.SPEAKER
             low.contains("voice_") || low.contains("handset") -> AcdbTractCategory.HANDSET_VOICE
             low.contains("speaker_and_") -> AcdbTractCategory.SPEAKER
             low.contains("usb") -> AcdbTractCategory.USB

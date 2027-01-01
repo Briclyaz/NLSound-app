@@ -13,7 +13,8 @@ import kotlin.math.roundToLong
 // 1. Q13 Gain & Master Volume Codecs
 //    - AudioReach GAIN (MID 0x07001002: PID 0x08001006, 0x08001175)
 //    - AudioReach VOL_CTRL Master Gain (MID 0x0700101B: PID 0x08001035)
-//    - Legacy QDSP6 Gain / Soft-Vol (PIDs 0x00010911, 0x00010C36, 0x00010C38, 0x000111D5, stereo 0x000111D4)
+//    - Legacy QDSP6 Gain / Soft-Vol (PIDs 0x00010C36 TX_MIC_GAIN, 0x00010C38 RX_CODEC_GAIN,
+//      0x000111D5 MASTER, stereo 0x000111D4; 0x00010911 is RESAMPLER mode-config, NOT a gain)
 // ============================================================================
 
 @Serializable
@@ -713,6 +714,61 @@ data class DynamicResamplerConfig(
                 useHwResampler = bb.int,
                 dynamicMode = bb.short.toInt() and 0xFFFF,
                 delayType = bb.short.toInt() and 0xFFFF,
+            )
+        }
+    }
+}
+
+/**
+ * Legacy QDSP6 `AUDPROC_PARAM_ID_DYNAMIC_RESAMPLER_MODE_CONFIG` (`0x00010911`, 4 bytes) on
+ * `AUDPROC_MODULE_ID_RESAMPLER` (`0x00010719`, "AUDIO HIGH THD RESAMPLER").
+ *
+ * Layout per QACT 7.4 definitions (CONFIG_ELEMENT):
+ *  - `+0 u8 dynamic_mode`: 0 = Generic resampling (default), 1 = Dynamic resampling
+ *  - `+1 u8 delay_type`: 0 = High delay with smooth transition (default),
+ *    1 = Low delay with visible transitional phase distortion (only meaningful when mode = 1)
+ *  - `+2 u16 reserved`: clients must set to 0 (HIDE)
+ *
+ * Joyeuse device fixture (ACDB XML dump): `AUDIO_DYNAMIC_RESAMPLER_MODE_CONFIG_0`
+ * payload `00 00 00 00` (Generic mode, 4792 references).
+ */
+@Serializable
+data class LegacyResamplerModeConfig(
+    val dynamicMode: Int = MODE_GENERIC,
+    val delayType: Int = DELAY_HIGH_SMOOTH,
+    val reservedU16: UShort = 0u,
+) {
+    val isDynamic: Boolean
+        get() = dynamicMode != MODE_GENERIC
+
+    fun summaryLabel(): String {
+        if (!isDynamic) return "Generic resampling"
+        val delayStr = if (delayType != DELAY_HIGH_SMOOTH) " · LowDelay" else " · HighDelay"
+        return "Dynamic resampling$delayStr"
+    }
+
+    fun encode(): ByteArray = ByteBuffer.allocate(BYTE_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        .put((dynamicMode and 0xFF).toByte())
+        .put((delayType and 0xFF).toByte())
+        .putShort(reservedU16.toShort())
+        .array()
+
+    companion object {
+        const val BYTE_SIZE = 4
+        const val MODE_GENERIC = 0
+        const val MODE_DYNAMIC = 1
+        const val DELAY_HIGH_SMOOTH = 0
+        const val DELAY_LOW_DISTORTION = 1
+
+        fun decode(bytes: ByteArray): LegacyResamplerModeConfig {
+            require(bytes.size == BYTE_SIZE) {
+                "DYNAMIC_RESAMPLER_MODE_CONFIG requires 4 bytes, got ${bytes.size}"
+            }
+            val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            return LegacyResamplerModeConfig(
+                dynamicMode = bb.get().toInt() and 0xFF,
+                delayType = bb.get().toInt() and 0xFF,
+                reservedU16 = bb.short.toUShort(),
             )
         }
     }

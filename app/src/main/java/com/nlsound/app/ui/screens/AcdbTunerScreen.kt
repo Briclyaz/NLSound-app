@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlsound.app.R
 import com.nlsound.app.ui.components.AdaptiveContentContainer
+import com.nlsound.app.ui.components.AppAdaptiveDialog
 import com.nlsound.app.ui.components.AppIcons
 import com.nlsound.app.ui.components.BentoCard
 import com.nlsound.app.ui.components.ExpressiveConnectedToggleGroup
@@ -101,6 +102,7 @@ import com.nlsound.core.audio.acdb.tuner.AcdbIirKind
 import com.nlsound.core.audio.acdb.tuner.AcdbGlobalResamplerPreset
 import com.nlsound.core.audio.acdb.tuner.AcdbGlobalResamplerSnapshot
 import com.nlsound.core.audio.acdb.tuner.AcdbIirSnapshot
+import com.nlsound.core.audio.acdb.tuner.AcdbLegacyResamplerSnapshot
 import com.nlsound.core.audio.acdb.tuner.AcdbMbdrcBandDraft
 import com.nlsound.core.audio.acdb.tuner.AcdbMfcSnapshot
 import com.nlsound.core.audio.acdb.tuner.AcdbOemCloneProfileOption
@@ -134,6 +136,8 @@ private val MFC_BIT_CANDIDATES = listOf(16, 24, 32, -1)
 private val MFC_RATE_CANDIDATES = listOf(48_000, 96_000, 192_000, -1)
 private val MFC_DYN_RESAMP_CANDIDATES = listOf(0, 1)
 private val MFC_QUALITY_CANDIDATES = listOf(0, 1, 2)
+private val LEGACY_RESAMP_MODE_CANDIDATES = listOf(0, 1)
+private val LEGACY_RESAMP_DELAY_CANDIDATES = listOf(0, 1)
 private val VOL_RAMP_CANDIDATES_MS = listOf(0, 15, 40, 80)
 private val VOL_RAMP_CURVE_CANDIDATES = listOf(0, 1)
 private val SOFT_PAUSE_RAMP_CANDIDATES_MS = listOf(0, 15, 40, 80)
@@ -574,6 +578,33 @@ fun AcdbTunerScreen(
                                 }
                             }
 
+                            // 4A.0d. Xiaomi MMISOUND speaker-FX wrapper (rendered only when the
+                            // 0x1000A100 module is actually present in the loaded ACDB)
+                            if (tractSnap.speakerFxModules.isNotEmpty()) {
+                                item(key = "speaker_fx_section") {
+                                    Box(modifier = cardPad) {
+                                        SpecialModuleToggleSection(
+                                            title = stringResource(R.string.acdb_tuner_spkfx_title),
+                                            subtitle = stringResource(R.string.acdb_tuner_spkfx_desc),
+                                            modules = tractSnap.speakerFxModules,
+                                            overrides = tractDraft.moduleEnableOverrides,
+                                            detailedMode = detailedMode,
+                                            onToggleModule = { mid, stockOn, nextOn ->
+                                                onUpdateTractDraft { cur ->
+                                                    val nextMap = cur.moduleEnableOverrides.toMutableMap()
+                                                    if (nextOn == stockOn) {
+                                                        nextMap.remove(mid)
+                                                    } else {
+                                                        nextMap[mid] = nextOn
+                                                    }
+                                                    cur.copy(moduleEnableOverrides = nextMap)
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+
                             // 4A. Dynamics & Limiter (Chart 1 + conditional Chart 2 when numBands > 1)
                             if (tractSnap.mbdrc != null || tractSnap.sal != null) {
                                 item(key = "dynamics_section") {
@@ -694,6 +725,21 @@ fun AcdbTunerScreen(
                                     Box(modifier = cardPad) {
                                         MfcFormatSection(
                                             mfc = tractSnap.mfc!!,
+                                            draft = tractDraft,
+                                            onUpdateDraft = onUpdateTractDraft,
+                                            detailedMode = detailedMode,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 4C2. Legacy QDSP6 THD Resampler mode (0x10719 / 0x10911)
+                            val legacyResampler = tractSnap.legacyResampler
+                            if (legacyResampler != null) {
+                                item(key = "legacy_resampler_section") {
+                                    Box(modifier = cardPad) {
+                                        LegacyThdResamplerSection(
+                                            legacyResampler = legacyResampler,
                                             draft = tractDraft,
                                             onUpdateDraft = onUpdateTractDraft,
                                             detailedMode = detailedMode,
@@ -1571,6 +1617,9 @@ private fun SpeakerProtectionSection(
     val unitC = stringResource(R.string.acdb_tuner_sp_unit_c)
     val unitW = stringResource(R.string.acdb_tuner_sp_unit_w)
 
+    // Disabling speaker protection is safety-critical: require explicit confirmation (ROADMAP danger rule).
+    var showSpDisableConfirm by remember { mutableStateOf(false) }
+
     val masterOn = draft.spMasterEnabledOverride ?: sp.masterEnabled
     val hpfFeatOn = draft.spHpfEnabledOverride ?: sp.hpfFeatureEnabled
     val thFeatOn = draft.spThermalEnabledOverride ?: sp.thermalFeatureEnabled
@@ -1641,8 +1690,13 @@ private fun SpeakerProtectionSection(
                 ExpressiveSwitch(
                     checked = masterOn,
                     onCheckedChange = { on ->
-                        onUpdateDraft {
-                            it.copy(spMasterEnabledOverride = if (on == sp.masterEnabled) null else on)
+                        if (!on && sp.masterEnabled) {
+                            // Safety-critical: never disable speaker protection in one tap.
+                            showSpDisableConfirm = true
+                        } else {
+                            onUpdateDraft {
+                                it.copy(spMasterEnabledOverride = if (on == sp.masterEnabled) null else on)
+                            }
                         }
                     },
                 )
@@ -1943,6 +1997,22 @@ private fun SpeakerProtectionSection(
                 }
             }
         }
+    }
+
+    if (showSpDisableConfirm) {
+        AppAdaptiveDialog(
+            title = stringResource(R.string.acdb_tuner_sp_disable_confirm_title),
+            text = stringResource(R.string.acdb_tuner_sp_disable_confirm_body),
+            confirmLabel = stringResource(R.string.acdb_tuner_sp_disable_confirm_action),
+            onConfirm = {
+                showSpDisableConfirm = false
+                onUpdateDraft { it.copy(spMasterEnabledOverride = false) }
+            },
+            dismissLabel = stringResource(R.string.action_cancel),
+            onDismiss = { showSpDisableConfirm = false },
+            isDestructive = true,
+            icon = AppIcons.Shield,
+        )
     }
 }
 
@@ -2524,6 +2594,111 @@ private fun MfcFormatSection(
                         height = 40.dp,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegacyThdResamplerSection(
+    legacyResampler: AcdbLegacyResamplerSnapshot,
+    draft: AcdbTractTunerDraft,
+    onUpdateDraft: ((AcdbTractTunerDraft) -> AcdbTractTunerDraft) -> Unit,
+    detailedMode: Boolean,
+) {
+    val cs = MaterialTheme.colorScheme
+    val stockMode = legacyResampler.stockDynamicMode
+    val stockDelay = legacyResampler.stockDelayType
+
+    val stockModeLabel = stringResource(
+        if (stockMode == 0) R.string.acdb_tuner_legacy_resamp_mode_generic
+        else R.string.acdb_tuner_legacy_resamp_mode_dynamic,
+    )
+    val stockDelayLabel = stringResource(
+        if (stockDelay == 0) R.string.acdb_tuner_legacy_resamp_delay_high
+        else R.string.acdb_tuner_legacy_resamp_delay_low,
+    )
+
+    val effectiveMode = draft.legacyResamplerMode ?: stockMode
+
+    BentoCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.acdb_tuner_legacy_resamp_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.acdb_tuner_legacy_resamp_stock_fmt,
+                        stockModeLabel,
+                        stockDelayLabel,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+                if (detailedMode) {
+                    Text(
+                        text = stringResource(R.string.acdb_tuner_legacy_resamp_module_fmt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.acdb_tuner_legacy_resamp_mode_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+            )
+            ExpressiveConnectedToggleGroup(
+                options = LEGACY_RESAMP_MODE_CANDIDATES.map { mode ->
+                    val base = stringResource(
+                        if (mode == 0) R.string.acdb_tuner_legacy_resamp_mode_generic
+                        else R.string.acdb_tuner_legacy_resamp_mode_dynamic,
+                    )
+                    if (mode == stockMode) stringResource(R.string.acdb_tuner_chip_with_stock, base) else base
+                },
+                selectedIndex = LEGACY_RESAMP_MODE_CANDIDATES.indexOf(effectiveMode).coerceAtLeast(0),
+                onSelected = { idx ->
+                    val mode = LEGACY_RESAMP_MODE_CANDIDATES.getOrElse(idx) { stockMode }
+                    onUpdateDraft { it.copy(legacyResamplerMode = if (mode == stockMode) null else mode) }
+                },
+                height = 40.dp,
+            )
+
+            if (effectiveMode != 0) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.acdb_tuner_legacy_resamp_delay_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                val curDelay = draft.legacyResamplerDelayType ?: stockDelay
+                ExpressiveConnectedToggleGroup(
+                    options = LEGACY_RESAMP_DELAY_CANDIDATES.map { delay ->
+                        val base = stringResource(
+                            if (delay == 0) R.string.acdb_tuner_legacy_resamp_delay_high
+                            else R.string.acdb_tuner_legacy_resamp_delay_low,
+                        )
+                        if (delay == stockDelay && legacyResampler.isStockDynamic) {
+                            stringResource(R.string.acdb_tuner_chip_with_stock, base)
+                        } else {
+                            base
+                        }
+                    },
+                    selectedIndex = LEGACY_RESAMP_DELAY_CANDIDATES.indexOf(curDelay).coerceAtLeast(0),
+                    onSelected = { idx ->
+                        val delay = LEGACY_RESAMP_DELAY_CANDIDATES.getOrElse(idx) { stockDelay }
+                        onUpdateDraft {
+                            it.copy(legacyResamplerDelayType = if (delay == stockDelay) null else delay)
+                        }
+                    },
+                    height = 40.dp,
+                )
             }
         }
     }
@@ -3838,6 +4013,7 @@ private fun specialModuleTitle(kind: com.nlsound.core.audio.acdb.tuner.AcdbSpeci
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.WIDE_VOICE -> stringResource(R.string.acdb_tuner_mod_wide_voice)
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.POP_SUPPRESSOR -> stringResource(R.string.acdb_tuner_mod_pop_suppressor)
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.AVC_RX -> stringResource(R.string.acdb_tuner_mod_avc_rx)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.MMISOUND_SPK_FX -> stringResource(R.string.acdb_tuner_mod_mmisound_spk)
     }
 
 @Composable
@@ -3859,6 +4035,7 @@ private fun specialModuleDesc(kind: com.nlsound.core.audio.acdb.tuner.AcdbSpecia
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.WIDE_VOICE -> stringResource(R.string.acdb_tuner_mod_wide_voice_desc)
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.POP_SUPPRESSOR -> stringResource(R.string.acdb_tuner_mod_pop_suppressor_desc)
         com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.AVC_RX -> stringResource(R.string.acdb_tuner_mod_avc_rx_desc)
+        com.nlsound.core.audio.acdb.tuner.AcdbSpecialModuleKind.MMISOUND_SPK_FX -> stringResource(R.string.acdb_tuner_mod_mmisound_spk_desc)
     }
 
 @Composable
