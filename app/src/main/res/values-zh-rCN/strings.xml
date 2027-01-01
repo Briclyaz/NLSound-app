@@ -1217,6 +1217,15 @@
     <string name="acdb_tuner_sal_active_desc_friendly">在高音量下防止削波和失真</string>
     <string name="acdb_tuner_mfc_title_friendly">DSP 音频格式</string>
     <string name="acdb_tuner_mfc_opt_auto_short">自动</string>
+    <string name="acdb_tuner_legacy_resamp_title">THD 重采样器 (QDSP6)</string>
+    <string name="acdb_tuner_legacy_resamp_stock_fmt">固件中：%1$s · %2$s</string>
+    <string name="acdb_tuner_legacy_resamp_module_fmt">AUDIO_HIGH_THD_RESAMPLER · MID 0x10719 · PID 0x10911</string>
+    <string name="acdb_tuner_legacy_resamp_mode_label">重采样模式</string>
+    <string name="acdb_tuner_legacy_resamp_mode_generic">通用 (0)</string>
+    <string name="acdb_tuner_legacy_resamp_mode_dynamic">动态 (1)</string>
+    <string name="acdb_tuner_legacy_resamp_delay_label">延迟类型</string>
+    <string name="acdb_tuner_legacy_resamp_delay_high">高延迟 · 平滑</string>
+    <string name="acdb_tuner_legacy_resamp_delay_low">低延迟 · 相位折衷</string>
     <string name="acdb_tuner_gain_title_friendly">音量与平衡</string>
     <string name="acdb_tuner_gain_bass_title_friendly">音量、平衡与低音</string>
     <string name="acdb_tuner_bass_boost_enable_desc_friendly">DSP 硬件低频增强</string>
@@ -1276,6 +1285,9 @@
     <string name="acdb_tuner_sp_feat_dc_fb_desc">基于反馈的直流位移抑制环路</string>
     <string name="acdb_tuner_sp_feat_lin">扬声器线性化</string>
     <string name="acdb_tuner_sp_feat_lin_desc">非线性振膜失真补偿 (SP V7)</string>
+    <string name="acdb_tuner_sp_disable_confirm_title">禁用扬声器保护？</string>
+    <string name="acdb_tuner_sp_disable_confirm_body">扬声器保护限制冲程和音圈温度，防止扬声器损坏。禁用后在大音量下可能损坏扬声器。请仅在确认无误后继续。</string>
+    <string name="acdb_tuner_sp_disable_confirm_action">禁用保护</string>
     <string name="acdb_tuner_global_resamp_title">DSP 重采样器（全局播放图）</string>
     <string name="acdb_tuner_global_resamp_subtitle">%1$d 个子图 · %2$d 条播放校准记录</string>
     <string name="acdb_tuner_global_resamp_opt_stock">原厂默认（不修改）</string>

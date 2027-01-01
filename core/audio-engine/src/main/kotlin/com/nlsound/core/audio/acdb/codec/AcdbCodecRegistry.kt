@@ -343,6 +343,12 @@ sealed interface DecodedAcdbParam {
     }
 
     @Serializable
+    data class LegacyResamplerMode(val config: LegacyResamplerModeConfig) : DecodedAcdbParam {
+        override fun encode(): ByteArray = config.encode()
+        override fun summaryText(): String = config.summaryLabel()
+    }
+
+    @Serializable
     data class SchemaSummary(
         val summary: String,
         val rawHex: String,
@@ -593,7 +599,9 @@ object AcdbCodecRegistry {
                 AcdbKeyCatalog.LEGACY_PID_PBE_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_IIR_ENABLE,
                 AcdbKeyCatalog.LEGACY_PID_IIR_AUX_ENABLE,
-                AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE ->
+                AcdbKeyCatalog.LEGACY_PID_VOICE_MOD_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_MAIN_ENABLE,
+                AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_CFG1_ENABLE ->
                     DecodedAcdbParam.ModuleEnable(
                         enabled = ModuleEnableCodec.decode(payload),
                         byteWidth = payload.size,
@@ -658,12 +666,14 @@ object AcdbCodecRegistry {
                 AcdbKeyCatalog.LEGACY_PID_PBE_CONFIG ->
                     DecodedAcdbParam.PbeBass(AcdbPbeCodec.decode(payload))
 
+                AcdbKeyCatalog.LEGACY_PID_DYNAMIC_RESAMPLER_MODE_CONFIG ->
+                    DecodedAcdbParam.LegacyResamplerMode(LegacyResamplerModeConfig.decode(payload))
+
                 AcdbKeyCatalog.LEGACY_PID_RX_CODEC_GAIN,
                 AcdbKeyCatalog.LEGACY_PID_IIR_MBDRC_PRE_PREGAIN,
                 AcdbKeyCatalog.LEGACY_PID_IIR_PREGAIN,
                 AcdbKeyCatalog.LEGACY_PID_IIR_AUX_PREGAIN,
-                AcdbKeyCatalog.LEGACY_PID_PEAK_GAIN,
-                AcdbKeyCatalog.LEGACY_PID_DEC_GAIN,
+                AcdbKeyCatalog.LEGACY_PID_TX_MIC_GAIN,
                 AcdbKeyCatalog.LEGACY_PID_MASTER_GAIN ->
                     DecodedAcdbParam.GainQ13(Q13GainCodec.decode(payload))
 

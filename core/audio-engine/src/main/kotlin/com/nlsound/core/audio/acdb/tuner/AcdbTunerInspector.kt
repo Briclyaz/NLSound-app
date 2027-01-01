@@ -30,6 +30,7 @@ import com.nlsound.core.audio.acdb.codec.LegacyIirBiquadConfig
 import com.nlsound.core.audio.acdb.codec.LegacyMbdrcConfig
 import com.nlsound.core.audio.acdb.codec.LegacyMsiirEnableConfig
 import com.nlsound.core.audio.acdb.codec.LegacyMsiirPregainConfig
+import com.nlsound.core.audio.acdb.codec.LegacyResamplerModeConfig
 import com.nlsound.core.audio.acdb.codec.MsiirBiquadConfig
 import com.nlsound.core.audio.acdb.codec.MsiirEnableConfig
 import com.nlsound.core.audio.acdb.codec.MsiirPregainConfig
@@ -2184,6 +2185,9 @@ object AcdbTunerInspector {
 
         var aigRecordCount = 0
         var aigEnabled: Boolean? = null
+        var legacyResamplerRecordCount = 0
+        var legacyResamplerCfg: LegacyResamplerModeConfig? = null
+        var legacyResamplerFile = ""
         val specialModuleEnabled = LinkedHashMap<UInt, Boolean>()
         val specialModuleCounts = LinkedHashMap<UInt, Int>()
         val collectMicVoiceModules = category == AcdbTractCategory.CAPTURE_MIC ||
@@ -2242,6 +2246,16 @@ object AcdbTunerInspector {
                             if (rec.moduleId !in specialModuleEnabled || decoded.enabled) {
                                 specialModuleEnabled[rec.moduleId] = decoded.enabled
                             }
+                        }
+                    }
+
+                    rec.moduleId == AcdbKeyCatalog.LEGACY_MID_MMISOUND_SPK_FX &&
+                        (rec.paramId == AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_MAIN_ENABLE ||
+                            rec.paramId == AcdbKeyCatalog.LEGACY_PID_MMISOUND_SPK_CFG1_ENABLE) &&
+                        decoded is DecodedAcdbParam.ModuleEnable -> {
+                        specialModuleCounts[rec.moduleId] = (specialModuleCounts[rec.moduleId] ?: 0) + 1
+                        if (rec.moduleId !in specialModuleEnabled || decoded.enabled) {
+                            specialModuleEnabled[rec.moduleId] = decoded.enabled
                         }
                     }
 
@@ -2523,6 +2537,17 @@ object AcdbTunerInspector {
                         }
                     }
 
+                    is DecodedAcdbParam.LegacyResamplerMode -> {
+                        if (rec.moduleId == AcdbKeyCatalog.LEGACY_MID_RESAMPLER) {
+                            totalMatched++
+                            legacyResamplerRecordCount++
+                            if (legacyResamplerCfg == null || sr == 48_000) {
+                                legacyResamplerCfg = decoded.config
+                                legacyResamplerFile = fileName
+                            }
+                        }
+                    }
+
                     else -> Unit
                 }
             }
@@ -2567,6 +2592,14 @@ object AcdbTunerInspector {
             )
         } else {
             null
+        }
+        val finalLegacyResampler = legacyResamplerCfg?.let { cfg ->
+            AcdbLegacyResamplerSnapshot(
+                stockDynamicMode = cfg.dynamicMode,
+                stockDelayType = cfg.delayType,
+                sourceFileName = legacyResamplerFile,
+                matchedRecordCount = legacyResamplerRecordCount,
+            )
         }
 
         val bestSpGroup = spV2Groups.values.maxByOrNull { g ->
@@ -2642,16 +2675,28 @@ object AcdbTunerInspector {
                     matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
                 )
             }
+        val finalSpeakerFx = AcdbSpecialModuleKind.entries
+            .filter { it.group == AcdbSpecialModuleGroup.SPEAKER_FX && it.moduleId in specialModuleEnabled }
+            .map { kind ->
+                AcdbToggleModuleSnapshot(
+                    moduleId = kind.moduleId,
+                    kind = kind,
+                    enabled = specialModuleEnabled[kind.moduleId] == true,
+                    matchedRecordCount = specialModuleCounts[kind.moduleId] ?: 1,
+                )
+            }
 
         if (
             finalMbdrc == null &&
             finalIir == null &&
             finalGain == null &&
             finalPbe == null &&
+            finalLegacyResampler == null &&
             finalSpV2 == null &&
             finalAig == null &&
             finalNoiseReduction.isEmpty() &&
-            finalVoiceEnhancements.isEmpty()
+            finalVoiceEnhancements.isEmpty() &&
+            finalSpeakerFx.isEmpty()
         ) {
             return null
         }
@@ -2709,6 +2754,14 @@ object AcdbTunerInspector {
                     ),
                 )
             }
+            if (finalLegacyResampler != null) {
+                add(
+                    AcdbPipelineBlockSummary(
+                        moduleId = AcdbKeyCatalog.LEGACY_MID_RESAMPLER,
+                        shortName = "THD Resampler",
+                    ),
+                )
+            }
         }
 
         finalMbdrc?.let { m -> collectScopes(m.channels.map { it.channelMask }, availableScopes) }
@@ -2723,10 +2776,12 @@ object AcdbTunerInspector {
             gain = finalGain,
             pbe = finalPbe,
             mfc = null,
+            legacyResampler = finalLegacyResampler,
             speakerProtection = finalSpV2,
             aig = finalAig,
             noiseReductionModules = finalNoiseReduction,
             voiceEnhancementModules = finalVoiceEnhancements,
+            speakerFxModules = finalSpeakerFx,
             devicePipelineBlocks = blocks,
             totalMatchedRecords = totalMatched,
         )
@@ -2751,12 +2806,14 @@ object AcdbTunerInspector {
             gain = ar.gain ?: leg.gain,
             pbe = ar.pbe ?: leg.pbe,
             mfc = ar.mfc ?: leg.mfc,
+            legacyResampler = ar.legacyResampler ?: leg.legacyResampler,
             speakerProtection = ar.speakerProtection ?: leg.speakerProtection,
             audioSphere = ar.audioSphere ?: leg.audioSphere,
             aig = ar.aig ?: leg.aig,
             msppEnabled = ar.msppEnabled ?: leg.msppEnabled,
             noiseReductionModules = ar.noiseReductionModules.ifEmpty { leg.noiseReductionModules },
             voiceEnhancementModules = ar.voiceEnhancementModules.ifEmpty { leg.voiceEnhancementModules },
+            speakerFxModules = ar.speakerFxModules.ifEmpty { leg.speakerFxModules },
             devicePipelineBlocks = ar.devicePipelineBlocks.ifEmpty { leg.devicePipelineBlocks },
             vendorModules = ar.vendorModules.ifEmpty { leg.vendorModules },
             oemCloneProfiles = ar.oemCloneProfiles.ifEmpty { leg.oemCloneProfiles },

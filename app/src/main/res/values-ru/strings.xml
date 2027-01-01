@@ -953,6 +953,10 @@
     <string name="acdb_tuner_ns_desc">Аппаратные DSP-модули подавления шума и эха</string>
     <string name="acdb_tuner_voice_enh_title">Улучшение речи</string>
     <string name="acdb_tuner_voice_enh_desc">Аппаратные DSP-модули разборчивости и защиты в звонках</string>
+    <string name="acdb_tuner_spkfx_title">Обёртка speaker-FX (MMISOUND)</string>
+    <string name="acdb_tuner_spkfx_desc">Модуль Xiaomi MMISOUND_SPK_FX: при пустых банках конфигурации глушит бас на музыкальном пути</string>
+    <string name="acdb_tuner_mod_mmisound_spk">MMISOUND SPK FX</string>
+    <string name="acdb_tuner_mod_mmisound_spk_desc">Обёртка speaker-FX Xiaomi (глушит бас при пустых банках конфигурации)</string>
     <string name="acdb_tuner_aig_title">Автоуровень громкости (AIG)</string>
     <string name="acdb_tuner_aig_desc">Автоматически выравнивает тихие и громкие участки</string>
     <string name="acdb_tuner_aig_desc_detailed">Аппаратный модуль AIG/AGC (0x07001068 / 0x00010716)</string>
@@ -1217,6 +1221,15 @@
     <string name="acdb_tuner_sal_active_desc_friendly">Ограничивает перегрузку и хрип на высокой громкости</string>
     <string name="acdb_tuner_mfc_title_friendly">Формат обработки DSP</string>
     <string name="acdb_tuner_mfc_opt_auto_short">Авто</string>
+    <string name="acdb_tuner_legacy_resamp_title">Ресемплер THD (QDSP6)</string>
+    <string name="acdb_tuner_legacy_resamp_stock_fmt">В прошивке: %1$s · %2$s</string>
+    <string name="acdb_tuner_legacy_resamp_module_fmt">AUDIO_HIGH_THD_RESAMPLER · MID 0x10719 · PID 0x10911</string>
+    <string name="acdb_tuner_legacy_resamp_mode_label">Режим ресемплинга</string>
+    <string name="acdb_tuner_legacy_resamp_mode_generic">Обычный (0)</string>
+    <string name="acdb_tuner_legacy_resamp_mode_dynamic">Динамический (1)</string>
+    <string name="acdb_tuner_legacy_resamp_delay_label">Тип задержки</string>
+    <string name="acdb_tuner_legacy_resamp_delay_high">Большая задержка · плавная</string>
+    <string name="acdb_tuner_legacy_resamp_delay_low">Малая задержка · фазовые искажения</string>
     <string name="acdb_tuner_gain_title_friendly">Громкость и баланс</string>
     <string name="acdb_tuner_gain_bass_title_friendly">Громкость, баланс и бас</string>
     <string name="acdb_tuner_bass_boost_enable_desc_friendly">Аппаратный подъём низких частот в DSP</string>
@@ -1276,6 +1289,9 @@
     <string name="acdb_tuner_sp_feat_dc_fb_desc">Обратная связь для компенсации DC-смещения диффузора</string>
     <string name="acdb_tuner_sp_feat_lin">Линеаризация динамика</string>
     <string name="acdb_tuner_sp_feat_lin_desc">Компенсация нелинейных искажений хода (SP V7)</string>
+    <string name="acdb_tuner_sp_disable_confirm_title">Отключить защиту динамика?</string>
+    <string name="acdb_tuner_sp_disable_confirm_body">Защита динамика ограничивает ход диффузора и температуру катушки, чтобы не повредить динамик. Её отключение может привести к повреждению динамика на высокой громкости. Продолжайте, только если уверены в своих действиях.</string>
+    <string name="acdb_tuner_sp_disable_confirm_action">Отключить защиту</string>
     <string name="acdb_tuner_global_resamp_title">Ресемплер DSP (весь тракт воспроизведения)</string>
     <string name="acdb_tuner_global_resamp_subtitle">%1$d узлов · %2$d записей в графе воспроизведения</string>
     <string name="acdb_tuner_global_resamp_opt_stock">Сток (без изменений)</string>
